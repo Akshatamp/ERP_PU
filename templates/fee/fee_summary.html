@@ -1,0 +1,349 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block extra_css %}
+<style>
+    @media print {
+        /* Hide the empty state message when printing */
+        #noStudentSelected {
+            display: none !important;
+        }
+        /* Hide the search section when printing */
+        .search-wrapper {
+            display: none !important;
+        }
+        /* Hide the close button when printing */
+        .no-print {
+            display: none !important;
+        }
+
+        /* CRITICAL: Hide elements with print-hidden class */
+        .print-hidden,
+        .print-hidden * {
+            display: none !important;
+        }
+
+        /* CRITICAL: Hide student summary panel when no student is loaded */
+        body:not(.student-data-loaded) #studentSummaryPanel,
+        body:not(.student-data-loaded) #studentSummaryPanel * {
+            display: none !important;
+        }
+
+        /* Hide student view when no student is loaded */
+        body:not(.student-data-loaded) #studentView {
+            display: none !important;
+        }
+
+        /* Hide the entire accountant view if no student is loaded */
+        body:not(.student-data-loaded) #accountantView {
+            display: none !important;
+        }
+
+        /* Hide specific elements with default values when no student loaded */
+        body:not(.student-data-loaded) .finance-summary-grid,
+        body:not(.student-data-loaded) #viewTotalAssigned,
+        body:not(.student-data-loaded) #viewTotalPaid,
+        body:not(.student-data-loaded) #viewTotalDue,
+        body:not(.student-data-loaded) #viewTotalRefunded {
+            display: none !important;
+        }
+
+        /* Show panel only when student data is loaded */
+        body.student-data-loaded #studentSummaryPanel {
+            display: block !important;
+        }
+
+        body.student-data-loaded #studentView {
+            display: block !important;
+        }
+    }
+</style>
+{% endblock %}
+
+{% block title %}Fee Summary - College ERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Fee Summary</h1>
+        <p class="text-secondary">View your fee status and payment history</p>
+    </div>
+</div>
+
+{% include "print_export_buttons.html" %}
+
+<!-- Student View -->
+<div id="studentView" style="display: none;">
+    <!-- Finance Summary Cards -->
+    <div class="finance-summary-grid">
+        <div class="finance-card">
+            <span class="finance-card-label">Total Assigned</span>
+            <span class="finance-card-value" id="totalAssigned">₹0</span>
+        </div>
+        <div class="finance-card success">
+            <span class="finance-card-label">Total Paid</span>
+            <span class="finance-card-value" id="totalPaid">₹0</span>
+        </div>
+        <div class="finance-card danger">
+            <span class="finance-card-label">Total Due</span>
+            <span class="finance-card-value" id="totalDue">₹0</span>
+        </div>
+        <div class="finance-card">
+            <span class="finance-card-label">Total Refunded</span>
+            <span class="finance-card-value" id="totalRefunded">₹0</span>
+        </div>
+    </div>
+
+    <!-- Fee Breakdown Section (Carried Forward) -->
+    <div class="card" id="feeBreakdownCard" style="display: none;">
+        <div class="card-header">
+            <h3 class="card-title">
+                <i class="fas fa-exchange-alt"></i> Carried Forward Fee Breakdown
+            </h3>
+        </div>
+        <div class="card-body">
+            <div class="fee-breakdown-summary" style="display: flex; justify-content: space-around; text-align: center; margin-bottom: 20px;">
+                <div>
+                    <div class="text-secondary">Previous Year Pending</div>
+                    <div class="text-danger" style="font-size: 20px; font-weight: bold;" id="previousPending">₹0</div>
+                </div>
+                <div>
+                    <div class="text-secondary">Current Year Assigned</div>
+                    <div class="text-primary" style="font-size: 20px; font-weight: bold;" id="currentYearAssigned">₹0</div>
+                </div>
+                <div>
+                    <div class="text-secondary">Total Payable</div>
+                    <div style="font-size: 24px; font-weight: bold; color: #8b5cf6;" id="totalPayable">₹0</div>
+                </div>
+            </div>
+            <div id="yearwiseBreakdown"></div>
+        </div>
+    </div>
+
+    <!-- Fee Components List -->
+    <div class="card">
+        <div class="card-header">
+            <h3 class="card-title">Fee Components</h3>
+        </div>
+        <div class="card-body" id="feeComponentsList">
+            <!-- Fee components will be rendered here -->
+        </div>
+    </div>
+
+    <!-- Payment History -->
+    <div class="card">
+        <div class="card-header">
+            <h3 class="card-title">Payment History</h3>
+        </div>
+        <div class="table-container">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Receipt No</th>
+                        <th>Date</th>
+                        <th>Amount</th>
+                        <th>Mode</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="paymentHistoryBody">
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Refund History -->
+    <div class="card">
+        <div class="card-header">
+            <h3 class="card-title">Refund History</h3>
+        </div>
+        <div class="table-container">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Refund ID</th>
+                        <th>Amount</th>
+                        <th>Status</th>
+                        <th>Mode</th>
+                        <th>Date Requested</th>
+                        <th>Receipt</th>
+                    </tr>
+                </thead>
+                <tbody id="refundHistoryBody">
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Accountant/Admin View -->
+<div id="accountantView">
+    <!-- Search Section -->
+    <div class="card">
+        <div class="card-body">
+            <div class="d-flex gap-2 align-center">
+                <div class="search-wrapper">
+                    <input type="text" id="studentSearchInput" class="form-control"
+                        placeholder="Search by name, roll number, or student ID..."
+                        autocomplete="off">
+                    <div id="searchSuggestions" class="search-suggestions">
+                        <!-- Suggestions will be rendered here -->
+                    </div>
+                </div>
+                <button class="btn btn-primary" id="searchStudentBtn">
+                    <i class="fas fa-search"></i>
+                    <span>Search</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Student Summary Panel (Hidden initially) -->
+    <div id="studentSummaryPanel" class="print-hidden" style="display: none;">
+        <!-- Student Info Header -->
+        <div class="card" style="margin-bottom: 20px;">
+            <div class="card-body" style="display: flex; justify-content: space-between; align-items: center;">
+                <div>
+                    <h2 style="margin: 0 0 8px 0;" id="viewStudentName">Student Name</h2>
+                    <div style="display: flex; gap: 16px; color: var(--text-secondary);">
+                        <span><strong>Student ID:</strong> <code id="viewStudentId">-</code></span>
+                        <span><strong>Roll Number:</strong> <code id="viewRollNumber">-</code></span>
+                        <span><strong>Program:</strong> <span id="viewProgram">-</span></span>
+                        <span><strong>Year:</strong> <span id="viewYear">-</span></span>
+                    </div>
+                </div>
+                <button class="btn btn-sm btn-secondary no-print" onclick="document.getElementById('studentSummaryPanel').style.display='none'; document.getElementById('studentSummaryPanel').classList.add('print-hidden'); document.getElementById('noStudentSelected').style.display='flex'; document.body.classList.remove('student-data-loaded');">
+                    <i class="fas fa-times"></i> Close
+                </button>
+            </div>
+        </div>
+
+        <!-- Same cards as student view -->
+        <div class="finance-summary-grid">
+            <div class="finance-card">
+                <span class="finance-card-label">Total Assigned</span>
+                <span class="finance-card-value" id="viewTotalAssigned">₹0</span>
+            </div>
+            <div class="finance-card success">
+                <span class="finance-card-label">Total Paid</span>
+                <span class="finance-card-value" id="viewTotalPaid">₹0</span>
+            </div>
+            <div class="finance-card danger">
+                <span class="finance-card-label">Total Due</span>
+                <span class="finance-card-value" id="viewTotalDue">₹0</span>
+            </div>
+            <div class="finance-card">
+                <span class="finance-card-label">Total Refunded</span>
+                <span class="finance-card-value" id="viewTotalRefunded">₹0</span>
+            </div>
+        </div>
+
+        <!-- Fee Breakdown Section (Carried Forward) -->
+        <div class="card" id="viewFeeBreakdownCard" style="display: none;">
+            <div class="card-header">
+                <h3 class="card-title">
+                    <i class="fas fa-exchange-alt"></i> Carried Forward Fee Breakdown
+                </h3>
+            </div>
+            <div class="card-body">
+                <div class="fee-breakdown-summary" style="display: flex; justify-content: space-around; text-align: center; margin-bottom: 20px;">
+                    <div>
+                        <div class="text-secondary">Previous Year Pending</div>
+                        <div class="text-danger" style="font-size: 20px; font-weight: bold;" id="viewPreviousPending">₹0</div>
+                    </div>
+                    <div>
+                        <div class="text-secondary">Current Year Assigned</div>
+                        <div class="text-primary" style="font-size: 20px; font-weight: bold;" id="viewCurrentYearAssigned">₹0</div>
+                    </div>
+                    <div>
+                        <div class="text-secondary">Total Payable</div>
+                        <div style="font-size: 24px; font-weight: bold; color: #8b5cf6;" id="viewTotalPayable">₹0</div>
+                    </div>
+                </div>
+                <div id="viewYearwiseBreakdown"></div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title">Fee Components</h3>
+            </div>
+            <div class="card-body" id="viewFeeComponentsList">
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title">Payment History</h3>
+            </div>
+            <div class="table-container">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>Receipt No</th>
+                            <th>Date</th>
+                            <th>Amount</th>
+                            <th>Mode</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="viewPaymentHistoryBody">
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title">Refund History</h3>
+            </div>
+            <div class="table-container">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>Refund ID</th>
+                            <th>Amount</th>
+                            <th>Status</th>
+                            <th>Mode</th>
+                            <th>Date Requested</th>
+                            <th>Receipt</th>
+                        </tr>
+                    </thead>
+                    <tbody id="viewRefundHistoryBody">
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div id="noStudentSelected" class="empty-state">
+        <i class="fas fa-search empty-state-icon"></i>
+        <p class="empty-state-text">Search for a student to view their fee summary</p>
+    </div>
+</div>
+
+<!-- Receipt Modal -->
+<div class="modal" id="receiptModal">
+    <div class="modal-content modal-xl">
+        <div class="modal-header">
+            <h2>Fee Receipt</h2>
+            <button class="modal-close" id="receiptModalClose">&times;</button>
+        </div>
+        <div class="modal-body receipt-wrapper" id="receiptModalBody">
+            <!-- Receipt document will be rendered here -->
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" id="receiptCloseBtn">Close</button>
+            <button class="btn btn-primary" id="printReceiptBtn">
+                <i class="fas fa-print"></i>
+                <span>Print Receipt</span>
+            </button>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/fee_summary.js' %}"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => FeeSummary.init());
+</script>
+{% endblock %}

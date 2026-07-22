@@ -1,0 +1,220 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Payroll Processing - College ERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Payroll Processing</h1>
+        <p class="text-secondary">Generate and process monthly payroll</p>
+    </div>
+</div>
+
+{% include "print_export_buttons.html" %}
+
+<!-- Payroll Action Bar -->
+<div class="payroll-actions no-print">
+    <div class="form-group">
+        <label style="font-size: 13px; font-weight: 500;">Month</label>
+        <select id="payrollMonth" class="form-control">
+            <option value="1">January</option>
+            <option value="2">February</option>
+            <option value="3">March</option>
+            <option value="4">April</option>
+            <option value="5">May</option>
+            <option value="6">June</option>
+            <option value="7">July</option>
+            <option value="8">August</option>
+            <option value="9">September</option>
+            <option value="10">October</option>
+            <option value="11">November</option>
+            <option value="12">December</option>
+        </select>
+    </div>
+    <div class="form-group">
+        <label style="font-size: 13px; font-weight: 500;">Year</label>
+        <select id="payrollYear" class="form-control">
+        </select>
+    </div>
+    <div class="form-group">
+        <label style="font-size: 13px; font-weight: 500;">Department</label>
+        <select id="payrollDepartment" class="form-control">
+            <option value="">All Departments</option>
+        </select>
+    </div>
+    <div style="flex: 1;"></div>
+    <button class="btn btn-primary" id="generatePayrollBtn">
+        <i class="fas fa-cogs"></i>
+        <span>Generate Payroll</span>
+    </button>
+    <button class="btn btn-info" id="processSelectedBtn">
+        <i class="fas fa-check-circle"></i>
+        <span>Process Selected</span>
+    </button>
+    <button class="btn btn-success" id="paySelectedBtn">
+        <i class="fas fa-money-bill-wave"></i>
+        <span>Pay Selected</span>
+    </button>
+</div>
+
+<!-- Payroll Table -->
+<div class="card">
+    <div class="table-container">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th><input type="checkbox" id="selectAllPayroll" onchange="toggleAllPayroll(this)"></th>
+                    <th>Employee ID</th>
+                    <th>Name</th>
+                    <th>Designation</th>
+                    <th>Basic Pay</th>
+                    <th>Earnings</th>
+                    <th>Deductions</th>
+                    <th>Net Salary</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody id="payrollTableBody"></tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Payment Mode Modal -->
+<div class="modal" id="paymentModal">
+    <div class="modal-content modal-sm">
+        <div class="modal-header">
+            <h2>Confirm Payment</h2>
+            <button class="modal-close" onclick="closePaymentModal()">&times;</button>
+        </div>
+        <div class="modal-body">
+            <p class="mb-3">Select payment mode for <span id="paymentCount">0</span> payroll entries:</p>
+            <div class="form-group">
+                <label>Payment Mode *</label>
+                <select id="paymentMode" class="form-control" required>
+                    <option value="">Select Mode</option>
+                    <option value="bank_transfer">Bank Transfer</option>
+                    <option value="cash">Cash</option>
+                    <option value="cheque">Cheque</option>
+                </select>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="closePaymentModal()">Cancel</button>
+            <button class="btn btn-success" id="confirmPaymentBtn">Confirm Payment</button>
+        </div>
+    </div>
+</div>
+
+<!-- Payslip View Modal -->
+<div class="modal" id="payslipModal">
+    <div class="modal-content modal-xl">
+        <div class="modal-header">
+            <h2>Payslip</h2>
+            <button class="modal-close" onclick="closePayslipModal()">&times;</button>
+        </div>
+        <div class="modal-body" style="background: #f5f5f5; padding: 20px;">
+            <div id="payslipDocument" class="payslip-document"></div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="closePayslipModal()">Close</button>
+            <button class="btn btn-primary" onclick="printPayslip()">
+                <i class="fas fa-print"></i>
+                <span>Print</span>
+            </button>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/payroll.js' %}"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => Payroll.init());
+
+    function toggleAllPayroll(checkbox) {
+        document.querySelectorAll('.payroll-checkbox').forEach(cb => {
+            cb.checked = checkbox.checked;
+        });
+    }
+
+    function closePaymentModal() {
+        document.getElementById('paymentModal').classList.remove('active');
+    }
+
+    function closePayslipModal() {
+        document.getElementById('payslipModal').classList.remove('active');
+    }
+
+    function printPayslip() {
+        const payslipContent = document.getElementById('payslipDocument').innerHTML;
+        const printWindow = window.open('', '_blank');
+        printWindow.document.write(`
+            <!DOCTYPE html>
+            <html>
+            <head>
+                <title>Payslip</title>
+                <style>
+                    body { font-family: Arial, sans-serif; margin: 20px; }
+                    .payslip-company-header { text-align: center; margin-bottom: 20px; }
+                    .payslip-company-header h1 { margin: 0; color: #1a73e8; }
+                    .payslip-company-header h2 { margin: 5px 0 0; color: #555; font-size: 16px; }
+                    .payslip-title { text-align: center; font-size: 18px; font-weight: bold; margin: 15px 0; letter-spacing: 3px; }
+                    .payslip-emp-info { margin-bottom: 15px; border: 1px solid #ddd; padding: 10px; }
+                    .payslip-emp-info div { margin: 5px 0; }
+                    .payslip-table { width: 100%; border-collapse: collapse; margin: 10px 0; }
+                    .payslip-table th { background: #1a73e8; color: #fff; padding: 8px; text-align: left; }
+                    .payslip-table td { padding: 6px 8px; border-bottom: 1px solid #ddd; }
+                    .payslip-table tfoot td { font-weight: bold; border-top: 2px solid #333; }
+                    .right { text-align: right; }
+                    .payslip-net-pay { text-align: center; font-size: 18px; font-weight: bold; margin: 20px 0; padding: 12px; background: #e8f0fe; }
+                    .payslip-footer { margin-top: 30px; display: flex; justify-content: space-between; }
+                    .payslip-signature { text-align: center; width: 200px; }
+                    .payslip-signature hr { margin-top: 40px; border: none; border-top: 1px solid #333; }
+                    @media print { body { margin: 0; } }
+                </style>
+            </head>
+            <body>
+                ${payslipContent}
+            </body>
+            </html>
+        `);
+        printWindow.document.close();
+        printWindow.print();
+        printWindow.close();
+    }
+</script>
+
+<style>
+    @media print {
+        body>* {
+            display: none !important;
+        }
+
+        #payslipModal {
+            display: block !important;
+            position: static !important;
+        }
+
+        #payslipModal .modal-content {
+            max-width: 100% !important;
+            border: none !important;
+            box-shadow: none !important;
+        }
+
+        #payslipModal .modal-header,
+        #payslipModal .modal-footer {
+            display: none !important;
+        }
+
+        #payslipModal .modal-body {
+            padding: 0 !important;
+            background: white !important;
+        }
+
+        .payslip-document {
+            border: none !important;
+            padding: 20px !important;
+        }
+    }
+</style>
+{% endblock %}

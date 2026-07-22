@@ -1,0 +1,167 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Grade Cards - College ERP{% endblock %}
+
+{% block content %}
+<div class="page-header no-print">
+    <div>
+        <h1>Grade Cards</h1>
+        <p class="text-secondary" id="pageSubtitle">View and manage student grade cards</p>
+    </div>
+    <button class="btn btn-secondary no-print" id="printBtn" style="display: none;">
+        <i class="fas fa-print"></i>
+        <span>Print Grade Card</span>
+    </button>
+    <button class="btn btn-export no-print" id="exportBtn" style="display: none;" onclick="PrintExport.exportCSV()">
+        <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px;margin-right:6px;">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="7 10 12 15 17 10"></polyline>
+            <line x1="12" y1="15" x2="12" y2="3"></line>
+        </svg>
+        <span>Export CSV</span>
+    </button>
+</div>
+
+<!-- Student View -->
+<div id="studentView" style="display: none;">
+    <!-- Performance Highlight -->
+    <div class="cgpa-highlight-box no-print" id="cgpaBox" style="display: none;">
+        <div class="cgpa-item">
+            <span class="cgpa-label">Current Percentage</span>
+            <span class="cgpa-value" id="currentCgpa">0.00%</span>
+        </div>
+        <div class="cgpa-item">
+            <span class="cgpa-label">Overall Grade</span>
+            <span class="cgpa-value" id="totalCredits">-</span>
+        </div>
+    </div>
+
+    <!-- Grade Cards Container -->
+    <div id="gradeCardsContainer">
+        <div class="loading-spinner">
+            <div class="spinner"></div>
+            <p>Loading your grade cards...</p>
+        </div>
+    </div>
+
+    <!-- Empty State -->
+    <div id="noGradeCards" class="empty-state" style="display: none;">
+        <i class="fas fa-file-alt empty-state-icon"></i>
+        <p class="empty-state-text">Your results have not been published yet.</p>
+    </div>
+</div>
+
+<!-- Faculty/Management View -->
+<div id="managementView" style="display: none;">
+    <!-- Filters -->
+    <div class="filter-bar no-print">
+        <select id="academicYearFilter">
+            <option value="">Academic Year</option>
+        </select>
+        <select id="departmentFilter">
+            <option value="">Department</option>
+        </select>
+        <select id="programFilter" disabled>
+            <option value="">Program</option>
+        </select>
+        <select id="yearFilter" disabled>
+            <option value="">Year</option>
+        </select>
+        <button class="btn btn-primary" id="loadStudentsBtn">
+            <i class="fas fa-search"></i>
+            <span>Load Students</span>
+        </button>
+    </div>
+
+    <!-- Action Buttons -->
+    <div class="d-flex gap-2 mb-4 no-print" id="actionButtons" style="display: none;">
+        <button class="btn btn-success" id="processResultsBtn">
+            <i class="fas fa-cogs"></i>
+            <span>Process Results</span>
+        </button>
+        <button class="btn btn-primary" id="generateGradeCardsBtn">
+            <i class="fas fa-file-alt"></i>
+            <span>Generate Grade Cards</span>
+        </button>
+        <button class="btn btn-info" id="publishGradeCardsBtn">
+            <i class="fas fa-paper-plane"></i>
+            <span>Publish Grade Cards</span>
+        </button>
+    </div>
+
+    <!-- Summary Stats -->
+    <div class="stats-grid no-print" id="summaryStats" style="display: none;">
+        <div class="stats-card">
+            <span class="stats-card-label">Total Students</span>
+            <span class="stats-card-value" id="totalStudentsStat">0</span>
+        </div>
+        <div class="stats-card success">
+            <span class="stats-card-label">Pass</span>
+            <span class="stats-card-value" id="passCountStat">0</span>
+        </div>
+        <div class="stats-card danger">
+            <span class="stats-card-label">Fail</span>
+            <span class="stats-card-value" id="failCountStat">0</span>
+        </div>
+        <div class="stats-card warning">
+            <span class="stats-card-label">ATKT</span>
+            <span class="stats-card-value" id="atktCountStat">0</span>
+        </div>
+    </div>
+
+    <!-- Students Table -->
+    <div class="card no-print" id="studentsCard" style="display: none;">
+        <div class="table-container">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Roll No</th>
+                        <th>Student Name</th>
+                        <th>Percentage</th>
+                        <th>Result Status</th>
+                        <th>Grade Card</th>
+                    </tr>
+                </thead>
+                <tbody id="studentsTableBody">
+                    <tr>
+                        <td colspan="5" class="text-center text-secondary">Loading students...</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Selected Student Grade Card -->
+    <div id="selectedStudentGradeCard" style="display: none; margin-top: 24px;">
+        <!-- Grade card will be rendered here -->
+    </div>
+</div>
+
+<script src="{% static 'js/pages/grade_cards.js' %}?v=3"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => GradeCards.init());
+</script>
+{% endblock %}
+
+{% block extra_js %}
+<!-- Grade Card Modal - moved outside app-container for proper printing -->
+<div class="modal" id="gradeCardModal">
+    <div class="modal-content modal-xl">
+        <div class="modal-header no-print">
+            <h2>Grade Card - <span id="modalStudentName">Student</span></h2>
+            <button class="modal-close" id="gradeCardModalClose">&times;</button>
+        </div>
+        <div class="modal-body" id="gradeCardModalBody">
+            <!-- Grade card document will be rendered here -->
+        </div>
+        <div class="modal-footer no-print">
+            <button class="btn btn-secondary" id="closeModalBtn">Close</button>
+            <button class="btn btn-primary" id="printModalBtn">
+                <i class="fas fa-print"></i>
+                <span>Print</span>
+            </button>
+        </div>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,158 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Documents - College ERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Documents</h1>
+    <button class="btn btn-primary" id="uploadBtn" style="display: none;">
+        <i class="fas fa-upload"></i>
+        <span>Upload Document</span>
+    </button>
+</div>
+
+{% include "print_export_buttons.html" %}
+
+<!-- Filter Bar -->
+<div class="filter-bar">
+    <input type="text" id="searchInput" placeholder="Search by name or ID...">
+    <select id="docForFilter">
+        <option value="">All Types</option>
+        <option value="student">Student</option>
+        <option value="employee">Employee</option>
+    </select>
+    <select id="documentTypeFilter">
+        <option value="">All Document Types</option>
+        <option value="sslc_marksheet">SSLC Marksheet</option>
+        <option value="puc_marksheet">PUC/Diploma Marksheet</option>
+        <option value="aadhar_card">Aadhar Card</option>
+        <option value="pan_card">PAN Card</option>
+        <option value="transfer_certificate">Transfer Certificate</option>
+        <option value="conduct_certificate">Conduct Certificate</option>
+        <option value="migration_certificate">Migration Certificate</option>
+        <option value="income_certificate">Income Certificate</option>
+        <option value="caste_certificate">Caste Certificate</option>
+        <option value="passport">Passport</option>
+        <option value="other">Other</option>
+    </select>
+    <select id="statusFilter">
+        <option value="">All Status</option>
+        <option value="verified">Verified</option>
+        <option value="pending">Pending</option>
+    </select>
+    <button class="btn btn-secondary" id="resetFilters">
+        <i class="fas fa-redo"></i>
+        Reset
+    </button>
+</div>
+
+<!-- Table -->
+<div class="card">
+    <div class="table-container">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Entity</th>
+                    <th>Document Type</th>
+                    <th>File Name</th>
+                    <th>Size</th>
+                    <th>Uploaded At</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody id="table-body">
+                <tr>
+                    <td colspan="8" class="text-center text-secondary">Loading...</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Pagination -->
+<div id="pagination-container"></div>
+
+<!-- Upload Document Modal -->
+<div class="modal-overlay" id="uploadModal">
+    <div class="modal-box">
+        <div class="modal-header">
+            <h3>Upload Document</h3>
+            <button class="modal-close" id="modalClose">&times;</button>
+        </div>
+        <form id="uploadForm">
+            <div class="modal-body">
+                <div class="form-grid">
+                    <div class="form-group full-width">
+                        <label>Document For *</label>
+                        <div style="display: flex; gap: 20px; margin-top: 8px;">
+                            <label class="form-check" style="margin: 0;">
+                                <input type="radio" id="docForStudent" name="doc_for" value="student" checked>
+                                <span>Student</span>
+                            </label>
+                            <label class="form-check" style="margin: 0;">
+                                <input type="radio" id="docForEmployee" name="doc_for" value="employee">
+                                <span>Employee</span>
+                            </label>
+                        </div>
+                    </div>
+                    <div class="form-group full-width" id="studentSearchGroup">
+                        <label for="entityIdInput">Student ID *</label>
+                        <input type="text" id="entityIdInput" name="entity_id" required placeholder="e.g., 2024CS001">
+                    </div>
+                    <div class="form-group full-width" id="employeeSearchGroup" style="display: none;">
+                        <label for="entityIdInputEmployee">Employee ID *</label>
+                        <input type="text" id="entityIdInputEmployee" name="entity_id_employee"
+                            placeholder="e.g., EMP001">
+                    </div>
+                    <div class="form-group full-width">
+                        <label for="documentType">Document Type *</label>
+                        <select id="documentType" name="document_type" required>
+                            <option value="">-- Select Document Type --</option>
+                            <option value="sslc_marksheet">SSLC Marksheet</option>
+                            <option value="puc_marksheet">PUC/Diploma Marksheet</option>
+                            <option value="aadhar_card">Aadhar Card</option>
+                            <option value="pan_card">PAN Card</option>
+                            <option value="transfer_certificate">Transfer Certificate</option>
+                            <option value="conduct_certificate">Conduct Certificate</option>
+                            <option value="migration_certificate">Migration Certificate</option>
+                            <option value="income_certificate">Income Certificate</option>
+                            <option value="caste_certificate">Caste Certificate</option>
+                            <option value="passport">Passport</option>
+                            <option value="other">Other</option>
+                        </select>
+                    </div>
+                    <div class="form-group full-width">
+                        <label>File *</label>
+                        <div class="file-upload-zone" id="fileUploadZone">
+                            <input type="file" id="documentFile" name="file" required>
+                            <div class="file-upload-icon"><i class="fas fa-cloud-upload-alt"></i></div>
+                            <div class="file-upload-text">Click to upload or drag and drop</div>
+                            <div class="file-name-display" id="fileNameDisplay"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" id="cancelUpload">Cancel</button>
+                <button type="submit" class="btn btn-primary">
+                    <i class="fas fa-upload"></i>
+                    <span class="btn-text">Upload</span>
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/documents.js' %}?v=2"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => Documents.init());
+
+    // Handle employee input separately
+    document.getElementById('entityIdInputEmployee')?.addEventListener('input', function (e) {
+        document.getElementById('entityIdInput').value = e.target.value;
+    });
+</script>
+{% endblock %}

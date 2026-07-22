@@ -1,0 +1,784 @@
+from rest_framework import generics, status, permissions
+from rest_framework.response import Response
+from django_filters.rest_framework import DjangoFilterBackend
+from django.db.models import Q
+
+from .models import (
+    AcademicYear, Department, Program, CourseYear,
+    Section, SubjectMaster, CourseSubject, FacultySubjectAllocation, StudyMaterial
+)
+from .filters import StudyMaterialFilter
+from .serializers import (
+    AcademicYearSerializer, DepartmentSerializer,
+    ProgramSerializer, ProgramDetailSerializer, CourseYearSerializer,
+    CourseYearDetailSerializer, SectionSerializer, SubjectMasterSerializer,
+    CourseSubjectSerializer, CourseSubjectDetailSerializer,
+    FacultySubjectAllocationSerializer, FacultySubjectAllocationDetailSerializer,
+    StudyMaterialSerializer, StudyMaterialUploadSerializer
+)
+from accounts.permissions import (
+    IsSuperAdmin, IsHOD, IsPrincipal, IsSuperAdminOrPrincipal, IsAdminStaff,
+    IsSuperAdminOrAdminStaff, IsSuperAdminOrHODOrAdminStaff, IsSuperAdminOrPrincipalOrAdminStaff,
+    IsFaculty
+)
+from audit.utils import create_audit_log
+
+
+class AcademicYearListCreateView(generics.ListCreateAPIView):
+    queryset = AcademicYear.objects.all()
+    serializer_class = AcademicYearSerializer
+    permission_classes = [permissions.IsAuthenticated]
+    filter_backends = [DjangoFilterBackend]
+    filterset_fields = ['is_current', 'status']
+    
+    def get_permissions(self):
+        if self.request.method == 'POST':
+            return [IsSuperAdminOrAdminStaff()]
+        return [permissions.IsAuthenticated()]
+    
+    def perform_create(self, serializer):
+        academic_year = serializer.save(created_by=self.request.user)
+        create_audit_log(
+            user=self.request.user,
+            action='CREATE',
+            module='academic_year',
+            description=f'Created academic year {academic_year.year}',
+            request=self.request,
+            new_value={'year': academic_year.year}
+        )
+        return academic_year
+
+
+class AcademicYearDetailView(generics.RetrieveUpdateDestroyAPIView):
+    queryset = AcademicYear.objects.all()
+    serializer_class = AcademicYearSerializer
+    permission_classes = [permissions.IsAuthenticated]
+    
+    def get_permissions(self):
+        if self.request.method in ['PUT', 'PATCH', 'DELETE']:
+            return [IsSuperAdminOrAdminStaff()]
+        return [permissions.IsAuthenticated()]
+    
+    def perform_update(self, serializer):
+        academic_year = serializer.save()
+        create_audit_log(
+            user=self.request.user,
+            action='UPDATE',
+            module='academic_year',
+            description=f'Updated academic year {academic_year.year}',
+            request=self.request
+        )
+        return academic_year
+    
+    def perform_destroy(self, instance):
+        # Soft delete by setting status to completed
+        instance.status = 'completed'
+        instance.is_current = False
+        instance.save()
+        create_audit_log(
+            user=self.request.user,
+            action='DELETE',
+            module='academic_year',
+            description=f'Deactivated academic year {instance.year}',
+            request=self.request,
+            old_value={'year': instance.year, 'status': instance.status}
+        )
+        return Response({'message': 'Academic year deactivated successfully'}, status=status.HTTP_200_OK)
+
+
+class DepartmentListCreateView(generics.ListCreateAPIView):
+    queryset = Department.objects.select_related('hod__role', 'created_by')
+    serializer_class = DepartmentSerializer
+    permission_classes = [permissions.IsAuthenticated]
+    filter_backends = [DjangoFilterBackend]
+    filterset_fields = ['is_active']
+
+    def get_permissions(self):
+        if self.request.method == 'POST':
+            return [IsSuperAdminOrPrincipalOrAdminStaff()]
+        return [permissions.IsAuthenticated()]
+
+    def create(self, request, *args, **kwargs):
+        try:
+            serializer = self.get_serializer(data=request.data)
+            serializer.is_valid(raise_exception=True)
+            self.perform_create(serializer)
+            headers = self.get_success_headers(serializer.data)
+            return Response(serializer.data, status=status.HTTP_201_CREATED, headers=headers)
+        except Exception as e:
+            # Log the error for debugging
+            import logging
+            logger = logging.getLogger(__name__)
+            logger.error(f"Department creation failed: {str(e)}")
+            logger.error(f"Request data: {request.data}")
+            if hasattr(e, 'detail'):
+                logger.error(f"Error detail: {e.detail}")
+            raise
+
+    def perform_create(self, serializer):
+        department = serializer.save(created_by=self.request.user)
+        create_audit_log(
+            user=self.request.user,
+            action='CREATE',
+            module='department',
+            description=f'Created department {department.code}',
+            request=self.request,
+            new_value={'code': department.code, 'name': department.name}
+        )
+        return department
+
+
+class DepartmentDetailView(generics.RetrieveUpdateDestroyAPIView):
+    queryset = Department.objects.select_related('hod__role', 'created_by')
+    serializer_class = DepartmentSerializer
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get_permissions(self):
+        if self.request.method in ['PUT', 'PATCH', 'DELETE']:
+            return [IsSuperAdminOrPrincipalOrAdminStaff()]
+        return [permissions.IsAuthenticated()]
+    
+    def perform_update(self, serializer):
+        department = serializer.save()
+        create_audit_log(
+            user=self.request.user,
+            action='UPDATE',
+            module='department',
+            description=f'Updated department {department.code}',
+            request=self.request
+        )
+        return department
+    
+    def perform_destroy(self, instance):
+        # Soft delete
+        instance.is_active = False
+        instance.save()
+        create_audit_log(
+            user=self.request.user,
+            action='DELETE',
+            module='department',
+            description=f'Deactivated department {instance.code}',
+            request=self.request
+        )
+        return Response({'message': 'Department deactivated successfully'}, status=status.HTTP_200_OK)
+
+
+class ProgramListCreateView(generics.ListCreateAPIView):
+    queryset = Program.objects.all()
+    serializer_class = ProgramSerializer
+    permission_classes = [permissions.IsAuthenticated]
+    filter_backends = [DjangoFilterBackend]
+    filterset_fields = ['department', 'is_active']
+    
+    def get_permissions(self):
+        if self.request.method == 'GET':
+           return [permissions.AllowAny()]
+        return [IsSuperAdminOrAdminStaff()]
+    
+    def perform_create(self, serializer):
+        program = serializer.save(created_by=self.request.user)
+        create_audit_log(
+            user=self.request.user,
+            action='CREATE',
+            module='program',
+            description=f'Created program {program.code}',
+            request=self.request,
+            new_value={'code': program.code, 'name': program.name}
+        )
+        return program
+
+
+class ProgramDetailView(generics.RetrieveUpdateDestroyAPIView):
+    queryset = Program.objects.all()
+    permission_classes = [permissions.IsAuthenticated]
+    
+    def get_serializer_class(self):
+        if self.request.method == 'GET':
+            return ProgramDetailSerializer
+        return ProgramSerializer
+    
+    def get_permissions(self):
+        if self.request.method in ['PUT', 'PATCH', 'DELETE']:
+            return [IsSuperAdminOrAdminStaff()]
+        return [permissions.IsAuthenticated()]
+    
+    def perform_update(self, serializer):
+        program = serializer.save()
+        create_audit_log(
+            user=self.request.user,
+            action='UPDATE',
+            module='program',
+            description=f'Updated program {program.code}',
+            request=self.request
+        )
+        return program
+    
+    def perform_destroy(self, instance):
+        # Soft delete
+        instance.is_active = False
+        instance.save()
+        create_audit_log(
+            user=self.request.user,
+            action='DELETE',
+            module='program',
+            description=f'Deactivated program {instance.code}',
+            request=self.request
+        )
+        return Response({'message': 'Program deactivated successfully'}, status=status.HTTP_200_OK)
+
+
+class CourseYearListCreateView(generics.ListCreateAPIView):
+    queryset = CourseYear.objects.all()
+    serializer_class = CourseYearSerializer
+    permission_classes = [permissions.IsAuthenticated]
+    filter_backends = [DjangoFilterBackend]
+    filterset_fields = ['program', 'is_current', 'status', 'academic_year']
+    
+    def get_permissions(self):
+        if self.request.method == 'POST':
+            return [IsSuperAdminOrAdminStaff()]
+        return [permissions.IsAuthenticated()]
+    
+    def perform_create(self, serializer):
+        course_year = serializer.save()
+        create_audit_log(
+            user=self.request.user,
+            action='CREATE',
+            module='course_year',
+            description=f'Created course year {course_year.name}',
+            request=self.request,
+            new_value={'program': course_year.program.code, 'year': course_year.year_number}
+        )
+        return course_year
+
+
+class CourseYearDetailView(generics.RetrieveUpdateDestroyAPIView):
+    queryset = CourseYear.objects.all()
+    permission_classes = [permissions.IsAuthenticated]
+    
+    def get_serializer_class(self):
+        if self.request.method == 'GET':
+            return CourseYearDetailSerializer
+        return CourseYearSerializer
+    
+    def get_permissions(self):
+        if self.request.method in ['PUT', 'PATCH', 'DELETE']:
+            return [IsSuperAdminOrAdminStaff()]
+        return [permissions.IsAuthenticated()]
+    
+    def perform_update(self, serializer):
+        course_year = serializer.save()
+        create_audit_log(
+            user=self.request.user,
+            action='UPDATE',
+            module='course_year',
+            description=f'Updated course year {course_year.name}',
+            request=self.request
+        )
+        return course_year
+    
+    def perform_destroy(self, instance):
+        instance.delete()
+        create_audit_log(
+            user=self.request.user,
+            action='DELETE',
+            module='course_year',
+            description=f'Deleted course year {instance.name}',
+            request=self.request
+        )
+        return Response({'message': 'Course year deleted successfully'}, status=status.HTTP_200_OK)
+
+
+class SectionListCreateView(generics.ListCreateAPIView):
+    queryset = Section.objects.all()
+    serializer_class = SectionSerializer
+    permission_classes = [permissions.IsAuthenticated]
+    filter_backends = [DjangoFilterBackend]
+    filterset_fields = ['course_year', 'is_active']
+
+    def get_queryset(self):
+        queryset = Section.objects.all()
+
+        # Handle academic_year_id parameter for filtering
+        academic_year_id = self.request.query_params.get('academic_year_id')
+        if academic_year_id:
+            queryset = queryset.filter(course_year__academic_year_id=academic_year_id)
+
+        return queryset.select_related('course_year', 'class_teacher')
+
+    def get_permissions(self):
+        if self.request.method == 'POST':
+            return [IsSuperAdminOrAdminStaff()]
+        return [permissions.IsAuthenticated()]
+
+    def perform_create(self, serializer):
+        section = serializer.save()
+        create_audit_log(
+            user=self.request.user,
+            action='CREATE',
+            module='section',
+            description=f'Created section {section.name}',
+            request=self.request,
+            new_value={'name': section.name, 'course_year': str(section.course_year)}
+        )
+        return section
+
+
+class SectionDetailView(generics.RetrieveUpdateDestroyAPIView):
+    queryset = Section.objects.all()
+    serializer_class = SectionSerializer
+    permission_classes = [permissions.IsAuthenticated]
+    
+    def get_permissions(self):
+        if self.request.method in ['PUT', 'PATCH', 'DELETE']:
+            return [IsSuperAdminOrAdminStaff()]
+        return [permissions.IsAuthenticated()]
+    
+    def perform_update(self, serializer):
+        section = serializer.save()
+        create_audit_log(
+            user=self.request.user,
+            action='UPDATE',
+            module='section',
+            description=f'Updated section {section.name}',
+            request=self.request
+        )
+        return section
+    
+    def perform_destroy(self, instance):
+        # Soft delete
+        instance.is_active = False
+        instance.save()
+        create_audit_log(
+            user=self.request.user,
+            action='DELETE',
+            module='section',
+            description=f'Deactivated section {instance.name}',
+            request=self.request
+        )
+        return Response({'message': 'Section deactivated successfully'}, status=status.HTTP_200_OK)
+
+
+class SubjectMasterListCreateView(generics.ListCreateAPIView):
+    queryset = SubjectMaster.objects.all()
+    serializer_class = SubjectMasterSerializer
+    permission_classes = [permissions.IsAuthenticated]
+    filter_backends = [DjangoFilterBackend]
+    filterset_fields = ['subject_type', 'is_active']
+
+    def get_queryset(self):
+        queryset = SubjectMaster.objects.all()
+        search = self.request.query_params.get('search')
+        if search:
+            queryset = queryset.filter(
+                Q(name__icontains=search) | Q(code__icontains=search)
+            )
+        return queryset
+
+    def get_permissions(self):
+        if self.request.method == 'POST':
+            return [IsSuperAdminOrHODOrAdminStaff()]
+        return [permissions.IsAuthenticated()]
+
+    def perform_create(self, serializer):
+        subject = serializer.save()
+        create_audit_log(
+            user=self.request.user,
+            action='CREATE',
+            module='subject_master',
+            description=f'Created subject {subject.code}',
+            request=self.request,
+            new_value={'code': subject.code, 'name': subject.name}
+        )
+        return subject
+
+
+class SubjectMasterDetailView(generics.RetrieveUpdateDestroyAPIView):
+    queryset = SubjectMaster.objects.all()
+    serializer_class = SubjectMasterSerializer
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get_permissions(self):
+        if self.request.method in ['PUT', 'PATCH', 'DELETE']:
+            return [IsSuperAdminOrHODOrAdminStaff()]
+        return [permissions.IsAuthenticated()]
+
+    def perform_update(self, serializer):
+        subject = serializer.save()
+        create_audit_log(
+            user=self.request.user,
+            action='UPDATE',
+            module='subject_master',
+            description=f'Updated subject {subject.code}',
+            request=self.request
+        )
+        return subject
+    
+    def perform_destroy(self, instance):
+        # Soft delete
+        instance.is_active = False
+        instance.save()
+        create_audit_log(
+            user=self.request.user,
+            action='DELETE',
+            module='subject_master',
+            description=f'Deactivated subject {instance.code}',
+            request=self.request
+        )
+        return Response({'message': 'Subject deactivated successfully'}, status=status.HTTP_200_OK)
+
+
+class CourseSubjectListCreateView(generics.ListCreateAPIView):
+    queryset = CourseSubject.objects.all()
+    serializer_class = CourseSubjectSerializer
+    permission_classes = [permissions.IsAuthenticated]
+    filter_backends = [DjangoFilterBackend]
+    filterset_fields = ['course_year']
+    
+    def get_queryset(self):
+        queryset = CourseSubject.objects.all()
+        subject_type = self.request.query_params.get('subject_type')
+        if subject_type:
+            queryset = queryset.filter(subject__subject_type=subject_type)
+        return queryset
+    
+    def get_permissions(self):
+        if self.request.method == 'POST':
+            return [IsSuperAdminOrAdminStaff()]
+        return [permissions.IsAuthenticated()]
+    
+    def perform_create(self, serializer):
+        course_subject = serializer.save()
+        create_audit_log(
+            user=self.request.user,
+            action='CREATE',
+            module='course_subject',
+            description=f'Created course subject {course_subject.subject.code}',
+            request=self.request,
+            new_value={'subject': course_subject.subject.code, 'course_year': str(course_subject.course_year)}
+        )
+        return course_subject
+
+
+class CourseSubjectDetailView(generics.RetrieveUpdateDestroyAPIView):
+    queryset = CourseSubject.objects.all()
+    permission_classes = [permissions.IsAuthenticated]
+    
+    def get_serializer_class(self):
+        if self.request.method == 'GET':
+            return CourseSubjectDetailSerializer
+        return CourseSubjectSerializer
+    
+    def get_permissions(self):
+        if self.request.method in ['PUT', 'PATCH', 'DELETE']:
+            return [IsSuperAdminOrAdminStaff()]
+        return [permissions.IsAuthenticated()]
+    
+    def perform_update(self, serializer):
+        course_subject = serializer.save()
+        create_audit_log(
+            user=self.request.user,
+            action='UPDATE',
+            module='course_subject',
+            description=f'Updated course subject {course_subject.subject.code}',
+            request=self.request
+        )
+        return course_subject
+    
+    def perform_destroy(self, instance):
+        instance.delete()
+        create_audit_log(
+            user=self.request.user,
+            action='DELETE',
+            module='course_subject',
+            description=f'Deleted course subject {instance.subject.code}',
+            request=self.request
+        )
+        return Response({'message': 'Course subject deleted successfully'}, status=status.HTTP_200_OK)
+
+
+class FacultySubjectAllocationListCreateView(generics.ListCreateAPIView):
+    queryset = FacultySubjectAllocation.objects.all()
+    serializer_class = FacultySubjectAllocationSerializer
+    permission_classes = [permissions.IsAuthenticated]
+    filter_backends = [DjangoFilterBackend]
+    filterset_fields = ['faculty', 'course_subject', 'section', 'academic_year', 'is_active']
+
+    def get_queryset(self):
+        queryset = FacultySubjectAllocation.objects.select_related(
+            'course_subject',
+            'course_subject__subject',
+            'faculty',
+            'section',
+            'academic_year',
+            'allocated_by'
+        )
+        user = self.request.user
+
+        # Handle course_year filter from query params
+        course_year_id = self.request.query_params.get('course_year')
+        if course_year_id:
+            queryset = queryset.filter(course_subject__course_year_id=course_year_id)
+
+        # Faculty can see only their own allocations
+        if user.role.name == 'faculty':
+            queryset = queryset.filter(faculty=user)
+        # HOD can see allocations for their department
+        elif user.role.name == 'hod':
+            if hasattr(user, 'employee_profile') and user.employee_profile and user.employee_profile.department:
+                dept_programs = user.employee_profile.department.programs.all()
+                dept_course_years = CourseYear.objects.filter(program__in=dept_programs)
+                dept_course_subjects = CourseSubject.objects.filter(course_year__in=dept_course_years)
+                queryset = queryset.filter(course_subject__in=dept_course_subjects)
+
+        return queryset
+    
+    def get_permissions(self):
+        if self.request.method == 'POST':
+            return [IsSuperAdminOrHODOrAdminStaff()]
+        return [permissions.IsAuthenticated()]
+    
+    def perform_create(self, serializer):
+        user = self.request.user
+        course_subject = serializer.validated_data.get('course_subject')
+
+        # Check if user is HOD of the department or super admin
+        if user.role.name not in ['super_admin', 'admin_staff']:
+            if user.role.name != 'hod':
+                return Response(
+                    {'error': 'Only HOD, Admin or super admin can allocate subjects'},
+                    status=status.HTTP_403_FORBIDDEN
+                )
+
+            # Check if HOD is of the correct department
+            if not (hasattr(user, 'employee_profile') and user.employee_profile and user.employee_profile.department):
+                return Response(
+                    {'error': 'You are not assigned as HOD to any department'},
+                    status=status.HTTP_403_FORBIDDEN
+                )
+
+            if course_subject.course_year.program.department != user.employee_profile.department:
+                return Response(
+                    {'error': 'You can only allocate subjects for your department'},
+                    status=status.HTTP_403_FORBIDDEN
+                )
+
+        # Validate academic year is active
+        academic_year = serializer.validated_data.get('academic_year')
+        if academic_year and academic_year.status != 'active':
+            return Response(
+                {'error': 'Can only allocate subjects for active academic years'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        allocation = serializer.save(allocated_by=user)
+        create_audit_log(
+            user=user,
+            action='CREATE',
+            module='faculty_allocation',
+            description=f'Allocated {allocation.faculty.email} to {allocation.course_subject.subject.code}',
+            request=self.request,
+            new_value={'faculty': allocation.faculty.email, 'subject': allocation.course_subject.subject.code}
+        )
+        return allocation
+
+
+class FacultySubjectAllocationDetailView(generics.RetrieveUpdateDestroyAPIView):
+    queryset = FacultySubjectAllocation.objects.all()
+    permission_classes = [permissions.IsAuthenticated]
+    
+    def get_serializer_class(self):
+        if self.request.method == 'GET':
+            return FacultySubjectAllocationDetailSerializer
+        return FacultySubjectAllocationSerializer
+    
+    def get_permissions(self):
+        if self.request.method in ['PUT', 'PATCH', 'DELETE']:
+            return [IsSuperAdminOrHODOrAdminStaff()]
+        return [permissions.IsAuthenticated()]
+    
+    def get_queryset(self):
+
+        if getattr(self, "swagger_fake_view", False):
+            return FacultySubjectAllocation.objects.none()
+
+        user = self.request.user
+
+        if not user.is_authenticated:
+            return FacultySubjectAllocation.objects.none()
+
+        queryset = FacultySubjectAllocation.objects.select_related(
+            'course_subject',
+            'course_subject__subject',
+            'faculty',
+            'section',
+            'academic_year',
+            'allocated_by'
+        )
+
+        if user.role.name == "faculty":
+            queryset = queryset.filter(faculty=user)
+        elif user.role.name == 'hod':
+            if hasattr(user, 'employee_profile') and user.employee_profile and user.employee_profile.department:
+                dept_programs = user.employee_profile.department.programs.all()
+                dept_course_years = CourseYear.objects.filter(program__in=dept_programs)
+                dept_course_subjects = CourseSubject.objects.filter(course_year__in=dept_course_years)
+                queryset = queryset.filter(course_subject__in=dept_course_subjects)
+
+        return queryset
+    
+    def perform_update(self, serializer):
+        user = self.request.user
+
+        # Check permissions
+        if user.role.name not in ['super_admin', 'admin_staff']:
+            if user.role.name != 'hod':
+                return Response(
+                    {'error': 'Only HOD, Admin or super admin can update allocations'},
+                    status=status.HTTP_403_FORBIDDEN
+                )
+
+            if not (hasattr(user, 'employee_profile') and user.employee_profile and user.employee_profile.department):
+                return Response(
+                    {'error': 'You are not assigned as HOD to any department'},
+                    status=status.HTTP_403_FORBIDDEN
+                )
+
+        allocation = serializer.save()
+        create_audit_log(
+            user=user,
+            action='UPDATE',
+            module='faculty_allocation',
+            description=f'Updated allocation for {allocation.faculty.email}',
+            request=self.request
+        )
+        return allocation
+    
+    def perform_destroy(self, instance):
+        user = self.request.user
+        
+        # Check permissions
+        if user.role.name not in ['super_admin', 'admin_staff']:
+            if user.role.name != 'hod':
+                return Response(
+                    {'error': 'Only HOD, Admin or super admin can delete allocations'},
+                    status=status.HTTP_403_FORBIDDEN
+                )
+        
+        # Soft delete
+        instance.is_active = False
+        instance.save()
+        create_audit_log(
+            user=user,
+            action='DELETE',
+            module='faculty_allocation',
+            description=f'Deactivated allocation for {instance.faculty.email}',
+            request=self.request
+        )
+        return Response({'message': 'Allocation deactivated successfully'}, status=status.HTTP_200_OK)
+
+
+class StudyMaterialListCreateView(generics.ListCreateAPIView):
+    permission_classes = [permissions.IsAuthenticated, IsFaculty]
+    filter_backends = [DjangoFilterBackend]
+    filterset_class = StudyMaterialFilter
+    search_fields = ['title', 'description']
+
+    def get_serializer_class(self):
+        if self.request.method == 'POST':
+            return StudyMaterialUploadSerializer
+        return StudyMaterialSerializer
+
+    def get_queryset(self):
+        queryset = StudyMaterial.objects.filter(
+            faculty=self.request.user,
+            is_active=True
+        ).select_related(
+            'course_subject__subject',
+            'section',
+            'academic_year',
+            'faculty'
+        )
+
+        # Apply additional filters from query params
+        section = self.request.query_params.get('section')
+        if section:
+            queryset = queryset.filter(section_id=section)
+
+        return queryset
+
+    def perform_create(self, serializer):
+        material = serializer.save()
+        create_audit_log(
+            user=self.request.user,
+            action='CREATE',
+            module='study_material',
+            description=f'Uploaded study material {material.title}',
+            request=self.request,
+            new_value=serializer.data
+        )
+
+
+class StudyMaterialViewOnlyView(generics.ListAPIView):
+    """
+    API endpoint for students to view study materials
+    """
+    permission_classes = [permissions.IsAuthenticated]
+    serializer_class = StudyMaterialSerializer
+    filter_backends = [DjangoFilterBackend]
+    filterset_class = StudyMaterialFilter
+    search_fields = ['title', 'description']
+
+    def get_queryset(self):
+        queryset = StudyMaterial.objects.filter(
+            is_active=True
+        ).select_related(
+            'course_subject__subject',
+            'section',
+            'academic_year',
+            'faculty'
+        )
+
+        # For students, apply section filter from query params
+        # Don't automatically filter by student's section - let them choose
+        section = self.request.query_params.get('section')
+        if section:
+            queryset = queryset.filter(section_id=section)
+
+        return queryset.order_by('-uploaded_at')
+
+
+class StudyMaterialDetailView(generics.RetrieveUpdateDestroyAPIView):
+    queryset = StudyMaterial.objects.all()
+    serializer_class = StudyMaterialSerializer
+    permission_classes = [permissions.IsAuthenticated, IsFaculty]
+
+    def get_queryset(self):
+        return StudyMaterial.objects.filter(
+            faculty=self.request.user,
+            is_active=True
+        )
+
+    def perform_update(self, serializer):
+        material = serializer.save()
+        create_audit_log(
+            user=self.request.user,
+            action='UPDATE',
+            module='study_material',
+            description=f'Updated study material {material.title}',
+            request=self.request
+        )
+        return material
+
+    def perform_destroy(self, instance):
+        # Soft delete
+        instance.is_active = False
+        instance.save()
+        create_audit_log(
+            user=self.request.user,
+            action='DELETE',
+            module='study_material',
+            description=f'Deleted study material {instance.title}',
+            request=self.request
+        )
+        return Response({'message': 'Study material deleted successfully'}, status=status.HTTP_200_OK)

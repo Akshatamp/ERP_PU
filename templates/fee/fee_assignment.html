@@ -1,0 +1,143 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Fee Assignment - College ERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Fee Assignment</h1>
+        <p class="text-secondary">Assign fee structures to students</p>
+    </div>
+</div>
+
+{% include "print_export_buttons.html" %}
+
+<!-- Filters -->
+<div class="filter-bar">
+    <select id="academicYearFilter">
+        <option value="">Academic Year</option>
+    </select>
+    <select id="departmentFilter">
+        <option value="">Department</option>
+    </select>
+    <select id="programFilter" disabled>
+        <option value="">Program</option>
+    </select>
+    <select id="yearFilter" disabled>
+        <option value="">Year</option>
+        <option value="" disabled>Loading...</option>
+    </select>
+    <input type="text" id="studentSearchInput" class="form-control" placeholder="Search by name, ID, or roll number..." style="min-width: 250px;">
+    <button class="btn btn-primary" id="loadStudentsBtn">
+        <i class="fas fa-search"></i>
+        <span>Load Students</span>
+    </button>
+    <button class="btn btn-success no-print" id="bulkAssignBtn" style="display: none;">
+        <i class="fas fa-layer-group"></i>
+        <span>Bulk Assign Fees</span>
+    </button>
+</div>
+
+<!-- Students Table -->
+<div class="card" id="studentsCard" style="display: none;">
+    <div class="card-header">
+        <h3 class="card-title">Student Fee Assignments</h3>
+    </div>
+    <div class="table-container">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Student ID</th>
+                    <th>Student Name</th>
+                    <th>Total Assigned</th>
+                    <th>Total Paid</th>
+                    <th>Balance Due</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                    <th>Assign Fee</th>
+                </tr>
+            </thead>
+            <tbody id="studentsTableBody">
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div id="noStudents" class="empty-state" style="display: none;">
+    <i class="fas fa-users empty-state-icon"></i>
+    <p class="empty-state-text">Select filters and load students to view fee assignments</p>
+</div>
+
+<div id="noStudentsData" class="empty-state" style="display: none;">
+    <i class="fas fa-inbox empty-state-icon"></i>
+    <p class="empty-state-text">No students found for the selected criteria</p>
+</div>
+
+<!-- Individual Assignment Modal -->
+<div class="modal" id="assignmentModal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h2>Assign Fee</h2>
+            <button class="modal-close" id="assignmentModalClose">&times;</button>
+        </div>
+        <div class="modal-body">
+            <form id="assignmentForm" class="form-grid">
+                <div class="form-group full-width">
+                    <label>Student *</label>
+                    <select id="assignmentStudent" class="form-control" required>
+                        <option value="">Select Student</option>
+                    </select>
+                </div>
+                <div class="form-group full-width">
+                    <label>Fee Structure *</label>
+                    <select id="assignmentStructure" class="form-control" required>
+                        <option value="">Select Structure</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Original Amount (₹)</label>
+                    <input type="number" id="assignmentOriginalAmount" class="form-control" readonly>
+                </div>
+                <div class="form-group">
+                    <label>Concession Amount (₹)</label>
+                    <input type="number" id="assignmentConcession" class="form-control" min="0" value="0">
+                </div>
+                <div class="form-group">
+                    <label>Final Amount (₹)</label>
+                    <input type="number" id="assignmentFinalAmount" class="form-control" readonly>
+                </div>
+                <div class="form-group full-width">
+                    <label>Concession Reason</label>
+                    <input type="text" id="assignmentReason" class="form-control" placeholder="e.g., Scholarship, Merit">
+                </div>
+            </form>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" id="assignmentCancelBtn">Cancel</button>
+            <button class="btn btn-primary" id="assignmentSubmitBtn">Assign Fee</button>
+        </div>
+    </div>
+</div>
+
+<!-- Fee Breakdown Modal -->
+<div class="modal" id="breakdownModal">
+    <div class="modal-content modal-lg">
+        <div class="modal-header">
+            <h2>Fee Breakdown</h2>
+            <button class="modal-close" id="breakdownModalClose">&times;</button>
+        </div>
+        <div class="modal-body" id="breakdownModalBody">
+            <!-- Fee breakdown will be rendered here -->
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" id="breakdownCloseBtn">Close</button>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/fee_assignment.js' %}"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => FeeAssignment.init());
+</script>
+{% endblock %}

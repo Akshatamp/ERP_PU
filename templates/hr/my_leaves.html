@@ -1,0 +1,326 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}My Leaves - College ERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>My Leaves</h1>
+        <p class="text-secondary">Apply and manage your leave requests</p>
+    </div>
+</div>
+
+{% include "print_export_buttons.html" %}
+
+<!-- Tabs Container -->
+<div class="tabs-container">
+    <div class="tabs-nav" id="tabsNav">
+        <!-- Tab buttons will be rendered dynamically based on role -->
+        <button class="tab-btn active" data-tab="apply-leave" onclick="switchTab('apply-leave')">
+            <i class="fas fa-calendar-plus"></i>
+            <span>Apply Leave</span>
+        </button>
+        <button class="tab-btn" data-tab="my-leaves" onclick="switchTab('my-leaves')">
+            <i class="fas fa-list"></i>
+            <span>My Leaves</span>
+        </button>
+        <button class="tab-btn" data-tab="pending-approvals" id="pendingApprovalsTab" onclick="switchTab('pending-approvals')">
+            <i class="fas fa-clock"></i>
+            <span>Pending Approvals</span>
+        </button>
+        <button class="tab-btn" data-tab="all-leaves" id="allLeavesTab" onclick="switchTab('all-leaves')">
+            <i class="fas fa-users"></i>
+            <span>All Leaves</span>
+        </button>
+    </div>
+
+    <!-- Tab 1: Apply Leave -->
+    <div class="tab-content active" id="apply-leave-tab">
+        <div class="form-grid">
+            <!-- Left Column: Leave Application Form -->
+            <div class="card">
+                <div class="card-header">
+                    <span class="card-title">Apply for Leave</span>
+                </div>
+                <div class="card-body">
+                    <form id="leaveApplicationForm">
+                        <div class="form-group">
+                                                            <label for="leaveType">Leave Type *</label>
+                                                            <select id="leaveType" class="form-control" required>
+                                                                <option value="">Select Leave Type</option>
+                                                            </select>
+                                                        </div>
+
+                        <div class="form-group">
+                                                            <label for="fromDate">From Date *</label>
+                                                            <input type="date" id="fromDate" class="form-control" required>
+                                                        </div>
+
+                        <div class="form-group">
+                                                            <label for="toDate">To Date *</label>
+                                                            <input type="date" id="toDate" class="form-control" required>
+                                                        </div>
+
+                        <div class="form-group">
+                                                            <label for="reason">Reason *</label>
+                                                            <textarea id="reason" class="form-control" rows="3" required placeholder="Provide reason for leave"></textarea>
+                                                        </div>
+
+                        <div class="form-group">
+                                                            <label for="contact">Contact During Leave</label>
+                                                            <input type="tel" id="contact" class="form-control" placeholder="Mobile number during leave period">
+                                                        </div>
+
+                        <div class="form-group">
+                                                            <label for="address">Address During Leave</label>
+                                                            <textarea id="address" class="form-control" rows="2" placeholder="Address where you will be available during leave"></textarea>
+                                                        </div>
+
+                        <div class="form-group">
+                                                            <label for="leaveDocument">Supporting Document (Optional)</label>
+                                                            <input type="file" id="leaveDocument" class="form-control" accept=".pdf,.jpg,.jpeg,.png">
+                                                            <small class="text-secondary">Upload medical certificate or other supporting documents</small>
+                                                        </div>
+
+                        <!-- Balance Warning -->
+                        <div class="alert alert-warning" id="balanceWarning" style="display: none;">
+                                                            <i class="fas fa-exclamation-triangle"></i>
+                                                            <span id="balanceWarningText"></span>
+                                                        </div>
+
+                        <div class="form-actions">
+                                                            <button type="button" class="btn btn-secondary" onclick="resetLeaveForm()">Reset</button>
+                                                            <button type="submit" class="btn btn-primary" id="submitLeaveBtn">
+                                                                <i class="fas fa-paper-plane"></i> Submit Application
+                                                            </button>
+                                                        </div>
+                                                    </form>
+                                                </div>
+                                            </div>
+
+            <!-- Right Column: Leave Balance Card -->
+            <div class="card" id="leaveBalanceCard">
+                <div class="card-header">
+                    <span class="card-title">My Leave Balance</span>
+                </div>
+                <div class="card-body">
+                    <div id="leaveBalanceContent">
+                        <div class="text-center text-secondary py-4">
+                                                            <i class="fas fa-spinner fa-spin"></i>
+                                                            <span>Loading balance...</span>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+    <!-- Tab 2: My Leaves -->
+    <div class="tab-content" id="my-leaves-tab">
+        <div class="card">
+            <div class="card-header">
+                <span class="card-title">My Leave Requests</span>
+                <div class="filter-bar">
+                    <select id="myLeavesStatusFilter" class="form-control" style="width: auto;">
+                        <option value="">All Status</option>
+                        <option value="pending">Pending</option>
+                        <option value="approved">Approved</option>
+                        <option value="rejected">Rejected</option>
+                        <option value="cancelled">Cancelled</option>
+                    </select>
+                    <select id="myLeavesTypeFilter" class="form-control" style="width: auto;">
+                        <option value="">All Types</option>
+                        <option value="CL">Casual Leave</option>
+                        <option value="SL">Sick Leave</option>
+                        <option value="EL">Earned Leave</option>
+                        <option value="ML">Medical Leave</option>
+                    </select>
+                </div>
+            </div>
+            <div class="card-body">
+                <div class="table-container">
+                    <table class="table">
+                        <thead>
+                            <tr>
+                                <th>Applied Date</th>
+                                <th>Leave Type</th>
+                                <th>From</th>
+                                <th>To</th>
+                                <th>Days</th>
+                                <th>Reason</th>
+                                <th>Status</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="myLeavesTableBody">
+                            <tr>
+                                <td colspan="8" class="text-center text-secondary">
+                                                                    <i class="fas fa-spinner fa-spin"></i>
+                                                                    <span>Loading...</span>
+                                                                </td>
+                                                            </tr>
+                                                        </tbody>
+                                                    </table>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+    <!-- Tab 3: Pending Approvals (HOD, Principal, Super Admin only) -->
+    <div class="tab-content" id="pending-approvals-tab">
+        <div class="card">
+            <div class="card-header">
+                <span class="card-title">Pending Leave Approvals</span>
+                <div class="filter-bar">
+                    <select id="pendingDeptFilter" class="form-control" style="width: auto;">
+                        <option value="">All Departments</option>
+                    </select>
+                </div>
+            </div>
+            <div class="card-body">
+                <div class="table-container">
+                    <table class="table">
+                        <thead>
+                            <tr>
+                                <th>Applicant</th>
+                                <th>Role</th>
+                                <th>Department</th>
+                                <th>Leave Type</th>
+                                <th>From</th>
+                                <th>To</th>
+                                <th>Days</th>
+                                <th>Reason</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="pendingApprovalsTableBody">
+                            <tr>
+                                <td colspan="9" class="text-center text-secondary">
+                                                                    <i class="fas fa-spinner fa-spin"></i>
+                                                                    <span>Loading...</span>
+                                                                </td>
+                                                            </tr>
+                                                        </tbody>
+                                                    </table>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+    <!-- Tab 4: All Leaves (HR Manager, Super Admin only) -->
+    <div class="tab-content" id="all-leaves-tab">
+        <div class="card">
+            <div class="card-header">
+                <span class="card-title">All Leave Applications</span>
+                <div class="filter-bar">
+                    <select id="allLeavesDeptFilter" class="form-control" style="width: auto;">
+                        <option value="">All Departments</option>
+                    </select>
+                    <select id="allLeavesStatusFilter" class="form-control" style="width: auto;">
+                        <option value="">All Status</option>
+                        <option value="pending">Pending</option>
+                        <option value="approved">Approved</option>
+                        <option value="rejected">Rejected</option>
+                        <option value="cancelled">Cancelled</option>
+                    </select>
+                    <input type="date" id="allLeavesFromDate" class="form-control" style="width: auto;" placeholder="From Date">
+                    <input type="date" id="allLeavesToDate" class="form-control" style="width: auto;" placeholder="To Date">
+                    <button class="btn btn-primary" onclick="MyLeaves.filterAllLeaves()">
+                        <i class="fas fa-filter"></i> Filter
+                    </button>
+                    <button class="btn btn-secondary" onclick="MyLeaves.resetAllLeavesFilter()">
+                        <i class="fas fa-redo"></i> Reset
+                    </button>
+                </div>
+            </div>
+            <div class="card-body">
+                <div class="table-container">
+                    <table class="table">
+                        <thead>
+                            <tr>
+                                <th>Applicant</th>
+                                <th>Role</th>
+                                <th>Department</th>
+                                <th>Leave Type</th>
+                                <th>From</th>
+                                <th>To</th>
+                                <th>Days</th>
+                                <th>Reason</th>
+                                <th>Status</th>
+                                <th>Applied On</th>
+                            </tr>
+                        </thead>
+                        <tbody id="allLeavesTableBody">
+                            <tr>
+                                <td colspan="10" class="text-center text-secondary">
+                                                                    <i class="fas fa-spinner fa-spin"></i>
+                                                                    <span>Loading...</span>
+                                                                </td>
+                                                            </tr>
+                                                        </tbody>
+                                                    </table>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+<!-- Reject Leave Modal -->
+<div class="modal" id="rejectLeaveModal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h2>Reject Leave Application</h2>
+            <button class="modal-close" onclick="MyLeaves.closeRejectModal()">&times;</button>
+        </div>
+        <div class="modal-body">
+            <p class="mb-3">Please provide a reason for rejecting this leave application:</p>
+            <textarea id="rejectReason" class="form-control" rows="4" placeholder="Enter rejection reason"></textarea>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="MyLeaves.closeRejectModal()">Cancel</button>
+            <button class="btn btn-danger" id="confirmRejectBtn">Reject</button>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/my_leaves.js' %}?v=1"></script>
+<script>
+    // Tab switching function
+    function switchTab(tabName) {
+        const targetBtn = document.querySelector(`.tab-btn[data-tab="${tabName}"]`);
+        const targetContent = document.getElementById(`${tabName}-tab`);
+
+        // Don't switch if the tab or content doesn't exist (might have been removed by setupTabs)
+        if (!targetBtn || !targetContent) {
+            console.warn(`Tab ${tabName} not found in DOM - may have been removed due to permissions`);
+            return;
+        }
+
+        // Update tab buttons
+        document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+        targetBtn.classList.add('active');
+
+        // Update tab content
+        document.querySelectorAll('.tab-content').forEach(content => content.classList.remove('active'));
+        targetContent.classList.add('active');
+
+        // Trigger data load based on tab
+        const role = Auth.getRole();
+        if (tabName === 'my-leaves') {
+            MyLeaves.loadMyLeaves();
+        } else if (tabName === 'pending-approvals' && ['hod', 'principal', 'super_admin'].includes(role)) {
+            MyLeaves.loadPendingApprovals();
+        } else if (tabName === 'all-leaves' && ['hr_manager', 'super_admin'].includes(role)) {
+            MyLeaves.loadAllLeaves();
+        }
+    }
+
+    function resetLeaveForm() {
+        document.getElementById('leaveApplicationForm').reset();
+        document.getElementById('balanceWarning').style.display = 'none';
+    }
+
+    document.addEventListener('DOMContentLoaded', () => MyLeaves.init());
+</script>
+{% endblock %}

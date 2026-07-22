@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>API Test</title>
+</head>
+<body>
+    <h1>API Test Page</h1>
+    <div id="results"></div>
+
+    <script>
+        async function testAPI() {
+            const results = document.getElementById('results');
+            const token = localStorage.getItem('access_token');
+
+            const endpoints = [
+                { name: 'Departments', url: '/api/academic/departments/' },
+                { name: 'Exam Types', url: '/api/examination/exam-types/' },
+                { name: 'Academic Years', url: '/api/academic/academic-years/' }
+            ];
+
+            let html = '<h2>API Test Results:</h2>';
+
+            for (const endpoint of endpoints) {
+                try {
+                    const response = await fetch(window.location.origin + endpoint.url, {
+                        headers: {
+                            'Authorization': token ? `Bearer ${token}` : '',
+                            'Content-Type': 'application/json'
+                        }
+                    });
+
+                    const data = await response.json();
+                    const count = data.results ? data.results.length : (Array.isArray(data) ? data.length : 0);
+
+                    html += `<p><strong>${endpoint.name}</strong>: ${response.status} - ${count} items</p>`;
+
+                    if (response.status !== 200) {
+                        html += `<p style="color: red;">Error: ${JSON.stringify(data)}</p>`;
+                    }
+                } catch (error) {
+                    html += `<p style="color: red;"><strong>${endpoint.name}</strong>: Error - ${error.message}</p>`;
+                }
+            }
+
+            html += `<p><strong>Auth Token:</strong> ${token ? 'Present' : 'Missing'}</p>`;
+            results.innerHTML = html;
+        }
+
+        testAPI();
+    </script>
+</body>
+</html>

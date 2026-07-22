@@ -1,0 +1,538 @@
+from rest_framework import generics, permissions, status, filters, views
+from rest_framework.response import Response
+from rest_framework.views import APIView
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from django.db.models import Q
+from django_filters.rest_framework import DjangoFilterBackend
+from datetime import timedelta
+from .models import ParentInfo, Student, StudentAcademicRecord, StudentSubjectRegistration, Document, StudentLeave
+from .serializers import (
+    StudentListSerializer, StudentDetailSerializer, StudentCreateSerializer, StudentUpdateSerializer,
+    StudentAcademicRecordSerializer, StudentSubjectRegistrationSerializer,
+    DocumentSerializer, DocumentUploadSerializer, StudentAdmissionCancelSerializer,
+    StudentLeaveSerializer
+)
+from accounts.permissions import (
+    IsSuperAdmin, IsAdminStaff, IsHOD, IsFaculty, IsStudent, IsHRManager,
+    IsSuperAdminOrAdminStaff
+)
+from audit.utils import create_audit_log
+from academic.models import FacultySubjectAllocation, CourseSubject
+import os
+
+class StudentListCreateView(generics.ListCreateAPIView):
+    """
+    GET: List students with specific access rules.
+    POST: Create a student (SuperAdmin/AdminStaff only).
+    """
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter]
+    filterset_fields = ['department', 'program', 'current_year', 'current_section', 'status', 'admission_type', 'is_active']
+    search_fields = ['student_id', 'user__first_name', 'user__last_name', 'roll_number']
+
+    def get_serializer_class(self):
+        if self.request.method == 'POST':
+            return StudentCreateSerializer
+        return StudentListSerializer
+
+    def get_permissions(self):
+        if self.request.method == 'POST':
+            return [IsSuperAdminOrAdminStaff()]
+        return [permissions.IsAuthenticated()]
+
+    def get_queryset(self):
+        user = self.request.user
+        queryset = Student.objects.all()
+
+        if user.role.name == 'super_admin' or user.role.name == 'admin_staff':
+            return queryset
+
+        if user.role.name == 'principal' or user.role.name == 'accountant':
+            return queryset
+
+        if user.role.name == 'hod':
+            dept = None
+            if hasattr(user, 'employee_profile') and user.employee_profile:
+                dept = user.employee_profile.department
+            if not dept and hasattr(user, 'headed_department'):
+                dept = user.headed_department
+            if dept:
+                return queryset.filter(department=dept)
+            return queryset.none()
+
+        if user.role.name == 'faculty':
+            allocations = FacultySubjectAllocation.objects.filter(faculty=user, is_active=True)
+            sections = allocations.values_list('section', flat=True)
+            subjects = allocations.values_list('course_subject', flat=True)
+            return queryset.filter(Q(current_section__in=sections) | Q(subject_registrations__course_subject__in=subjects)).distinct()
+
+        if user.role.name == 'student':
+            return queryset.filter(user=user)
+
+        return queryset.none()
+        
+        return Student.objects.none()
+
+    def perform_create(self, serializer):
+        if not serializer.validated_data.get('student_id'):
+            year = timezone.now().year
+            count = Student.objects.filter(student_id__startswith=f"STU{year}").count() + 1
+            serializer.validated_data['student_id'] = f"STU{year}{count:03d}"
+        
+        student = serializer.save(created_by=self.request.user)
+        
+        create_audit_log(
+            user=self.request.user,
+            action='CREATE',
+            module='student',
+            description=f"Created student profile for {student.student_id}",
+            request=self.request,
+            new_value=serializer.data
+        )
+
+class StudentDetailView(generics.RetrieveUpdateDestroyAPIView):
+    """
+    GET: Detail student view with RBAC.
+    PUT/PATCH: Update student profile.
+    DELETE: Soft delete student.
+    """
+    queryset = Student.objects.all()
+    
+    def get_serializer_class(self):
+        if self.request.method in ['PUT', 'PATCH']:
+            return StudentUpdateSerializer
+        return StudentDetailSerializer
+
+    def get_permissions(self):
+        if self.request.method == 'DELETE':
+            return [IsSuperAdmin()]
+        return [permissions.IsAuthenticated()]
+
+    def get_object(self):
+        obj = super().get_object()
+        user = self.request.user
+        
+        if user.role.name in ['super_admin', 'admin_staff', 'principal']:
+            return obj
+        if user.role.name == 'hod':
+            dept = None
+            if hasattr(user, 'employee_profile') and user.employee_profile:
+                dept = user.employee_profile.department
+            if not dept and hasattr(user, 'headed_department'):
+                dept = user.headed_department
+            if obj.department == dept:
+                return obj
+        if user.role.name == 'student' and obj.user == user:
+            return obj
+        if user.role.name == 'faculty':
+            is_allocated = FacultySubjectAllocation.objects.filter(
+                faculty=user,
+                is_active=True
+            ).filter(
+                Q(section=obj.current_section) | Q(course_subject__student_registrations__student=obj)
+            ).exists()
+            if is_allocated:
+                return obj
+                
+        self.permission_denied(self.request)
+
+    def update(self, request, *args, **kwargs):
+        user = request.user
+        obj = self.get_object()
+        
+        if user.role.name == 'student':
+            restricted_fields = ['student_id', 'department', 'program', 'current_year', 'current_section', 'status', 'is_active', 'academic_year']
+            for field in restricted_fields:
+                if field in request.data:
+                    return Response({"error": f"Students cannot update {field}"}, status=status.HTTP_403_FORBIDDEN)
+        elif user.role.name not in ['super_admin', 'admin_staff']:
+             return Response({"error": "Only admins can update student profiles"}, status=status.HTTP_403_FORBIDDEN)
+
+        old_value = StudentDetailSerializer(obj).data
+        response = super().update(request, *args, **kwargs)
+        
+        create_audit_log(
+            user=request.user,
+            action='UPDATE',
+            module='student',
+            description=f"Updated student profile {obj.student_id}",
+            request=request,
+            old_value=old_value,
+            new_value=response.data
+        )
+        return response
+
+    def perform_destroy(self, instance):
+        instance.is_active = False
+        instance.status = 'withdrawn'
+        instance.save()
+        
+        create_audit_log(
+            user=self.request.user,
+            action='DELETE',
+            module='student',
+            description=f"Soft deleted student {instance.student_id}",
+            request=self.request
+        )
+
+class StudentAcademicRecordListCreateView(generics.ListCreateAPIView):
+    serializer_class = StudentAcademicRecordSerializer
+    filter_backends = [DjangoFilterBackend]
+    filterset_fields = ['student', 'course_year', 'status', 'academic_year']
+
+    def get_permissions(self):
+        if self.request.method == 'POST':
+            return [IsSuperAdminOrAdminStaff()]
+        return [permissions.IsAuthenticated()]
+
+    def get_queryset(self):
+        user = self.request.user
+        queryset = StudentAcademicRecord.objects.all()
+
+        if user.role.name in ['super_admin', 'admin_staff']:
+            return queryset
+        if user.role.name == 'hod':
+            dept = None
+            if hasattr(user, 'employee_profile') and user.employee_profile:
+                dept = user.employee_profile.department
+            if not dept and hasattr(user, 'headed_department'):
+                dept = user.headed_department
+            if dept:
+                return queryset.filter(student__department=dept)
+            return queryset.none()
+        if user.role.name == 'faculty':
+            return queryset.filter(Q(section__faculty_allocations__faculty=user) | Q(student__subject_registrations__course_subject__faculty_allocations__faculty=user)).distinct()
+        if user.role.name == 'student':
+            return queryset.filter(student__user=user)
+        return StudentAcademicRecord.objects.none()
+
+    def perform_create(self, serializer):
+        record = serializer.save()
+        create_audit_log(
+            user=self.request.user,
+            action='CREATE',
+            module='student_academic_record',
+            description=f"Created academic record for {record.student.student_id}",
+            request=self.request,
+            new_value=serializer.data
+        )
+
+class StudentAcademicRecordDetailView(generics.RetrieveUpdateAPIView):
+    queryset = StudentAcademicRecord.objects.all()
+    serializer_class = StudentAcademicRecordSerializer
+
+    def get_permissions(self):
+        if self.request.method in ['PUT', 'PATCH']:
+            return [IsSuperAdminOrAdminStaff()]
+        return [permissions.IsAuthenticated()]
+
+    def get_object(self):
+        obj = super().get_object()
+        user = self.request.user
+        return obj
+
+    def perform_update(self, serializer):
+        old_value = StudentAcademicRecordSerializer(self.get_object()).data
+        record = serializer.save()
+        create_audit_log(
+            user=self.request.user,
+            action='UPDATE',
+            module='student_academic_record',
+            description=f"Updated academic record for {record.student.student_id}",
+            request=self.request,
+            old_value=old_value,
+            new_value=serializer.data
+        )
+
+class StudentSubjectRegistrationListView(generics.ListAPIView):
+    serializer_class = StudentSubjectRegistrationSerializer
+    filter_backends = [DjangoFilterBackend]
+    filterset_fields = ['student', 'course_subject', 'status']
+
+    def get_queryset(self):
+        user = self.request.user
+        queryset = StudentSubjectRegistration.objects.all()
+
+        if user.role.name in ['super_admin', 'admin_staff']:
+            return queryset
+        if user.role.name == 'student':
+            return queryset.filter(student__user=user)
+        if user.role.name == 'faculty':
+            return queryset.filter(course_subject__faculty_allocations__faculty=user)
+        if user.role.name == 'hod':
+            dept = None
+            if hasattr(user, 'employee_profile') and user.employee_profile:
+                dept = user.employee_profile.department
+            if not dept and hasattr(user, 'headed_department'):
+                dept = user.headed_department
+            if dept:
+                return queryset.filter(student__department=dept)
+            return queryset.none()
+        return StudentSubjectRegistration.objects.none()
+
+class DocumentListCreateView(generics.ListCreateAPIView):
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter]
+    filterset_fields = ['doc_for', 'student', 'employee', 'document_type', 'is_verified']
+    search_fields = ['student__student_id', 'employee__employee_profile__employee_id', 'employee__username']
+
+    def get_serializer_class(self):
+        if self.request.method == 'POST':
+            return DocumentUploadSerializer
+        return DocumentSerializer
+
+    def get_queryset(self):
+        user = self.request.user
+        queryset = Document.objects.select_related(
+            'student__user',
+            'employee__employee_profile',
+            'verified_by'
+        ).all()
+
+        if user.role.name in ['super_admin', 'admin_staff', 'hr_manager']:
+            return queryset
+        if user.role.name == 'student':
+            return queryset.filter(student__user=user)
+        return queryset.filter(employee=user)
+
+    def perform_create(self, serializer):
+        user = self.request.user
+        if user.role.name == 'student':
+            student_profile = getattr(user, 'student_profile', None)
+            if not student_profile or serializer.validated_data.get('student') != student_profile or serializer.validated_data.get('doc_for') != 'student':
+                raise permissions.exceptions.PermissionDenied("Students can only upload their own student documents")
+        
+        doc = serializer.save()
+        create_audit_log(
+            user=self.request.user,
+            action='CREATE',
+            module='document',
+            description=f"Uploaded document {doc.document_type} for {doc.doc_for}",
+            request=self.request,
+            new_value=serializer.data
+        )
+
+class DocumentDetailView(generics.RetrieveUpdateDestroyAPIView):
+    queryset = Document.objects.select_related(
+        'student__user',
+        'employee__employee_profile',
+        'verified_by'
+    ).all()
+
+    def get_serializer_class(self):
+        return DocumentSerializer
+
+    def get_object(self):
+        obj = super().get_object()
+        user = self.request.user
+        if user.role.name in ['super_admin', 'admin_staff', 'hr_manager']:
+            return obj
+        if obj.doc_for == 'student' and obj.student.user == user:
+            return obj
+        if obj.doc_for == 'employee' and obj.employee == user:
+            return obj
+        self.permission_denied(self.request)
+
+    def update(self, request, *args, **kwargs):
+        user = request.user
+        instance = self.get_object()
+        
+        if 'is_verified' in request.data:
+             if user.role.name == 'admin_staff' and instance.doc_for == 'student':
+                 pass
+             elif user.role.name == 'hr_manager' and instance.doc_for == 'employee':
+                 pass
+             elif user.role.name == 'super_admin':
+                 pass
+             else:
+                 return Response({"error": "You do not have permission to verify this document"}, status=status.HTTP_403_FORBIDDEN)
+             
+             if request.data.get('is_verified'):
+                 instance.is_verified = True
+                 instance.verified_by = user
+                 instance.verified_at = timezone.now()
+                 instance.remarks = request.data.get('remarks', instance.remarks)
+                 instance.save()
+                 
+                 create_audit_log(
+                     user=user,
+                     action='UPDATE',
+                     module='document',
+                     description=f"Verified document {instance.document_type}",
+                     request=request
+                 )
+                 return Response(DocumentSerializer(instance).data)
+
+        return super().update(request, *args, **kwargs)
+
+    def perform_destroy(self, instance):
+        user = self.request.user
+        can_delete = False
+        if user.role.name in ['super_admin', 'admin_staff']:
+            can_delete = True
+        elif instance.doc_for == 'student' and instance.student.user == user:
+            can_delete = True
+        elif instance.doc_for == 'employee' and instance.employee == user:
+            can_delete = True
+
+        if not can_delete:
+            raise permissions.exceptions.PermissionDenied("You do not have permission to delete this document")
+
+        if instance.file:
+            instance.file.delete(save=False)
+            
+        instance.delete()
+        
+        create_audit_log(
+            user=self.request.user,
+            action='DELETE',
+            module='document',
+            description=f"Deleted document {instance.document_type}",
+            request=self.request
+        )
+
+
+class DocumentDownloadView(views.APIView):
+    permission_classes = [permissions.AllowAny]
+
+    def get(self, request, pk):
+        doc = get_object_or_404(
+            Document.objects.select_related('student__user', 'employee'),
+            pk=pk
+        )
+        user = request.user
+
+        token_param = request.query_params.get('token')
+        if not user.is_authenticated and token_param:
+            from rest_framework_simplejwt.authentication import JWTAuthentication
+            from rest_framework_simplejwt.exceptions import InvalidToken
+            try:
+                validated_token = JWTAuthentication().get_validated_token(token_param)
+                user = JWTAuthentication().get_user(validated_token)
+            except (InvalidToken, Exception):
+                return Response({"error": "Invalid or expired token"}, status=status.HTTP_401_UNAUTHORIZED)
+
+        if not user.is_authenticated:
+            return Response({"error": "Authentication required"}, status=status.HTTP_401_UNAUTHORIZED)
+
+        if user.role.name not in ['super_admin', 'admin_staff', 'hr_manager']:
+            if doc.doc_for == 'student' and doc.student and doc.student.user == user:
+                pass
+            elif doc.doc_for == 'employee' and doc.employee == user:
+                pass
+            else:
+                return Response({"error": "You do not have permission to download this document"}, status=status.HTTP_403_FORBIDDEN)
+
+        if not doc.file:
+            return Response({"error": "File not found"}, status=status.HTTP_404_NOT_FOUND)
+
+        from django.http import FileResponse
+        import mimetypes
+
+        file_path = doc.file.path
+        if not os.path.exists(file_path):
+            return Response({"error": "File not found on disk"}, status=status.HTTP_404_NOT_FOUND)
+
+        content_type = mimetypes.guess_type(file_path)[0] or 'application/octet-stream'
+        filename = doc.file_name or doc.file.name.split('/')[-1]
+
+        response = FileResponse(open(file_path, 'rb'), content_type=content_type)
+        response['Content-Disposition'] = f'attachment; filename="{filename}"'
+        return response
+
+
+class StudentLeaveListCreateView(generics.ListCreateAPIView):
+    serializer_class = StudentLeaveSerializer
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        user = self.request.user
+        if hasattr(user, 'student_profile'):
+            return StudentLeave.objects.filter(student=user.student_profile)
+        return StudentLeave.objects.none()
+
+    def perform_create(self, serializer):
+        serializer.save()
+
+
+class StudentLeaveDetailView(generics.RetrieveUpdateAPIView):
+    serializer_class = StudentLeaveSerializer
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        user = self.request.user
+        if hasattr(user, 'student_profile'):
+            return StudentLeave.objects.filter(student=user.student_profile)
+        return StudentLeave.objects.none()
+
+    def perform_update(self, serializer):
+        if self.request.data.get('status') == 'cancelled':
+            serializer.save(status='cancelled')
+        else:
+            serializer.save()
+
+
+class StudentLeavePendingListView(generics.ListAPIView):
+    serializer_class = StudentLeaveSerializer
+    permission_classes = [permissions.IsAuthenticated, IsFaculty]
+
+    def get_queryset(self):
+        user = self.request.user
+        try:
+            employee = user.employee_profile
+            sections = employee.mentored_sections.all()
+            return StudentLeave.objects.filter(
+                student__current_section__in=sections,
+                status='pending'
+            ).select_related('student', 'student__user', 'student__current_section')
+        except:
+            return StudentLeave.objects.none()
+
+
+class StudentLeaveApproveView(APIView):
+    permission_classes = [permissions.IsAuthenticated, IsFaculty]
+
+    def patch(self, request, pk):
+        leave = get_object_or_404(StudentLeave, pk=pk, status='pending')
+        try:
+            employee = request.user.employee_profile
+        except:
+            return Response({"error": "Faculty profile not found"}, status=status.HTTP_403_FORBIDDEN)
+
+        if not leave.student.current_section or leave.student.current_section.class_teacher != employee:
+            return Response({"error": "You are not the class teacher for this student"}, status=status.HTTP_403_FORBIDDEN)
+
+        leave.status = 'approved'
+        leave.approved_by = request.user
+        leave.approved_at = timezone.now()
+        leave.save()
+
+        from attendance.models import AttendanceRecord
+        current = leave.from_date
+        while current <= leave.to_date:
+            AttendanceRecord.objects.filter(
+                student=leave.student,
+                attendance__date=current
+            ).exclude(status='leave').update(status='leave')
+            current += timedelta(days=1)
+
+        return Response(StudentLeaveSerializer(leave).data)
+
+
+class StudentLeaveRejectView(APIView):
+    permission_classes = [permissions.IsAuthenticated, IsFaculty]
+
+    def patch(self, request, pk):
+        leave = get_object_or_404(StudentLeave, pk=pk, status='pending')
+        try:
+            employee = request.user.employee_profile
+        except:
+            return Response({"error": "Faculty profile not found"}, status=status.HTTP_403_FORBIDDEN)
+
+        if not leave.student.current_section or leave.student.current_section.class_teacher != employee:
+            return Response({"error": "You are not the class teacher for this student"}, status=status.HTTP_403_FORBIDDEN)
+
+        leave.status = 'rejected'
+        leave.rejection_reason = request.data.get('rejection_reason', '')
+        leave.save()
+
+        return Response(StudentLeaveSerializer(leave).data)

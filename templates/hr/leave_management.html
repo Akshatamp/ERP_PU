@@ -1,0 +1,327 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Leave Management - College ERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Leave Management</h1>
+        <p class="text-secondary">Apply and manage leave requests</p>
+    </div>
+    <button class="btn btn-primary" id="applyLeaveBtn">
+        <i class="fas fa-calendar-plus"></i>
+        <span>Apply for Leave</span>
+    </button>
+</div>
+
+{% include "print_export_buttons.html" %}
+
+<!-- Leave Balance Section (hidden for Super Admin) -->
+<div class="card mb-3" id="leaveBalanceSection">
+    <div class="card-header" style="cursor: pointer;" onclick="toggleLeaveBalance()">
+        <div class="d-flex justify-between align-center">
+            <span class="card-title">My Leave Balance</span>
+            <i class="fas fa-chevron-down" id="leaveBalanceToggle"></i>
+        </div>
+    </div>
+    <div class="card-body" id="leaveBalanceBody">
+        <div class="leave-balance-cards" id="leaveBalanceCards">
+            <div class="leave-balance-card">
+                <div class="balance-value" id="clBalance">-</div>
+                <div class="balance-label">Casual Leave</div>
+            </div>
+            <div class="leave-balance-card">
+                <div class="balance-value" id="slBalance">-</div>
+                <div class="balance-label">Sick Leave</div>
+            </div>
+            <div class="leave-balance-card">
+                <div class="balance-value" id="elBalance">-</div>
+                <div class="balance-label">Earned Leave</div>
+            </div>
+            <div class="leave-balance-card">
+                <div class="balance-value" id="mlBalance">-</div>
+                <div class="balance-label">Medical Leave</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Super Admin Dashboard Section -->
+<div class="card mb-3" id="superAdminDashboardSection" style="display: none;">
+    <div class="card-header">
+        <span class="card-title">Leave Administration Dashboard</span>
+    </div>
+    <div class="card-body">
+        <!-- Summary Cards Row -->
+        <div class="summary-cards-row" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px; margin-bottom: 20px;">
+            <div class="summary-card pending-card" style="cursor: pointer; padding: 15px; border-radius: 8px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white;" onclick="LeaveManagement.showPendingDetails()">
+                <div style="font-size: 12px; opacity: 0.9;">Pending Leaves</div>
+                <div style="font-size: 32px; font-weight: bold;" id="totalPendingCard">-</div>
+                <div style="font-size: 11px; opacity: 0.8; margin-top: 5px;">
+                    <i class="fas fa-clock"></i> Awaiting approval
+                </div>
+            </div>
+
+            <div class="summary-card approved-card" style="cursor: pointer; padding: 15px; border-radius: 8px; background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%); color: white;" onclick="LeaveManagement.showApprovedDetails()">
+                <div style="font-size: 12px; opacity: 0.9;">Approved Leaves</div>
+                <div style="font-size: 32px; font-weight: bold;" id="totalApprovedCard">-</div>
+                <div style="font-size: 11px; opacity: 0.8; margin-top: 5px;">
+                    <i class="fas fa-check-circle"></i> All time
+                </div>
+            </div>
+
+            <div class="summary-card rejected-card" style="cursor: pointer; padding: 15px; border-radius: 8px; background: linear-gradient(135deg, #eb3349 0%, #f45c43 100%); color: white;" onclick="LeaveManagement.showRejectedDetails()">
+                <div style="font-size: 12px; opacity: 0.9;">Rejected Leaves</div>
+                <div style="font-size: 32px; font-weight: bold;" id="totalRejectedCard">-</div>
+                <div style="font-size: 11px; opacity: 0.8; margin-top: 5px;">
+                    <i class="fas fa-times-circle"></i> All time
+                </div>
+            </div>
+
+            <div class="summary-card active-card" style="cursor: pointer; padding: 15px; border-radius: 8px; background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%); color: white;" onclick="LeaveManagement.showActiveLeaves()">
+                <div style="font-size: 12px; opacity: 0.9;">On Leave Today</div>
+                <div style="font-size: 32px; font-weight: bold;" id="onLeaveTodayCard">-</div>
+                <div style="font-size: 11px; opacity: 0.8; margin-top: 5px;">
+                    <i class="fas fa-calendar-day"></i> Currently active
+                </div>
+            </div>
+        </div>
+
+        <!-- Filter Bar -->
+        <div class="filter-bar no-print" style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center; padding: 15px; background: #f8f9fa; border-radius: 8px;">
+            <div style="display: flex; align-items: center; gap: 5px;">
+                <label style="font-size: 12px; font-weight: 600;">From:</label>
+                <input type="date" id="statsFromDate" class="form-control" style="width: 130px; font-size: 12px;">
+            </div>
+            <div style="display: flex; align-items: center; gap: 5px;">
+                <label style="font-size: 12px; font-weight: 600;">To:</label>
+                <input type="date" id="statsToDate" class="form-control" style="width: 130px; font-size: 12px;">
+            </div>
+            <div style="display: flex; align-items: center; gap: 5px;">
+                <label style="font-size: 12px; font-weight: 600;">Role:</label>
+                <select id="statsRoleFilter" class="form-control" style="width: 120px; font-size: 12px;">
+                    <option value="">All Roles</option>
+                    <option value="faculty">Faculty</option>
+                    <option value="accountant">Accountant</option>
+                    <option value="admin_staff">Admin Staff</option>
+                    <option value="principal">Principal</option>
+                    <option value="hod">HOD</option>
+                    <option value="hr_manager">HR</option>
+                </select>
+            </div>
+            <div style="display: flex; align-items: center; gap: 5px;">
+                <label style="font-size: 12px; font-weight: 600;">Status:</label>
+                <select id="statsStatusFilter" class="form-control" style="width: 120px; font-size: 12px;">
+                    <option value="">All Status</option>
+                    <option value="pending">Pending</option>
+                    <option value="approved">Approved</option>
+                    <option value="rejected">Rejected</option>
+                    <option value="cancelled">Cancelled</option>
+                </select>
+            </div>
+            <button class="btn btn-primary" onclick="LeaveManagement.loadDashboardStats()" style="font-size: 12px; padding: 6px 12px;">
+                <i class="fas fa-filter"></i> Apply Filter
+            </button>
+            <button class="btn btn-secondary" onclick="LeaveManagement.resetFilters()" style="font-size: 12px; padding: 6px 12px;">
+                <i class="fas fa-redo"></i> Reset
+            </button>
+        </div>
+
+        <!-- Employee Lists Grouped by Role -->
+        <div id="employeeListsByRole" style="margin-top: 20px;">
+            <div style="text-align: center; padding: 20px; color: var(--secondary);">
+                <i class="fas fa-users" style="font-size: 36px; margin-bottom: 10px;"></i>
+                <p>Click on a summary card or apply filters to view employee leave details</p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Detailed Leave History Modal -->
+<div class="modal" id="leaveHistoryModal">
+    <div class="modal-content" style="max-width: 900px; max-height: 90vh; overflow-y: auto;">
+        <div class="modal-header">
+            <h2 id="leaveHistoryTitle">Leave History</h2>
+            <button class="modal-close" onclick="LeaveManagement.closeLeaveHistoryModal()">&times;</button>
+        </div>
+        <div class="modal-body" id="leaveHistoryContent">
+            <!-- Dynamic content -->
+        </div>
+    </div>
+</div>
+
+<!-- Tabs -->
+<div class="tabs-container">
+    <div class="tabs-nav">
+        <button class="tab-btn active" data-tab="my-requests" onclick="switchTab('my-requests')">My Requests</button>
+        <button class="tab-btn" data-tab="pending-approvals" onclick="switchTab('pending-approvals')" id="pendingTabBtn"
+            style="display: none;">Pending Approvals</button>
+    </div>
+
+    <!-- My Requests Tab -->
+    <div class="tab-content active" id="my-requests-tab">
+        <div class="filter-bar no-print">
+            <select id="statusFilter">
+                <option value="">All Status</option>
+                <option value="pending">Pending</option>
+                <option value="approved">Approved</option>
+                <option value="rejected">Rejected</option>
+                <option value="cancelled">Cancelled</option>
+            </select>
+            <select id="typeFilter">
+                <option value="">All Types</option>
+                <option value="CL">Casual Leave</option>
+                <option value="SL">Sick Leave</option>
+                <option value="EL">Earned Leave</option>
+                <option value="ML">Medical Leave</option>
+            </select>
+        </div>
+
+        <div class="card">
+            <div class="table-container">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>Leave Type</th>
+                            <th>From Date</th>
+                            <th>To Date</th>
+                            <th>Days</th>
+                            <th>Reason</th>
+                            <th>Status</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="myRequestsTable"></tbody>
+                </table>
+            </div>
+            <div id="myPagination" class="pagination-container"></div>
+        </div>
+    </div>
+
+    <!-- Pending Approvals Tab -->
+    <div class="tab-content" id="pending-approvals-tab">
+        <div class="filter-bar no-print">
+            <select id="pendingDeptFilter">
+                <option value="">All Departments</option>
+            </select>
+        </div>
+
+        <div class="card">
+            <div class="table-container">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>Employee</th>
+                            <th>Department</th>
+                            <th>Leave Type</th>
+                            <th>From Date</th>
+                            <th>To Date</th>
+                            <th>Days</th>
+                            <th>Reason</th>
+                            <th>Contact During Leave</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="pendingRequestsTable"></tbody>
+                </table>
+            </div>
+            <div id="pendingPagination" class="pagination-container"></div>
+        </div>
+    </div>
+</div>
+
+<!-- Apply Leave Modal -->
+<div class="modal" id="leaveModal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h2 id="leaveModalTitle">Apply for Leave</h2>
+            <button class="modal-close" onclick="closeLeaveModal()">&times;</button>
+        </div>
+        <div class="modal-body">
+            <form id="leaveForm" class="form-grid">
+                <div class="form-group full-width">
+                    <label>Leave Type *</label>
+                    <select id="leaveType" class="form-control" required>
+                        <option value="">Select Leave Type</option>
+                        <!-- Options will be populated dynamically via JavaScript -->
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>From Date *</label>
+                    <input type="date" id="leaveFromDate" class="form-control" required>
+                </div>
+                <div class="form-group">
+                    <label>To Date *</label>
+                    <input type="date" id="leaveToDate" class="form-control" required>
+                </div>
+                <div class="form-group full-width">
+                    <label>Reason *</label>
+                    <textarea id="leaveReason" class="form-control" rows="3" required
+                        placeholder="Provide reason for leave"></textarea>
+                </div>
+                <div class="form-group full-width">
+                    <label>Contact During Leave</label>
+                    <input type="tel" id="leaveContact" class="form-control"
+                        placeholder="Mobile number during leave period">
+                </div>
+                <div class="form-group full-width" id="balanceWarning"
+                    style="display: none; color: var(--warning); font-size: 14px; padding: 10px; background: #fff3cd; border-radius: 6px;">
+                    <i class="fas fa-exclamation-triangle"></i>
+                    <span id="balanceWarningText"></span>
+                </div>
+            </form>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="closeLeaveModal()">Cancel</button>
+            <button class="btn btn-primary" id="leaveSubmitBtn">Submit Application</button>
+        </div>
+    </div>
+</div>
+
+<!-- Reject Leave Modal -->
+<div class="modal" id="rejectModal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h2>Reject Leave Application</h2>
+            <button class="modal-close" onclick="closeRejectModal()">&times;</button>
+        </div>
+        <div class="modal-body">
+            <p class="mb-3">Please provide a reason for rejecting this leave application:</p>
+            <textarea id="rejectReason" class="form-control" rows="4" placeholder="Enter rejection reason"></textarea>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="closeRejectModal()">Cancel</button>
+            <button class="btn btn-danger" id="rejectConfirmBtn">Reject</button>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/leave_management.js' %}?v=2"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => LeaveManagement.init());
+
+    function toggleLeaveBalance() {
+        const body = document.getElementById('leaveBalanceBody');
+        const toggle = document.getElementById('leaveBalanceToggle');
+        body.classList.toggle('d-none');
+        toggle.classList.toggle('fa-chevron-down');
+        toggle.classList.toggle('fa-chevron-up');
+    }
+
+    function switchTab(tabName) {
+        document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+        document.querySelectorAll('.tab-content').forEach(content => content.classList.remove('active'));
+        document.querySelector(`.tab-btn[data-tab="${tabName}"]`).classList.add('active');
+        document.getElementById(`${tabName}-tab`).classList.add('active');
+    }
+
+    function closeLeaveModal() {
+        document.getElementById('leaveModal').style.display = 'none';
+    }
+
+    function closeRejectModal() {
+        document.getElementById('rejectModal').style.display = 'none';
+    }
+</script>
+{% endblock %}

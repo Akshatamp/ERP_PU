@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Enrollment Dashboard - College ERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Enrollment Dashboard</h1>
+</div>
+
+{% include "print_export_buttons.html" %}
+
+<!-- Statistics Cards -->
+<div class="stats-grid">
+    <div class="stat-card">
+        <div class="stat-value">{{ total_students }}</div>
+        <div class="stat-label">Total Students</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-value">{{ admitted_count }}</div>
+        <div class="stat-label">Admitted</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-value">{{ enrolled_count }}</div>
+        <div class="stat-label">Enrolled</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-value">{{ active_count }}</div>
+        <div class="stat-label">Active</div>
+    </div>
+</div>
+
+<!-- Students by Department -->
+<div class="card" style="margin-top: 20px;">
+    <div class="card-header">
+        <h3>Students by Department</h3>
+    </div>
+    <div class="card-body">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Department</th>
+                    <th>Count</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for dept in students_by_department %}
+                <tr>
+                    <td>{{ dept.department__name }}</td>
+                    <td>{{ dept.count }}</td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="2" class="text-center">No data available</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Students by Academic Year -->
+<div class="card" style="margin-top: 20px;">
+    <div class="card-header">
+        <h3>Students by Academic Year</h3>
+    </div>
+    <div class="card-body">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Academic Year</th>
+                    <th>Count</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for year in students_by_academic_year %}
+                <tr>
+                    <td>{{ year.academic_year__year }}</td>
+                    <td>{{ year.count }}</td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="2" class="text-center">No data available</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Recent Enrollments -->
+<div class="card" style="margin-top: 20px;">
+    <div class="card-header">
+        <h3>Recent Enrollments</h3>
+    </div>
+    <div class="card-body">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Student ID</th>
+                    <th>Name</th>
+                    <th>Department</th>
+                    <th>Program</th>
+                    <th>Status</th>
+                    <th>Admission Date</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for student in recent_enrollments %}
+                <tr>
+                    <td>{{ student.student_id }}</td>
+                    <td>{{ student.user.full_name }}</td>
+                    <td>{{ student.department.name }}</td>
+                    <td>{{ student.program.short_name }}</td>
+                    <td>{{ student.status|title }}</td>
+                    <td>{{ student.admission_date|date:"Y-m-d" }}</td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="6" class="text-center">No recent enrollments</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

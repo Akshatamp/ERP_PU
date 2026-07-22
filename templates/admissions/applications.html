@@ -1,0 +1,253 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Admission Applications - College ERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Admission Applications</h1>
+    <div class="page-actions">
+        <button class="btn btn-success js-admin-only" id="generateMeritBtn" style="display: none;">
+            <i class="fas fa-list-ol"></i>
+            <span>Generate Merit List</span>
+        </button>
+        <button class="btn btn-primary js-admin-only" id="addBtn" style="display: none;">
+            <i class="fas fa-plus"></i>
+            <span>New Application</span>
+        </button>
+    </div>
+</div>
+
+{% include "print_export_buttons.html" %}
+
+<!-- Filter Bar -->
+<div class="filter-bar">
+    <input type="text" id="searchInput" placeholder="Search by name, application number...">
+    <select id="cycleFilter">
+        <option value="">All Cycles</option>
+        <option value="" disabled>Loading...</option>
+    </select>
+    <select id="statusFilter">
+        <option value="">All Status</option>
+        <option value="applied">Applied</option>
+        <option value="shortlisted">Shortlisted</option>
+        <option value="waitlisted">Waitlisted</option>
+        <option value="offered">Offered</option>
+        <option value="accepted">Accepted</option>
+        <option value="rejected">Rejected</option>
+        <option value="cancelled">Cancelled</option>
+    </select>
+    <select id="categoryFilter">
+        <option value="">All Categories</option>
+        <option value="general">General</option>
+        <option value="obc">OBC</option>
+        <option value="sc">SC</option>
+        <option value="st">ST</option>
+        <option value="ews">EWS</option>
+    </select>
+    <button class="btn btn-secondary" id="resetFilters">
+        <i class="fas fa-redo"></i>
+        Reset
+    </button>
+</div>
+
+<!-- Bulk Actions -->
+<div class="bulk-actions-bar js-admin-only" id="bulkActionsBar" style="display: none;">
+    <span class="bulk-actions-count"><span id="selectedCount">0</span> selected</span>
+    <div class="bulk-actions-buttons">
+        <select id="bulkStatusSelect" class="form-control">
+            <option value="">Change Status To...</option>
+            <option value="shortlisted">Shortlisted</option>
+            <option value="waitlisted">Waitlisted</option>
+            <option value="offered">Offered</option>
+            <option value="accepted">Accepted</option>
+            <option value="rejected">Rejected</option>
+        </select>
+        <button class="btn btn-primary" id="applyStatusBtn">Apply</button>
+    </div>
+</div>
+
+<!-- Table -->
+<div class="card">
+    <div class="table-container">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th class="checkbox-column js-admin-only" style="display: none;">
+                        <input type="checkbox" id="selectAllCheckbox">
+                    </th>
+                    <th>Application No.</th>
+                    <th>Applicant Name</th>
+                    <th>Cycle</th>
+                    <th>Program Preference</th>
+                    <th>Category</th>
+                    <th>Status</th>
+                    <th>Documents</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody id="table-body">
+                <tr>
+                    <td colspan="9" class="text-center text-secondary">Loading...</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Pagination -->
+<div id="pagination-container"></div>
+
+<!-- Application Modal -->
+<div id="applicationModal" class="modal" style="display: none;">
+    <div class="modal-content modal-content-lg">
+        <div class="modal-header">
+            <h3 id="modalTitle">Admission Application</h3>
+            <button class="btn-close" onclick="Applications.closeModal()">&times;</button>
+        </div>
+        <div class="modal-body">
+            <form id="applicationForm">
+                <input type="hidden" id="application_id">
+                <div class="form-group">
+                    <label for="admission_cycle">Admission Cycle</label>
+                    <select id="admission_cycle" class="form-control" required>
+                        <option value="">Select Cycle</option>
+                    </select>
+                </div>
+                <fieldset>
+                    <legend>Personal Information</legend>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="first_name">First Name</label>
+                            <input type="text" id="first_name" class="form-control" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="middle_name">Middle Name</label>
+                            <input type="text" id="middle_name" class="form-control">
+                        </div>
+                        <div class="form-group">
+                            <label for="last_name">Last Name</label>
+                            <input type="text" id="last_name" class="form-control" required>
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="email">Email</label>
+                            <input type="email" id="email" class="form-control" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="phone">Phone</label>
+                            <input type="tel" id="phone" class="form-control" required>
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="date_of_birth">Date of Birth</label>
+                            <input type="date" id="date_of_birth" class="form-control" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="gender">Gender</label>
+                            <select id="gender" class="form-control" required>
+                                <option value="">Select Gender</option>
+                                <option value="male">Male</option>
+                                <option value="female">Female</option>
+                                <option value="other">Other</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="category">Category</label>
+                            <select id="category" class="form-control" required>
+                                <option value="">Select Category</option>
+                                <option value="general">General</option>
+                                <option value="obc">OBC</option>
+                                <option value="sc">SC</option>
+                                <option value="st">ST</option>
+                                <option value="ews">EWS</option>
+                            </select>
+                        </div>
+                    </div>
+                </fieldset>
+                <fieldset>
+                    <legend>Program Preferences</legend>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="program_preference_1">First Preference</label>
+                            <select id="program_preference_1" class="form-control" required>
+                                <option value="">Select Program</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="program_preference_2">Second Preference (Optional)</label>
+                            <select id="program_preference_2" class="form-control">
+                                <option value="">Select Program</option>
+                            </select>
+                        </div>
+                    </div>
+                </fieldset>
+                <fieldset>
+                    <legend>Academic Information</legend>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="entrance_exam_name">Entrance Exam Name</label>
+                            <input type="text" id="entrance_exam_name" class="form-control" placeholder="e.g., JEE Main, KCET">
+                        </div>
+                        <div class="form-group">
+                            <label for="entrance_exam_rank">Entrance Rank</label>
+                            <input type="number" id="entrance_exam_rank" class="form-control">
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="previous_qualification">Previous Qualification</label>
+                            <input type="text" id="previous_qualification" class="form-control" placeholder="e.g., PUC, Diploma">
+                        </div>
+                        <div class="form-group">
+                            <label for="previous_percentage">Previous Percentage (%)</label>
+                            <input type="number" id="previous_percentage" class="form-control" step="0.01" min="0" max="100">
+                        </div>
+                    </div>
+                </fieldset>
+                <div class="form-group">
+                    <label for="remarks">Remarks</label>
+                    <textarea id="remarks" class="form-control" rows="3"></textarea>
+                </div>
+            </form>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="Applications.closeModal()">Cancel</button>
+            <button class="btn btn-primary" id="saveBtn">Save Application</button>
+        </div>
+    </div>
+</div>
+
+<!-- Generate Merit List Modal -->
+<div id="meritListModal" class="modal" style="display: none;">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3>Generate Merit List</h3>
+            <button class="btn-close" onclick="Applications.closeMeritModal()">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div class="form-group">
+                <label for="meritCycleSelect">Select Admission Cycle</label>
+                <select id="meritCycleSelect" class="form-control" required>
+                    <option value="">Select Cycle</option>
+                </select>
+            </div>
+            <div class="alert alert-info">
+                <i class="fas fa-info-circle"></i>
+                This will calculate merit scores based on entrance exam rank or previous percentage and generate rankings.
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="Applications.closeMeritModal()">Cancel</button>
+            <button class="btn btn-success" id="generateMeritListBtn">Generate Merit List</button>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/applications.js' %}?v=1"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => Applications.init());
+</script>
+{% endblock %}

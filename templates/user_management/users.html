@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Users - College ERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Users</h1>
+    <button class="btn btn-primary" id="addBtn" style="display: none;">
+        <i class="fas fa-plus"></i>
+        <span>Add User</span>
+    </button>
+</div>
+
+{% include "print_export_buttons.html" %}
+
+<!-- Filter Bar -->
+<div class="filter-bar">
+    <input type="text" id="searchInput" placeholder="Search by name, email, or username...">
+    <select id="roleFilter">
+        <option value="">All Roles</option>
+    </select>
+    <select id="activeFilter">
+        <option value="">All Status</option>
+        <option value="true">Active</option>
+        <option value="false">Inactive</option>
+    </select>
+    <button class="btn btn-secondary" id="resetFilters">
+        <i class="fas fa-redo"></i>
+        Reset
+    </button>
+</div>
+
+<!-- Table -->
+<div class="card">
+    <div class="table-container">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>User</th>
+                    <th>Email</th>
+                    <th>Role</th>
+                    <th>Phone</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody id="table-body">
+                <tr>
+                    <td colspan="6" class="text-center text-secondary">Loading...</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Pagination -->
+<div id="pagination-container"></div>
+
+<!-- Modal -->
+<div class="modal-overlay" id="modal">
+    <div class="modal-box">
+        <div class="modal-header">
+            <h3 id="modal-title">Add User</h3>
+            <button class="modal-close" id="modalClose">&times;</button>
+        </div>
+        <form id="modalForm">
+            <div class="modal-body">
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label for="first_name">First Name *</label>
+                        <input type="text" id="first_name" name="first_name" required placeholder="John">
+                        <span class="error-text" id="first_name-error"></span>
+                    </div>
+                    <div class="form-group">
+                        <label for="last_name">Last Name *</label>
+                        <input type="text" id="last_name" name="last_name" required placeholder="Doe">
+                        <span class="error-text" id="last_name-error"></span>
+                    </div>
+                    <div class="form-group">
+                        <label for="email">Email *</label>
+                        <input type="email" id="email" name="email" required placeholder="john.doe@example.com">
+                        <span class="error-text" id="email-error"></span>
+                    </div>
+                    <div class="form-group">
+                        <label for="username">Username *</label>
+                        <input type="text" id="username" name="username" required placeholder="johndoe">
+                        <span class="error-text" id="username-error"></span>
+                    </div>
+                    <div class="form-group" id="passwordGroup">
+                        <label for="password">Password *</label>
+                        <input type="password" id="password" name="password" placeholder="Min. 8 characters">
+                        <span class="error-text" id="password-error"></span>
+                    </div>
+                    <div class="form-group full-width" id="passwordConfirmGroup">
+                        <label for="password_confirm">Confirm Password *</label>
+                        <input type="password" id="password_confirm" name="password_confirm" placeholder="Re-enter password">
+                        <span class="error-text" id="password_confirm-error"></span>
+                    </div>
+                    <div class="form-group">
+                        <label for="phone">Phone</label>
+                        <input type="tel" id="phone" name="phone" placeholder="+91 9876543210">
+                        <span class="error-text" id="phone-error"></span>
+                    </div>
+                    <div class="form-group full-width">
+                        <label for="role">Role *</label>
+                        <select id="role" name="role" required>
+                            <option value="">-- Select Role --</option>
+                            <option value="" disabled>Loading...</option>
+                        </select>
+                        <span class="error-text" id="role-error"></span>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" id="cancelBtn">Cancel</button>
+                <button type="submit" class="btn btn-primary">
+                    <span class="btn-text">Save</span>
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/users.js' %}"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => Users.init());
+</script>
+{% endblock %}

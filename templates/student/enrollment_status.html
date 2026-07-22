@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Enrollment Status - College ERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Enrollment Status</h1>
+</div>
+
+{% include "print_export_buttons.html" %}
+
+<!-- Charts -->
+<div class="charts-grid">
+    <div class="chart-card">
+        <h3>Enrollment by Program</h3>
+        <canvas id="chart-program-enrollment"></canvas>
+    </div>
+    <div class="chart-card">
+        <h3>Enrollment by Year</h3>
+        <canvas id="chart-semester-enrollment"></canvas>
+    </div>
+</div>
+
+<!-- Detailed Tables -->
+<div class="card">
+    <div class="card-header">
+        <h3>Enrollment by Program</h3>
+    </div>
+    <div class="table-container">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Program</th>
+                    <th>Total</th>
+                    <th>Admitted</th>
+                    <th>Enrolled</th>
+                    <th>Active</th>
+                </tr>
+            </thead>
+            <tbody id="program-table-body">
+                <tr>
+                    <td colspan="5" class="text-center">Loading...</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <h3>Enrollment by Year</h3>
+    </div>
+    <div class="table-container">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Program</th>
+                    <th>Year</th>
+                    <th>Total Students</th>
+                    <th>Active Students</th>
+                </tr>
+            </thead>
+            <tbody id="semester-table-body">
+                <tr>
+                    <td colspan="4" class="text-center">Loading...</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/enrollment_status.js' %}"></script>
+{% endblock %}

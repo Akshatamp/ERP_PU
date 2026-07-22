@@ -1,0 +1,331 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Fee Reports - College ERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Fee Reports</h1>
+        <p class="text-secondary">Financial analytics and revenue reports</p>
+    </div>
+</div>
+
+{% include "print_export_buttons.html" %}
+
+<!-- Filters -->
+<div class="filter-bar">
+    <select id="academicYearFilter">
+        <option value="">Academic Year</option>
+    </select>
+    <select id="departmentFilter">
+        <option value="">Department</option>
+    </select>
+    <select id="reportTypeFilter">
+        <option value="monthly">Monthly</option>
+        <option value="yearly">Yearly</option>
+        <option value="overall" selected>Overall</option>
+    </select>
+
+    <select id="paymentModeFilter">
+        <option value="">All Modes</option>
+        <option value="cash">Cash</option>
+        <option value="upi">UPI</option>
+        <option value="online">Online</option>
+        <option value="cheque">Cheque</option>
+        <option value="dd">Demand Draft</option>
+        <option value="bank_transfer">Bank Transfer</option>
+    </select>
+
+    <input type="date" id="fromDate" placeholder="From Date">
+    <input type="date" id="toDate" placeholder="To Date">
+    <button class="btn btn-primary" id="generateReportBtn">
+        <i class="fas fa-chart-bar"></i>
+        <span>Generate Report</span>
+    </button>
+</div>
+
+
+<!-- Loading State -->
+<div id="loadingState" style="display: none;">
+    <div class="loading-spinner">
+        <div class="spinner"></div>
+        <p>Generating report...</p>
+    </div>
+</div>
+
+<!-- Empty State -->
+<div id="emptyState" class="empty-state" style="display: none;">
+    <i class="fas fa-chart-line empty-state-icon"></i>
+    <p class="empty-state-text">Select filters and generate report to view analytics</p>
+</div>
+
+<!-- Report Content -->
+<div id="reportContent" style="display: none;">
+    <!-- Summary Cards -->
+    <div class="finance-summary-grid">
+        <div class="finance-card">
+            <span class="finance-card-label">Total Revenue</span>
+            <span class="finance-card-value" id="totalRevenue">₹0</span>
+        </div>
+        <div class="finance-card danger">
+            <span class="finance-card-label">Total Refunded</span>
+            <span class="finance-card-value" id="totalRefunded">₹0</span>
+        </div>
+        <div class="finance-card success">
+            <span class="finance-card-label">Net Revenue</span>
+            <span class="finance-card-value" id="netRevenue">₹0</span>
+        </div>
+        <div class="finance-card">
+            <span class="finance-card-label">Transactions</span>
+            <span class="finance-card-value" id="totalTransactions">0</span>
+        </div>
+    </div>
+
+    <!-- Charts Grid -->
+    <div class="charts-grid">
+        <div class="chart-card">
+            <div class="chart-header">
+                <h3 class="chart-title">Revenue by Fee Component</h3>
+            </div>
+            <div class="chart-canvas-container">
+                <canvas id="revenueTrendChart"></canvas>
+            </div>
+        </div>
+        <div class="chart-card">
+            <div class="chart-header">
+                <h3 class="chart-title">Revenue by Fee Component</h3>
+            </div>
+            <div class="chart-canvas-container">
+                <canvas id="programRevenueChart"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <!-- Payment Mode Breakdown -->
+    <div class="card">
+        <div class="card-header">
+            <h3 class="card-title">Payment Mode Breakdown</h3>
+        </div>
+        <div class="card-body">
+            <div class="d-flex gap-3" style="flex-wrap: wrap;">
+                <div style="flex: 1; min-width: 150px;">
+                    <div class="text-secondary" style="font-size: 13px;">Cash</div>
+                    <div style="font-size: 20px; font-weight: 600; color: var(--success);" id="cashRevenue">₹0</div>
+                </div>
+                <div style="flex: 1; min-width: 150px;">
+                    <div class="text-secondary" style="font-size: 13px;">Online</div>
+                    <div style="font-size: 20px; font-weight: 600; color: var(--primary);" id="onlineRevenue">₹0</div>
+                </div>
+                <div style="flex: 1; min-width: 150px;">
+                    <div class="text-secondary" style="font-size: 13px;">UPI</div>
+                    <div style="font-size: 20px; font-weight: 600; color: var(--info);" id="upiRevenue">₹0</div>
+                </div>
+                <div style="flex: 1; min-width: 150px;">
+                    <div class="text-secondary" style="font-size: 13px;">Cheque/DD</div>
+                    <div style="font-size: 20px; font-weight: 600; color: var(--warning);" id="chequeRevenue">₹0</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Fee Transactions List -->
+    <div class="card" style="margin-top: 24px;">
+        <div class="card-header">
+            <h3 class="card-title">All Fee Transactions</h3>
+            <div class="card-header-actions">
+                <input type="text" id="transactionSearch" placeholder="Search by student, receipt..." style="padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px; min-width: 200px;">
+                <button class="btn btn-primary btn-sm" id="exportBtn">
+                    <i class="fas fa-download"></i>
+                    <span>Export</span>
+                </button>
+            </div>
+        </div>
+        <div class="card-body" style="padding: 0;">
+            <div class="table-container fee-transactions-table">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th width="12%">Receipt No.</th>
+                            <th width="20%">Student</th>
+                            <th width="18%">Fee Component</th>
+                            <th width="10%">Amount</th>
+                            <th width="12%">Payment Mode</th>
+                            <th width="12%">Transaction ID</th>
+                            <th width="10%">Date</th>
+                            <th width="8%">Status</th>
+                        </tr>
+                    </thead>
+                    <tbody id="transactionsTableBody">
+                        <tr>
+                            <td colspan="8" class="text-center text-secondary" style="padding: 40px;">
+                                Generate report to view transactions
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <!-- Pagination -->
+            <div class="pagination-container" id="paginationContainer" style="display: none;">
+                <button class="btn btn-light btn-sm" id="prevPageBtn" disabled>
+                    <i class="fas fa-chevron-left"></i>
+                    <span>Previous</span>
+                </button>
+                <span class="pagination-info" id="paginationInfo">Page 1 of 1</span>
+                <button class="btn btn-light btn-sm" id="nextPageBtn" disabled>
+                    <span>Next</span>
+                    <i class="fas fa-chevron-right"></i>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <style>
+        /* Fee Transactions Table Enhancements */
+        .fee-transactions-table thead {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        }
+
+        .fee-transactions-table thead th {
+            color: #ffffff;
+            font-weight: 600;
+            text-transform: uppercase;
+            font-size: 11px;
+            letter-spacing: 0.5px;
+            padding: 14px 12px;
+            border: none;
+        }
+
+        .fee-transactions-table tbody tr {
+            transition: all 0.2s ease;
+            border-bottom: 1px solid #f0f0f0;
+        }
+
+        .fee-transactions-table tbody tr:hover {
+            background-color: #f8f9ff;
+            transform: scale(1.001);
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+        }
+
+        .fee-transactions-table tbody td {
+            padding: 14px 12px;
+            vertical-align: middle;
+        }
+
+        /* Enhanced Payment Mode Badges */
+        .fee-transactions-table .payment-mode-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 6px 12px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: 500;
+        }
+
+        .fee-transactions-table .payment-mode-cash {
+            background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%);
+            color: white;
+        }
+
+        .fee-transactions-table .payment-mode-online {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+
+        .fee-transactions-table .payment-mode-upi {
+            background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+            color: white;
+        }
+
+        .fee-transactions-table .payment-mode-cheque,
+        .fee-transactions-table .payment-mode-dd {
+            background: linear-gradient(135deg, #fa709a 0%, #fee140 100%);
+            color: white;
+        }
+
+        .fee-transactions-table .payment-mode-bank_transfer {
+            background: linear-gradient(135deg, #30cfd0 0%, #330867 100%);
+            color: white;
+        }
+
+        /* Enhanced Status Badges */
+        .fee-transactions-table .status-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 6px 12px;
+            border-radius: 20px;
+            font-size: 11px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .fee-transactions-table .status-success {
+            background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%);
+            color: white;
+        }
+
+        .fee-transactions-table .status-danger {
+            background: linear-gradient(135deg, #eb3349 0%, #f45c43 100%);
+            color: white;
+        }
+
+        .fee-transactions-table .status-warning {
+            background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+            color: white;
+        }
+
+        .fee-transactions-table .status-info {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+
+        /* Enhanced Amount Display */
+        .fee-transactions-table .amount-positive {
+            color: #11998e;
+            font-weight: 700;
+            font-size: 14px;
+        }
+
+        .fee-transactions-table .amount-negative {
+            color: #eb3349;
+            font-weight: 700;
+            font-size: 14px;
+        }
+
+        /* Refund Row Styling */
+        .fee-transactions-table .refund-row {
+            background-color: #fff5f5 !important;
+            border-left: 4px solid #eb3349;
+        }
+
+        .fee-transactions-table .refund-row:hover {
+            background-color: #ffe8e8 !important;
+        }
+
+        /* Receipt Number Styling */
+        .fee-transactions-table .receipt-number {
+            font-family: 'Courier New', monospace;
+            background: #f0f0f0;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 12px;
+            color: #666;
+        }
+
+        /* Transaction ID Styling */
+        .fee-transactions-table .transaction-id {
+            font-family: 'Courier New', monospace;
+            font-size: 11px;
+            color: #999;
+        }
+    </style>
+</div>
+
+<script src="{% static 'js/pages/reports.js' %}"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => FeeReports.init());
+</script>
+{% endblock %}

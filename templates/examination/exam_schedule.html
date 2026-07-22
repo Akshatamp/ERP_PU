@@ -1,0 +1,231 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Exam Schedule - PUC College of Science & Commerce{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Exam Schedule</h1>
+        <p class="text-secondary">Manage examination schedules and assessments</p>
+    </div>
+    <div style="display: flex; gap: 12px;">
+        <button class="btn btn-primary" id="createBtn" style="display: none;">
+            <i class="fas fa-plus"></i>
+            <span>Create Schedule</span>
+        </button>
+        <a href="/exams/hall-tickets/" class="btn btn-secondary">
+            <i class="fas fa-ticket-alt"></i>
+            <span>Hall Tickets</span>
+        </a>
+        <a href="/exams/seating/" class="btn btn-secondary">
+            <i class="fas fa-chair"></i>
+            <span>Seating</span>
+        </a>
+    </div>
+</div>
+
+{% include "print_export_buttons.html" %}
+
+<!-- Filter Bar -->
+<div class="filter-bar">
+    <select id="academicYearFilter">
+        <option value="">Academic Year</option>
+        <option value="" disabled>Loading...</option>
+    </select>
+    <select id="examTypeFilter">
+        <option value="">All Exam Types</option>
+        <option value="" disabled>Loading...</option>
+    </select>
+    <select id="programFilter">
+        <option value="">Program</option>
+        <option value="" disabled>Select Academic Year</option>
+    </select>
+    <select id="yearFilter">
+        <option value="">Year</option>
+        <option value="" disabled>Select Program First</option>
+    </select>
+    <select id="subjectFilter">
+        <option value="">All Subjects</option>
+        <option value="" disabled>Select Year First</option>
+    </select>
+    <select id="statusFilter">
+        <option value="">All Status</option>
+        <option value="scheduled">Scheduled</option>
+        <option value="in_progress">In Progress</option>
+        <option value="completed">Completed</option>
+        <option value="cancelled">Cancelled</option>
+    </select>
+    <button class="btn btn-secondary" id="resetFilters">
+        <i class="fas fa-redo"></i>
+        Reset
+    </button>
+</div>
+
+<!-- Table -->
+<div class="card">
+    <div class="table-container">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Exam Type</th>
+                    <th>Subject</th>
+                    <th>Section</th>
+                    <th>Date</th>
+                    <th>Time</th>
+                    <th>Room</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody id="tableBody">
+                <tr>
+                    <td colspan="8" class="text-center text-secondary">Loading...</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Pagination -->
+<div id="pagination-container"></div>
+
+<!-- Create/Edit Modal -->
+<div class="modal" id="modal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h2 id="modalTitle">Create Exam Schedule</h2>
+            <button class="btn-close" id="modalClose">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div class="alert alert-danger" id="modalAlert" style="display: none;"></div>
+
+            <form id="modalForm">
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label for="academic_year">Academic Year *</label>
+                        <select id="academic_year" name="academic_year" required>
+                            <option value="">-- Select --</option>
+                            <option value="" disabled>Loading...</option>
+                        </select>
+                        <span class="error-text" id="academic_year-error"></span>
+                    </div>
+                    <div class="form-group">
+                        <label for="exam_type">Exam Type *</label>
+                        <select id="exam_type" name="exam_type" required>
+                            <option value="">-- Select --</option>
+                            <option value="" disabled>Loading...</option>
+                        </select>
+                        <span class="error-text" id="exam_type-error"></span>
+                        <small class="text-secondary" id="maxMarksHint">Max marks: <strong>--</strong></small>
+                    </div>
+                    <div class="form-group">
+                        <label for="program">Program *</label>
+                        <select id="program" name="program" required disabled>
+                            <option value="">-- Select Academic Year --</option>
+                        </select>
+                        <span class="error-text" id="program-error"></span>
+                    </div>
+                    <div class="form-group">
+                        <label for="year">Year *</label>
+                        <select id="year" name="year" required disabled>
+                            <option value="">-- Select Program First --</option>
+                        </select>
+                        <span class="error-text" id="year-error"></span>
+                    </div>
+                    <div class="form-group">
+                        <label for="course_subject">Subject *</label>
+                        <select id="course_subject" name="course_subject" required disabled>
+                            <option value="">-- Select Year First --</option>
+                        </select>
+                        <span class="error-text" id="course_subject-error"></span>
+                    </div>
+                    <div class="form-group">
+                        <label for="section">Section *</label>
+                        <select id="section" name="section" required disabled>
+                            <option value="">-- Select Year First --</option>
+                        </select>
+                        <span class="error-text" id="section-error"></span>
+                    </div>
+                    <div class="form-group">
+                        <label for="exam_date">Exam Date *</label>
+                        <input type="date" id="exam_date" name="exam_date" required>
+                        <span class="error-text" id="exam_date-error"></span>
+                    </div>
+                    <div class="form-group">
+                        <label for="start_time">Start Time *</label>
+                        <input type="time" id="start_time" name="start_time" required>
+                        <span class="error-text" id="start_time-error"></span>
+                    </div>
+                    <div class="form-group">
+                        <label for="end_time">End Time *</label>
+                        <input type="time" id="end_time" name="end_time" required>
+                        <span class="error-text" id="end_time-error"></span>
+                    </div>
+                    <div class="form-group">
+                        <label for="classroom">Classroom *</label>
+                        <select id="classroom" name="classroom" required>
+                            <option value="">-- Select --</option>
+                            <option value="" disabled>Loading...</option>
+                        </select>
+                        <span class="error-text" id="classroom-error"></span>
+                    </div>
+                </div>
+            </form>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" id="cancelBtn">Cancel</button>
+            <button class="btn btn-primary" id="saveBtn">
+                <span class="btn-text">Save</span>
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- View Modal -->
+<div class="modal" id="viewModal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h2>Exam Schedule Details</h2>
+            <button class="btn-close" id="viewModalClose">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div id="viewContent">
+                <div class="text-center text-secondary">Loading...</div>
+            </div>
+            <!-- Status Change Section - Only for Principal -->
+            <div id="statusChangeSection" style="display: none; margin-top: 20px; padding-top: 20px; border-top: 1px solid #ddd;">
+                <h4>Change Status (Principal Only)</h4>
+                <div class="form-group">
+                    <label for="statusChangeSelect">New Status:</label>
+                    <select id="statusChangeSelect" class="form-control">
+                        <option value="">-- Select New Status --</option>
+                        <option value="scheduled">Scheduled</option>
+                        <option value="in_progress">In Progress</option>
+                        <option value="completed">Completed</option>
+                        <option value="cancelled">Cancelled</option>
+                    </select>
+                    <small class="text-secondary">Changing the status will update this exam schedule's current status.</small>
+                </div>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" id="viewModalCancel">Close</button>
+            <button class="btn btn-primary" id="updateStatusBtn" style="display: none;">Update Status</button>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/exam_schedule.js' %}?v=3"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        console.log('DOM loaded, initializing ExamSchedule...');
+        if (typeof ExamSchedule !== 'undefined') {
+            ExamSchedule.init();
+            console.log('ExamSchedule initialized successfully');
+        } else {
+            console.error('ExamSchedule object not found!');
+        }
+    });
+</script>
+{% endblock %}

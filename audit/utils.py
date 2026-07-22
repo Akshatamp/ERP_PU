@@ -1,0 +1,54 @@
+import json
+from audit.models import AuditLog
+
+
+def get_client_ip(request):
+    """
+    Extract the client's IP address from the request.
+    """
+    x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
+    if x_forwarded_for:
+        ip = x_forwarded_for.split(',')[0]
+    else:
+        ip = request.META.get('REMOTE_ADDR')
+    return ip
+
+
+def create_audit_log(user, action, module, description='', request=None, old_value=None, new_value=None):
+    """
+    Create an audit log entry.
+    
+    Args:
+        user: The CustomUser instance who performed the action
+        action: The action performed (e.g., 'LOGIN', 'CREATE', 'UPDATE', etc.)
+        module: The module where the action was performed (e.g., 'user', 'role', etc.)
+        description: Optional description of the action
+        request: Optional request object to extract IP address
+        old_value: Optional old value (will be converted to JSON string if dict)
+        new_value: Optional new value (will be converted to JSON string if dict)
+    
+    Returns:
+        AuditLog instance
+    """
+    ip_address = None
+    if request:
+        ip_address = get_client_ip(request)
+    
+    # Convert dict values to JSON strings
+    if old_value and isinstance(old_value, (dict, list)):
+        old_value = json.dumps(old_value)
+    
+    if new_value and isinstance(new_value, (dict, list)):
+        new_value = json.dumps(new_value)
+    
+    audit_log = AuditLog.objects.create(
+        user=user,
+        action=action,
+        module=module,
+        description=description,
+        ip_address=ip_address,
+        old_value=old_value,
+        new_value=new_value
+    )
+    
+    return audit_log

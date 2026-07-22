@@ -1,0 +1,153 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Student Details - College ERP{% endblock %}
+
+{% block content %}
+<div id="studentDetailContent">
+    <!-- Page Header -->
+    <div class="page-header">
+        <div>
+            <div class="d-flex align-center gap-2">
+                <h1 id="studentName">Loading...</h1>
+                <span id="studentStatus" class="badge"></span>
+            </div>
+            <p class="text-secondary" style="margin-top: 4px;">Student ID: <span id="studentIdDisplay">-</span></p>
+        </div>
+        <div style="display: flex; gap: 12px;">
+            <button class="btn btn-secondary" id="backBtn">
+                <i class="fas fa-arrow-left"></i>
+                <span>Back to List</span>
+            </button>
+            <button class="btn btn-primary" id="editBtn" style="display: none;">
+                <i class="fas fa-edit"></i>
+                <span>Edit Student</span>
+            </button>
+            <a class="btn btn-secondary" id="attendanceLink">
+                <i class="fas fa-calendar-check"></i>
+                <span>Attendance</span>
+            </a>
+            <a class="btn btn-secondary" id="feeSummaryLink">
+                <i class="fas fa-file-invoice-dollar"></i>
+                <span>Fee Summary</span>
+            </a>
+        </div>
+    </div>
+
+    {% include "print_export_buttons.html" %}
+
+    <!-- Tabs -->
+    <div class="tabs-container">
+        <div class="tabs-nav">
+            <button class="tab-btn active" data-tab="profile">Profile</button>
+            <button class="tab-btn" data-tab="academics">Academics</button>
+            <button class="tab-btn" data-tab="parent">Parent Info</button>
+            <button class="tab-btn" data-tab="documents">Documents</button>
+        </div>
+
+        <!-- Profile Tab -->
+        <div class="tab-content active" id="profileContent">
+            <div class="loading-spinner">
+                <div class="spinner"></div>
+                <p>Loading...</p>
+            </div>
+        </div>
+
+        <!-- Academics Tab -->
+        <div class="tab-content" id="academicsContent">
+            <div class="loading-spinner">
+                <div class="spinner"></div>
+                <p>Loading...</p>
+            </div>
+        </div>
+
+        <!-- Parent Info Tab -->
+        <div class="tab-content" id="parentContent">
+            <div class="loading-spinner">
+                <div class="spinner"></div>
+                <p>Loading...</p>
+            </div>
+        </div>
+
+        <!-- Documents Tab -->
+        <div class="tab-content" id="documentsContent">
+            <div style="margin-bottom: 20px;">
+                <button class="btn btn-primary" id="uploadDocBtn">
+                    <i class="fas fa-upload"></i>
+                    <span>Upload Document</span>
+                </button>
+            </div>
+            <div class="card">
+                <div class="table-container">
+                    <table class="table">
+                        <thead>
+                            <tr>
+                                <th>Document Type</th>
+                                <th>File Name</th>
+                                <th>Size</th>
+                                <th>Uploaded At</th>
+                                <th>Status</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="documentsTableBody">
+                            <tr>
+                                <td colspan="6" class="text-center text-secondary">Loading...</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Upload Document Modal -->
+<div class="modal-overlay" id="uploadModal">
+    <div class="modal-box">
+        <div class="modal-header">
+            <h3>Upload Document</h3>
+            <button class="modal-close" id="modalClose">&times;</button>
+        </div>
+        <form id="uploadForm">
+            <div class="modal-body">
+                <div class="form-group">
+                    <label for="documentType">Document Type *</label>
+                    <select id="documentType" name="document_type" required>
+                        <option value="">-- Select Document Type --</option>
+                        <option value="sslc_marksheet">SSLC Marksheet</option>
+                        <option value="puc_marksheet">PUC/Diploma Marksheet</option>
+                        <option value="aadhar_card">Aadhar Card</option>
+                        <option value="pan_card">PAN Card</option>
+                        <option value="transfer_certificate">Transfer Certificate</option>
+                        <option value="conduct_certificate">Conduct Certificate</option>
+                        <option value="migration_certificate">Migration Certificate</option>
+                        <option value="income_certificate">Income Certificate</option>
+                        <option value="caste_certificate">Caste Certificate</option>
+                        <option value="passport">Passport</option>
+                        <option value="other">Other</option>
+                    </select>
+                </div>
+                <div class="file-upload-zone" id="fileUploadZone">
+                    <input type="file" id="documentFile" name="file" required>
+                    <div class="file-upload-icon"><i class="fas fa-cloud-upload-alt"></i></div>
+                    <div class="file-upload-text">Click to upload or drag and drop</div>
+                    <div class="file-name-display" id="fileNameDisplay"></div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" id="cancelUpload">Cancel</button>
+                <button type="submit" class="btn btn-primary">
+                    <i class="fas fa-upload"></i>
+                    <span class="btn-text">Upload</span>
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/student_detail.js' %}"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => StudentDetail.init());
+</script>
+{% endblock %}

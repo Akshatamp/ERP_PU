@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Employee Documents - College ERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Employee Documents</h1>
+        <p class="text-secondary">Manage employee document verification</p>
+    </div>
+    <button class="btn btn-primary" id="uploadDocBtn">
+        <i class="fas fa-upload"></i>
+        <span>Upload Document</span>
+    </button>
+</div>
+
+{% include "print_export_buttons.html" %}
+
+<!-- Filters -->
+<div class="filter-bar no-print">
+    <select id="employeeFilter">
+        <option value="">All Employees</option>
+    </select>
+    <select id="typeFilter">
+        <option value="">All Types</option>
+        <option value="educational">Educational Certificate</option>
+        <option value="experience">Experience Certificate</option>
+        <option value="pan">PAN Card</option>
+        <option value="aadhar">Aadhar Card</option>
+        <option value="bank_proof">Bank Proof</option>
+        <option value="joining_letter">Joining Letter</option>
+        <option value="nd_a">NDA/Agreement</option>
+        <option value="other">Other</option>
+    </select>
+    <select id="statusFilter">
+        <option value="">All Status</option>
+        <option value="">All</option>
+        <option value="verified">Verified</option>
+        <option value="pending">Pending</option>
+    </select>
+</div>
+
+<!-- Documents Table -->
+<div class="card">
+    <div class="table-container">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Employee Name</th>
+                    <th>Employee ID</th>
+                    <th>Document Type</th>
+                    <th>File Name</th>
+                    <th>File Size</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody id="documentsTableBody">
+                <tr><td colspan="7" class="text-center text-secondary">Loading...</td></tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Upload Document Modal -->
+<div class="modal" id="uploadDocumentModal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h2>Upload Document</h2>
+            <button class="modal-close" onclick="document.getElementById('uploadDocumentModal').classList.remove('active')">&times;</button>
+        </div>
+        <div class="modal-body">
+            <form id="uploadDocForm">
+                <div class="form-group">
+                    <label>Employee *</label>
+                    <select id="docEmployee" class="form-control" required>
+                        <option value="">Select Employee</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Document Type *</label>
+                    <select id="docType" class="form-control" required>
+                        <option value="">Select Type</option>
+                        <option value="educational">Educational Certificate</option>
+                        <option value="experience">Experience Certificate</option>
+                        <option value="pan">PAN Card</option>
+                        <option value="aadhar">Aadhar Card</option>
+                        <option value="bank_proof">Bank Proof</option>
+                        <option value="joining_letter">Joining Letter</option>
+                        <option value="nd_a">NDA/Agreement</option>
+                        <option value="other">Other</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Document File *</label>
+                    <input type="file" id="documentFile" class="form-control" accept=".pdf,.jpg,.jpeg,.png" required>
+                    <small id="fileNameDisplay" class="text-secondary" style="display: block; margin-top: 5px;"></small>
+                    <small class="text-secondary">Accepted formats: PDF, JPG, PNG (Max 5MB)</small>
+                </div>
+                <div class="form-group">
+                    <label>Remarks</label>
+                    <textarea id="docRemarks" class="form-control" rows="2" placeholder="Any additional notes..."></textarea>
+                </div>
+            </form>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="document.getElementById('uploadDocumentModal').classList.remove('active')">Cancel</button>
+            <button class="btn btn-primary" id="docSubmitBtn">Upload Document</button>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/employee_documents.js' %}?v=4"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        EmployeeDocuments.init();
+    });
+</script>
+{% endblock %}

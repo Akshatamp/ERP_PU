@@ -1,0 +1,268 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Create Student - College ERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 id="formTitle">Add Student</h1>
+        <p class="text-secondary">Fill in the student details below</p>
+    </div>
+    <button class="btn btn-secondary" id="backToListBtn">
+        <i class="fas fa-arrow-left"></i>
+        <span>Back to List</span>
+    </button>
+</div>
+
+<div class="card" id="formContainer">
+    <!-- Step Progress -->
+    <div class="step-progress" style="padding: 0 40px; margin-top: 30px;">
+        <div class="step-item active">
+            <div class="step-circle">1</div>
+            <div class="step-label">Login & Personal</div>
+        </div>
+        <div class="step-item">
+            <div class="step-circle">2</div>
+            <div class="step-label">Academic Details</div>
+        </div>
+        <div class="step-item">
+            <div class="step-circle">3</div>
+            <div class="step-label">Parent/Guardian</div>
+        </div>
+    </div>
+
+    <form id="studentForm">
+        <!-- Step 1: Login & Personal Info -->
+        <div class="step-panel active" id="step1" style="padding: 24px;">
+            <h3 style="margin-bottom: 20px;">Login & Personal Information</h3>
+            <div class="form-grid">
+                <div class="form-group">
+                    <label for="email">Email *</label>
+                    <input type="email" id="email" name="email" required placeholder="student@example.com">
+                </div>
+                <div class="form-group">
+                    <label for="username">Username *</label>
+                    <input type="text" id="username" name="username" required placeholder="username">
+                </div>
+                <div class="form-group" id="passwordGroup">
+                    <label for="password">Password *</label>
+                    <input type="password" id="password" name="password" placeholder="Min. 8 characters">
+                </div>
+                <div class="form-group">
+                    <label for="phone">Phone *</label>
+                    <input type="tel" id="phone" name="phone" required placeholder="+91 9876543210">
+                </div>
+                <div class="form-group">
+                    <label for="first_name">First Name *</label>
+                    <input type="text" id="first_name" name="first_name" required placeholder="John">
+                </div>
+                <div class="form-group">
+                    <label for="last_name">Last Name *</label>
+                    <input type="text" id="last_name" name="last_name" required placeholder="Doe">
+                </div>
+                <div class="form-group">
+                    <label for="date_of_birth">Date of Birth *</label>
+                    <input type="date" id="date_of_birth" name="date_of_birth" required>
+                </div>
+                <div class="form-group">
+                    <label for="gender">Gender *</label>
+                    <select id="gender" name="gender" required>
+                        <option value="">-- Select Gender --</option>
+                        <option value="male">Male</option>
+                        <option value="female">Female</option>
+                        <option value="other">Other</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="blood_group">Blood Group</label>
+                    <select id="blood_group" name="blood_group">
+                        <option value="">-- Select Blood Group --</option>
+                        <option value="a+">A+</option>
+                        <option value="a-">A-</option>
+                        <option value="b+">B+</option>
+                        <option value="b-">B-</option>
+                        <option value="ab+">AB+</option>
+                        <option value="ab-">AB-</option>
+                        <option value="o+">O+</option>
+                        <option value="o-">O-</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="category">Category</label>
+                    <select id="category" name="category">
+                        <option value="">-- Select Category --</option>
+                        <option value="general">General</option>
+                        <option value="obc">OBC</option>
+                        <option value="sc">SC</option>
+                        <option value="st">ST</option>
+                        <option value="ews">EWS</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="nationality">Nationality</label>
+                    <input type="text" id="nationality" name="nationality" value="Indian">
+                </div>
+                <div class="form-group">
+                    <label for="religion">Religion</label>
+                    <select id="religion" name="religion">
+                        <option value="">-- Select Religion --</option>
+                        <option value="hindu">Hindu</option>
+                        <option value="muslim">Muslim</option>
+                        <option value="christian">Christian</option>
+                        <option value="sikh">Sikh</option>
+                        <option value="buddhist">Buddhist</option>
+                        <option value="jain">Jain</option>
+                        <option value="other">Other</option>
+                    </select>
+                </div>
+                <div class="form-group full-width">
+                    <label for="address">Address *</label>
+                    <textarea id="address" name="address" rows="3" required placeholder="Full address..."></textarea>
+                </div>
+            </div>
+            <div style="margin-top: 24px; text-align: right;">
+                <button type="button" class="btn btn-primary" id="nextBtn1">
+                    Next <i class="fas fa-arrow-right"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- Step 2: Academic Details -->
+        <div class="step-panel" id="step2" style="padding: 24px;">
+            <h3 style="margin-bottom: 20px;">Academic Details</h3>
+            <div class="form-grid">
+                <div class="form-group">
+                    <label for="student_id">Student ID *</label>
+                    <input type="text" id="student_id" name="student_id" required placeholder="e.g., 2024CS001">
+                </div>
+                <div class="form-group">
+                    <label for="department">Department *</label>
+                    <select id="department" name="department" required>
+                        <option value="">-- Select Department --</option>
+                        <option value="" disabled>Loading...</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="program">Program *</label>
+                    <select id="program" name="program" required>
+                        <option value="">-- Select Department First --</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="current_year">Current Year *</label>
+                    <select id="current_year" name="current_year" required>
+                        <option value="">-- Select Program First --</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="current_section">Section *</label>
+                    <select id="current_section" name="current_section" required>
+                        <option value="">-- Select Year First --</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="admission_date">Admission Date *</label>
+                    <input type="date" id="admission_date" name="admission_date" required>
+                </div>
+                <div class="form-group">
+                    <label for="admission_type">Admission Type *</label>
+                    <select id="admission_type" name="admission_type" required>
+                        <option value="regular">Regular</option>
+                        <option value="lateral">Lateral Entry</option>
+                        <option value="transfer">Transfer</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="academic_year">Academic Year *</label>
+                    <select id="academic_year" name="academic_year" required>
+                        <option value="">-- Select Academic Year --</option>
+                        <option value="" disabled>Loading...</option>
+                    </select>
+                </div>
+            </div>
+            <div style="margin-top: 24px; display: flex; justify-content: space-between;">
+                <button type="button" class="btn btn-secondary" id="prevBtn2">
+                    <i class="fas fa-arrow-left"></i> Previous
+                </button>
+                <button type="button" class="btn btn-primary" id="nextBtn2">
+                    Next <i class="fas fa-arrow-right"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- Step 3: Parent/Guardian Info -->
+        <div class="step-panel" id="step3" style="padding: 24px;">
+            <h3 style="margin-bottom: 20px;">Parent/Guardian Information</h3>
+            <div class="form-grid">
+                <div class="form-group">
+                    <label for="father_name">Father Name *</label>
+                    <input type="text" id="father_name" name="father_name" required placeholder="Father's full name">
+                </div>
+                <div class="form-group">
+                    <label for="father_occupation">Father Occupation</label>
+                    <input type="text" id="father_occupation" name="father_occupation" placeholder="Occupation">
+                </div>
+                <div class="form-group">
+                    <label for="father_phone">Father Phone *</label>
+                    <input type="tel" id="father_phone" name="father_phone" required placeholder="+91 9876543210">
+                </div>
+                <div class="form-group">
+                    <label for="father_email">Father Email</label>
+                    <input type="email" id="father_email" name="father_email" placeholder="father@example.com">
+                </div>
+                <div class="form-group">
+                    <label for="mother_name">Mother Name *</label>
+                    <input type="text" id="mother_name" name="mother_name" required placeholder="Mother's full name">
+                </div>
+                <div class="form-group">
+                    <label for="mother_occupation">Mother Occupation</label>
+                    <input type="text" id="mother_occupation" name="mother_occupation" placeholder="Occupation">
+                </div>
+                <div class="form-group">
+                    <label for="mother_phone">Mother Phone</label>
+                    <input type="tel" id="mother_phone" name="mother_phone" placeholder="+91 9876543210">
+                </div>
+                <div class="form-group">
+                    <label for="guardian_name">Guardian Name</label>
+                    <input type="text" id="guardian_name" name="guardian_name" placeholder="If different from parents">
+                </div>
+                <div class="form-group">
+                    <label for="guardian_phone">Guardian Phone</label>
+                    <input type="tel" id="guardian_phone" name="guardian_phone" placeholder="+91 9876543210">
+                </div>
+                <div class="form-group">
+                    <label for="annual_income">Annual Income (₹)</label>
+                    <input type="number" id="annual_income" name="annual_income" min="0" placeholder="Annual family income">
+                </div>
+                <div class="form-group full-width">
+                    <label for="parent_address">Parent Address</label>
+                    <textarea id="parent_address" name="parent_address" rows="2" placeholder="Leave blank if same as student address"></textarea>
+                </div>
+                <div class="form-group">
+                    <label for="emergency_contact_name">Emergency Contact Name *</label>
+                    <input type="text" id="emergency_contact_name" name="emergency_contact_name" required placeholder="Emergency contact person">
+                </div>
+                <div class="form-group">
+                    <label for="emergency_contact_phone">Emergency Contact Phone *</label>
+                    <input type="tel" id="emergency_contact_phone" name="emergency_contact_phone" required placeholder="+91 9876543210">
+                </div>
+            </div>
+            <div style="margin-top: 24px; display: flex; justify-content: space-between;">
+                <button type="button" class="btn btn-secondary" id="prevBtn3">
+                    <i class="fas fa-arrow-left"></i> Previous
+                </button>
+                <button type="submit" class="btn btn-primary" id="submitBtn">
+                    <i class="fas fa-check"></i>
+                    <span class="btn-text">Submit</span>
+                </button>
+            </div>
+        </div>
+    </form>
+</div>
+
+<script src="{% static 'js/pages/student_form.js' %}"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => StudentForm.init());
+</script>
+{% endblock %}

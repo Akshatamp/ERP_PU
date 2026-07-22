@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Admissions Statistics - College ERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Admissions Statistics</h1>
+</div>
+
+{% include "print_export_buttons.html" %}
+
+<!-- Overview Statistics -->
+<div class="stats-grid">
+    <div class="stat-card">
+        <div class="stat-value">{{ total_students }}</div>
+        <div class="stat-label">Total Students</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-value">{{ active_students }}</div>
+        <div class="stat-label">Active Students</div>
+    </div>
+</div>
+
+<!-- Status Breakdown -->
+<div class="card" style="margin-top: 20px;">
+    <div class="card-header">
+        <h3>Status Breakdown</h3>
+    </div>
+    <div class="card-body">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Status</th>
+                    <th>Count</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for status in status_breakdown %}
+                <tr>
+                    <td>{{ status.status|title }}</td>
+                    <td>{{ status.count }}</td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="2" class="text-center">No data available</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Department-wise Statistics -->
+<div class="card" style="margin-top: 20px;">
+    <div class="card-header">
+        <h3>Department-wise Statistics</h3>
+    </div>
+    <div class="card-body">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Department</th>
+                    <th>Total</th>
+                    <th>Admitted</th>
+                    <th>Enrolled</th>
+                    <th>Active</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for dept in department_stats %}
+                <tr>
+                    <td>{{ dept.name }}</td>
+                    <td>{{ dept.total }}</td>
+                    <td>{{ dept.admitted }}</td>
+                    <td>{{ dept.enrolled }}</td>
+                    <td>{{ dept.active }}</td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="5" class="text-center">No data available</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Program-wise Statistics -->
+<div class="card" style="margin-top: 20px;">
+    <div class="card-header">
+        <h3>Program-wise Statistics</h3>
+    </div>
+    <div class="card-body">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Program</th>
+                    <th>Total</th>
+                    <th>Admitted</th>
+                    <th>Enrolled</th>
+                    <th>Active</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for prog in program_stats %}
+                <tr>
+                    <td>{{ prog.name }}</td>
+                    <td>{{ prog.total }}</td>
+                    <td>{{ prog.admitted }}</td>
+                    <td>{{ prog.enrolled }}</td>
+                    <td>{{ prog.active }}</td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="5" class="text-center">No data available</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

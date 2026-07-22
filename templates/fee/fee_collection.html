@@ -1,0 +1,245 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block extra_css %}
+<style>
+    @media print {
+        /* Hide the search section when printing */
+        .search-wrapper,
+        #searchStudentBtn {
+            display: none !important;
+        }
+        /* Hide close buttons when printing */
+        .no-print,
+        button[onclick*="style.display='none'"] {
+            display: none !important;
+        }
+
+        /* CRITICAL: Hide elements with print-hidden class */
+        .print-hidden,
+        .print-hidden * {
+            display: none !important;
+        }
+
+        /* CRITICAL: Hide student due panel when no student is loaded */
+        body:not(.student-data-loaded) #studentDuePanel,
+        body:not(.student-data-loaded) #studentDuePanel * {
+            display: none !important;
+        }
+
+        /* Show panel only when student data is loaded */
+        body.student-data-loaded #studentDuePanel {
+            display: block !important;
+        }
+
+        /* Hide empty table rows during print */
+        tbody tr:has(td[colspan]:only-child) {
+            display: none;
+        }
+        /* Hide the empty state if it's somehow visible */
+        .empty-state {
+            display: none !important;
+        }
+
+        /* Hide the entire panel section if no student is loaded */
+        body:not(.student-data-loaded) .finance-summary-grid,
+        body:not(.student-data-loaded) .card {
+            display: none !important;
+        }
+    }
+</style>
+{% endblock %}
+
+{% block title %}Fee Collection - College ERP{% endblock %}
+
+{% block content %}
+<div class="page-header no-print">
+    <div>
+        <h1>Fee Collection</h1>
+        <p class="text-secondary">Collect and manage fee payments</p>
+    </div>
+</div>
+
+{% include "print_export_buttons.html" %}
+
+<!-- Search Section -->
+<div class="card no-print">
+    <div class="card-body">
+        <div class="d-flex gap-2 align-center">
+            <div class="search-wrapper">
+                <input type="text" id="studentSearchInput" class="form-control"
+                    placeholder="Search by name, roll number, or student ID..."
+                    autocomplete="off">
+                <div id="searchSuggestions" class="search-suggestions">
+                    <!-- Suggestions will be rendered here -->
+                </div>
+            </div>
+            <button class="btn btn-primary" id="searchStudentBtn">
+                <i class="fas fa-search"></i>
+                <span>Search</span>
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Student Due Panel (Hidden initially) -->
+<div id="studentDuePanel" class="print-hidden" style="display: none;">
+    <!-- Student Info Header -->
+    <div class="card" style="margin-bottom: 20px;">
+        <div class="card-body" style="display: flex; justify-content: space-between; align-items: center;">
+            <div>
+                <h2 style="margin: 0 0 8px 0;" id="studentName">Student Name</h2>
+                <div style="display: flex; gap: 16px; color: var(--text-secondary);">
+                    <span><strong>Student ID:</strong> <code id="studentId">-</code></span>
+                    <span><strong>Roll Number:</strong> <code id="rollNumber">-</code></span>
+                    <span><strong>Program:</strong> <span id="program">-</span></span>
+                    <span><strong>Year:</strong> <span id="year">-</span></span>
+                </div>
+            </div>
+            <button class="btn btn-sm btn-secondary no-print" onclick="document.getElementById('studentDuePanel').style.display='none'; document.getElementById('studentDuePanel').classList.add('print-hidden'); document.getElementById('studentSearchInput').value = ''; document.body.classList.remove('student-data-loaded');">
+                <i class="fas fa-times"></i> Close
+            </button>
+        </div>
+    </div>
+
+    <!-- Finance Summary Cards -->
+    <div class="finance-summary-grid no-print">
+        <div class="finance-card">
+            <span class="finance-card-label">Total Assigned</span>
+            <span class="finance-card-value" id="totalAssigned">₹0</span>
+        </div>
+        <div class="finance-card success">
+            <span class="finance-card-label">Total Paid</span>
+            <span class="finance-card-value" id="totalPaid">₹0</span>
+        </div>
+        <div class="finance-card danger">
+            <span class="finance-card-label">Total Due</span>
+            <span class="finance-card-value" id="totalDue">₹0</span>
+        </div>
+    </div>
+
+    <!-- Fee Breakdown List -->
+    <div class="card">
+        <div class="card-header d-flex justify-between align-center">
+            <h3 class="card-title">Fee Breakdown</h3>
+            <button class="btn btn-success" id="collectPaymentBtn">
+                <i class="fas fa-rupee-sign"></i>
+                <span>Collect Payment</span>
+            </button>
+        </div>
+        <div class="card-body" id="feeBreakdownList">
+            <!-- Fee breakdown items will be rendered here -->
+        </div>
+    </div>
+
+    <!-- Past Payments -->
+    <div class="card">
+        <div class="card-header">
+            <h3 class="card-title">Payment History</h3>
+        </div>
+        <div class="table-container">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Receipt No</th>
+                        <th>Date</th>
+                        <th>Amount</th>
+                        <th>Mode</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="paymentHistoryBody">
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- View Receipt Button (appears after payment) -->
+    <div class="d-flex justify-center mt-4" id="viewReceiptSection" style="display: none;">
+        <button class="btn btn-info btn-lg" id="viewReceiptBtn">
+            <i class="fas fa-receipt"></i>
+            <span>View Latest Receipt</span>
+        </button>
+    </div>
+</div>
+
+<!-- Collect Payment Modal -->
+<div class="modal no-print" id="collectPaymentModal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h2>Collect Fee Payment</h2>
+            <button class="modal-close" id="collectModalClose">&times;</button>
+        </div>
+        <div class="modal-body">
+            <form id="paymentForm" class="form-grid">
+                <div class="form-group full-width">
+                    <label>Fee Assignment *</label>
+                    <select id="paymentAssignment" class="form-control" required>
+                        <option value="">Select Fee Component</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Amount Due (₹)</label>
+                    <input type="text" id="paymentAmountDue" class="form-control" readonly>
+                </div>
+                <div class="form-group">
+                    <label>Amount Paying (₹) *</label>
+                    <input type="number" id="paymentAmount" class="form-control" min="1" required>
+                    <small class="text-danger" id="amountError" style="display: none;">Amount cannot exceed due amount</small>
+                </div>
+                <div class="form-group">
+                    <label>Payment Mode *</label>
+                    <select id="paymentMode" class="form-control" required>
+                        <option value="">Select Mode</option>
+                        <option value="cash">Cash</option>
+                        <option value="online">Online</option>
+                        <option value="upi">UPI</option>
+                        <option value="cheque">Cheque</option>
+                        <option value="dd">Demand Draft</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Transaction ID / Reference</label>
+                    <input type="text" id="paymentTransactionId" class="form-control" placeholder="Optional">
+                </div>
+                <div class="form-group full-width">
+                    <label>Remarks</label>
+                    <textarea id="paymentRemarks" class="form-control" rows="2" placeholder="Optional remarks"></textarea>
+                </div>
+            </form>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" id="paymentCancelBtn">Cancel</button>
+            <button class="btn btn-success" id="paymentSubmitBtn">
+                <i class="fas fa-check"></i>
+                <span>Confirm Payment</span>
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Receipt Modal -->
+<div class="modal" id="receiptModal">
+    <div class="modal-content modal-xl">
+        <div class="modal-header no-print">
+            <h2>Fee Receipt</h2>
+            <button class="modal-close" id="receiptModalClose">&times;</button>
+        </div>
+        <div class="modal-body receipt-wrapper" id="receiptModalBody">
+            <!-- Receipt document will be rendered here -->
+        </div>
+        <div class="modal-footer no-print">
+            <button class="btn btn-secondary" id="receiptCloseBtn">Close</button>
+            <button class="btn btn-primary" id="printReceiptBtn">
+                <i class="fas fa-print"></i>
+                <span>Print Receipt</span>
+            </button>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/fee_collection.js' %}"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => FeeCollection.init());
+</script>
+{% endblock %}

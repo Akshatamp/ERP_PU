@@ -1,0 +1,159 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Clearances - College ERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Clearance Certificates</h1>
+        <p class="text-secondary">Manage employee exit clearance process</p>
+    </div>
+    <button class="btn btn-primary" id="createClearanceBtn">
+        <i class="fas fa-plus"></i>
+        <span>Create Clearance</span>
+    </button>
+</div>
+
+{% include "print_export_buttons.html" %}
+
+<!-- Filters -->
+<div class="filter-bar no-print">
+    <select id="employeeFilter">
+        <option value="">All Employees</option>
+    </select>
+    <select id="deptFilter">
+        <option value="">All Departments</option>
+        <option value="library">Library</option>
+        <option value="it">IT</option>
+        <option value="admin">Administration</option>
+        <option value="dept">Department</option>
+        <option value="accounts">Accounts</option>
+        <option value="hostel">Hostel</option>
+    </select>
+    <select id="statusFilter">
+        <option value="">All Status</option>
+        <option value="pending">Pending</option>
+        <option value="cleared">Cleared</option>
+        <option value="hold">Hold</option>
+    </select>
+    <button class="btn btn-primary" id="filterBtn">
+        <i class="fas fa-filter"></i>
+        <span>Filter</span>
+    </button>
+</div>
+
+<!-- Clearances Table -->
+<div class="card">
+    <div class="table-container">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Employee ID</th>
+                    <th>Employee Name</th>
+                    <th>Department</th>
+                    <th>Remarks</th>
+                    <th>Status</th>
+                    <th>Cleared On</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody id="clearancesTableBody">
+                <tr><td colspan="7" class="text-center text-secondary">Loading...</td></tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Create Clearance Modal -->
+<div class="modal" id="clearanceModal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h2>Create Clearance Record</h2>
+            <button class="modal-close" onclick="document.getElementById('clearanceModal').classList.remove('active')">&times;</button>
+        </div>
+        <div class="modal-body">
+            <form id="clearanceForm">
+                <div class="form-group">
+                    <label>Employee *</label>
+                    <select id="clearanceEmployee" class="form-control" required>
+                        <option value="">Select Employee</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Department *</label>
+                    <select id="clearanceDepartment" class="form-control" required>
+                        <option value="">Select Department</option>
+                        <option value="library">Library</option>
+                        <option value="it">IT</option>
+                        <option value="admin">Administration</option>
+                        <option value="dept">Department</option>
+                        <option value="accounts">Accounts</option>
+                        <option value="hostel">Hostel</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Remarks</label>
+                    <textarea id="clearanceRemarks" class="form-control" rows="2" placeholder="Any notes..."></textarea>
+                </div>
+            </form>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="document.getElementById('clearanceModal').classList.remove('active')">Cancel</button>
+            <button class="btn btn-primary" id="clearanceSubmitBtn">Create Clearance</button>
+        </div>
+    </div>
+</div>
+
+<!-- View Clearance Modal -->
+<div class="modal" id="viewClearanceModal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h2>Clearance Certificate Details</h2>
+            <button class="modal-close" onclick="document.getElementById('viewClearanceModal').classList.remove('active')">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div class="detail-grid">
+                <div class="detail-item">
+                    <label>Employee ID</label>
+                    <div id="viewClearanceEmployeeId" class="detail-value">-</div>
+                </div>
+                <div class="detail-item">
+                    <label>Employee Name</label>
+                    <div id="viewClearanceEmployeeName" class="detail-value">-</div>
+                </div>
+                <div class="detail-item">
+                    <label>Department</label>
+                    <div id="viewClearanceDepartment" class="detail-value">-</div>
+                </div>
+                <div class="detail-item">
+                    <label>Status</label>
+                    <div id="viewClearanceStatus" class="detail-value">-</div>
+                </div>
+                <div class="detail-item">
+                    <label>Cleared On</label>
+                    <div id="viewClearanceClearedAt" class="detail-value">-</div>
+                </div>
+                <div class="detail-item">
+                    <label>Cleared By</label>
+                    <div id="viewClearanceClearedBy" class="detail-value">-</div>
+                </div>
+            </div>
+            <div class="detail-item full-width">
+                <label>Remarks</label>
+                <div id="viewClearanceRemarks" class="detail-value text-area">-</div>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="document.getElementById('viewClearanceModal').classList.remove('active')">Close</button>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/clearances.js' %}"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        Clearances.init();
+    });
+</script>
+{% endblock %}

@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Performance Management - College ERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Performance Management</h1>
+        <p class="text-secondary">Employee performance reviews and evaluations</p>
+    </div>
+    <div class="page-header-actions">
+        <button class="btn btn-secondary" id="manageCyclesBtn">
+            <i class="fas fa-calendar-alt"></i>
+            <span>Manage Cycles</span>
+        </button>
+        <button class="btn btn-primary" id="createReviewBtn">
+            <i class="fas fa-star"></i>
+            <span>Create Review</span>
+        </button>
+    </div>
+</div>
+
+{% include "print_export_buttons.html" %}
+
+<!-- Filters -->
+<div class="filter-bar no-print">
+    <select id="cycleFilter">
+        <option value="">All Cycles</option>
+    </select>
+    <select id="statusFilter">
+        <option value="">All Status</option>
+        <option value="draft">Draft</option>
+        <option value="submitted">Submitted</option>
+        <option value="reviewed">Reviewed</option>
+    </select>
+    <button class="btn btn-primary" id="filterBtn">
+        <i class="fas fa-filter"></i>
+        <span>Filter</span>
+    </button>
+</div>
+
+<!-- Reviews Table -->
+<div class="card">
+    <div class="table-container">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Employee Name</th>
+                    <th>Employee ID</th>
+                    <th>Cycle</th>
+                    <th>Rating</th>
+                    <th>Reviewer</th>
+                    <th>Comments</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody id="reviewsTableBody">
+                <tr><td colspan="8" class="text-center text-secondary">Loading...</td></tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Create Review Modal -->
+<div class="modal" id="reviewModal">
+    <div class="modal-content modal-lg">
+        <div class="modal-header">
+            <h2>Create Performance Review</h2>
+            <button class="modal-close" onclick="document.getElementById('reviewModal').classList.remove('active')">&times;</button>
+        </div>
+        <div class="modal-body">
+            <form id="reviewForm" class="form-grid">
+                <div class="form-group">
+                    <label>Employee *</label>
+                    <select id="reviewEmployee" class="form-control" required>
+                        <option value="">Select Employee</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Performance Cycle *</label>
+                    <select id="reviewCycle" class="form-control" required>
+                        <option value="">Select Cycle</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Overall Rating *</label>
+                    <select id="reviewRating" class="form-control" required>
+                        <option value="">Select Rating</option>
+                        <option value="1">1 - Poor</option>
+                        <option value="2">2 - Below Average</option>
+                        <option value="3">3 - Average</option>
+                        <option value="4">4 - Good</option>
+                        <option value="5">5 - Excellent</option>
+                    </select>
+                </div>
+                <div class="form-group full-width">
+                    <label>Strengths</label>
+                    <textarea id="reviewStrengths" class="form-control" rows="2" placeholder="Key strengths and achievements..."></textarea>
+                </div>
+                <div class="form-group full-width">
+                    <label>Areas for Improvement</label>
+                    <textarea id="reviewImprovements" class="form-control" rows="2" placeholder="Areas needing development..."></textarea>
+                </div>
+                <div class="form-group full-width">
+                    <label>Comments</label>
+                    <textarea id="reviewComments" class="form-control" rows="3" placeholder="Overall feedback..."></textarea>
+                </div>
+                <div class="form-group full-width">
+                    <label>Goals for Next Period</label>
+                    <textarea id="reviewGoals" class="form-control" rows="2" placeholder="Objectives and targets for next review cycle..."></textarea>
+                </div>
+            </form>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="document.getElementById('reviewModal').classList.remove('active')">Cancel</button>
+            <button class="btn btn-primary" id="reviewSubmitBtn">Save Review</button>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/performance.js' %}"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        Performance.init();
+    });
+</script>
+{% endblock %}

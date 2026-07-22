@@ -1,0 +1,144 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Programs - College ERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Programs</h1>
+    <button class="btn btn-primary" id="addBtn" style="display: none;">
+        <i class="fas fa-plus"></i>
+        <span>Add Program</span>
+    </button>
+</div>
+
+{% include "print_export_buttons.html" %}
+
+<!-- Filter Bar -->
+<div class="filter-bar">
+    <input type="text" id="searchInput" placeholder="Search by name or code...">
+    <select id="departmentFilter">
+        <option value="">All Departments</option>
+        <option value="" disabled>Loading...</option>
+    </select>
+    <select id="degreeLevelFilter">
+        <option value="">All Degree Levels</option>
+        <option value="" disabled>Loading...</option>
+    </select>
+    <button class="btn btn-secondary" id="resetFilters">
+        <i class="fas fa-redo"></i>
+        Reset
+    </button>
+</div>
+
+<!-- Table -->
+<div class="card">
+    <div class="table-container">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Code</th>
+                    <th>Name</th>
+                    <th>Department</th>
+                    <th>Degree Level</th>
+                    <th>Duration (Yrs)</th>
+                    <th>Total Years</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody id="table-body">
+                <tr>
+                    <td colspan="8" class="text-center text-secondary">Loading...</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Pagination -->
+<div id="pagination-container"></div>
+
+<!-- Modal -->
+<div class="modal-overlay" id="modal">
+    <div class="modal-box">
+        <div class="modal-header">
+            <h3 id="modal-title">Add Program</h3>
+            <button class="modal-close" id="modalClose">&times;</button>
+        </div>
+        <form id="modalForm">
+            <div class="modal-body">
+                <div id="modalAlert" class="alert alert-danger"
+                    style="display: none; margin-bottom: 16px; padding: 12px; background: #fee; border: 1px solid #fcc; border-radius: 6px; color: #c33;">
+                </div>
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label for="department">Department *</label>
+                        <select id="department" name="department" required>
+                            <option value="">-- Select Department --</option>
+                            <option value="" disabled>Loading...</option>
+                        </select>
+                        <span class="error-text" id="department-error"></span>
+                    </div>
+                    <div class="form-group">
+                        <label for="degree_level">Degree Level *</label>
+                        <select id="degree_level" name="degree_level" required>
+                            <option value="">-- Select Degree Level --</option>
+                            <option value="" disabled>Loading...</option>
+                        </select>
+                        <span class="error-text" id="degree_level-error"></span>
+                    </div>
+                    <div class="form-group">
+                        <label for="code">Code *</label>
+                        <input type="text" id="code" name="code" required placeholder="e.g., BTECH-CSE">
+                        <span class="error-text" id="code-error"></span>
+                    </div>
+                    <div class="form-group">
+                        <label for="name">Name *</label>
+                        <input type="text" id="name" name="name" required
+                            placeholder="e.g., Bachelor of Technology in CSE">
+                        <span class="error-text" id="name-error"></span>
+                    </div>
+                    <div class="form-group">
+                        <label for="short_name">Short Name *</label>
+                        <input type="text" id="short_name" name="short_name" required placeholder="e.g., B.Tech CSE">
+                        <span class="error-text" id="short_name-error"></span>
+                    </div>
+                    <div class="form-group">
+                        <label for="total_semesters">Total Years</label>
+                        <input type="number" id="total_semesters" name="total_semesters" min="1" max="12">
+                        <span class="error-text" id="total_semesters-error"></span>
+                    </div>
+                    <div class="form-group">
+                        <label for="total_credits">Total Marks</label>
+                        <input type="number" id="total_credits" name="total_credits" min="1">
+                        <span class="error-text" id="total_credits-error"></span>
+                    </div>
+                    <div class="form-group">
+                        <label for="duration_years">Duration (Years)</label>
+                        <input type="number" id="duration_years" name="duration_years" min="1" max="10" step="0.5">
+                        <span class="error-text" id="duration_years-error"></span>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-check">
+                            <input type="checkbox" id="is_active" name="is_active" checked>
+                            <span>Active</span>
+                        </label>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" id="cancelBtn">Cancel</button>
+                <button type="submit" class="btn btn-primary">
+                    <span class="btn-text">Save</span>
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/programs.js' %}"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => Programs.init());
+</script>
+{% endblock %}

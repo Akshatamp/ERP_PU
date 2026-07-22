@@ -1,0 +1,268 @@
+from rest_framework import serializers
+from django.db import transaction
+from django.core.exceptions import ValidationError
+from .models import FeeComponent, FeeStructure, FeeAssignment, FeePayment, Scholarship, StudentScholarship, FeeRefund
+from academic.models import AcademicYear, Program
+from student.models import Student
+
+class FeeComponentSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = FeeComponent
+        fields = '__all__'
+
+class FeeStructureSerializer(serializers.ModelSerializer):
+    component_name = serializers.CharField(source='fee_component.name', read_only=True)
+    component_code = serializers.CharField(source='fee_component.code', read_only=True)
+    program_code = serializers.CharField(source='program.code', read_only=True)
+    program_name = serializers.CharField(source='program.name', read_only=True)
+    academic_year_name = serializers.CharField(source='academic_year.name', read_only=True)
+    year_name = serializers.SerializerMethodField(read_only=True)
+
+    class Meta:
+        model = FeeStructure
+        fields = '__all__'
+
+    def get_year_name(self, obj):
+        return f"Year {obj.year_number}"
+
+class FeeAssignmentSerializer(serializers.ModelSerializer):
+    student_name = serializers.SerializerMethodField(read_only=True)
+    student_id_display = serializers.CharField(source='student.student_id', read_only=True)
+    component_name = serializers.CharField(source='fee_structure.fee_component.name', read_only=True)
+    paid_amount = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
+    remaining_balance = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
+
+    # Make amount fields read-only - they will be calculated from fee_structure
+    amount = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
+    original_amount = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
+    # Auto-populate due_date from fee_structure if not provided
+    due_date = serializers.DateField(required=False)
+
+    class Meta:
+        model = FeeAssignment
+        fields = [
+            'id', 'student', 'student_id_display', 'student_name', 'fee_structure', 'component_name',
+            'amount', 'original_amount', 'concession_amount', 'concession_reason',
+            'due_date', 'status', 'paid_amount', 'remaining_balance'
+        ]
+
+    def get_student_name(self, obj):
+        """Safely get student full name"""
+        if obj.student and obj.student.user:
+            return obj.student.user.get_full_name()
+        return ""
+
+    def create(self, validated_data):
+        """Create fee assignment with amounts calculated from fee_structure"""
+        fee_structure = validated_data.get('fee_structure')
+        student = validated_data.get('student')
+        concession_amount = validated_data.get('concession_amount', 0)
+
+        # Check if assignment already exists
+        from .models import FeeAssignment
+        existing = FeeAssignment.objects.filter(
+            student=student,
+            fee_structure=fee_structure
+        ).first()
+
+        if existing:
+            # Update existing assignment
+            original_amount = fee_structure.amount
+            final_amount = original_amount - concession_amount
+
+            existing.original_amount = original_amount
+            existing.amount = final_amount
+            existing.concession_amount = concession_amount
+            existing.concession_reason = validated_data.get('concession_reason', '')
+            existing.due_date = validated_data.get('due_date', fee_structure.due_date)
+            existing.status = 'pending'  # Reset status when reassigned
+            existing.save()
+            return existing
+
+        # Calculate amounts from fee structure
+        original_amount = fee_structure.amount
+        final_amount = original_amount - concession_amount
+
+        # Set due_date from fee_structure if not provided
+        if 'due_date' not in validated_data or not validated_data['due_date']:
+            validated_data['due_date'] = fee_structure.due_date
+
+        validated_data['original_amount'] = original_amount
+        validated_data['amount'] = final_amount
+
+        return super().create(validated_data)
+
+class FeePaymentSerializer(serializers.ModelSerializer):
+    student_name = serializers.SerializerMethodField(read_only=True)
+    component_name = serializers.CharField(source='fee_assignment.fee_structure.fee_component.name', read_only=True)
+
+    # Student details
+    student_first_name = serializers.CharField(source='student.user.first_name', read_only=True)
+    student_last_name = serializers.CharField(source='student.user.last_name', read_only=True)
+    student_roll_number = serializers.CharField(source='student.roll_number', read_only=True)
+    student_student_id = serializers.CharField(source='student.student_id', read_only=True)
+    student_program_name = serializers.CharField(source='student.program.name', read_only=True)
+    student_year_name = serializers.SerializerMethodField(read_only=True)
+
+    # Assignment details
+    assignment_concession_amount = serializers.DecimalField(source='fee_assignment.concession_amount', max_digits=12, decimal_places=2, read_only=True)
+    assignment_concession_reason = serializers.CharField(source='fee_assignment.concession_reason', read_only=True, allow_blank=True, allow_null=True)
+    assignment_amount = serializers.DecimalField(source='fee_assignment.amount', max_digits=12, decimal_places=2, read_only=True)
+    assignment_paid_amount = serializers.SerializerMethodField(read_only=True)
+
+    class Meta:
+        model = FeePayment
+        fields = '__all__'
+        read_only_fields = ['receipt_number', 'collected_by']
+
+    def get_student_year_name(self, obj):
+        if obj.student.current_year:
+            return obj.student.current_year.name
+        return ""
+
+    def get_student_name(self, obj):
+        """Get student's full name safely"""
+        if obj.student and obj.student.user:
+            return obj.student.user.get_full_name()
+        return ""
+
+    def get_assignment_paid_amount(self, obj):
+        from django.db.models import Sum
+        paid = obj.fee_assignment.payments.aggregate(total=Sum('amount_paid'))['total'] or 0
+        return paid
+
+class ScholarshipSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Scholarship
+        fields = '__all__'
+
+class StudentScholarshipSerializer(serializers.ModelSerializer):
+    student_name = serializers.CharField(source='student.user.full_name', read_only=True)
+    scholarship_name = serializers.CharField(source='scholarship.name', read_only=True)
+
+    class Meta:
+        model = StudentScholarship
+        fields = '__all__'
+        read_only_fields = ['approved_by', 'approved_at']
+
+class FeeRefundSerializer(serializers.ModelSerializer):
+    student_name = serializers.CharField(source='student.user.full_name', read_only=True)
+    student_details = serializers.SerializerMethodField(read_only=True)
+    payment_details = serializers.SerializerMethodField(read_only=True)
+
+    class Meta:
+        model = FeeRefund
+        fields = '__all__'
+        read_only_fields = ['approved_by', 'approved_at', 'processed_at']
+
+    def get_refundable_amount(self, obj):
+        """
+        Calculate the actual refundable amount considering previous refunds.
+        """
+        if not obj.fee_payment:
+            return 0
+        from django.db.models import Sum
+        total_refunded = obj.fee_payment.refunds.filter(status__in=['approved', 'processed']).aggregate(
+            total=Sum('refund_amount')
+        )['total'] or 0
+        return obj.fee_payment.amount_paid - total_refunded
+
+    def get_student_details(self, obj):
+        student = obj.student
+        return {
+            'id': student.id,
+            'student_id': student.student_id,
+            'roll_number': student.roll_number,
+            'first_name': student.user.first_name,
+            'last_name': student.user.last_name,
+        }
+
+    def get_payment_details(self, obj):
+        payment = obj.fee_payment
+        return {
+            'id': payment.id,
+            'receipt_number': payment.receipt_number,
+            'amount_paid': str(payment.amount_paid),
+        }
+
+    def validate(self, data):
+        """
+        Comprehensive validation for refund requests.
+        """
+        fee_payment = data.get('fee_payment')
+        refund_amount = data.get('refund_amount')
+        reason = data.get('reason')
+
+        # Skip validation on updates (only validate on creation)
+        if self.instance:
+            # Prevent processing refunds that have already been processed
+            if self.instance.status in ['processed']:
+                raise serializers.ValidationError({
+                    'status': 'Cannot modify a processed refund.'
+                })
+            return data
+
+        # Validate fee_payment exists
+        if not fee_payment:
+            raise serializers.ValidationError({
+                'fee_payment': 'Fee payment is required.'
+            })
+
+        # Ensure fee_payment exists in database
+        try:
+            payment = FeePayment.objects.get(id=fee_payment.id if hasattr(fee_payment, 'id') else fee_payment)
+        except (FeePayment.DoesNotExist, TypeError, ValueError):
+            raise serializers.ValidationError({
+                'fee_payment': 'Invalid fee payment.'
+            })
+
+        # Validate payment status - only successful payments can be refunded
+        if payment.status != 'successful':
+            raise serializers.ValidationError({
+                'fee_payment': f'Cannot refund a payment with status "{payment.status}". Only successful payments can be refunded.'
+            })
+
+        # Validate refund amount is positive
+        if refund_amount is not None and refund_amount <= 0:
+            raise serializers.ValidationError({
+                'refund_amount': 'Refund amount must be greater than zero.'
+            })
+
+        # Calculate total refunded for this payment
+        from django.db.models import Sum
+        total_refunded = payment.refunds.filter(status__in=['approved', 'processed']).aggregate(
+            total=Sum('refund_amount')
+        )['total'] or 0
+
+        # Calculate remaining refundable amount
+        refundable_balance = payment.amount_paid - total_refunded
+
+        # Prevent refund exceeding refundable amount
+        if refund_amount and refund_amount > refundable_balance:
+            raise serializers.ValidationError({
+                'refund_amount': f'Refund amount (₹{refund_amount}) exceeds refundable balance (₹{refundable_balance}). '
+                               f'Payment amount: ₹{payment.amount_paid}, Already refunded: ₹{total_refunded}'
+            })
+
+        # Validate reason is provided
+        if not reason or not reason.strip():
+            raise serializers.ValidationError({
+                'reason': 'Reason for refund is required.'
+            })
+
+        # Validate minimum refund reason length
+        if reason and len(reason.strip()) < 10:
+            raise serializers.ValidationError({
+                'reason': 'Reason must be at least 10 characters long.'
+            })
+
+        # Validate refund mode
+        refund_mode = data.get('refund_mode')
+        if refund_mode:
+            valid_modes = [choice[0] for choice in FeeRefund.MODE_CHOICES]
+            if refund_mode not in valid_modes:
+                raise serializers.ValidationError({
+                    'refund_mode': f'Invalid refund mode. Must be one of: {", ".join(valid_modes)}'
+                })
+
+        return data

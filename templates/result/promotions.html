@@ -1,0 +1,220 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Student Promotions - College ERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Student Promotions</h1>
+        <p class="text-secondary">Manage student Year promotions</p>
+    </div>
+</div>
+
+{% include "print_export_buttons.html" %}
+
+<!-- Tabs -->
+<div class="tabs-container no-print">
+    <nav class="tabs-nav">
+        <button class="tab-btn active" data-tab="processTab">Process Promotions</button>
+        <button class="tab-btn" data-tab="approvalTab">Approval Queue</button>
+        <button class="tab-btn" data-tab="historyTab">History</button>
+    </nav>
+</div>
+
+<!-- Process Promotions Tab -->
+<div class="tab-content active" id="processTab">
+    <!-- Filters -->
+    <div class="filter-bar">
+        <select id="academicYearFilter">
+            <option value="">Academic Year</option>
+        </select>
+        <select id="departmentFilter">
+            <option value="">Department</option>
+        </select>
+        <select id="programFilter" disabled>
+            <option value="">Program</option>
+        </select>
+        <select id="fromSemesterFilter" disabled>
+            <option value="">From Year</option>
+        </select>
+        <select id="toSemesterFilter" disabled>
+            <option value="">To Year</option>
+        </select>
+        <button class="btn btn-primary" id="loadStudentsBtn">
+            <i class="fas fa-users"></i>
+            <span>Load Students</span>
+        </button>
+    </div>
+
+    <!-- Summary Card -->
+    <div class="promotion-summary-card" id="promotionSummary" style="display: none;">
+        <div class="promotion-stat">
+            <span class="promotion-stat-value promo-pass" id="promotedCount">0</span>
+            <span class="promotion-stat-label">Promoted</span>
+        </div>
+        <div class="promotion-stat">
+            <span class="promotion-stat-value promo-atkt" id="atktCount">0</span>
+            <span class="promotion-stat-label">ATKT</span>
+        </div>
+        <div class="promotion-stat">
+            <span class="promotion-stat-value promo-fail" id="detainedCount">0</span>
+            <span class="promotion-stat-label">Detained</span>
+        </div>
+        <div class="promotion-stat">
+            <span class="promotion-stat-value" id="totalCount">0</span>
+            <span class="promotion-stat-label">Total</span>
+        </div>
+    </div>
+
+    <!-- Fee Warning Banner -->
+    <div class="alert alert-warning" id="feeWarningBanner" style="display: none; margin: 16px 0;">
+        <div style="display: flex; align-items: center; gap: 12px;">
+            <i class="fas fa-exclamation-triangle" style="font-size: 20px;"></i>
+            <div>
+                <strong>Pending Fees Alert:</strong>
+                <span id="feeWarningText"></span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Students Table -->
+    <div class="card" id="studentsCard" style="display: none;">
+        <div class="card-header d-flex justify-between align-center">
+            <h3 class="card-title">Students for Promotion</h3>
+            <div>
+                <label style="font-size: 13px; margin-right: 12px;">
+                    <input type="checkbox" id="selectAllCheckbox">
+                    <span>Select All</span>
+                </label>
+            </div>
+        </div>
+        <div class="table-container">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th width="40"><input type="checkbox" id="headerCheckbox"></th>
+                        <th>Roll No</th>
+                        <th>Student Name</th>
+                        <th>Current Percentage</th>
+                        <th>Fee Status</th>
+                        <th>Proposed Status</th>
+                        <th>Remarks</th>
+                    </tr>
+                </thead>
+                <tbody id="studentsTableBody">
+                </tbody>
+            </table>
+        </div>
+        <div class="card-footer d-flex justify-end">
+            <button class="btn btn-success" id="submitPromotionsBtn">
+                <i class="fas fa-check"></i>
+                <span>Submit Promotions</span>
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Approval Queue Tab -->
+<div class="tab-content" id="approvalTab">
+    <div class="filter-bar">
+        <select id="approvalDepartmentFilter">
+            <option value="">All Departments</option>
+        </select>
+        <select id="approvalStatusFilter">
+            <option value="">All Status</option>
+            <option value="pending">Pending</option>
+            <option value="approved">Approved</option>
+            <option value="rejected">Rejected</option>
+        </select>
+        <button class="btn btn-primary" id="loadApprovalsBtn">
+            <i class="fas fa-search"></i>
+            <span>Load</span>
+        </button>
+    </div>
+
+    <div class="card" id="approvalsCard" style="display: none;">
+        <div class="card-header d-flex justify-between align-center">
+            <h3 class="card-title">Pending Approvals</h3>
+            <button class="btn btn-success" id="approveSelectedBtn">
+                <i class="fas fa-check"></i>
+                <span>Approve Selected</span>
+            </button>
+        </div>
+        <div class="table-container">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th width="40"><input type="checkbox" id="approvalHeaderCheckbox"></th>
+                        <th>Roll No</th>
+                        <th>Student Name</th>
+                        <th>From Year</th>
+                        <th>To Year</th>
+                        <th>Proposed Status</th>
+                        <th>Date</th>
+                    </tr>
+                </thead>
+                <tbody id="approvalsTableBody">
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div id="noApprovals" class="empty-state" style="display: none;">
+        <i class="fas fa-inbox empty-state-icon"></i>
+        <p class="empty-state-text">No pending approvals</p>
+    </div>
+</div>
+
+<!-- History Tab -->
+<div class="tab-content" id="historyTab">
+    <div class="filter-bar">
+        <select id="historyDepartmentFilter">
+            <option value="">All Departments</option>
+        </select>
+        <select id="historyStatusFilter">
+            <option value="">All Status</option>
+            <option value="promoted">Promoted</option>
+            <option value="atkt">ATKT</option>
+            <option value="detained">Detained</option>
+        </select>
+        <input type="date" id="historyFromDate" placeholder="From Date">
+        <input type="date" id="historyToDate" placeholder="To Date">
+        <button class="btn btn-primary" id="loadHistoryBtn">
+            <i class="fas fa-search"></i>
+            <span>Load History</span>
+        </button>
+    </div>
+
+    <div class="card" id="historyCard" style="display: none;">
+        <div class="table-container">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Roll No</th>
+                        <th>Student Name</th>
+                        <th>From Year</th>
+                        <th>To Year</th>
+                        <th>Status</th>
+                        <th>Approved By</th>
+                        <th>Date</th>
+                    </tr>
+                </thead>
+                <tbody id="historyTableBody">
+                </tbody>
+            </table>
+        </div>
+        <div id="historyPagination"></div>
+    </div>
+
+    <div id="noHistory" class="empty-state" style="display: none;">
+        <i class="fas fa-history empty-state-icon"></i>
+        <p class="empty-state-text">No promotion history found</p>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/promotions.js' %}?v=4"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => Promotions.init());
+</script>
+{% endblock %}

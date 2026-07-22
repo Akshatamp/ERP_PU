@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Study Materials - College ERP{% endblock %}
+
+{% block content %}
+<script>
+function downloadMaterial(url, filename) {
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename || 'download';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+}
+</script>
+
+<div class="page-header">
+    <div>
+        <h1>Study Materials</h1>
+        <p class="text-secondary">View and download study materials for your subjects</p>
+    </div>
+</div>
+
+<!-- Filters -->
+<div class="filter-bar">
+    <select id="academicYearFilter">
+        <option value="">Academic Year</option>
+    </select>
+    <select id="subjectFilter">
+        <option value="">All Subjects</option>
+    </select>
+    <select id="sectionFilter">
+        <option value="">All Sections</option>
+    </select>
+    <select id="materialTypeFilter">
+        <option value="">All Types</option>
+        <option value="lecture_notes">Lecture Notes</option>
+        <option value="reference">Reference Material</option>
+        <option value="assignment">Assignment</option>
+        <option value="question_paper">Question Paper</option>
+        <option value="other">Other</option>
+    </select>
+    <button class="btn btn-secondary" id="resetFilters">
+        <i class="fas fa-redo"></i>
+        Reset
+    </button>
+</div>
+
+<!-- Materials List -->
+<div class="card">
+    <div class="table-container">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Title</th>
+                    <th>Type</th>
+                    <th>Subject</th>
+                    <th>Faculty</th>
+                    <th>Uploaded</th>
+                    <th>File Size</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody id="materialsTableBody">
+                <tr>
+                    <td colspan="7" class="text-center text-secondary">Loading...</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/study_materials_view.js' %}?v=5"></script>
+{% endblock %}

@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Create Assignment - College ERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 id="formTitle">Create Assignment</h1>
+        <p class="text-secondary">Create a new assignment for students</p>
+    </div>
+    <button class="btn btn-secondary" id="backToListBtn">
+        <i class="fas fa-arrow-left"></i>
+        <span>Back to Assignments</span>
+    </button>
+</div>
+
+<div class="card" id="formContainer">
+    <form id="assignmentForm">
+        <div class="form-grid">
+            <div class="form-group full-width">
+                <label for="title">Title *</label>
+                <input type="text" id="title" name="title" required placeholder="Enter assignment title">
+                <span class="error-text" id="title-error"></span>
+            </div>
+
+            <div class="form-group full-width">
+                <label for="description">Description</label>
+                <textarea id="description" name="description" rows="4"
+                    placeholder="Enter detailed instructions for students..."></textarea>
+                <span class="error-text" id="description-error"></span>
+            </div>
+
+            <div class="form-group">
+                <label for="courseSubject">Subject & Section *</label>
+                <select id="courseSubject" name="courseSubject" required>
+                    <option value="">-- Select --</option>
+                    <option value="" disabled>Loading...</option>
+                </select>
+                <span class="error-text" id="courseSubject-error"></span>
+                <small class="text-secondary">This will assign the assignment to the specific section</small>
+            </div>
+
+            <div class="form-group">
+                <label for="assignmentType">Assignment Type *</label>
+                <select id="assignmentType" name="assignmentType" required>
+                    <option value="">-- Select Type --</option>
+                    <option value="homework">Homework</option>
+                    <option value="lab">Lab</option>
+                    <option value="project">Project</option>
+                    <option value="presentation">Presentation</option>
+                    <option value="quiz">Quiz</option>
+                    <option value="other">Other</option>
+                </select>
+                <span class="error-text" id="assignmentType-error"></span>
+            </div>
+
+            <div class="form-group">
+                <label for="maxMarks">Maximum Marks *</label>
+                <input type="number" id="maxMarks" name="maxMarks" required min="1" value="100" placeholder="100">
+                <span class="error-text" id="maxMarks-error"></span>
+            </div>
+
+            <div class="form-group">
+                <label for="dueDate">Due Date *</label>
+                <input type="datetime-local" id="dueDate" name="dueDate" required>
+                <span class="error-text" id="dueDate-error"></span>
+            </div>
+
+            <div class="form-group full-width">
+                <label>Attachment (Optional)</label>
+                <div class="file-upload-zone" id="attachmentZone">
+                    <input type="file" id="attachmentFile" hidden>
+                    <i class="fas fa-cloud-upload-alt"
+                        style="font-size: 32px; color: var(--primary); margin-bottom: 8px;"></i>
+                    <p>Click to upload or drag and drop</p>
+                    <p class="text-secondary" style="font-size: 12px;">PDF, DOC, DOCX, Images, ZIP (Max 25MB)</p>
+                </div>
+                <div id="attachmentPreview"
+                    style="display: none; margin-top: 10px; padding: 10px; background: #f8f9fa; border-radius: 4px;">
+                    <div style="display: flex; align-items: center; gap: 10px;">
+                        <i class="fas fa-file" style="color: var(--primary);"></i>
+                        <span id="attachmentFileName" style="flex: 1;"></span>
+                        <button type="button" class="btn btn-sm btn-danger" id="removeAttachment">
+                            <i class="fas fa-times"></i>
+                        </button>
+                    </div>
+                </div>
+                <span class="error-text" id="attachment-error"></span>
+            </div>
+
+            <div class="form-group full-width">
+                <label>
+                    <input type="checkbox" id="publishNow" name="publishNow">
+                    <span>Publish immediately</span>
+                </label>
+                <small class="text-secondary">Uncheck to save as draft. Draft assignments won't be visible to
+                    students.</small>
+            </div>
+        </div>
+
+        <div style="margin-top: 24px; display: flex; gap: 12px; justify-content: flex-end;">
+            <button type="button" class="btn btn-secondary" id="cancelBtn">
+                Cancel
+            </button>
+            <button type="submit" class="btn btn-primary" id="submitBtn">
+                <i class="fas fa-check"></i>
+                <span class="btn-text">Create Assignment</span>
+            </button>
+        </div>
+    </form>
+</div>
+
+<script src="{% static 'js/pages/assignment_form.js' %}"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => AssignmentForm.init());
+</script>
+{% endblock %}

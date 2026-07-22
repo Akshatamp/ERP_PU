@@ -1,0 +1,260 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Employees - College ERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Employees</h1>
+        <p class="text-secondary">Manage faculty and staff records</p>
+    </div>
+    <button class="btn btn-primary" id="addEmployeeBtn">
+        <i class="fas fa-user-plus"></i>
+        <span>Add New Employee</span>
+    </button>
+</div>
+
+{% include "print_export_buttons.html" %}
+
+<!-- Filters -->
+<div class="filter-bar no-print">
+    <select id="departmentFilter">
+        <option value="">All Departments</option>
+    </select>
+    <select id="designationFilter">
+        <option value="">All Designations</option>
+    </select>
+    <select id="typeFilter">
+        <option value="">All Types</option>
+        <option value="">All Types</option>
+        <option value="permanent">Permanent</option>
+        <option value="contract">Contract</option>
+        <option value="temporary">Temporary</option>
+        <option value="part_time">Part Time</option>
+        <option value="guest">Guest Faculty</option>
+    </select>
+    <select id="statusFilter">
+        <option value="">All Status</option>
+        <option value="active">Active</option>
+        <option value="inactive">Inactive</option>
+        <option value="resigned">Resigned</option>
+        <option value="terminated">Terminated</option>
+        <option value="retired">Retired</option>
+        <option value="on_leave">On Leave</option>
+    </select>
+    <button class="btn btn-primary" id="filterBtn">
+        <i class="fas fa-filter"></i>
+        <span>Filter</span>
+    </button>
+</div>
+
+<!-- Employees Table -->
+<div class="card">
+    <div class="table-container">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Photo</th>
+                    <th>Employee ID</th>
+                    <th>Name</th>
+                    <th>Department</th>
+                    <th>Designation</th>
+                    <th>Type</th>
+                    <th>DOJ</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody id="employeesTableBody">
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Pagination -->
+<div id="pagination-container"></div>
+
+<!-- Employee Modal -->
+<div class="modal" id="employeeModal">
+    <div class="modal-content modal-lg">
+        <div class="modal-header">
+            <h2 id="employeeModalTitle">Add Employee</h2>
+            <button class="modal-close" id="employeeModalClose">&times;</button>
+        </div>
+        <div class="modal-body">
+            <form id="employeeForm" class="form-grid">
+                <input type="hidden" id="employeeId">
+
+                <div class="form-group">
+                    <label>First Name *</label>
+                    <input type="text" id="employeeFirstName" class="form-control" placeholder="First Name" required>
+                </div>
+                <div class="form-group">
+                    <label>Last Name *</label>
+                    <input type="text" id="employeeLastName" class="form-control" placeholder="Last Name" required>
+                </div>
+
+                <div class="form-group">
+                    <label>Employee ID</label>
+                    <input type="text" id="employeeCode" class="form-control" placeholder="Auto-generated if empty">
+                </div>
+                <div class="form-group full-width" style="grid-column: 1 / -1;">
+                    <label>User Account</label>
+                    <select id="employeeUser" class="form-control">
+                        <option value="">Select User (Optional)</option>
+                    </select>
+                    <small class="text-secondary">Link to existing user account if available</small>
+                </div>
+                <div class="form-group">
+                    <label>Department *</label>
+                    <select id="employeeDepartment" class="form-control" required>
+                        <option value="">Select Department</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Designation *</label>
+                    <select id="employeeDesignation" class="form-control" required>
+                        <option value="">Select Designation</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Date of Joining *</label>
+                    <input type="date" id="employeeDOJ" class="form-control" required>
+                </div>
+                <div class="form-group">
+                    <label>Employment Type *</label>
+                    <select id="employeeType" required>
+                        <option value="">Select Employment Type</option>
+                        <option value="permanent">Permanent</option>
+                        <option value="contract">Contract</option>
+                        <option value="temporary">Temporary</option>
+                        <option value="part_time">Part Time</option>
+                        <option value="guest">Guest Faculty</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Qualification</label>
+                    <input type="text" id="employeeQualification" class="form-control" placeholder="e.g., Ph.D, M.Tech">
+                </div>
+                <div class="form-group">
+                    <label>Gender</label>
+                    <select id="employeeGender" class="form-control">
+                        <option value="">Select</option>
+                        <option value="male">Male</option>
+                        <option value="female">Female</option>
+                        <option value="other">Other</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Date of Birth</label>
+
+                    <input type="date" id="employeeDOB" class="form-control">
+                </div>
+                <div class="form-group">
+                    <label>Blood Group</label>
+
+                    <select id="employeeBloodGroup">
+
+                        <option value="">Select</option>
+
+                        <option>A+</option>
+                        <option>A-</option>
+                        <option>B+</option>
+                        <option>B-</option>
+                        <option>AB+</option>
+                        <option>AB-</option>
+                        <option>O+</option>
+                        <option>O-</option>
+
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Experience (Years)</label>
+                    <input type="number" id="employeeExperience" class="form-control" step="0.5" min="0"
+                        placeholder="e.g. 5.5">
+                </div>
+
+                <div class="form-group">
+                    <label>Previous Employer</label>
+                    <input type="text" id="employeePreviousEmployer" class="form-control"
+                        placeholder="Company / Institution Name">
+                </div>
+                <div class="form-group">
+                    <label>Specialization</label>
+                    <input type="text" id="employeeSpecialization" class="form-control"
+                        placeholder="e.g., Computer Science">
+                </div>
+                <div class="form-group">
+                    <label>PAN Number</label>
+                    <input type="text" id="employeePAN" class="form-control" placeholder="ABCDE1234F">
+                </div>
+                <div class="form-group">
+                    <label>Aadhar Number</label>
+                    <input type="text" id="employeeAadhar" class="form-control" placeholder="12-digit Aadhar">
+                </div>
+                <div class="form-group">
+                    <label>Bank Name</label>
+                    <input type="text" id="employeeBankName" class="form-control">
+                </div>
+                <div class="form-group">
+                    <label>Bank Account</label>
+                    <input type="text" id="employeeBankAccount" class="form-control" placeholder="Bank Account Number">
+                </div>
+                <div class="form-group">
+                    <label>Bank IFSC</label>
+                    <input type="text" id="employeeBankIFSC" class="form-control" placeholder="IFSC Code">
+                </div>
+                <div class="form-group">
+                    <label>Phone</label>
+                    <input type="tel" id="employeePhone" class="form-control" placeholder="+91 9876543210">
+                </div>
+                <div class="form-group full-width">
+                    <label>Address</label>
+                    <textarea id="employeeAddress" class="form-control" rows="2"
+                        placeholder="Permanent address"></textarea>
+                </div>
+                <div class="form-group">
+                    <label>Emergency Contact Name</label>
+                    <input type="text" id="employeeEmergencyName" class="form-control">
+                </div>
+
+                <div class="form-group">
+                    <label>Emergency Contact Phone</label>
+                    <input type="tel" id="employeeEmergencyPhone" class="form-control">
+                </div>
+                <div class="form-group full-width">
+                    <label>Photo</label>
+                    <input type="file" id="employeePhoto" class="form-control" accept="image/*">
+                    <img id="photoPreview" class="employee-photo-preview" style="display: none;" src="" alt="Preview">
+                </div>
+                <div class="form-group">
+                    <label>Status</label>
+                    <select id="employeeStatus" class="form-control">
+                        <option value="active">Active</option>
+                        <option value="inactive">Inactive</option>
+                        <option value="resigned">Resigned</option>
+                        <option value="terminated">Terminated</option>
+                        <option value="retired">Retired</option>
+                        <option value="on_leave">On Leave</option>
+                    </select>
+                </div>
+                <div class="form-group full-width">
+                    <label>Resume</label>
+
+                    <input type="file" id="employeeResume" class="form-control" accept=".pdf,.doc,.docx">
+                </div>
+            </form>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" id="employeeCancelBtn">Cancel</button>
+            <button class="btn btn-primary" id="employeeSubmitBtn">Save</button>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/employees.js' %}?v=2"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => Employees.init());
+</script>
+{% endblock %}

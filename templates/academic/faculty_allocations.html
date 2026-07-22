@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Faculty Allocations - College ERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Faculty Allocations</h1>
+    <button class="btn btn-primary" id="addBtn" style="display: none;">
+        <i class="fas fa-plus"></i>
+        <span>Add Allocation</span>
+    </button>
+</div>
+
+{% include "print_export_buttons.html" %}
+
+<!-- Filter Bar -->
+<div class="filter-bar">
+    <input type="text" id="searchInput" placeholder="Search by faculty name...">
+    <select id="academicYearFilter">
+        <option value="">All Academic Years</option>
+        <option value="" disabled>Loading...</option>
+    </select>
+    <select id="facultyFilter">
+        <option value="">All Faculty</option>
+        <option value="" disabled>Loading...</option>
+    </select>
+    <button class="btn btn-secondary" id="resetFilters">
+        <i class="fas fa-redo"></i>
+        Reset
+    </button>
+</div>
+
+<!-- Table -->
+<div class="card">
+    <div class="table-container">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Faculty</th>
+                    <th>Subject</th>
+                    <th>Section</th>
+                    <th>Academic Year</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody id="table-body">
+                <tr>
+                    <td colspan="6" class="text-center text-secondary">Loading...</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Pagination -->
+<div id="pagination-container"></div>
+
+<!-- Modal -->
+<div class="modal-overlay" id="modal">
+    <div class="modal-box" style="max-width: 700px;">
+        <div class="modal-header">
+            <h3 id="modal-title">Add Faculty Allocation</h3>
+            <button class="modal-close" id="modalClose">&times;</button>
+        </div>
+        <form id="modalForm">
+            <div class="modal-body">
+                <div id="modalAlert" class="alert alert-danger" style="display: none; margin-bottom: 16px; padding: 12px; background: #fee; border: 1px solid #fcc; border-radius: 6px; color: #c33;"></div>
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label for="academic_year">Academic Year *</label>
+                        <select id="academic_year" name="academic_year" required>
+                            <option value="">-- Select Academic Year --</option>
+                        </select>
+                        <span class="error-text" id="academic_year-error"></span>
+                    </div>
+                    <div class="form-group">
+                        <label for="faculty">Faculty *</label>
+                        <select id="faculty" name="faculty" required>
+                            <option value="">-- Select Faculty --</option>
+                            <option value="" disabled>Loading...</option>
+                        </select>
+                        <span class="error-text" id="faculty-error"></span>
+                    </div>
+                    <div class="form-group">
+                        <label for="program">Program *</label>
+                        <select id="program" name="program" required>
+                            <option value="">-- Select Program --</option>
+                            <option value="" disabled>Loading...</option>
+                        </select>
+                        <span class="error-text" id="program-error"></span>
+                    </div>
+                    <div class="form-group">
+                        <label for="course_semester">Year *</label>
+                        <select id="course_semester" name="course_semester" required>
+                            <option value="">-- Select Program First --</option>
+                        </select>
+                        <span class="error-text" id="course_semester-error"></span>
+                    </div>
+                    <div class="form-group">
+                        <label for="subject">Subject *</label>
+                        <select id="subject" name="subject" required>
+                            <option value="">-- Select Year First --</option>
+                        </select>
+                        <span class="error-text" id="subject-error"></span>
+                    </div>
+                    <div class="form-group">
+                        <label for="section">Section</label>
+                        <select id="section" name="section">
+                            <option value="">-- Select Year First --</option>
+                        </select>
+                        <small class="text-secondary">Leave empty for "All Sections"</small>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-check">
+                            <input type="checkbox" id="is_active" name="is_active" checked>
+                            <span>Active</span>
+                        </label>
+                    </div>
+                </div>
+                <div class="text-secondary" style="margin-top: 16px; font-size: 13px;">
+                    <i class="fas fa-info-circle"></i>
+                    Select Program to load Years. Then select Year to load Subjects and Sections.
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" id="cancelBtn">Cancel</button>
+                <button type="submit" class="btn btn-primary">
+                    <span class="btn-text">Save</span>
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/faculty_allocations.js' %}"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => FacultyAllocations.init());
+</script>
+{% endblock %}

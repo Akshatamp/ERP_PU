@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Course Subjects - College ERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Course Subjects</h1>
+    <button class="btn btn-primary" id="addBtn" style="display: none;">
+        <i class="fas fa-plus"></i>
+        <span>Add Course Subject</span>
+    </button>
+</div>
+
+{% include "print_export_buttons.html" %}
+
+<!-- Filter Bar -->
+<div class="filter-bar">
+    <input type="text" id="searchInput" placeholder="Search by subject code or name...">
+    <select id="courseYearFilter">
+        <option value="">All Years</option>
+        <option value="" disabled>Loading...</option>
+    </select>
+    <button class="btn btn-secondary" id="resetFilters">
+        <i class="fas fa-redo"></i>
+        Reset
+    </button>
+</div>
+
+<!-- Table -->
+<div class="card">
+    <div class="table-container">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Course Year</th>
+                    <th>Subject Code</th>
+                    <th>Subject Name</th>
+                    <th>Type</th>
+                    <th>Lecture Hrs</th>
+                    <th>Lab Hrs</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody id="table-body">
+                <tr>
+                    <td colspan="7" class="text-center text-secondary">Loading...</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Pagination -->
+<div id="pagination-container"></div>
+
+<!-- Modal -->
+<div class="modal-overlay" id="modal">
+    <div class="modal-box">
+        <div class="modal-header">
+            <h3 id="modal-title">Add Course Subject</h3>
+            <button class="modal-close" id="modalClose">&times;</button>
+        </div>
+        <form id="modalForm">
+            <div class="modal-body">
+                <div id="modalAlert" class="alert alert-danger" style="display: none; margin-bottom: 16px; padding: 12px; background: #fee; border: 1px solid #fcc; border-radius: 6px; color: #c33;"></div>
+                <div class="form-grid">
+                    <div class="form-group full-width">
+                        <label for="course_year">Course Year *</label>
+                        <select id="course_year" name="course_year" required>
+                            <option value="">-- Select Course Year --</option>
+                            <option value="" disabled>Loading...</option>
+                        </select>
+                        <span class="error-text" id="course_year-error"></span>
+                    </div>
+                    <div class="form-group full-width">
+                        <label for="subject">Subject *</label>
+                        <select id="subject" name="subject" required>
+                            <option value="">-- Select Subject --</option>
+                            <option value="" disabled>Loading...</option>
+                        </select>
+                        <span class="error-text" id="subject-error"></span>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-check">
+                            <input type="checkbox" id="is_elective" name="is_elective">
+                            <span>Is Elective</span>
+                        </label>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-check">
+                            <input type="checkbox" id="is_practical" name="is_practical">
+                            <span>Is Practical</span>
+                        </label>
+                    </div>
+                    <div class="form-group">
+                        <label for="lecture_hours">Lecture Hours/Week</label>
+                        <input type="number" id="lecture_hours" name="lecture_hours" min="0" max="10">
+                        <span class="error-text" id="lecture_hours-error"></span>
+                    </div>
+                    <div class="form-group">
+                        <label for="lab_hours">Lab Hours/Week</label>
+                        <input type="number" id="lab_hours" name="lab_hours" min="0" max="10">
+                        <span class="error-text" id="lab_hours-error"></span>
+                    </div>
+                    <div class="form-group">
+                        <label for="tutorial_hours">Tutorial Hours/Week</label>
+                        <input type="number" id="tutorial_hours" name="tutorial_hours" min="0" max="5">
+                        <span class="error-text" id="tutorial_hours-error"></span>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" id="cancelBtn">Cancel</button>
+                <button type="submit" class="btn btn-primary">
+                    <span class="btn-text">Save</span>
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/course_subjects.js' %}?v=3"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => CourseSubjects.init());
+</script>
+{% endblock %}

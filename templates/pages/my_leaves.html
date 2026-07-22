@@ -1,0 +1,543 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}My Leaves - ERP System{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>My Leaves</h1>
+    <p>Manage your leave applications and approvals</p>
+</div>
+
+{% include "print_export_buttons.html" %}
+
+<div class="tabs-container">
+    <div class="tabs-header">
+        <button class="tab-btn active" data-tab="leave-balance">Leave Balance</button>
+        <button class="tab-btn" data-tab="apply-leave">Apply Leave</button>
+        <button class="tab-btn" data-tab="my-leaves">My Leaves</button>
+        <button class="tab-btn" id="approvalsTab" data-tab="approvals">Pending Approvals</button>
+        <button class="tab-btn" id="allLeavesTab" data-tab="all-leaves">All Leaves</button>
+    </div>
+
+    <!-- Leave Balance Tab -->
+    <div id="leave-balance" class="tab-content active">
+        <div class="card">
+            <div class="card-header">
+                <h2>Leave Balance</h2>
+            </div>
+            <div class="card-body">
+                <div id="leave-balance-container">
+                    <div class="loading">Loading leave balance...</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Apply Leave Tab -->
+    <div id="apply-leave" class="tab-content hidden">
+        <div class="card">
+            <div class="card-header">
+                <h2>Apply for Leave</h2>
+            </div>
+            <div class="card-body">
+                <form id="leave-application-form">
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="leave_type">Leave Type</label>
+                            <select id="leave_type" name="leave_type" class="form-control" required>
+                                <option value="">Select Leave Type</option>
+                                <option value="CL">Casual Leave (CL)</option>
+                                <option value="SL">Sick Leave (SL)</option>
+                                <option value="EL">Earned Leave (EL)</option>
+                                <option value="ML">Medical Leave (ML)</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="start_date">From Date</label>
+                            <input type="date" id="start_date" name="start_date" class="form-control" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="end_date">To Date</label>
+                            <input type="date" id="end_date" name="end_date" class="form-control" required>
+                        </div>
+                    </div>
+
+                    <div class="form-row">
+                        <div class="form-group full-width">
+                            <label for="reason">Reason</label>
+                            <textarea id="reason" name="reason" class="form-control" rows="4" required placeholder="Please provide reason for leave application..."></textarea>
+                        </div>
+                    </div>
+
+                    <div class="form-row">
+                        <div class="form-group full-width">
+                            <label for="attachment">Attachment (Optional)</label>
+                            <input type="file" id="attachment" name="attachment" class="form-control">
+                            <small class="text-muted">Upload medical certificate or other supporting documents</small>
+                        </div>
+                    </div>
+
+                    <div id="balance-warning" class="alert alert-warning" style="display: none;">
+                        <i class="fas fa-exclamation-triangle"></i>
+                        <span id="balance-warning-text"></span>
+                    </div>
+
+                    <div class="form-actions">
+                        <button type="submit" class="btn btn-primary">
+                            <i class="fas fa-paper-plane"></i> Submit Application
+                        </button>
+                        <button type="reset" class="btn btn-secondary">
+                            <i class="fas fa-undo"></i> Reset
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- My Leaves Tab -->
+    <div id="my-leaves" class="tab-content hidden">
+        <div class="card">
+            <div class="card-header">
+                <h2>My Leave Applications</h2>
+            </div>
+            <div class="card-body">
+                <div class="table-container">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>From Date</th>
+                                <th>To Date</th>
+                                <th>Days</th>
+                                <th>Type</th>
+                                <th>Status</th>
+                                <th>Reason</th>
+                                <th>Applied On</th>
+                            </tr>
+                        </thead>
+                        <tbody id="my-leaves-table-body">
+                            <tr>
+                                <td colspan="7" class="loading">Loading leave applications...</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Pending Approvals Tab -->
+    <div id="approvals" class="tab-content hidden">
+        <div class="card">
+            <div class="card-header">
+                <h2>Pending Leave Approvals</h2>
+                <p class="text-muted">Review and approve/reject leave applications from your department</p>
+            </div>
+            <div class="card-body">
+                <div class="table-container">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Employee</th>
+                                <th>From Date</th>
+                                <th>To Date</th>
+                                <th>Days</th>
+                                <th>Type</th>
+                                <th>Reason</th>
+                                <th>Applied On</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="approvals-table-body">
+                            <tr>
+                                <td colspan="8" class="loading">Loading pending approvals...</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- All Leaves Tab -->
+    <div id="all-leaves" class="tab-content hidden">
+        <div class="card">
+            <div class="card-header">
+                <h2>All Leave Applications</h2>
+            </div>
+            <div class="card-body">
+                <form id="filter-form" class="filter-form">
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label>Status</label>
+                            <select name="status" class="form-control">
+                                <option value="">All Status</option>
+                                <option value="pending">Pending</option>
+                                <option value="approved">Approved</option>
+                                <option value="rejected">Rejected</option>
+                                <option value="cancelled">Cancelled</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Leave Type</label>
+                            <select name="leave_type" class="form-control">
+                                <option value="">All Types</option>
+                                <option value="CL">Casual Leave</option>
+                                <option value="SL">Sick Leave</option>
+                                <option value="EL">Earned Leave</option>
+                                <option value="ML">Medical Leave</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>From Date</label>
+                            <input type="date" name="start_date_from" class="form-control">
+                        </div>
+                        <div class="form-group">
+                            <label>To Date</label>
+                            <input type="date" name="start_date_to" class="form-control">
+                        </div>
+                        <div class="form-group">
+                            <label>Employee</label>
+                            <input type="text" name="employee" class="form-control" placeholder="Search by name...">
+                        </div>
+                    </div>
+                    <div class="form-actions">
+                        <button type="submit" class="btn btn-primary">
+                            <i class="fas fa-filter"></i> Apply Filters
+                        </button>
+                        <button type="button" id="reset-filters-btn" class="btn btn-secondary">
+                            <i class="fas fa-undo"></i> Reset
+                        </button>
+                    </div>
+                </form>
+
+                <div class="table-container">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Employee</th>
+                                <th>From Date</th>
+                                <th>To Date</th>
+                                <th>Days</th>
+                                <th>Type</th>
+                                <th>Status</th>
+                                <th>Reason</th>
+                                <th>Approved By</th>
+                                <th>Applied On</th>
+                            </tr>
+                        </thead>
+                        <tbody id="all-leaves-table-body">
+                            <tr>
+                                <td colspan="9" class="loading">Loading leave records...</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Reject Modal -->
+<div id="reject-modal" class="modal hidden">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3>Reject Leave Application</h3>
+            <button class="modal-close" onclick="hideRejectModal()">&times;</button>
+        </div>
+        <form id="reject-form">
+            <div class="modal-body">
+                <div class="form-group">
+                    <label for="rejection_reason">Reason for Rejection</label>
+                    <textarea id="rejection_reason" name="rejection_reason" class="form-control" rows="4" required placeholder="Please provide a reason for rejecting this leave application..."></textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" id="cancel-reject-btn" class="btn btn-secondary">Cancel</button>
+                <button type="submit" class="btn btn-danger">
+                    <i class="fas fa-times"></i> Reject Application
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Page Script -->
+<script src="{% static 'js/pages/my_leaves.js' %}"></script>
+{% endblock %}
+
+{% block extra_css %}
+<style>
+.tabs-container {
+    background: white;
+    border-radius: 8px;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    overflow: hidden;
+}
+
+.tabs-header {
+    display: flex;
+    background: #f5f5f5;
+    border-bottom: 1px solid #ddd;
+}
+
+.tab-btn {
+    padding: 15px 25px;
+    border: none;
+    background: none;
+    cursor: pointer;
+    font-weight: 500;
+    color: #666;
+    transition: all 0.3s;
+    border-bottom: 3px solid transparent;
+}
+
+.tab-btn:hover {
+    background: #eee;
+    color: #333;
+}
+
+.tab-btn.active {
+    background: white;
+    color: #007bff;
+    border-bottom-color: #007bff;
+}
+
+.tab-content {
+    padding: 20px;
+}
+
+.tab-content.hidden {
+    display: none;
+}
+
+.balance-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 20px;
+}
+
+.balance-card {
+    background: #f8f9fa;
+    padding: 20px;
+    border-radius: 8px;
+    text-align: center;
+    border: 1px solid #e9ecef;
+}
+
+.balance-type {
+    font-weight: 600;
+    color: #495057;
+    margin-bottom: 10px;
+}
+
+.balance-days {
+    font-size: 32px;
+    font-weight: bold;
+    color: #007bff;
+    margin: 10px 0;
+}
+
+.balance-days .separator {
+    color: #6c757d;
+    margin: 0 5px;
+}
+
+.balance-days .total {
+    color: #6c757d;
+    font-size: 24px;
+}
+
+.balance-label {
+    color: #6c757d;
+    font-size: 14px;
+}
+
+.progress-bar {
+    height: 6px;
+    background: #e9ecef;
+    border-radius: 3px;
+    margin-top: 10px;
+    overflow: hidden;
+}
+
+.progress-fill {
+    height: 100%;
+    background: linear-gradient(90deg, #007bff, #0056b3);
+    transition: width 0.3s;
+}
+
+.data-table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.data-table th,
+.data-table td {
+    padding: 12px;
+    text-align: left;
+    border-bottom: 1px solid #dee2e6;
+}
+
+.data-table th {
+    background: #f8f9fa;
+    font-weight: 600;
+    color: #495057;
+}
+
+.status-badge {
+    display: inline-block;
+    padding: 4px 12px;
+    border-radius: 12px;
+    font-size: 12px;
+    font-weight: 500;
+}
+
+.status-approved {
+    background: #d4edda;
+    color: #155724;
+}
+
+.status-rejected {
+    background: #f8d7da;
+    color: #721c24;
+}
+
+.status-pending {
+    background: #fff3cd;
+    color: #856404;
+}
+
+.status-cancelled {
+    background: #e2e3e5;
+    color: #383d41;
+}
+
+.btn-approve,
+.btn-reject {
+    padding: 6px 12px;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 12px;
+    margin-right: 5px;
+}
+
+.btn-approve {
+    background: #28a745;
+    color: white;
+}
+
+.btn-reject {
+    background: #dc3545;
+    color: white;
+}
+
+.modal {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(0,0,0,0.5);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+}
+
+.modal.hidden {
+    display: none;
+}
+
+.modal.active {
+    display: flex;
+}
+
+.modal-content {
+    background: white;
+    border-radius: 8px;
+    max-width: 500px;
+    width: 100%;
+    box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+}
+
+.modal-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 15px 20px;
+    border-bottom: 1px solid #dee2e6;
+}
+
+.modal-header h3 {
+    margin: 0;
+    font-size: 18px;
+}
+
+.modal-close {
+    background: none;
+    border: none;
+    font-size: 24px;
+    cursor: pointer;
+    color: #6c757d;
+}
+
+.modal-body {
+    padding: 20px;
+}
+
+.modal-footer {
+    padding: 15px 20px;
+    border-top: 1px solid #dee2e6;
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+}
+
+.notification {
+    position: fixed;
+    top: 20px;
+    right: 20px;
+    padding: 15px 20px;
+    border-radius: 4px;
+    color: white;
+    z-index: 1001;
+    animation: slideIn 0.3s;
+}
+
+.notification-success {
+    background: #28a745;
+}
+
+.notification-error {
+    background: #dc3545;
+}
+
+.notification-info {
+    background: #17a2b8;
+}
+
+@keyframes slideIn {
+    from {
+        transform: translateX(100%);
+    }
+    to {
+        transform: translateX(0);
+    }
+}
+
+.no-data {
+    text-align: center;
+    color: #6c757d;
+    padding: 40px;
+}
+
+.loading {
+    text-align: center;
+    color: #6c757d;
+    padding: 20px;
+}
+</style>
+{% endblock %}

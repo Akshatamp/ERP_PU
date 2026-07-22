@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Permissions - College ERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Permissions</h1>
+</div>
+
+{% include "print_export_buttons.html" %}
+
+<!-- Role Selection -->
+<div class="card" style="margin-bottom: 20px;">
+    <div class="card-body" style="padding: 20px;">
+        <div class="form-group" style="margin: 0;">
+            <label for="roleSelect" style="font-weight: 600;">Select Role</label>
+            <select id="roleSelect" style="min-width: 300px; padding: 10px;">
+                <option value="">-- Select Role --</option>
+            </select>
+        </div>
+    </div>
+</div>
+
+<!-- Permissions Matrix -->
+<div class="card" id="permissionsCard" style="display: none;">
+    <div class="card-header">
+        <h3 class="card-title">Permission Matrix</h3>
+        <button class="btn btn-primary" id="savePermissionsBtn">
+            <i class="fas fa-save"></i>
+            <span class="btn-text">Save Permissions</span>
+        </button>
+    </div>
+    <div class="table-container">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Module</th>
+                    <th class="text-center">Create</th>
+                    <th class="text-center">View</th>
+                    <th class="text-center">Update</th>
+                    <th class="text-center">Delete</th>
+                    <th class="text-center">Approve</th>
+                    <th class="text-center">Export</th>
+                </tr>
+            </thead>
+            <tbody id="permissions-table-body">
+                <tr>
+                    <td colspan="7" class="text-center text-secondary">Select a role to view permissions</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<style>
+    #permissions-table-body td {
+        vertical-align: middle;
+    }
+    .perm-checkbox {
+        width: 18px;
+        height: 18px;
+        cursor: pointer;
+    }
+</style>
+
+<script src="{% static 'js/pages/permissions.js' %}"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        Permissions.init();
+
+        // Show permissions card when role is selected
+        const roleSelect = document.getElementById('roleSelect');
+        const permissionsCard = document.getElementById('permissionsCard');
+        if (roleSelect && permissionsCard) {
+            roleSelect.addEventListener('change', () => {
+                if (roleSelect.value) {
+                    permissionsCard.style.display = 'block';
+                } else {
+                    permissionsCard.style.display = 'none';
+                }
+            });
+        }
+    });
+</script>
+{% endblock %}

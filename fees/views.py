@@ -1,0 +1,746 @@
+from rest_framework import generics, permissions, status, filters
+import random
+import re
+from rest_framework.views import APIView
+from rest_framework.response import Response
+from django.db import transaction
+from django.db.models import Sum, Q, Count
+from django.utils import timezone
+from django.shortcuts import get_object_or_404
+from django_filters.rest_framework import DjangoFilterBackend
+from .models import FeeComponent, FeeStructure, FeeAssignment, FeePayment, Scholarship, StudentScholarship, FeeRefund
+from .serializers import (
+    FeeComponentSerializer, FeeStructureSerializer, FeeAssignmentSerializer,
+    FeePaymentSerializer, ScholarshipSerializer, StudentScholarshipSerializer,
+    FeeRefundSerializer
+)
+from accounts.permissions import IsSuperAdmin, IsAdminStaff, IsHOD, IsFaculty, IsStudent, IsPrincipal, IsSuperAdminOrAccountant, IsSuperAdminOrAccountantOrHOD
+from accounts.models import CustomUser
+from audit.utils import create_audit_log
+from academic.models import AcademicYear, Program
+from student.models import Student, StudentAcademicRecord
+import datetime
+from django.db.models.functions import TruncMonth, TruncYear
+
+class IsAccountant(permissions.BasePermission):
+    def has_permission(self, request, view):
+        return request.user.is_authenticated and request.user.role.name == 'accountant'
+
+class FeeComponentListCreateView(generics.ListCreateAPIView):
+    queryset = FeeComponent.objects.all()
+    serializer_class = FeeComponentSerializer
+
+    def get_permissions(self):
+        if self.request.method == 'POST':
+            return [IsSuperAdminOrAccountant()]
+        return [permissions.IsAuthenticated()]
+
+    def perform_create(self, serializer):
+        serializer.save()
+        create_audit_log(user=self.request.user, action='CREATE', module='fee_component', description=f"Created fee component {serializer.data['code']}", request=self.request)
+
+class FeeComponentDetailView(generics.RetrieveUpdateDestroyAPIView):
+    queryset = FeeComponent.objects.all()
+    serializer_class = FeeComponentSerializer
+
+    def get_permissions(self):
+        if self.request.method in ['PUT', 'PATCH', 'DELETE']:
+            return [IsSuperAdminOrAccountant()]
+        return [permissions.IsAuthenticated()]
+
+class FeeStructureListCreateView(generics.ListCreateAPIView):
+    queryset = FeeStructure.objects.all()
+    serializer_class = FeeStructureSerializer
+    filter_backends = [DjangoFilterBackend]
+    filterset_fields = ['academic_year', 'program', 'year_number', 'fee_component', 'is_active']
+
+    def get_permissions(self):
+        if self.request.method == 'POST':
+            return [IsSuperAdminOrAccountant()]
+        return [permissions.IsAuthenticated()]
+
+    def perform_create(self, serializer):
+        serializer.save(created_by=self.request.user)
+        create_audit_log(user=self.request.user, action='CREATE', module='fee_structure', description=f"Created fee structure", request=self.request)
+
+class FeeStructureDetailView(generics.RetrieveUpdateDestroyAPIView):
+    queryset = FeeStructure.objects.all()
+    serializer_class = FeeStructureSerializer
+
+    def get_permissions(self):
+        if self.request.method in ['PUT', 'PATCH', 'DELETE']:
+            return [IsSuperAdminOrAccountant()]
+        return [permissions.IsAuthenticated()]
+
+class FeeAssignmentListCreateView(generics.ListCreateAPIView):
+    serializer_class = FeeAssignmentSerializer
+    filter_backends = [DjangoFilterBackend]
+    filterset_fields = ['student', 'fee_structure', 'status', 'due_date']
+
+    def get_queryset(self):
+        user = self.request.user
+        if user.role.name == 'student':
+            return FeeAssignment.objects.filter(student__user=user)
+        if user.role.name == 'hod':
+             return FeeAssignment.objects.filter(student__current_section__course_year__program__department__hod=user)
+        return FeeAssignment.objects.all()
+
+    def get_permissions(self):
+        if self.request.method == 'POST':
+            return [IsSuperAdminOrAccountant()]
+        return [permissions.IsAuthenticated()]
+
+class FeeAssignmentDetailView(generics.RetrieveUpdateDestroyAPIView):
+    queryset = FeeAssignment.objects.all()
+    serializer_class = FeeAssignmentSerializer
+
+    def get_permissions(self):
+        if self.request.method in ['PUT', 'PATCH', 'DELETE']:
+            return [IsSuperAdminOrAccountant()]
+        return [permissions.IsAuthenticated()]
+
+class StudentFeeAssignmentListView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        course_year = request.query_params.get('course_year')
+        academic_year = request.query_params.get('academic_year')
+        search = request.query_params.get('search', '').strip()
+
+        # Get students with academic records
+        records = StudentAcademicRecord.objects.select_related(
+            'student__user', 'student__department', 'course_year', 'academic_year'
+        )
+        if course_year:
+            records = records.filter(course_year_id=course_year)
+        if academic_year:
+            records = records.filter(academic_year_id=academic_year)
+
+        # Get student IDs from academic records
+        student_ids_with_records = records.values_list('student_id', flat=True)
+
+        # Get students without academic records
+        students_without_records = Student.objects.select_related(
+            'user', 'department', 'program', 'current_year', 'academic_year'
+        ).filter(is_active=True).exclude(id__in=student_ids_with_records)
+
+        # Apply filters to students without records if provided
+        if course_year:
+            students_without_records = students_without_records.filter(current_year_id=course_year)
+        if academic_year:
+            students_without_records = students_without_records.filter(academic_year_id=academic_year)
+
+        data = []
+
+        # Process students with academic records
+        for rec in records:
+            student = rec.student
+
+            # Apply search filter if provided
+            if search:
+                search_lower = search.lower()
+                student_id_str = str(student.student_id or '').lower()
+                roll_number_str = str(student.roll_number or '').lower()
+                first_name_str = (student.user.first_name or '').lower()
+                last_name_str = (student.user.last_name or '').lower()
+                full_name_str = f"{first_name_str} {last_name_str}".strip()
+
+                if not (search_lower in student_id_str or
+                        search_lower in roll_number_str or
+                        search_lower in first_name_str or
+                        search_lower in last_name_str or
+                        search_lower in full_name_str):
+                    continue  # Skip this student if search doesn't match
+
+            assignments = FeeAssignment.objects.filter(student=student)
+            total_assigned = assignments.aggregate(Sum('amount'))['amount__sum'] or 0
+            total_paid = FeePayment.objects.filter(
+                student=student, status='successful'
+            ).aggregate(Sum('amount_paid'))['amount_paid__sum'] or 0
+
+            data.append({
+                'id': student.id,
+                'student_id': student.student_id,
+                'roll_number': student.roll_number,
+                'first_name': student.user.first_name,
+                'last_name': student.user.last_name,
+                'department': student.department.name if student.department else None,
+                'course_year': rec.course_year.id,
+                'academic_year': rec.academic_year.id if rec.academic_year else None,
+                'total_assigned': float(total_assigned),
+                'total_paid': float(total_paid),
+            })
+
+        # Process students without academic records
+        for student in students_without_records:
+            # Apply search filter if provided
+            if search:
+                search_lower = search.lower()
+                student_id_str = str(student.student_id or '').lower()
+                roll_number_str = str(student.roll_number or '').lower()
+                first_name_str = (student.user.first_name or '').lower()
+                last_name_str = (student.user.last_name or '').lower()
+                full_name_str = f"{first_name_str} {last_name_str}".strip()
+
+                if not (search_lower in student_id_str or
+                        search_lower in roll_number_str or
+                        search_lower in first_name_str or
+                        search_lower in last_name_str or
+                        search_lower in full_name_str):
+                    continue  # Skip this student if search doesn't match
+
+            assignments = FeeAssignment.objects.filter(student=student)
+            total_assigned = assignments.aggregate(Sum('amount'))['amount__sum'] or 0
+            total_paid = FeePayment.objects.filter(
+                student=student, status='successful'
+            ).aggregate(Sum('amount_paid'))['amount_paid__sum'] or 0
+
+            data.append({
+                'id': student.id,
+                'student_id': student.student_id,
+                'roll_number': student.roll_number,
+                'first_name': student.user.first_name,
+                'last_name': student.user.last_name,
+                'department': student.department.name if student.department else None,
+                'course_year': student.current_year.id if student.current_year else None,
+                'academic_year': student.academic_year.id if student.academic_year else None,
+                'total_assigned': float(total_assigned),
+                'total_paid': float(total_paid),
+            })
+
+        return Response(data)
+
+
+class FeeAssignmentBulkCreateView(APIView):
+    permission_classes = [IsSuperAdminOrAccountant]
+
+    @transaction.atomic
+    def post(self, request):
+        program_id = request.data.get('program_id')
+        year_number = request.data.get('year_number')
+        academic_year_id = request.data.get('academic_year_id')
+
+        structures = FeeStructure.objects.filter(program_id=program_id, year_number=year_number, academic_year_id=academic_year_id, is_active=True)
+        students = Student.objects.filter(studentacademicrecord__course_year__program_id=program_id, studentacademicrecord__course_year__year_number=year_number)
+        
+        count = 0
+        for student in students:
+            for struct in structures:
+                FeeAssignment.objects.get_or_create(
+                    student=student,
+                    fee_structure=struct,
+                    defaults={
+                        'amount': struct.amount,
+                        'original_amount': struct.amount,
+                        'due_date': struct.due_date,
+                        'assigned_by': request.user
+                    }
+                )
+                count += 1
+                
+        create_audit_log(user=request.user, action='CREATE', module='fee_assignment', description=f"Bulk assigned {count} fees", request=request)
+        return Response({"message": f"Successfully assigned {count} fee records."})
+
+class FeePaymentListCreateView(generics.ListCreateAPIView):
+    serializer_class = FeePaymentSerializer
+    filter_backends = [DjangoFilterBackend]
+    filterset_fields = ['student', 'fee_assignment', 'payment_mode', 'status']
+    ordering = ['-payment_date']
+
+    def get_queryset(self):
+        user = self.request.user
+        qs = FeePayment.objects.all().order_by('-payment_date')
+        if user.role.name == 'student':
+            qs = qs.filter(student__user=user)
+        
+        academic_year_id = self.request.query_params.get('academic_year_id')
+        department_id = self.request.query_params.get('department_id')
+        from_date = self.request.query_params.get('from_date')
+        to_date = self.request.query_params.get('to_date')
+        payment_mode = self.request.query_params.get('payment_mode')
+        
+        if academic_year_id:
+            qs = qs.filter(fee_assignment__fee_structure__academic_year_id=academic_year_id)
+        if department_id:
+            qs = qs.filter(student__department_id=department_id)
+        if from_date:
+            qs = qs.filter(payment_date__date__gte=from_date)
+        if to_date:
+            qs = qs.filter(payment_date__date__lte=to_date)
+        if payment_mode:
+            qs = qs.filter(payment_mode=payment_mode)
+        
+        return qs
+
+    @transaction.atomic
+    def perform_create(self, serializer):
+        user = self.request.user
+        if user.role.name not in ['super_admin', 'accountant']:
+            raise permissions.exceptions.PermissionDenied("Only accountants can collect fees.")
+            
+        receipt = f"REC-{timezone.now().strftime('%Y%m%d')}-{random.randint(1000, 9999)}"
+        fee_assignment = serializer.validated_data.get('fee_assignment')
+        student = fee_assignment.student if fee_assignment else None
+        transaction_id = serializer.validated_data.get('transaction_id') or receipt
+        payment = serializer.save(receipt_number=receipt, collected_by=user, student=student, transaction_id=transaction_id)
+        
+        assignment = payment.fee_assignment
+        total_paid = assignment.paid_amount
+        if total_paid >= assignment.amount:
+            assignment.status = 'paid'
+        elif total_paid > 0:
+            assignment.status = 'partially_paid'
+        assignment.save()
+        
+        create_audit_log(user=user, action='CREATE', module='fee_payment', description=f"Collected payment {receipt}", request=self.request)
+
+class FeePaymentDetailView(generics.RetrieveAPIView):
+    queryset = FeePayment.objects.all()
+    serializer_class = FeePaymentSerializer
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get_object(self):
+        obj = super().get_object()
+        user = self.request.user
+        # Students can only view their own payments
+        if user.role.name == 'student' and obj.student.user != user:
+             self.permission_denied(self.request)
+        return obj
+
+class StudentFeeSummaryView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        student_id = request.query_params.get('student_id')
+        if not student_id:
+            if request.user.role.name == 'student':
+                student = request.user.student_profile
+            else:
+                 return Response({"error": "student_id is required"}, status=status.HTTP_400_BAD_REQUEST)
+        else:
+             student = get_object_or_404(Student, id=student_id)
+
+        assignments = FeeAssignment.objects.filter(student=student).select_related(
+            'fee_structure__academic_year', 'fee_structure__program', 'fee_structure__fee_component'
+        )
+        total_fee = assignments.aggregate(Sum('amount'))['amount__sum'] or 0
+        total_paid = sum(a.paid_amount for a in assignments)
+
+        # Get payment history
+        payments = FeePayment.objects.filter(student=student).order_by('-payment_date')
+        payments_data = FeePaymentSerializer(payments, many=True).data
+
+        # Get refund history
+        refunds = FeeRefund.objects.filter(student=student).order_by('-created_at')
+        refunds_data = FeeRefundSerializer(refunds, many=True).data
+        total_refunded = FeeRefund.objects.filter(
+            student=student,
+            status__in=['approved', 'processed']
+        ).aggregate(total=Sum('refund_amount'))['total'] or 0
+
+        # Calculate carried-forward breakdown
+        current_year = student.current_year
+        carried_forward_total = 0  # Unpaid fees from previous years
+        current_year_total = 0     # Total assigned fees for current year
+        breakdown_by_year = []
+
+        if current_year:
+            # Group assignments by year
+            year_groups = {}
+            for assignment in assignments:
+                # Skip if fee_structure is None
+                if not assignment.fee_structure:
+                    continue
+
+                year_number = assignment.fee_structure.year_number or 0
+                year_name = f"Year {year_number}"
+                original = float(assignment.original_amount) if assignment.original_amount else 0
+                current = float(assignment.amount) if assignment.amount else 0
+                paid = float(assignment.paid_amount) if hasattr(assignment, 'paid_amount') else 0
+                unpaid = max(0, current - paid)  # Unpaid amount for this assignment
+
+                # Initialize year group if not exists
+                if year_number not in year_groups:
+                    year_groups[year_number] = {
+                        'year_number': year_number,
+                        'year_name': year_name,
+                        'total_assigned': 0,
+                        'total_paid': 0,
+                        'total_unpaid': 0
+                    }
+
+                year_groups[year_number]['total_assigned'] += current
+                year_groups[year_number]['total_paid'] += paid
+                year_groups[year_number]['total_unpaid'] += unpaid
+
+            # Build breakdown from grouped data
+            for year_num, year_data in sorted(year_groups.items()):
+                year_breakdown = {
+                    'year_number': year_data['year_number'],
+                    'year_name': year_data['year_name'],
+                    'total_assigned': year_data['total_assigned'],
+                    'carried_forward_amount': year_data['total_unpaid'],
+                    'is_carried_forward': year_data['total_unpaid'] > 0
+                }
+                breakdown_by_year.append(year_breakdown)
+
+                # If this is a previous year (less than current), add unpaid to carried forward
+                if year_num < current_year.year_number:
+                    carried_forward_total += year_data['total_unpaid']
+                # If this is current year, add total assigned
+                elif year_num == current_year.year_number:
+                    current_year_total += year_data['total_assigned']
+
+        total_payable = carried_forward_total + current_year_total
+
+        return Response({
+            "total_assigned": total_fee,
+            "total_paid": total_paid,
+            "total_refunded": total_refunded,
+            "total_fee": total_fee,
+            "total_pending": total_fee - total_paid,
+            "fee_assignments": FeeAssignmentSerializer(assignments, many=True).data,
+            "payments": payments_data,
+            "refunds": refunds_data,
+            "fee_breakdown": {
+                "previous_pending": carried_forward_total,
+                "current_year_assigned": current_year_total,
+                "total_payable": total_payable,
+                "breakdown_by_year": breakdown_by_year
+            }
+        })
+
+class FeeDueReportView(APIView):
+    permission_classes = [IsSuperAdminOrAccountantOrHOD]
+
+    def get(self, request):
+        program_id = request.query_params.get('program_id')
+        assignments = FeeAssignment.objects.exclude(status='paid')
+        if program_id:
+            assignments = assignments.filter(fee_structure__program_id=program_id)
+            
+        student_dues = assignments.values('student', 'student__user__first_name', 'student__user__last_name', 'student__student_id').annotate(
+            total_due=Sum('amount'),
+            # Note: Complex aggregation for paid per student might need a loop or separate query
+        )
+        
+        data = []
+        for student in student_dues:
+            s_assignments = FeeAssignment.objects.filter(student_id=student['student'], status__in=['pending', 'partially_paid'])
+            paid = sum(a.paid_amount for a in s_assignments)
+            data.append({
+                "student_id": student['student__student_id'],
+                "student_name": f"{student['student__user__first_name']} {student['student__user__last_name']}",
+                "total_fee": student['total_due'],
+                "total_paid": paid,
+                "balance": student['total_due'] - paid
+            })
+            
+        return Response(data)
+
+class DailyCollectionReportView(APIView):
+    permission_classes = [IsSuperAdminOrAccountant]
+
+    def get(self, request):
+        date_str = request.query_params.get('date', timezone.now().date().isoformat())
+        payments = FeePayment.objects.filter(payment_date__date=date_str, status='successful')
+        total = payments.aggregate(Sum('amount_paid'))['amount_paid__sum'] or 0
+        by_mode = payments.values('payment_mode').annotate(total=Sum('amount_paid'))
+        
+        return Response({
+            "date": date_str,
+            "total_collection": total,
+            "by_mode": by_mode
+        })
+
+class RevenueReportView(APIView):
+    permission_classes = [IsSuperAdmin | IsAccountant | IsPrincipal]
+
+    def get(self, request):
+
+        academic_year = request.query_params.get("academic_year_id")
+        department = request.query_params.get("department_id")
+        from_date = request.query_params.get("from_date")
+        to_date = request.query_params.get("to_date")
+        payment_mode = request.query_params.get("payment_mode")
+
+        payments = FeePayment.objects.filter(status="successful")
+
+        # Academic Year
+        if academic_year:
+            payments = payments.filter(
+                fee_assignment__fee_structure__academic_year_id=academic_year
+            )
+
+        # Department
+        if department:
+            payments = payments.filter(
+                student__department_id=department
+            )
+
+        # Payment Mode
+        if payment_mode:
+            payments = payments.filter(
+                payment_mode=payment_mode
+            )
+
+        # From Date
+        if from_date:
+            payments = payments.filter(
+                payment_date__date__gte=from_date
+            )
+
+        # To Date
+        if to_date:
+            payments = payments.filter(
+                payment_date__date__lte=to_date
+            )
+
+        total_revenue = (
+            payments.aggregate(total=Sum("amount_paid"))["total"] or 0
+        )
+
+        total_transactions = payments.count()
+
+        # Calculate refunds with same filters
+        refunds = FeeRefund.objects.filter(status__in=['approved', 'processed'])
+        if academic_year:
+            refunds = refunds.filter(fee_payment__fee_assignment__fee_structure__academic_year_id=academic_year)
+        if department:
+            refunds = refunds.filter(student__department_id=department)
+        if from_date:
+            refunds = refunds.filter(created_at__date__gte=from_date)
+        if to_date:
+            refunds = refunds.filter(created_at__date__lte=to_date)
+
+        total_refunded = refunds.aggregate(total=Sum('refund_amount'))['total'] or 0
+        net_revenue = total_revenue - total_refunded
+
+        refund_transactions = FeeRefundSerializer(refunds.order_by('-created_at'), many=True).data
+
+        payment_modes = payments.values(
+            "payment_mode"
+        ).annotate(
+            total=Sum("amount_paid")
+        )
+
+        monthly = payments.annotate(
+            month=TruncMonth("payment_date")
+        ).values(
+            "month"
+        ).annotate(
+            total=Sum("amount_paid")
+        ).order_by("month")
+
+        yearly = payments.annotate(
+            year=TruncYear("payment_date")
+        ).values(
+            "year"
+        ).annotate(
+            total=Sum("amount_paid")
+        ).order_by("year")
+
+        by_program = payments.values(
+            "fee_assignment__fee_structure__program__name"
+        ).annotate(
+            total=Sum("amount_paid")
+        )
+
+        by_component = payments.values(
+            "fee_assignment__fee_structure__fee_component__name"
+        ).annotate(
+            total=Sum("amount_paid")
+        )
+
+        return Response({
+
+            "total_revenue": total_revenue,
+
+            "total_refunded": total_refunded,
+
+            "net_revenue": net_revenue,
+
+            "total_transactions": total_transactions,
+
+            "payment_mode_breakdown": list(payment_modes),
+
+            "revenue_by_month": list(monthly),
+
+            "revenue_by_year": list(yearly),
+
+            "by_program": list(by_program),
+
+            "by_component": list(by_component),
+            "refund_transactions": refund_transactions
+
+        })
+
+class ScholarshipListCreateView(generics.ListCreateAPIView):
+    queryset = Scholarship.objects.all()
+    serializer_class = ScholarshipSerializer
+    
+    def get_permissions(self):
+        if self.request.method == 'POST':
+            return [IsSuperAdminOrAccountant()]
+        return [permissions.IsAuthenticated()]
+
+class ScholarshipDetailView(generics.RetrieveUpdateDestroyAPIView):
+    queryset = Scholarship.objects.all()
+    serializer_class = ScholarshipSerializer
+
+    def get_permissions(self):
+        if self.request.method in ['PUT', 'PATCH', 'DELETE']:
+            return [IsSuperAdminOrAccountant()]
+        return [permissions.IsAuthenticated()]
+
+class StudentScholarshipListCreateView(generics.ListCreateAPIView):
+    serializer_class = StudentScholarshipSerializer
+    
+    def get_queryset(self):
+        user = self.request.user
+        if user.role.name == 'student':
+            return StudentScholarship.objects.filter(student__user=user)
+        return StudentScholarship.objects.all()
+
+class StudentScholarshipApproveView(APIView):
+    permission_classes = [IsSuperAdminOrAccountant]
+
+    @transaction.atomic
+    def post(self, request, pk):
+        ss = get_object_or_404(StudentScholarship, pk=pk)
+        ss.status = 'approved'
+        ss.approved_by = request.user
+        ss.approved_at = timezone.now()
+        ss.save()
+        
+        # Apply concession to Tuition Fee assignment
+        tuition_assignment = FeeAssignment.objects.filter(student=ss.student, fee_structure__fee_component__code='TUITION').first()
+        if tuition_assignment:
+            tuition_assignment.concession_amount += ss.concession_amount
+            tuition_assignment.concession_reason = f"Scholarship: {ss.scholarship.name}"
+            tuition_assignment.amount -= ss.concession_amount
+            tuition_assignment.save()
+            
+        return Response({"message": "Scholarship approved and fee adjusted."})
+
+class FeeRefundListCreateView(generics.ListCreateAPIView):
+    serializer_class = FeeRefundSerializer
+    
+    def get_queryset(self):
+        user = self.request.user
+        if user.role.name == 'student':
+            return FeeRefund.objects.filter(student__user=user)
+        return FeeRefund.objects.all()
+
+class FeeRefundDetailView(generics.RetrieveAPIView):
+    queryset = FeeRefund.objects.all()
+    serializer_class = FeeRefundSerializer
+
+class FeeRefundProcessView(APIView):
+    permission_classes = [IsSuperAdminOrAccountant]
+
+    @transaction.atomic
+    def post(self, request, pk):
+        refund = get_object_or_404(FeeRefund, pk=pk)
+        action = request.data.get('action')
+
+        # Validate current status
+        if refund.status not in ['requested', 'approved']:
+            return Response(
+                {"error": f"Cannot {action} a refund with status '{refund.status}'"},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        if action == 'approve':
+            # Validate refund can be approved
+            if refund.status == 'approved':
+                return Response({"error": "Refund is already approved"}, status=status.HTTP_400_BAD_REQUEST)
+
+            refund.status = 'approved'
+            refund.approved_by = request.user
+            refund.approved_at = timezone.now()
+            refund.remarks = request.data.get('remarks', '')
+            refund.save()
+
+            create_audit_log(
+                user=request.user,
+                action='APPROVE',
+                module='fee_refund',
+                description=f"Approved refund request {refund.id} for ₹{refund.refund_amount}",
+                request=request
+            )
+
+            return Response({"message": "Refund approved successfully"})
+
+        elif action == 'process':
+            # Final step - mark as processed and update related records
+            if refund.status != 'approved':
+                return Response(
+                    {"error": "Can only process approved refunds"},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            refund.status = 'processed'
+            refund.processed_at = timezone.now()
+            refund.remarks = request.data.get('remarks', refund.remarks)
+            refund.save()
+
+            # Update the original payment status
+            fee_payment = refund.fee_payment
+            if fee_payment:
+                # Check if this refund covers the full payment amount
+                total_refunded = fee_payment.refunds.filter(status='processed').aggregate(
+                    total=Sum('refund_amount')
+                )['total'] or 0
+
+                if total_refunded >= fee_payment.amount_paid:
+                    # Full refund - mark payment as refunded
+                    fee_payment.status = 'refunded'
+                    fee_payment.save()
+
+                    # Update the fee assignment status
+                    fee_assignment = fee_payment.fee_assignment
+                    if fee_assignment:
+                        # Recalculate paid amount
+                        paid_amount = fee_assignment.paid_amount
+                        if paid_amount <= 0:
+                            fee_assignment.status = 'refunded'
+                        else:
+                            # Partial refund - status remains paid/partially_paid
+                            pass
+                        fee_assignment.save()
+
+                create_audit_log(
+                    user=request.user,
+                    action='PROCESS',
+                    module='fee_refund',
+                    description=f"Processed refund {refund.id} for payment {fee_payment.receipt_number}",
+                    request=request
+                )
+
+            return Response({"message": "Refund processed successfully"})
+
+        elif action == 'reject':
+            if refund.status == 'processed':
+                return Response(
+                    {"error": "Cannot reject a processed refund"},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            refund.status = 'rejected'
+            refund.remarks = request.data.get('remarks', '')
+            refund.save()
+
+            create_audit_log(
+                user=request.user,
+                action='REJECT',
+                module='fee_refund',
+                description=f"Rejected refund request {refund.id}",
+                request=request
+            )
+
+            return Response({"message": "Refund rejected"})
+
+        return Response({"error": "Invalid action"}, status=status.HTTP_400_BAD_REQUEST)
+
+

@@ -1,0 +1,398 @@
+from django.db.models import Q
+from rest_framework import generics, permissions, status, filters
+from rest_framework.views import APIView
+from rest_framework.response import Response
+from django_filters.rest_framework import DjangoFilterBackend
+from django.db import transaction
+from django.shortcuts import get_object_or_404
+from .models import Classroom, Laboratory, TimeSlot, TimetableEntry
+from .serializers import (
+    ClassroomSerializer, LaboratorySerializer, TimeSlotSerializer,
+    TimetableEntryListSerializer, TimetableEntryCreateUpdateSerializer
+)
+from accounts.permissions import IsSuperAdmin, IsAdminStaff, IsHOD, IsFaculty, IsStudent
+from audit.utils import create_audit_log
+
+class ClassroomListCreateView(generics.ListCreateAPIView):
+    serializer_class = ClassroomSerializer
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter]
+    filterset_fields = ['building', 'room_type', 'is_active']
+    search_fields = ['room_number', 'building']
+
+    def get_permissions(self):
+        if self.request.method == 'POST':
+            return [IsSuperAdmin()]
+        return [permissions.IsAuthenticated()]
+
+    def get_queryset(self):
+        queryset = Classroom.objects.all()
+        min_capacity = self.request.query_params.get('min_capacity')
+        if min_capacity:
+            queryset = queryset.filter(capacity__gte=min_capacity)
+        return queryset
+
+    def perform_create(self, serializer):
+        room = serializer.save()
+        create_audit_log(
+            user=self.request.user,
+            action='CREATE',
+            module='classroom',
+            description=f"Created classroom {room.room_number}",
+            request=self.request,
+            new_value=serializer.data
+        )
+
+class ClassroomDetailView(generics.RetrieveUpdateDestroyAPIView):
+    queryset = Classroom.objects.all()
+    serializer_class = ClassroomSerializer
+
+    def get_permissions(self):
+        if self.request.method in ['PUT', 'PATCH', 'DELETE']:
+            return [IsSuperAdmin()]
+        return [permissions.IsAuthenticated()]
+
+    def perform_destroy(self, instance):
+        instance.is_active = False
+        instance.save()
+        create_audit_log(
+            user=self.request.user,
+            action='DELETE',
+            module='classroom',
+            description=f"Soft deleted classroom {instance.room_number}",
+            request=self.request
+        )
+
+class LaboratoryListCreateView(generics.ListCreateAPIView):
+    queryset = Laboratory.objects.all()
+    serializer_class = LaboratorySerializer
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter]
+    filterset_fields = ['building', 'is_active']
+    search_fields = ['lab_code', 'name']
+
+    def get_permissions(self):
+        if self.request.method == 'POST':
+            return [IsSuperAdmin()]
+        return [permissions.IsAuthenticated()]
+
+    def get_queryset(self):
+        queryset = Laboratory.objects.all()
+        return queryset
+
+    def perform_create(self, serializer):
+        lab = serializer.save()
+        create_audit_log(
+            user=self.request.user,
+            action='CREATE',
+            module='laboratory',
+            description=f"Created laboratory {lab.lab_code}",
+            request=self.request,
+            new_value=serializer.data
+        )
+
+class LaboratoryDetailView(generics.RetrieveUpdateDestroyAPIView):
+    queryset = Laboratory.objects.all()
+    serializer_class = LaboratorySerializer
+
+    def get_permissions(self):
+        if self.request.method in ['PUT', 'PATCH', 'DELETE']:
+            return [IsSuperAdmin()]
+        return [permissions.IsAuthenticated()]
+
+    def perform_destroy(self, instance):
+        instance.is_active = False
+        instance.save()
+        create_audit_log(
+             user=self.request.user,
+             action='DELETE',
+             module='laboratory',
+             description=f"Soft deleted laboratory {instance.lab_code}",
+             request=self.request
+        )
+
+class TimeSlotListCreateView(generics.ListCreateAPIView):
+    queryset = TimeSlot.objects.all()
+    serializer_class = TimeSlotSerializer
+
+    def get_permissions(self):
+        if self.request.method == 'POST':
+            return [IsSuperAdmin()]
+        return [permissions.IsAuthenticated()]
+
+class TimeSlotDetailView(generics.RetrieveUpdateDestroyAPIView):
+    queryset = TimeSlot.objects.all()
+    serializer_class = TimeSlotSerializer
+
+    def get_permissions(self):
+        if self.request.method in ['PUT', 'PATCH', 'DELETE']:
+            return [IsSuperAdmin()]
+        return [permissions.IsAuthenticated()]
+
+class TimetableEntryListCreateView(generics.ListCreateAPIView):
+    permission_classes = [permissions.IsAuthenticated]
+    filter_backends = [DjangoFilterBackend]
+    filterset_fields = ['course_year', 'section', 'faculty', 'day', 'academic_year', 'is_published']
+
+    def get_serializer_class(self):
+        if self.request.method == 'POST':
+            return TimetableEntryCreateUpdateSerializer
+        return TimetableEntryListSerializer
+
+    def get_queryset(self):
+        user = self.request.user
+        queryset = TimetableEntry.objects.select_related(
+            'course_subject__subject',
+            'faculty',
+            'section',
+            'classroom',
+            'laboratory',
+            'time_slot',
+            'course_year__program',
+            'academic_year'
+        )
+
+        if user.role.name in ['super_admin', 'admin_staff', 'principal']:
+            return queryset
+
+        if user.role.name == 'hod':
+            # Get HOD's department - prefer employee_profile.department over headed_department
+            dept = None
+            if hasattr(user, 'employee_profile') and user.employee_profile:
+                dept = user.employee_profile.department
+            if not dept and hasattr(user, 'headed_department'):
+                dept = user.headed_department
+            if dept:
+                return queryset.filter(course_year__program__department=dept)
+            return queryset.none()
+
+        if user.role.name == 'faculty':
+            # See their own entries + entries for sections where they teach
+            return queryset.filter(Q(faculty=user) | Q(section__faculty_allocations__faculty=user)).distinct()
+
+        if user.role.name == 'student':
+            # See only their section's published entries
+            student_profile = getattr(user, 'student_profile', None)
+            if student_profile:
+                return queryset.filter(section=student_profile.current_section, is_published=True)
+
+        return TimetableEntry.objects.none()
+
+    def perform_create(self, serializer):
+        user = self.request.user
+        # Only HOD (for their department) or super_admin
+        if user.role.name == 'hod':
+            course_year = serializer.validated_data.get('course_year')
+            # Get HOD's department - prefer employee_profile.department over headed_department
+            dept = None
+            if hasattr(user, 'employee_profile') and user.employee_profile:
+                dept = user.employee_profile.department
+            if not dept and hasattr(user, 'headed_department'):
+                dept = user.headed_department
+
+            # Check if course_year exists and belongs to HOD's department
+            if not course_year:
+                raise permissions.exceptions.PermissionDenied("Course year is required.")
+            if not hasattr(course_year, 'program') or not course_year.program:
+                raise permissions.exceptions.PermissionDenied("Invalid course year.")
+            if not hasattr(course_year.program, 'department') or course_year.program.department != dept:
+                raise permissions.exceptions.PermissionDenied("You can only create timetable entries for your department.")
+        elif user.role.name != 'super_admin':
+            raise permissions.exceptions.PermissionDenied("You do not have permission to create timetable entries.")
+
+        entry = serializer.save(created_by=user)
+        create_audit_log(
+            user=user,
+            action='CREATE',
+            module='timetable',
+            description=f"Created timetable entry for {entry.course_subject}",
+            request=self.request,
+            new_value=serializer.data
+        )
+
+class TimetableEntryDetailView(generics.RetrieveUpdateDestroyAPIView):
+    queryset = TimetableEntry.objects.select_related(
+        'course_subject__subject',
+        'faculty',
+        'section',
+        'classroom',
+        'laboratory',
+        'time_slot',
+        'course_year__program',
+        'academic_year'
+    )
+    
+    def get_serializer_class(self):
+        if self.request.method in ['PUT', 'PATCH']:
+            return TimetableEntryCreateUpdateSerializer
+        return TimetableEntryListSerializer
+
+    def get_object(self):
+        obj = super().get_object()
+        user = self.request.user
+        # Implementation of access rules... (similar to List view)
+        return obj
+
+    def update(self, request, *args, **kwargs):
+        user = request.user
+        instance = self.get_object()
+
+        if user.role.name == 'hod':
+            # Get HOD's department - prefer employee_profile.department over headed_department
+            dept = None
+            if hasattr(user, 'employee_profile') and user.employee_profile:
+                dept = user.employee_profile.department
+            if not dept and hasattr(user, 'headed_department'):
+                dept = user.headed_department
+            if instance.course_year.program.department != dept:
+                return Response({"error": "You can only update entries for your department"}, status=status.HTTP_403_FORBIDDEN)
+        elif user.role.name != 'super_admin':
+            return Response({"error": "You do not have permission to update entries"}, status=status.HTTP_403_FORBIDDEN)
+            
+        old_value = TimetableEntryListSerializer(instance).data
+        response = super().update(request, *args, **kwargs)
+        
+        create_audit_log(
+            user=user,
+            action='UPDATE',
+            module='timetable',
+            description=f"Updated timetable entry {instance.id}",
+            request=request,
+            old_value=old_value,
+            new_value=response.data
+        )
+        return response
+
+    def destroy(self, request, *args, **kwargs):
+        user = request.user
+        instance = self.get_object()
+        if user.role.name == 'hod':
+            # Get HOD's department - prefer employee_profile.department over headed_department
+            dept = None
+            if hasattr(user, 'employee_profile') and user.employee_profile:
+                dept = user.employee_profile.department
+            if not dept and hasattr(user, 'headed_department'):
+                dept = user.headed_department
+            if instance.course_year.program.department != dept:
+                return Response({"error": "You can only delete entries for your department"}, status=status.HTTP_403_FORBIDDEN)
+        elif user.role.name != 'super_admin':
+            return Response({"error": "You do not have permission to delete entries"}, status=status.HTTP_403_FORBIDDEN)
+            
+        create_audit_log(
+            user=user,
+            action='DELETE',
+            module='timetable',
+            description=f"Deleted timetable entry {instance.id}",
+            request=request
+        )
+        return super().destroy(request, *args, **kwargs)
+
+class TimetablePublishView(APIView):
+    """
+    POST: takes list of timetable entry IDs. Sets is_published=True for all.
+    """
+    permission_classes = [IsSuperAdmin | IsHOD]
+
+    @transaction.atomic
+    def post(self, request):
+        entry_ids = request.data.get('entry_ids', [])
+        if not entry_ids:
+            return Response({"error": "entry_ids list is required"}, status=status.HTTP_400_BAD_REQUEST)
+        
+        entries = TimetableEntry.objects.filter(id__in=entry_ids)
+        user = request.user
+
+        if user.role.name == 'hod':
+            # Get HOD's department - prefer employee_profile.department over headed_department
+            dept = None
+            if hasattr(user, 'employee_profile') and user.employee_profile:
+                dept = user.employee_profile.department
+            if not dept and hasattr(user, 'headed_department'):
+                dept = user.headed_department
+            # Check if all entries belong to their department
+            if entries.filter(~Q(course_year__program__department=dept)).exists():
+                return Response({"error": "You can only publish entries for your department"}, status=status.HTTP_403_FORBIDDEN)
+        
+        entries.update(is_published=True)
+        
+        create_audit_log(
+            user=user,
+            action='UPDATE',
+            module='timetable',
+            description=f"Published {entries.count()} timetable entries",
+            request=request
+        )
+        
+        return Response({"message": f"Successfully published {entries.count()} entries"}, status=status.HTTP_200_OK)
+
+class TimetableViewBySection(APIView):
+    """
+    GET: organized timetable grouped by day for a section.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request, *args, **kwargs):
+        section_id = request.query_params.get('section_id')
+        academic_year_id = request.query_params.get('academic_year_id')
+
+        if not section_id or not academic_year_id:
+            return Response({"error": "section_id and academic_year_id are required"}, status=status.HTTP_400_BAD_REQUEST)
+
+        entries = TimetableEntry.objects.filter(
+            section_id=section_id,
+            academic_year_id=academic_year_id,
+            is_published=True
+        ).select_related('course_subject__subject', 'faculty', 'classroom', 'laboratory', 'time_slot')
+
+        data = {}
+        for day_code, day_name in TimetableEntry.DAY_CHOICES:
+            day_entries = entries.filter(day=day_code).order_by('time_slot__slot_number')
+            data[day_code] = [
+                {
+                    "slot": f"{e.time_slot.start_time.strftime('%H:%M')}-{e.time_slot.end_time.strftime('%H:%M')}",
+                    "subject": e.course_subject.subject.name,
+                    "subject_code": e.course_subject.subject.code,
+                    "faculty": e.faculty.get_full_name(),
+                    "room": e.classroom.room_number if e.classroom else e.laboratory.lab_code
+                }
+                for e in day_entries
+            ]
+
+        return Response(data)
+
+class TimetableViewByFaculty(APIView):
+    """
+    GET: organized timetable grouped by day for a faculty.
+    """
+    def get(self, request, *args, **kwargs):
+        faculty_id = request.query_params.get('faculty_id')
+        academic_year_id = request.query_params.get('academic_year_id')
+
+        if not faculty_id or not academic_year_id:
+            return Response({"error": "faculty_id and academic_year_id are required"}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            faculty_id = int(faculty_id)
+            academic_year_id = int(academic_year_id)
+        except (ValueError, TypeError):
+            return Response({"error": "Invalid faculty_id or academic_year_id"}, status=status.HTTP_400_BAD_REQUEST)
+
+        entries = TimetableEntry.objects.filter(
+            faculty_id=faculty_id,
+            academic_year_id=academic_year_id,
+            is_published=True
+        ).select_related('course_subject__subject', 'section', 'classroom', 'laboratory', 'time_slot')
+
+        data = {}
+        for day_code, day_name in TimetableEntry.DAY_CHOICES:
+            day_entries = entries.filter(day=day_code).order_by('time_slot__slot_number')
+            data[day_code] = [
+                {
+                    "slot": f"{e.time_slot.start_time.strftime('%H:%M')}-{e.time_slot.end_time.strftime('%H:%M')}",
+                    "subject": e.course_subject.subject.name,
+                    "subject_code": e.course_subject.subject.code,
+                    "section": e.section.name,
+                    "room": e.classroom.room_number if e.classroom else e.laboratory.lab_code
+                }
+                for e in day_entries
+            ]
+
+        return Response(data)

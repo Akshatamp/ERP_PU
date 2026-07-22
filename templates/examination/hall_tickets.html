@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Hall Tickets - College ERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Hall Tickets</h1>
+        <p class="text-secondary">View examination hall tickets</p>
+    </div>
+    <div style="display: flex; gap: 12px;">
+        <a href="/exams/" class="btn btn-secondary">
+            <i class="fas fa-calendar-alt"></i>
+            <span>Exam Schedule</span>
+        </a>
+        <a href="/exams/seating/" class="btn btn-secondary">
+            <i class="fas fa-chair"></i>
+            <span>Seating</span>
+        </a>
+        <!-- <a href="/exams/marks/" class="btn btn-secondary">
+            <i class="fas fa-edit"></i>
+            <span>Marks Entry</span>
+        </a> -->
+    </div>
+</div>
+
+{% include "print_export_buttons.html" %}
+
+<!-- Admin/HOD Filters -->
+<div class="filter-bar" id="adminFilters" style="display: none;">
+    <select id="examScheduleFilter">
+        <option value="">All Exam Schedules</option>
+        <option value="" disabled>Loading...</option>
+    </select>
+    <button class="btn btn-secondary" id="resetFilters">
+        <i class="fas fa-redo"></i>
+        Reset
+    </button>
+</div>
+
+<!-- Student View - Hall Tickets -->
+<div id="studentTickets">
+    <!-- Tickets will be rendered here -->
+</div>
+
+<!-- Admin View - Table -->
+<div class="card" id="adminTableCard" style="display: none;">
+    <div class="table-container">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Ticket Number</th>
+                    <th>Student ID</th>
+                    <th>Student Name</th>
+                    <th>Subject</th>
+                    <th>Seat Number</th>
+                    <th>Room</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody id="tableBody">
+                <tr>
+                    <td colspan="7" class="text-center text-secondary">Loading hall tickets...</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/hall_tickets.js' %}?v=6"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => HallTickets.init());
+</script>
+{% endblock %}
+
+{% block extra_js %}
+<!-- View Details Modal - placed outside app-container for clean printing -->
+<div class="modal" id="viewModal">
+    <div class="modal-content modal-lg">
+        <div class="modal-header no-print">
+            <h2>Hall Ticket Details</h2>
+            <button class="btn-close" id="viewModalClose">&times;</button>
+        </div>
+        <div class="modal-body" id="viewModalBody">
+            <!-- Content will be loaded here -->
+        </div>
+        <div class="modal-footer no-print">
+            <button class="btn btn-primary" id="printTicketBtn">
+                <i class="fas fa-print"></i>
+                Print
+            </button>
+            <button class="btn btn-secondary" id="closeViewBtn">Close</button>
+        </div>
+    </div>
+</div>
+{% endblock %}

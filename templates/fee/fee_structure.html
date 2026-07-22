@@ -1,0 +1,212 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Fee Structure - College ERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Fee Structure</h1>
+        <p class="text-secondary">Manage fee components and fee structures</p>
+    </div>
+</div>
+
+{% include "print_export_buttons.html" %}
+
+<!-- Tabs -->
+<div class="tabs-container">
+    <nav class="tabs-nav">
+        <button class="tab-btn active" data-tab="componentsTab">Fee Components</button>
+        <button class="tab-btn" data-tab="structuresTab">Fee Structures</button>
+    </nav>
+</div>
+
+<!-- Components Tab -->
+<div class="tab-content active" id="componentsTab">
+    <div class="card">
+        <div class="card-header d-flex justify-between align-center">
+            <h3 class="card-title">Fee Components</h3>
+            <button class="btn btn-primary" id="addComponentBtn">
+                <i class="fas fa-plus"></i>
+                <span>Add Component</span>
+            </button>
+        </div>
+        <div class="table-container">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Code</th>
+                        <th>Name</th>
+                        <th>Type</th>
+                        <th>Description</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="componentsTableBody">
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Structures Tab -->
+<div class="tab-content" id="structuresTab">
+    <!-- Filters -->
+    <div class="filter-bar">
+        <select id="academicYearFilter">
+            <option value="">Academic Year</option>
+        </select>
+        <select id="departmentFilter">
+            <option value="">Department</option>
+        </select>
+        <select id="programFilter" disabled>
+            <option value="">Program</option>
+        </select>
+        <select id="yearFilter" disabled>
+            <option value="">Year</option>
+        </select>
+        <button class="btn btn-primary" id="loadStructuresBtn">
+            <i class="fas fa-search"></i>
+            <span>Load Structures</span>
+        </button>
+    </div>
+
+    <div class="card" id="structuresCard" style="display: none;">
+        <div class="card-header d-flex justify-between align-center">
+            <h3 class="card-title">Fee Structures</h3>
+            <button class="btn btn-primary" id="addStructureBtn">
+                <i class="fas fa-plus"></i>
+                <span>Add Structure</span>
+            </button>
+        </div>
+        <div class="table-container">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Program</th>
+                        <th>Year</th>
+                        <th>Component</th>
+                        <th>Amount</th>
+                        <th>Due Date</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="structuresTableBody">
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div id="noStructures" class="empty-state" style="display: none;">
+        <i class="fas fa-layer-group empty-state-icon"></i>
+        <p class="empty-state-text">Select filters and load fee structures</p>
+    </div>
+</div>
+
+<!-- Component Modal -->
+<div class="modal" id="componentModal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h2 id="componentModalTitle">Add Fee Component</h2>
+            <button class="modal-close" id="componentModalClose">&times;</button>
+        </div>
+        <div class="modal-body">
+            <form id="componentForm" class="form-grid">
+                <input type="hidden" id="componentId">
+                <div class="form-group">
+                    <label>Component Code *</label>
+                    <input type="text" id="componentCode" class="form-control" placeholder="e.g., TUTION" required>
+                </div>
+                <div class="form-group">
+                    <label>Component Name *</label>
+                    <input type="text" id="componentName" class="form-control" placeholder="e.g., Tuition Fee" required>
+                </div>
+                <div class="form-group">
+                    <label>Type *</label>
+                    <select id="componentType" class="form-control" required>
+                        <option value="">Select Type</option>
+                        <option value="mandatory">Mandatory</option>
+                        <option value="optional">Optional</option>
+                        <option value="refundable">Refundable</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Status</label>
+                    <select id="componentStatus" class="form-control">
+                        <option value="active">Active</option>
+                        <option value="inactive">Inactive</option>
+                    </select>
+                </div>
+                <div class="form-group full-width">
+                    <label>Description</label>
+                    <textarea id="componentDescription" class="form-control" rows="3"
+                        placeholder="Optional description"></textarea>
+                </div>
+            </form>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" id="componentCancelBtn">Cancel</button>
+            <button class="btn btn-primary" id="componentSubmitBtn">Save</button>
+        </div>
+    </div>
+</div>
+
+<!-- Structure Modal -->
+<div class="modal" id="structureModal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h2 id="structureModalTitle">Add Fee Structure</h2>
+            <button class="modal-close" id="structureModalClose">&times;</button>
+        </div>
+        <div class="modal-body">
+            <form id="structureForm" class="form-grid">
+                <input type="hidden" id="structureId">
+                <div class="form-group">
+                    <label>Academic Year *</label>
+                    <select id="structureAcademicYear" class="form-control" required>
+                        <option value="">Select Year</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Program *</label>
+                    <select id="structureProgram" class="form-control" required>
+                        <option value="">Select Program</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Year *</label>
+                    <select id="structureYear" class="form-control" required>
+                        <option value="">Select Year</option>
+                        <option value="1">Year I</option>
+                        <option value="2">Year II</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Fee Component *</label>
+                    <select id="structureComponent" class="form-control" required>
+                        <option value="">Select Component</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Amount (₹) *</label>
+                    <input type="number" id="structureAmount" class="form-control" min="0" placeholder="0.00" required>
+                </div>
+                <div class="form-group">
+                    <label>Due Date *</label>
+                    <input type="date" id="structureDueDate" class="form-control" required>
+                </div>
+            </form>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" id="structureCancelBtn">Cancel</button>
+            <button class="btn btn-primary" id="structureSubmitBtn">Save</button>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/fee_structure.js' %}"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => FeeStructure.init());
+</script>
+{% endblock %}

@@ -1,0 +1,166 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Final Settlements - College ERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Final Settlements</h1>
+        <p class="text-secondary">Process employee full and final settlements</p>
+    </div>
+    <button class="btn btn-success" id="createSettlementBtn">
+        <i class="fas fa-money-bill-wave"></i>
+        <span>Process Settlement</span>
+    </button>
+</div>
+
+{% include "print_export_buttons.html" %}
+
+<!-- Filters -->
+<div class="filter-bar">
+    <select id="employeeFilter">
+        <option value="">All Employees</option>
+    </select>
+    <button class="btn btn-primary" id="filterBtn">
+        <i class="fas fa-filter"></i>
+        <span>Filter</span>
+    </button>
+</div>
+
+<!-- Settlements Table -->
+<div class="card">
+    <div class="table-container">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Employee ID</th>
+                    <th>Employee Name</th>
+                    <th>Settlement Date</th>
+                    <th>Net Amount</th>
+                    <th>Payment Mode</th>
+                    <th>Reference</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody id="settlementsTableBody">
+                <tr><td colspan="7" class="text-center text-secondary">Loading...</td></tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Process Settlement Modal -->
+<div class="modal" id="settlementModal">
+    <div class="modal-content modal-lg">
+        <div class="modal-header">
+            <h2>Process Final Settlement</h2>
+            <button class="modal-close" onclick="document.getElementById('settlementModal').classList.remove('active')">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div id="empInfoDisplay" class="mb-3"></div>
+            <form id="settlementForm" class="form-grid">
+                <div class="form-group">
+                    <label>Employee *</label>
+                    <select id="settlementEmployee" class="form-control" required>
+                        <option value="">Select Employee</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Settlement Date *</label>
+                    <input type="date" id="settlementDate" class="form-control" required>
+                </div>
+                <div class="form-group">
+                    <label>Total Payable *</label>
+                    <input type="number" id="totalPayable" class="form-control" step="0.01" placeholder="0.00" required>
+                </div>
+                <div class="form-group">
+                    <label>Net Amount *</label>
+                    <input type="number" id="netAmount" class="form-control" step="0.01" placeholder="0.00" required>
+                </div>
+                <div class="form-group">
+                    <label>Payment Mode *</label>
+                    <select id="settlementMode" class="form-control" required>
+                        <option value="">Select Mode</option>
+                        <option value="bank_transfer">Bank Transfer</option>
+                        <option value="cheque">Cheque</option>
+                        <option value="cash">Cash</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Payment Reference</label>
+                    <input type="text" id="paymentRef" class="form-control" placeholder="Transaction/Cheque number">
+                </div>
+            </form>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="document.getElementById('settlementModal').classList.remove('active')">Cancel</button>
+            <button class="btn btn-success" id="settlementSubmitBtn">Process Settlement</button>
+        </div>
+    </div>
+</div>
+
+<!-- View Settlement Modal -->
+<div class="modal" id="viewSettlementModal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h2>Final Settlement Details</h2>
+            <button class="modal-close" onclick="document.getElementById('viewSettlementModal').classList.remove('active')">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div class="detail-grid">
+                <div class="detail-item">
+                    <label>Employee ID</label>
+                    <div id="viewSettlementEmployeeId" class="detail-value">-</div>
+                </div>
+                <div class="detail-item">
+                    <label>Employee Name</label>
+                    <div id="viewSettlementEmployeeName" class="detail-value">-</div>
+                </div>
+                <div class="detail-item">
+                    <label>Settlement Date</label>
+                    <div id="viewSettlementDate" class="detail-value">-</div>
+                </div>
+                <div class="detail-item">
+                    <label>Status</label>
+                    <div id="viewSettlementStatus" class="detail-value">-</div>
+                </div>
+                <div class="detail-item">
+                    <label>Total Payable</label>
+                    <div id="viewSettlementTotalPayable" class="detail-value">-</div>
+                </div>
+                <div class="detail-item">
+                    <label>Net Amount</label>
+                    <div id="viewSettlementNetAmount" class="detail-value">-</div>
+                </div>
+                <div class="detail-item">
+                    <label>Payment Mode</label>
+                    <div id="viewSettlementPaymentMode" class="detail-value">-</div>
+                </div>
+                <div class="detail-item">
+                    <label>Payment Reference</label>
+                    <div id="viewSettlementPaymentRef" class="detail-value">-</div>
+                </div>
+                <div class="detail-item">
+                    <label>Processed By</label>
+                    <div id="viewSettlementProcessedBy" class="detail-value">-</div>
+                </div>
+                <div class="detail-item">
+                    <label>Processed On</label>
+                    <div id="viewSettlementCreatedAt" class="detail-value">-</div>
+                </div>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="document.getElementById('viewSettlementModal').classList.remove('active')">Close</button>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/settlements.js' %}"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        Settlements.init();
+    });
+</script>
+{% endblock %}

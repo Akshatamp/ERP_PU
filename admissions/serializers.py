@@ -1,0 +1,257 @@
+from rest_framework import serializers
+from django.db import transaction
+from .models import AdmissionCycle, AdmissionApplication, AdmissionDocument, MeritList
+from academic.models import AcademicYear, Program
+from accounts.models import CustomUser
+
+
+class AdmissionCycleListSerializer(serializers.ModelSerializer):
+    academic_year_name = serializers.CharField(source='academic_year.year', read_only=True)
+    program_name = serializers.CharField(source='program.name', read_only=True)
+    program_short_name = serializers.CharField(source='program.short_name', read_only=True)
+    available_seats = serializers.ReadOnlyField()
+    applications_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = AdmissionCycle
+        fields = [
+            'id', 'name', 'academic_year', 'academic_year_name', 'program', 'program_name',
+            'program_short_name', 'start_date', 'end_date', 'status', 'total_seats',
+            'reserved_seats', 'available_seats', 'applications_count', 'created_at'
+        ]
+
+    def get_applications_count(self, obj):
+        return obj.applications.count()
+
+
+class AdmissionCycleDetailSerializer(serializers.ModelSerializer):
+    academic_year_name = serializers.CharField(source='academic_year.year', read_only=True)
+    program_details = serializers.SerializerMethodField()
+    created_by_name = serializers.CharField(source='created_by.full_name', read_only=True)
+    available_seats = serializers.ReadOnlyField()
+
+    class Meta:
+        model = AdmissionCycle
+        fields = '__all__'
+
+    def get_program_details(self, obj):
+        return {
+            'id': obj.program.id,
+            'name': obj.program.name,
+            'short_name': obj.program.short_name,
+            'code': obj.program.code
+        }
+
+
+class AdmissionCycleCreateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = AdmissionCycle
+        fields = [
+            'name', 'academic_year', 'program', 'start_date', 'end_date',
+            'status', 'total_seats', 'reserved_seats'
+        ]
+
+    def validate(self, data):
+        if data['start_date'] > data['end_date']:
+            raise serializers.ValidationError("Start date cannot be after end date.")
+        if data['reserved_seats'] > data['total_seats']:
+            raise serializers.ValidationError("Reserved seats cannot exceed total seats.")
+        return data
+
+    def create(self, validated_data):
+        validated_data['created_by'] = self.context['request'].user
+        return super().create(validated_data)
+
+
+class AdmissionApplicationListSerializer(serializers.ModelSerializer):
+    full_name = serializers.SerializerMethodField()
+    cycle_name = serializers.CharField(source='admission_cycle.name', read_only=True)
+    program_preference_1_name = serializers.CharField(source='program_preference_1.name', read_only=True)
+    program_preference_2_name = serializers.CharField(source='program_preference_2.name', read_only=True)
+    category_display = serializers.CharField(source='get_category_display', read_only=True)
+    status_display = serializers.CharField(source='get_status_display', read_only=True)
+    documents_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = AdmissionApplication
+        fields = [
+            'id', 'application_number', 'full_name', 'cycle_name', 'email', 'phone',
+            'category', 'category_display', 'status', 'status_display', 'merit_score',
+            'program_preference_1_name', 'program_preference_2_name',
+            'created_at', 'documents_count'
+        ]
+
+    def get_full_name(self, obj):
+        return obj.get_full_name()
+
+    def get_documents_count(self, obj):
+        return obj.documents.count()
+
+
+class AdmissionApplicationDetailSerializer(serializers.ModelSerializer):
+    full_name = serializers.SerializerMethodField()
+    admission_cycle_details = AdmissionCycleListSerializer(source='admission_cycle', read_only=True)
+    program_preference_1_details = serializers.SerializerMethodField()
+    program_preference_2_details = serializers.SerializerMethodField()
+    gender_display = serializers.CharField(source='get_gender_display', read_only=True)
+    category_display = serializers.CharField(source='get_category_display', read_only=True)
+    status_display = serializers.CharField(source='get_status_display', read_only=True)
+    created_by_name = serializers.CharField(source='created_by.full_name', read_only=True)
+    documents = serializers.SerializerMethodField()
+
+    class Meta:
+        model = AdmissionApplication
+        fields = '__all__'
+
+    def get_full_name(self, obj):
+        return obj.get_full_name()
+
+    def get_program_preference_1_details(self, obj):
+        return {
+            'id': obj.program_preference_1.id,
+            'name': obj.program_preference_1.name,
+            'short_name': obj.program_preference_1.short_name
+        }
+
+    def get_program_preference_2_details(self, obj):
+        if obj.program_preference_2:
+            return {
+                'id': obj.program_preference_2.id,
+                'name': obj.program_preference_2.name,
+                'short_name': obj.program_preference_2.short_name
+            }
+        return None
+
+    def get_documents(self, obj):
+        return AdmissionDocumentSerializer(obj.documents.all(), many=True).data
+
+
+class AdmissionApplicationCreateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = AdmissionApplication
+        fields = [
+            'admission_cycle', 'first_name', 'middle_name', 'last_name', 'email',
+            'phone', 'date_of_birth', 'gender', 'category', 'program_preference_1',
+            'program_preference_2', 'previous_school', 'previous_board',
+            'previous_qualification', 'previous_percentage', 'remarks'
+        ]
+
+    def validate_admission_cycle(self, value):
+        if value.status not in ['upcoming', 'active']:
+            raise serializers.ValidationError("Applications can only be submitted for active or upcoming cycles.")
+        return value
+
+    def validate_email(self, value):
+        if AdmissionApplication.objects.filter(email=value, status__in=['applied', 'shortlisted', 'offered']).exists():
+            raise serializers.ValidationError("An application with this email already exists.")
+        return value
+
+    def create(self, validated_data):
+        user = self.context['request'].user
+        validated_data['created_by'] = user if user.is_authenticated else None
+        return super().create(validated_data)
+
+
+class AdmissionApplicationUpdateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = AdmissionApplication
+        fields = [
+            'status', 'merit_score', 'remarks'
+        ]
+
+
+class AdmissionDocumentSerializer(serializers.ModelSerializer):
+    document_type_display = serializers.CharField(source='get_document_type_display', read_only=True)
+    verified_by_name = serializers.CharField(source='verified_by.full_name', read_only=True)
+
+    class Meta:
+        model = AdmissionDocument
+        fields = [
+            'id', 'document_type', 'document_type_display', 'file', 'file_name',
+            'file_size', 'is_verified', 'verified_by', 'verified_by_name',
+            'verified_at', 'remarks', 'uploaded_at'
+        ]
+        read_only_fields = ['file_size', 'is_verified', 'verified_by', 'verified_at']
+
+
+class AdmissionDocumentUploadSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = AdmissionDocument
+        fields = ['application', 'document_type', 'file', 'file_name', 'remarks']
+
+    def validate_file(self, value):
+        # Max 5MB
+        if value.size > 5 * 1024 * 1024:
+            raise serializers.ValidationError("File size cannot exceed 5MB")
+
+        # File type validation
+        ext = value.name.split('.')[-1].lower()
+        if ext not in ['pdf', 'jpg', 'jpeg', 'png']:
+            raise serializers.ValidationError("Unsupported file extension. Only pdf, jpg, jpeg, png are allowed.")
+
+        return value
+
+    def create(self, validated_data):
+        file_obj = validated_data.get('file')
+        if file_obj:
+            validated_data['file_size'] = round(file_obj.size / 1024, 2)  # Store in KB
+            if not validated_data.get('file_name'):
+                validated_data['file_name'] = file_obj.name
+        return super().create(validated_data)
+
+
+class MeritListSerializer(serializers.ModelSerializer):
+    application_number = serializers.CharField(source='application.application_number', read_only=True)
+    applicant_name = serializers.SerializerMethodField()
+    applicant_category = serializers.CharField(source='application.category', read_only=True)
+    applicant_score = serializers.DecimalField(source='application.merit_score', max_digits=10, decimal_places=4,
+                                                  read_only=True)
+
+    class Meta:
+        model = MeritList
+        fields = [
+            'id', 'rank', 'category_rank', 'application_number', 'applicant_name',
+            'applicant_category', 'applicant_score', 'created_at'
+        ]
+
+    def get_applicant_name(self, obj):
+        return obj.application.get_full_name()
+
+
+class GenerateMeritListSerializer(serializers.Serializer):
+    """Serializer for generating merit list request"""
+    cycle_id = serializers.IntegerField()
+
+    def validate_cycle_id(self, value):
+        if not AdmissionCycle.objects.filter(id=value).exists():
+            raise serializers.ValidationError("Admission cycle not found.")
+        return value
+
+
+class UpdateApplicationStatusSerializer(serializers.Serializer):
+    """Serializer for bulk updating application status"""
+    application_ids = serializers.ListField(child=serializers.IntegerField())
+    new_status = serializers.ChoiceField(choices=AdmissionApplication.STATUS_CHOICES)
+    remarks = serializers.CharField(required=False, allow_blank=True)
+
+    def validate_application_ids(self, value):
+        if not value:
+            raise serializers.ValidationError("At least one application ID must be provided.")
+        existing_ids = AdmissionApplication.objects.filter(id__in=value).values_list('id', flat=True)
+        missing_ids = set(value) - set(existing_ids)
+        if missing_ids:
+            raise serializers.ValidationError(f"Applications not found: {missing_ids}")
+        return value
+
+
+class AdmissionCycleUpdateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = AdmissionCycle
+        fields = ['name', 'start_date', 'end_date', 'status', 'total_seats', 'reserved_seats']
+
+    def validate(self, data):
+        if 'start_date' in data and 'end_date' in data and data['start_date'] > data['end_date']:
+            raise serializers.ValidationError("Start date cannot be after end date.")
+        if 'reserved_seats' in data and 'total_seats' in data and data['reserved_seats'] > data['total_seats']:
+            raise serializers.ValidationError("Reserved seats cannot exceed total seats.")
+        return data
