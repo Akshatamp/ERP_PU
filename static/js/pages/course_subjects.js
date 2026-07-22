@@ -1,0 +1,719 @@
+const CourseSubjects = {
+
+    state: {
+
+        page: 1,
+
+        search: '',
+
+        courseYearFilter: '',
+
+        editingId: null,
+
+        courseYears: [],
+
+        subjectMasters: []
+
+    },
+
+
+
+    init() {
+
+        if (!Auth.requireAuth()) return;
+
+
+
+        // Show Add button for Super Admin and Admin Staff
+        if (Auth.hasAnyRole('super_admin', 'admin_staff')) {
+            document.getElementById('addBtn').style.display = 'inline-flex';
+        }
+
+
+
+        this.bindEvents();
+
+        this.loadDependencies();
+
+        this.loadData();
+
+    },
+
+
+
+    bindEvents() {
+
+        document.getElementById('addBtn').addEventListener('click', () => this.openModal());
+
+
+
+        const searchInput = document.getElementById('searchInput');
+
+        searchInput.addEventListener('input', Utils.debounce((e) => {
+
+            this.state.search = e.target.value.trim();
+
+            this.state.page = 1;
+
+            this.loadData();
+
+        }, 300));
+
+
+
+        document.getElementById('courseYearFilter').addEventListener('change', (e) => {
+
+            this.state.courseYearFilter = e.target.value;
+
+            this.state.page = 1;
+
+            this.loadData();
+
+        });
+
+
+
+        document.getElementById('resetFilters').addEventListener('click', () => {
+
+            document.getElementById('searchInput').value = '';
+
+            document.getElementById('courseYearFilter').value = '';
+
+            this.state.search = '';
+
+            this.state.courseYearFilter = '';
+
+            this.state.page = 1;
+
+            this.loadData();
+
+        });
+
+
+
+        document.getElementById('modalClose').addEventListener('click', () => this.closeModal());
+
+        document.getElementById('cancelBtn').addEventListener('click', () => this.closeModal());
+
+        document.getElementById('modal').addEventListener('click', (e) => {
+
+            if (e.target.id === 'modal') this.closeModal();
+
+        });
+
+
+
+        document.getElementById('modalForm').addEventListener('submit', (e) => this.handleSubmit(e));
+
+    },
+
+
+
+    async loadDependencies() {
+
+        try {
+
+            const [csResp, subResp] = await Promise.all([
+
+                Api.get('/academic/course-years/'),
+
+                Api.get('/academic/subject-masters/')
+
+            ]);
+
+
+
+            this.state.courseYears = csResp.results || csResp;
+
+            this.state.subjectMasters = subResp.results || subResp;
+
+
+
+            this.populateCourseYearSelect(document.getElementById('course_year'));
+
+            this.populateCourseYearSelect(document.getElementById('courseYearFilter'));
+
+            this.populateSubjectSelect();
+
+        } catch (error) {
+
+            console.error('Failed to load dependencies:', error);
+
+        }
+
+    },
+
+
+
+    populateCourseYearSelect(select) {
+
+        if (!select) return;
+
+        const currentValue = select.value;
+
+        const isFilter = select.id === 'courseYearFilter';
+
+
+
+        select.innerHTML = isFilter ? '<option value="">All Years</option>' : '<option value="">-- Select Course Year --</option>';
+
+
+
+        // Group by program for better organization
+
+        const grouped = {};
+
+        this.state.courseYears.forEach(cs => {
+
+            const progKey = cs.program_name || 'Unknown Program';
+
+            if (!grouped[progKey]) grouped[progKey] = [];
+
+            grouped[progKey].push(cs);
+
+        });
+
+
+
+        Object.keys(grouped).forEach(progName => {
+
+            const optgroup = document.createElement('optgroup');
+
+            optgroup.label = Utils.escapeHtml(progName);
+
+            grouped[progName].forEach(cs => {
+
+                const option = document.createElement('option');
+
+                option.value = cs.id;
+
+                option.textContent = `Year ${cs.year_number} - ${Utils.escapeHtml(cs.name || '')}`;
+
+                optgroup.appendChild(option);
+
+            });
+
+            select.appendChild(optgroup);
+
+        });
+
+
+
+        if (currentValue) select.value = currentValue;
+
+    },
+
+
+
+    populateSubjectSelect() {
+
+        const select = document.getElementById('subject');
+
+        if (!select) return;
+
+
+
+        select.innerHTML = '<option value="">-- Select Subject --</option>';
+
+
+
+        // Group by subject type
+
+        const grouped = {
+
+            'Theory': [],
+
+            'Laboratory': [],
+
+            'Project': [],
+
+            'Elective': [],
+
+            'Seminar': []
+
+        };
+
+
+
+        this.state.subjectMasters.forEach(sub => {
+
+            const type = (sub.subject_type || 'other').replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
+
+            if (!grouped[type]) grouped[type] = [];
+
+            grouped[type].push(sub);
+
+        });
+
+
+
+        Object.keys(grouped).forEach(type => {
+
+            if (grouped[type].length === 0) return;
+
+            const optgroup = document.createElement('optgroup');
+
+            optgroup.label = type;
+
+            grouped[type].forEach(sub => {
+
+                const option = document.createElement('option');
+
+                option.value = sub.id;
+
+                option.textContent = `${Utils.escapeHtml(sub.code)} - ${Utils.escapeHtml(sub.name)}`;
+
+                option.setAttribute('data-subject-type', sub.subject_type || '');
+
+                optgroup.appendChild(option);
+
+            });
+
+            select.appendChild(optgroup);
+
+        });
+
+    },
+
+
+
+    async loadData() {
+
+        Utils.showLoading('table-body');
+
+
+
+        try {
+
+            const params = { page: this.state.page };
+
+            if (this.state.search) params.search = this.state.search;
+
+            if (this.state.courseYearFilter) params.course_year = this.state.courseYearFilter;
+
+
+
+            const response = await Api.get('/academic/course-subjects/', params);
+
+            this.renderTable(response.results || []);
+
+            Utils.renderPagination('pagination-container', response.page || 1, response.total_pages || 1, 'CourseSubjects.goTo');
+
+        } catch (error) {
+
+            Utils.showError('table-body', 'Failed to load course subjects. ' + (error.data?.detail || 'Please try again.'), () => this.loadData());
+
+        }
+
+    },
+
+
+
+    renderTable(data) {
+
+        const tbody = document.getElementById('table-body');
+
+
+
+        if (!data || data.length === 0) {
+
+            tbody.innerHTML = '<tr><td colspan="7" class="text-center text-secondary">No course subjects found</td></tr>';
+
+            return;
+
+        }
+
+
+
+        tbody.innerHTML = data.map(item => {
+
+            const semesterLabel = `${item.program_short_name || ''} - Year ${item.year_number || ''}`.trim();
+
+            return `
+
+                <tr>
+
+                    <td>
+
+                        <div>
+
+                            <div class="font-weight-bold">${Utils.escapeHtml(semesterLabel)}</div>
+
+                            <div class="text-secondary" style="font-size: 12px;">${Utils.escapeHtml(item.course_year_name || item.course_semester_name || '-')}</div>
+
+                        </div>
+
+                    </td>
+
+                    <td><span class="badge badge-info">${Utils.escapeHtml(item.subject_code || '-')}</span></td>
+
+                    <td>${Utils.escapeHtml(item.subject_name || '-')}</td>
+
+                    <td>${this.getSubjectTypeBadge(item.subject_type)}</td>
+
+                    <td>${item.lecture_hours_per_week !== null && item.lecture_hours_per_week !== undefined ? item.lecture_hours_per_week : '-'}</td>
+
+                    <td>${item.practical_hours_per_week !== null && item.practical_hours_per_week !== undefined ? item.practical_hours_per_week : '-'}</td>
+
+                    <td>
+
+                        <button class="btn btn-sm btn-primary" onclick="CourseSubjects.openModal('${item.id}')" ${!Auth.hasAnyRole('super_admin', 'admin_staff') ? 'disabled' : ''}>
+                            <i class="fas fa-edit"></i>
+                        </button>
+
+                        <button class="btn btn-sm btn-danger" onclick="CourseSubjects.handleDelete('${item.id}')" ${!Auth.hasAnyRole('super_admin', 'admin_staff') ? 'disabled' : ''}>
+                            <i class="fas fa-trash"></i>
+                        </button>
+
+                    </td>
+
+                </tr>
+
+            `;
+
+        }).join('');
+
+    },
+
+
+
+    getSubjectTypeBadge(type) {
+
+        const typeColors = {
+
+            'theory': 'primary',
+
+            'laboratory': 'success',
+
+            'project': 'warning',
+
+            'elective': 'info',
+
+            'seminar': 'secondary'
+
+        };
+
+        const color = typeColors[type] || 'secondary';
+
+        const label = (type || '').replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
+
+        return `<span class="badge badge-${color}">${Utils.escapeHtml(label)}</span>`;
+
+    },
+
+
+
+    goTo(page) {
+
+        this.state.page = page;
+
+        this.loadData();
+
+    },
+
+
+
+    async openModal(id = null) {
+
+        if (!Auth.hasAnyRole('super_admin', 'admin_staff')) {
+            Utils.showToast('You do not have permission to perform this action', 'danger');
+            return;
+        }
+
+
+
+        this.clearErrors();
+
+        const modal = document.getElementById('modal');
+
+        const form = document.getElementById('modalForm');
+
+        const title = document.getElementById('modal-title');
+
+
+
+        if (id) {
+
+            try {
+
+                const data = await Api.get(`/academic/course-subjects/${id}/`);
+
+                this.state.editingId = id;
+
+                title.textContent = 'Edit Course Subject';
+
+
+
+                const getOptionId = (val) => {
+                    if (!val) return '';
+                    return typeof val === 'object' ? val.id : val;
+                };
+
+                document.getElementById('course_year').value = getOptionId(data.course_year) || getOptionId(data.course_semester) || '';
+
+                document.getElementById('subject').value = getOptionId(data.subject) || '';
+
+                document.getElementById('is_elective').checked = data.is_elective || false;
+
+                document.getElementById('is_practical').checked = data.is_practical || false;
+
+                document.getElementById('lecture_hours').value = data.lecture_hours_per_week !== null && data.lecture_hours_per_week !== undefined ? data.lecture_hours_per_week : '';
+
+                document.getElementById('lab_hours').value = data.practical_hours_per_week !== null && data.practical_hours_per_week !== undefined ? data.practical_hours_per_week : '';
+
+                document.getElementById('tutorial_hours').value = '';
+
+            } catch (error) {
+
+                Utils.showToast('Failed to load course subject details', 'danger');
+
+                return;
+
+            }
+
+        } else {
+
+            this.state.editingId = null;
+
+            title.textContent = 'Add Course Subject';
+
+            form.reset();
+
+            document.getElementById('is_elective').checked = false;
+
+            document.getElementById('is_practical').checked = false;
+
+        }
+
+
+
+        modal.classList.add('active');
+
+    },
+
+
+
+    closeModal() {
+
+        document.getElementById('modal').classList.remove('active');
+
+        document.getElementById('modalForm').reset();
+
+        this.state.editingId = null;
+
+        this.clearErrors();
+
+    },
+
+
+
+    clearErrors() {
+
+        document.querySelectorAll('.form-group').forEach(group => group.classList.remove('has-error'));
+
+        document.querySelectorAll('.error-text').forEach(span => span.textContent = '');
+
+        const alertBox = document.getElementById('modalAlert');
+
+        if (alertBox) alertBox.style.display = 'none';
+
+    },
+
+
+
+    showError(field, message) {
+
+        const fieldMapping = {
+            'lecture_hours_per_week': 'lecture_hours',
+            'practical_hours_per_week': 'lab_hours'
+        };
+        const elementId = fieldMapping[field] || field;
+
+        const group = document.getElementById(elementId)?.closest('.form-group');
+
+        const errorSpan = document.getElementById(`${elementId}-error`);
+
+        if (group && errorSpan) {
+
+            group.classList.add('has-error');
+
+            errorSpan.textContent = message;
+
+        }
+
+    },
+
+
+
+    showNonFieldErrors(errors) {
+
+        const alertBox = document.getElementById('modalAlert');
+
+        if (alertBox && errors) {
+
+            alertBox.innerHTML = errors.join('<br>');
+
+            alertBox.style.display = 'block';
+
+        }
+
+    },
+
+
+
+    async handleSubmit(e) {
+
+        e.preventDefault();
+
+
+
+        this.clearErrors();
+
+
+
+        const lectureHoursVal = document.getElementById('lecture_hours').value;
+        const labHoursVal = document.getElementById('lab_hours').value;
+
+        const formData = {
+
+            course_year: document.getElementById('course_year').value || null,
+
+            subject: document.getElementById('subject').value || null,
+
+            is_elective: document.getElementById('is_elective').checked,
+
+            is_practical: document.getElementById('is_practical').checked,
+
+            lecture_hours_per_week: lectureHoursVal !== '' ? parseInt(lectureHoursVal) : 0,
+
+            practical_hours_per_week: labHoursVal !== '' ? parseInt(labHoursVal) : 0
+
+        };
+
+
+
+        if (!formData.course_year) {
+
+            this.showError('course_year', 'Course year is required');
+
+            return;
+
+        }
+
+        if (!formData.subject) {
+
+            this.showError('subject', 'Subject is required');
+
+            return;
+
+        }
+
+
+
+        try {
+
+            const btn = e.target.querySelector('button[type="submit"]');
+
+            const btnText = btn.querySelector('.btn-text');
+
+            btn.disabled = true;
+
+            btnText.textContent = 'Saving...';
+
+
+
+            if (this.state.editingId) {
+
+                await Api.patch(`/academic/course-subjects/${this.state.editingId}/`, formData);
+
+                Utils.showToast('Course subject updated successfully', 'success');
+
+            } else {
+
+                await Api.post('/academic/course-subjects/', formData);
+
+                Utils.showToast('Course subject created successfully', 'success');
+
+            }
+
+
+
+            this.closeModal();
+
+            this.loadData();
+
+        } catch (error) {
+
+            const errorMsg = error.data?.detail || 'Failed to save course subject';
+
+            Utils.showToast(errorMsg, 'danger');
+
+
+
+            if (error.data) {
+
+                Object.keys(error.data).forEach(field => {
+
+                    if (field === 'non_field_errors') {
+
+                        this.showNonFieldErrors(Array.isArray(error.data[field]) ? error.data[field] : [error.data[field]]);
+
+                    } else if (Array.isArray(error.data[field])) {
+
+                        this.showError(field, error.data[field][0]);
+
+                    }
+
+                });
+
+            }
+
+        } finally {
+
+            const btn = e.target.querySelector('button[type="submit"]');
+
+            const btnText = btn.querySelector('.btn-text');
+
+            btn.disabled = false;
+
+            btnText.textContent = 'Save';
+
+        }
+
+    },
+
+
+
+    async handleDelete(id) {
+
+        if (!Auth.hasAnyRole('super_admin', 'admin_staff')) {
+            Utils.showToast('You do not have permission to perform this action', 'danger');
+            return;
+        }
+
+
+
+        const confirmed = await Utils.confirm('Are you sure you want to delete this course subject?');
+
+        if (!confirmed) return;
+
+
+
+        try {
+
+            await Api.delete(`/academic/course-subjects/${id}/`);
+
+            Utils.showToast('Course subject deleted successfully', 'success');
+
+            this.loadData();
+
+        } catch (error) {
+
+            Utils.showToast('Failed to delete course subject. ' + (error.data?.detail || ''), 'danger');
+
+        }
+
+    }
+
+};
+

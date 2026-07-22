@@ -1,0 +1,199 @@
+const Utils = {
+    // Format date string to display format
+    formatDate(dateStr) {
+        if (!dateStr) return '-';
+        const d = new Date(dateStr);
+        return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+    },
+
+    // Format datetime
+    formatDateTime(dtStr) {
+        if (!dtStr) return '-';
+        const d = new Date(dtStr);
+        return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) +
+               ' ' + d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+    },
+
+    // Format time string (HH:MM:SS or HH:MM)
+    formatTime(timeStr) {
+        if (!timeStr) return '-';
+        const [hours, minutes] = timeStr.split(':');
+        if (hours === undefined || minutes === undefined) return '-';
+        const h = parseInt(hours, 10);
+        const m = parseInt(minutes, 10);
+        const ampm = h >= 12 ? 'PM' : 'AM';
+        const h12 = h % 12 || 12;
+        return `${h12}:${minutes.toString().padStart(2, '0')} ${ampm}`;
+    },
+
+    // Format currency (INR)
+    formatCurrency(amount) {
+        if (amount === null || amount === undefined) return '₹0.00';
+        return '₹' + Number(amount).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    },
+
+    // Format percentage
+    formatPercentage(value, decimals = 1) {
+        if (value === null || value === undefined) return '0%';
+        return Number(value).toFixed(decimals) + '%';
+    },
+
+    // Format number with commas
+    formatNumber(num) {
+        if (num === null || num === undefined) return '0';
+        return Number(num).toLocaleString('en-IN');
+    },
+
+    // Format bytes to human readable format
+    formatBytes(bytes) {
+        if (!bytes || bytes === 0) return '0 Bytes';
+        const k = 1024;
+        const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+        const i = Math.floor(Math.log(bytes) / Math.log(k));
+        return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+    },
+
+    // Get query parameter
+    getParam(name) {
+        return new URLSearchParams(window.location.search).get(name);
+    },
+
+    // Show alert/toast
+    showToast(message, type = 'info') {
+        // Remove existing toasts
+        document.querySelectorAll('.toast').forEach(t => t.remove());
+
+        const toast = document.createElement('div');
+        toast.className = `toast toast-${type}`;
+        toast.innerHTML = `
+            <span class="toast-message">${message}</span>
+            <button class="toast-close" onclick="this.parentElement.remove()">×</button>
+        `;
+        document.body.appendChild(toast);
+
+        setTimeout(() => toast.classList.add('toast-show'), 10);
+        setTimeout(() => {
+            toast.classList.remove('toast-show');
+            setTimeout(() => toast.remove(), 300);
+        }, 4000);
+    },
+
+    // Show confirmation dialog
+    confirm(message) {
+        return new Promise((resolve) => {
+            const overlay = document.createElement('div');
+            overlay.className = 'confirm-overlay';
+            overlay.innerHTML = `
+                <div class="confirm-box">
+                    <p class="confirm-message">${message}</p>
+                    <div class="confirm-actions">
+                        <button class="btn btn-secondary" id="confirm-cancel">Cancel</button>
+                        <button class="btn btn-danger" id="confirm-ok">Confirm</button>
+                    </div>
+                </div>
+            `;
+            document.body.appendChild(overlay);
+
+            overlay.querySelector('#confirm-ok').onclick = () => { overlay.remove(); resolve(true); };
+            overlay.querySelector('#confirm-cancel').onclick = () => { overlay.remove(); resolve(false); };
+            overlay.onclick = (e) => { if (e.target === overlay) { overlay.remove(); resolve(false); } };
+        });
+    },
+
+    // Show loading spinner in a container
+    showLoading(containerId) {
+        const container = document.getElementById(containerId);
+        if (container) {
+            container.innerHTML = '<div class="loading-spinner"><div class="spinner"></div><p>Loading...</p></div>';
+        }
+    },
+
+    // Show error in a container
+    showError(containerId, message, retryCallback) {
+        const container = document.getElementById(containerId);
+        if (container) {
+            container.innerHTML = `
+                <div class="error-container">
+                    <div class="error-icon">⚠️</div>
+                    <p class="error-message">${message}</p>
+                    ${retryCallback ? '<button class="btn btn-primary" onclick="window.retryFetch()">Retry</button>' : ''}
+                </div>
+            `;
+            if (retryCallback) {
+                window.retryFetch = retryCallback;
+            }
+        }
+    },
+
+    // Debounce function
+    debounce(func, wait = 300) {
+        let timeout;
+        return function executedFunction(...args) {
+            clearTimeout(timeout);
+            timeout = setTimeout(() => func.apply(this, args), wait);
+        };
+    },
+
+    // Get status badge HTML
+    getStatusBadge(status) {
+        const statusColors = {
+            'active': 'success', 'completed': 'success', 'approved': 'success', 'published': 'success',
+            'paid': 'success', 'pass': 'success', 'promoted': 'success', 'evaluated': 'success',
+            'in_progress': 'primary', 'submitted': 'primary', 'verified': 'primary', 'processed': 'primary',
+            'scheduled': 'primary', 'draft': 'secondary', 'pending': 'warning', 'upcoming': 'warning',
+            'partially_paid': 'warning', 'atkt': 'warning', 'applied': 'warning',
+            'inactive': 'secondary', 'cancelled': 'secondary', 'rejected': 'danger', 'failed': 'danger',
+            'detained': 'danger', 'withdrawn': 'danger', 'terminated': 'danger', 'resigned': 'danger',
+            'not_submitted': 'danger', 'absent': 'danger',
+            'late': 'info', 'open': 'info', 'on_hold': 'info',
+        };
+        const color = statusColors[status] || 'secondary';
+        const label = status.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
+        return `<span class="badge badge-${color}">${label}</span>`;
+    },
+
+    // Build pagination controls
+    renderPagination(containerId, currentPage, totalPages, onPageChange) {
+        const container = document.getElementById(containerId);
+        if (!container || totalPages <= 1) {
+            if (container) container.innerHTML = '';
+            return;
+        }
+
+        let html = '<div class="pagination">';
+        html += `<button class="page-btn" ${currentPage <= 1 ? 'disabled' : ''} onclick="${onPageChange}(${currentPage - 1})">‹ Prev</button>`;
+
+        const maxVisible = 5;
+        let startPage = Math.max(1, currentPage - Math.floor(maxVisible / 2));
+        let endPage = Math.min(totalPages, startPage + maxVisible - 1);
+        if (endPage - startPage < maxVisible - 1) {
+            startPage = Math.max(1, endPage - maxVisible + 1);
+        }
+
+        if (startPage > 1) {
+            html += `<button class="page-btn" onclick="${onPageChange}(1)">1</button>`;
+            if (startPage > 2) html += '<span class="page-dots">...</span>';
+        }
+
+        for (let i = startPage; i <= endPage; i++) {
+            html += `<button class="page-btn ${i === currentPage ? 'active' : ''}" onclick="${onPageChange}(${i})">${i}</button>`;
+        }
+
+        if (endPage < totalPages) {
+            if (endPage < totalPages - 1) html += '<span class="page-dots">...</span>';
+            html += `<button class="page-btn" onclick="${onPageChange}(${totalPages})">${totalPages}</button>`;
+        }
+
+        html += `<button class="page-btn" ${currentPage >= totalPages ? 'disabled' : ''} onclick="${onPageChange}(${currentPage + 1})">Next ›</button>`;
+        html += '</div>';
+        container.innerHTML = html;
+    },
+
+    // Escape HTML to prevent XSS
+    escapeHtml(str) {
+        if (!str) return '';
+        const div = document.createElement('div');
+        div.textContent = str;
+        return div.innerHTML;
+    }
+};

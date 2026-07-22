@@ -1,0 +1,621 @@
+const Sections = {
+
+    state: {
+
+        page: 1,
+
+        search: '',
+
+        courseYearFilter: '',
+
+        editingId: null,
+
+        courseYears: [],
+        employees: []
+
+    },
+
+
+
+    init() {
+
+        if (!Auth.requireAuth()) return;
+
+
+
+        // Show Add button for Super Admin and Admin Staff
+        if (Auth.hasAnyRole('super_admin', 'admin_staff')) {
+            document.getElementById('addBtn').style.display = 'inline-flex';
+        }
+
+
+
+        this.bindEvents();
+
+        this.loadDependencies();
+
+        this.loadData();
+
+    },
+
+
+
+    bindEvents() {
+
+        const addBtn = document.getElementById('addBtn');
+        if (addBtn) addBtn.addEventListener('click', () => this.openModal());
+
+
+
+        const searchInput = document.getElementById('searchInput');
+
+        if (searchInput) searchInput.addEventListener('input', Utils.debounce((e) => {
+
+            this.state.search = e.target.value.trim();
+
+            this.state.page = 1;
+
+            this.loadData();
+
+        }, 300));
+
+
+
+        const courseYearFilter = document.getElementById('courseYearFilter');
+        if (courseYearFilter) courseYearFilter.addEventListener('change', (e) => {
+
+            this.state.courseYearFilter = e.target.value;
+
+            this.state.page = 1;
+
+            this.loadData();
+
+        });
+
+
+
+        const resetFilters = document.getElementById('resetFilters');
+        if (resetFilters) resetFilters.addEventListener('click', () => {
+
+            if (searchInput) searchInput.value = '';
+
+            if (courseYearFilter) courseYearFilter.value = '';
+
+            this.state.search = '';
+
+            this.state.courseYearFilter = '';
+
+            this.state.page = 1;
+
+            this.loadData();
+
+        });
+
+
+
+        document.getElementById('modalClose')?.addEventListener('click', () => this.closeModal());
+
+        document.getElementById('cancelBtn')?.addEventListener('click', () => this.closeModal());
+
+        document.getElementById('modal')?.addEventListener('click', (e) => {
+
+            if (e.target.id === 'modal') this.closeModal();
+
+        });
+
+
+
+        document.getElementById('modalForm')?.addEventListener('submit', (e) => this.handleSubmit(e));
+
+    },
+
+
+
+    async loadDependencies() {
+
+        try {
+
+            const [csResponse, empResponse] = await Promise.all([
+                Api.get('/academic/course-years/'),
+                Api.get('/hr/employees/')
+            ]);
+
+            this.state.courseYears = csResponse.results || csResponse;
+            this.state.employees = empResponse.results || empResponse;
+
+            this.populateCourseYearSelect(document.getElementById('course_year'));
+            this.populateClassTeacherSelect(document.getElementById('class_teacher'));
+
+            this.populateCourseYearSelect(document.getElementById('courseYearFilter'));
+
+        } catch (error) {
+
+            console.error('Failed to load course years:', error);
+
+        }
+
+    },
+
+
+
+    populateCourseYearSelect(select) {
+
+        if (!select) return;
+
+        const currentValue = select.value;
+
+        const isFilter = select.id === 'courseYearFilter';
+
+
+
+        select.innerHTML = isFilter ? '<option value="">All Years</option>' : '<option value="">-- Select Course Year --</option>';
+
+
+
+        // Group by program for better organization
+
+        const grouped = {};
+
+        this.state.courseYears.forEach(cs => {
+
+            const progKey = cs.program_name || 'Unknown Program';
+
+            if (!grouped[progKey]) grouped[progKey] = [];
+
+            grouped[progKey].push(cs);
+
+        });
+
+
+
+        Object.keys(grouped).forEach(progName => {
+
+            const optgroup = document.createElement('optgroup');
+
+            optgroup.label = Utils.escapeHtml(progName);
+
+            grouped[progName].forEach(cs => {
+
+                const option = document.createElement('option');
+
+                option.value = cs.id;
+
+                option.textContent = `Year ${cs.year_number} - ${Utils.escapeHtml(cs.name || cs.academic_year_year || '')}`;
+
+                optgroup.appendChild(option);
+
+            });
+
+            select.appendChild(optgroup);
+
+        });
+
+
+
+        if (currentValue) select.value = currentValue;
+
+    },
+
+    populateClassTeacherSelect(select) {
+        const currentValue = select.value;
+        select.innerHTML = '<option value="">-- Select Faculty --</option>';
+
+        const employees = this.state.employees || [];
+        const facultyList = employees.filter(e =>
+            e.user_details && e.user_details.role_name === 'Faculty'
+        );
+
+        facultyList.forEach(emp => {
+            const name = emp.full_name || `${emp.user_details?.first_name || ''} ${emp.user_details?.last_name || ''}`.trim() || emp.employee_id;
+            const option = document.createElement('option');
+            option.value = emp.id;
+            option.textContent = `${name} (${emp.employee_id})`;
+            select.appendChild(option);
+        });
+
+        if (currentValue) select.value = currentValue;
+    },
+
+
+    async loadData() {
+
+        Utils.showLoading('table-body');
+
+
+
+        try {
+
+            const params = { page: this.state.page };
+
+            if (this.state.search) params.search = this.state.search;
+
+            if (this.state.courseYearFilter) params.course_year = this.state.courseYearFilter;
+
+
+
+            const response = await Api.get('/academic/sections/', params);
+
+            this.renderTable(response.results || []);
+
+            Utils.renderPagination('pagination-container', response.page || 1, response.total_pages || 1, 'Sections.goTo');
+
+        } catch (error) {
+
+            Utils.showError('table-body', 'Failed to load sections. ' + (error.data?.detail || 'Please try again.'), () => this.loadData());
+
+        }
+
+    },
+
+
+
+    renderTable(data) {
+
+        const tbody = document.getElementById('table-body');
+
+
+
+        if (!data || data.length === 0) {
+
+            tbody.innerHTML = '<tr><td colspan="6" class="text-center text-secondary">No sections found</td></tr>';
+
+            return;
+
+        }
+
+
+
+        tbody.innerHTML = data.map(item => `
+
+            <tr>
+
+                <td>
+
+                    <div>
+
+                        <div class="font-weight-bold">${Utils.escapeHtml(item.course_year_program || item.program_name || '-')}</div>
+
+                        <div class="text-secondary" style="font-size: 12px;">${Utils.escapeHtml(item.course_year_name || '-')}</div>
+
+                    </div>
+
+                </td>
+
+                <td><span class="badge badge-primary">${Utils.escapeHtml(item.name || '-')}</span></td>
+
+                <td>${item.capacity || '-'}</td>
+
+                <td>${item.class_teacher_name ? Utils.escapeHtml(item.class_teacher_name) : '<span class="text-secondary">Not Assigned</span>'}</td>
+
+                <td>${Utils.getStatusBadge(item.is_active ? 'active' : 'inactive')}</td>
+
+                <td>
+
+                    <button class="btn btn-sm btn-primary" onclick="Sections.openModal('${item.id}')" ${!Auth.hasAnyRole('super_admin', 'admin_staff') ? 'disabled' : ''}>
+                        <i class="fas fa-edit"></i>
+                    </button>
+
+                    <button class="btn btn-sm btn-danger" onclick="Sections.handleDelete('${item.id}')" ${!Auth.hasAnyRole('super_admin', 'admin_staff') ? 'disabled' : ''}>
+
+                        <i class="fas fa-trash"></i>
+
+                    </button>
+
+                </td>
+
+            </tr>
+
+        `).join('');
+
+    },
+
+
+
+    goTo(page) {
+
+        this.state.page = page;
+
+        this.loadData();
+
+    },
+
+
+
+    async openModal(id = null) {
+
+        if (!Auth.hasAnyRole('super_admin', 'admin_staff')) {
+            Utils.showToast('You do not have permission to perform this action', 'danger');
+            return;
+        }
+
+
+
+        this.clearErrors();
+
+        const modal = document.getElementById('modal');
+
+        const form = document.getElementById('modalForm');
+
+        const title = document.getElementById('modal-title');
+
+
+
+        if (id) {
+
+            try {
+
+                const data = await Api.get(`/academic/sections/${id}/`);
+
+                this.state.editingId = id;
+
+                title.textContent = 'Edit Section';
+
+
+
+                document.getElementById('course_year').value = data.course_year || '';
+
+                document.getElementById('name').value = data.name || '';
+
+                document.getElementById('capacity').value = data.capacity || '';
+
+                document.getElementById('class_teacher').value = data.class_teacher || '';
+
+                document.getElementById('is_active').checked = data.is_active !== false;
+
+            } catch (error) {
+
+                Utils.showToast('Failed to load section details', 'danger');
+
+                return;
+
+            }
+
+        } else {
+
+            this.state.editingId = null;
+
+            title.textContent = 'Add Section';
+
+            form.reset();
+
+            document.getElementById('is_active').checked = true;
+
+        }
+
+
+
+        modal.classList.add('active');
+
+    },
+
+
+
+    closeModal() {
+
+        document.getElementById('modal').classList.remove('active');
+
+        document.getElementById('modalForm').reset();
+
+        this.state.editingId = null;
+
+        this.clearErrors();
+
+    },
+
+
+
+    clearErrors() {
+
+        document.querySelectorAll('.form-group').forEach(group => group.classList.remove('has-error'));
+
+        document.querySelectorAll('.error-text').forEach(span => span.textContent = '');
+
+        const alertBox = document.getElementById('modalAlert');
+
+        if (alertBox) alertBox.style.display = 'none';
+
+    },
+
+
+
+    showError(field, message) {
+
+        const group = document.getElementById(field)?.closest('.form-group');
+
+        const errorSpan = document.getElementById(`${field}-error`);
+
+        if (group && errorSpan) {
+
+            group.classList.add('has-error');
+
+            errorSpan.textContent = message;
+
+        }
+
+    },
+
+
+
+    showNonFieldErrors(errors) {
+
+        const alertBox = document.getElementById('modalAlert');
+
+        if (alertBox && errors) {
+
+            alertBox.innerHTML = errors.join('<br>');
+
+            alertBox.style.display = 'block';
+
+        }
+
+    },
+
+
+
+    async handleSubmit(e) {
+
+        e.preventDefault();
+
+
+
+        this.clearErrors();
+
+
+
+        const formData = {
+
+            course_year: document.getElementById('course_year').value || null,
+
+            name: document.getElementById('name').value.trim().toUpperCase(),
+
+            capacity: parseInt(document.getElementById('capacity').value) || null,
+
+            class_teacher: document.getElementById('class_teacher').value || null,
+
+            is_active: document.getElementById('is_active').checked
+
+        };
+
+
+
+        if (!formData.course_year) {
+
+            this.showError('course_year', 'Course year is required');
+
+            return;
+
+        }
+
+        if (!formData.name) {
+
+            this.showError('name', 'Section name is required');
+
+            return;
+
+        }
+
+        if (formData.name.length > 10) {
+
+            this.showError('name', 'Section name must be 10 characters or less');
+
+            return;
+
+        }
+
+        if (!formData.capacity || formData.capacity < 1) {
+
+            this.showError('capacity', 'Valid capacity is required');
+
+            return;
+
+        }
+
+
+
+        try {
+
+            const btn = e.target.querySelector('button[type="submit"]');
+
+            const btnText = btn.querySelector('.btn-text');
+
+            btn.disabled = true;
+
+            btnText.textContent = 'Saving...';
+
+
+
+            if (this.state.editingId) {
+
+                await Api.patch(`/academic/sections/${this.state.editingId}/`, formData);
+
+                Utils.showToast('Section updated successfully', 'success');
+
+            } else {
+
+                await Api.post('/academic/sections/', formData);
+
+                Utils.showToast('Section created successfully', 'success');
+
+            }
+
+
+
+            this.closeModal();
+
+            this.loadData();
+
+        } catch (error) {
+
+            const errorMsg = error.data?.detail || 'Failed to save section';
+
+            Utils.showToast(errorMsg, 'danger');
+
+
+
+            if (error.data) {
+
+                Object.keys(error.data).forEach(field => {
+
+                    if (field === 'non_field_errors') {
+
+                        this.showNonFieldErrors(Array.isArray(error.data[field]) ? error.data[field] : [error.data[field]]);
+
+                    } else if (Array.isArray(error.data[field])) {
+
+                        this.showError(field, error.data[field][0]);
+
+                    }
+
+                });
+
+            }
+
+        } finally {
+
+            const btn = e.target.querySelector('button[type="submit"]');
+
+            const btnText = btn.querySelector('.btn-text');
+
+            btn.disabled = false;
+
+            btnText.textContent = 'Save';
+
+        }
+
+    },
+
+
+
+    async handleDelete(id) {
+
+        if (!Auth.hasAnyRole('super_admin', 'admin_staff')) {
+            Utils.showToast('You do not have permission to perform this action', 'danger');
+            return;
+        }
+
+
+
+        const confirmed = await Utils.confirm('Are you sure you want to delete this section?');
+
+        if (!confirmed) return;
+
+
+
+        try {
+
+            await Api.delete(`/academic/sections/${id}/`);
+
+            Utils.showToast('Section deleted successfully', 'success');
+
+            this.loadData();
+
+        } catch (error) {
+
+            Utils.showToast('Failed to delete section. ' + (error.data?.detail || ''), 'danger');
+
+        }
+
+    }
+
+};
+
