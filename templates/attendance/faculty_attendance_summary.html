@@ -5,8 +5,15 @@
 
 {% block extra_css %}
 <style>
+    /* CRITICAL: Override global body overflow-x to enable horizontal scroll for monthly table */
+    body {
+        overflow-x: auto !important;
+    }
+    .main-content {
+        overflow-x: auto !important;
+    }
     .content {
-        overflow: visible !important;
+        overflow-x: visible !important;
     }
 
     .date-navigator {
@@ -131,7 +138,7 @@
         padding: 4px 6px !important;
         border: 1px solid #dee2e6 !important;
         text-align: center;
-        min-width: 42px;
+        min-width: 32px;
     }
     .table-responsive.monthly-view tbody td:first-child {
         position: sticky;
@@ -142,8 +149,8 @@
         text-align: left;
     }
     .table-responsive.monthly-view table {
-        width: max-content !important;
-        min-width: max-content !important;
+        width: max-content;
+        min-width: max-content;
         table-layout: auto !important;
         margin: 0;
         border-collapse: separate;

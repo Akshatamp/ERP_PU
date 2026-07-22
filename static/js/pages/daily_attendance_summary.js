@@ -459,6 +459,13 @@ const DailyAttendanceSummary = {
     },
 
     exportToCSV() {
+        // Check if in monthly view
+        if (this.state.viewMode === 'monthly') {
+            this.exportMonthlyCSV();
+            return;
+        }
+
+        // Daily view export
         if (!this.state.studentsData.length) {
             Utils.showToast('No data to export', 'warning');
             return;
@@ -494,17 +501,102 @@ const DailyAttendanceSummary = {
         Utils.showToast('CSV exported successfully', 'success');
     },
 
+    exportMonthlyCSV() {
+        if (!this.state.monthlyData || !this.state.monthlyData.results) {
+            Utils.showToast('No monthly data to export', 'warning');
+            return;
+        }
+
+        const data = this.state.monthlyData;
+        const students = data.results;
+        const daysInMonth = data.days_in_month || [];
+
+        // Create header row with Student Name, Section, Day 1-31, Total
+        const headers = ['Student Name', 'Section', ...daysInMonth.map(d => `Day ${d}`), 'Total Present/Total'];
+
+        // Create rows for each student
+        const rows = [];
+        const uniqueStudents = new Map();
+
+        // Deduplicate students by student_id
+        students.forEach(student => {
+            const key = student.student_id || student.id;
+            if (!uniqueStudents.has(key)) {
+                uniqueStudents.set(key, student);
+            }
+        });
+
+        uniqueStudents.forEach(student => {
+            const dailyAttendance = student.daily_attendance || {};
+            const stats = student.month_stats || {};
+
+            // Clean section name
+            let sectionName = student.section_name || '-';
+            if (sectionName && sectionName !== '-') {
+                sectionName = sectionName.replace(/-\d+\s*Times?$/i, '').trim();
+                if (sectionName.includes(',')) {
+                    sectionName = sectionName.split(',')[0].trim();
+                }
+            }
+
+            const row = [
+                `${student.first_name} ${student.last_name}`.trim(),
+                sectionName
+            ];
+
+            // Add attendance for each day
+            daysInMonth.forEach(day => {
+                const dateStr = `${data.year}-${String(parseInt(data.month)).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+                const status = dailyAttendance[dateStr] || 'not_marked';
+                const statusSymbol = {
+                    'present': 'P',
+                    'absent': 'A',
+                    'leave': 'L',
+                    'medical_leave': 'M',
+                    'late': '⚠',
+                    'not_marked': '-'
+                }[status] || '-';
+                row.push(statusSymbol);
+            });
+
+            // Add total
+            const totalPresent = stats.present || 0;
+            const totalDays = stats.total_classes || 0;
+            row.push(`${totalPresent}/${totalDays}`);
+
+            rows.push(row);
+        });
+
+        // Build CSV content
+        let csvContent = headers.join(',') + '\n';
+        rows.forEach(row => {
+            csvContent += row.map(cell => `"${cell}"`).join(',') + '\n';
+        });
+
+        // Download
+        const blob = new Blob([csvContent], { type: 'text/csv' });
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        const monthName = data.month_name || data.month;
+        a.download = `monthly_attendance_${monthName}_${data.year}.csv`;
+        a.click();
+        window.URL.revokeObjectURL(url);
+
+        Utils.showToast('Monthly CSV exported successfully', 'success');
+    },
+
     showDailyControls() {
         document.getElementById('dailyControls').style.display = 'block';
         document.getElementById('monthlyControls').style.display = 'none';
         document.getElementById('exportBtn').style.display = 'inline-block';
         document.getElementById('exportPdfBtn').style.display = 'none';
 
-        // Remove monthly-view class from table-responsive
-        const tableResponsive = document.querySelector('.table-responsive');
-        if (tableResponsive) {
-            tableResponsive.classList.remove('monthly-view');
-        }
+        // Toggle table containers
+        const dailyTableContainer = document.getElementById('dailyTableContainer');
+        const monthlyTableContainer = document.getElementById('monthlyTableContainer');
+        if (dailyTableContainer) dailyTableContainer.style.display = 'block';
+        if (monthlyTableContainer) monthlyTableContainer.style.display = 'none';
 
         this.loadDailySummary();
     },
@@ -513,8 +605,14 @@ const DailyAttendanceSummary = {
         console.log('showMonthlyControls called');
         document.getElementById('dailyControls').style.display = 'none';
         document.getElementById('monthlyControls').style.display = 'block';
-        document.getElementById('exportBtn').style.display = 'none';
-        document.getElementById('exportPdfBtn').style.display = 'inline-block';
+        document.getElementById('exportBtn').style.display = 'inline-block';
+        document.getElementById('exportPdfBtn').style.display = 'none';
+
+        // Toggle table containers
+        const dailyTableContainer = document.getElementById('dailyTableContainer');
+        const monthlyTableContainer = document.getElementById('monthlyTableContainer');
+        if (dailyTableContainer) dailyTableContainer.style.display = 'none';
+        if (monthlyTableContainer) monthlyTableContainer.style.display = 'block';
 
         // Sync academic year filter
         const dailyAcademicFilter = document.getElementById('academicYearFilter');
@@ -618,9 +716,8 @@ const DailyAttendanceSummary = {
     renderMonthlyView(data) {
         console.log('renderMonthlyView called with data:', data);
 
-        const table = document.querySelector('.table');
-        const thead = table.querySelector('thead');
-        const tbody = document.getElementById('dailyAttendanceBody');
+        const thead = document.getElementById('monthlyTableHead');
+        const tbody = document.getElementById('monthlyAttendanceBody');
         const students = data.results || [];
         const daysInMonth = data.days_in_month || [];
 
@@ -628,8 +725,8 @@ const DailyAttendanceSummary = {
 
         if (students.length === 0) {
             const totalCols = 2 + daysInMonth.length + 1; // Name + Section + Days + Total
-            thead.innerHTML = '<tr><th>No Data</th></tr>';
-            tbody.innerHTML = `<tr><td colspan="${totalCols}" class="text-center text-secondary">No students found for the selected month</td></tr>`;
+            if (thead) thead.innerHTML = '<tr><th>No Data</th></tr>';
+            if (tbody) tbody.innerHTML = `<tr><td colspan="${totalCols}" class="text-center text-secondary">No students found for the selected month</td></tr>`;
             return;
         }
 
@@ -642,7 +739,7 @@ const DailyAttendanceSummary = {
 
         // Add day columns (just day numbers)
         daysInMonth.forEach(day => {
-            headerHtml += `<th style="min-width: 35px; text-align: center; font-size: 11px;">${day}</th>`;
+            headerHtml += `<th style="min-width: 32px; text-align: center; font-size: 11px;">${day}</th>`;
         });
 
         headerHtml += `
@@ -704,30 +801,9 @@ const DailyAttendanceSummary = {
         });
 
         console.log('Setting tbody HTML with', rowsHtml.length, 'characters');
-        tbody.innerHTML = rowsHtml;
+        if (tbody) tbody.innerHTML = rowsHtml;
 
-        // Add monthly-view class to table-responsive for scrolling
-        const tableResponsive = document.querySelector('.table-responsive');
-        if (tableResponsive) {
-            tableResponsive.classList.add('monthly-view');
-        }
-
-        // Set column widths on headers to ensure proper spacing
-        const headers = table.querySelectorAll('thead th');
-        headers.forEach((th, index) => {
-            if (index === 0) th.style.minWidth = '120px'; // Student ID
-            else if (index === 1) th.style.minWidth = '120px'; // Roll No
-            else if (index === 2) th.style.minWidth = '200px'; // Name
-            else if (index === 3) th.style.minWidth = '100px'; // Section
-            else if (index >= 4 && index < 4 + daysInMonth.length) th.style.minWidth = '50px'; // Day columns
-            else if (index === 4 + daysInMonth.length) th.style.minWidth = '80px'; // Total
-            else if (index === 5 + daysInMonth.length) th.style.minWidth = '80px'; // Present
-            else if (index === 6 + daysInMonth.length) th.style.minWidth = '80px'; // Absent
-            else if (index === 7 + daysInMonth.length) th.style.minWidth = '80px'; // %
-            else th.style.minWidth = '100px'; // Actions
-        });
-
-        console.log('Monthly view rendered with', daysInMonth.length, 'days and', headers.length, 'columns');
+        console.log('Monthly view rendered with', daysInMonth.length, 'days');
 
         // Update stats for monthly view
         this.updateMonthlyStats(students, data);
