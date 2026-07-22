@@ -1,0 +1,315 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Application Details - College ERP{% endblock %}
+
+{% block content %}
+<div id="appDetailContent">
+    <div class="page-header">
+        <h1>Application <span id="appNumber">-</span></h1>
+        <div class="page-actions">
+            <a href="/admissions/applications/" class="btn btn-secondary">
+                <i class="fas fa-arrow-left"></i> Back to Applications
+            </a>
+            <a id="editBtn" href="#" class="btn btn-primary js-admin-only" style="display: none;">
+                <i class="fas fa-edit"></i> Edit Application
+            </a>
+        </div>
+    </div>
+
+    {% include "print_export_buttons.html" %}
+
+    <div class="row">
+        <div class="col-md-8">
+            <div class="card">
+                <div class="card-header">
+                    <h5><i class="fas fa-user"></i> Personal Information</h5>
+                </div>
+                <div class="card-body">
+                    <table class="table">
+                        <tr><th style="width:200px;">Full Name</th><td><span id="fullName">-</span></td></tr>
+                        <tr><th>Email</th><td><span id="email">-</span></td></tr>
+                        <tr><th>Phone</th><td><span id="phone">-</span></td></tr>
+                        <tr><th>Date of Birth</th><td><span id="dob">-</span></td></tr>
+                        <tr><th>Gender</th><td><span id="gender">-</span></td></tr>
+                        <tr><th>Category</th><td><span id="category">-</span></td></tr>
+                    </table>
+                </div>
+            </div>
+
+            <div class="card mt-3">
+                <div class="card-header">
+                    <h5><i class="fas fa-graduation-cap"></i> Academic Preferences</h5>
+                </div>
+                <div class="card-body">
+                    <table class="table">
+                        <tr><th style="width:200px;">Admission Cycle</th><td><span id="cycleName">-</span></td></tr>
+                        <tr><th>Program Preference 1</th><td><span id="pref1">-</span></td></tr>
+                        <tr><th>Program Preference 2</th><td><span id="pref2">-</span></td></tr>
+                        <tr><th>Previous School</th><td><span id="prevSchool">-</span></td></tr>
+                        <tr><th>Previous Board</th><td><span id="prevBoard">-</span></td></tr>
+                        <tr><th>Previous Qualification</th><td><span id="prevQual">-</span></td></tr>
+                        <tr><th>Previous Percentage</th><td><span id="prevPct">-</span></td></tr>
+                        <tr><th>Merit Score</th><td><span id="meritScore">Not set</span></td></tr>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-4">
+            <div class="card">
+                <div class="card-header">
+                    <h5><i class="fas fa-info-circle"></i> Status</h5>
+                </div>
+                <div class="card-body">
+                    <p>
+                        <strong>Current Status:</strong><br>
+                        <span id="statusBadge" class="badge">-</span>
+                    </p>
+                    <p><strong>Application Number:</strong><br> <span id="appNumber2">-</span></p>
+                    <p><strong>Submitted:</strong><br> <span id="submittedAt">-</span></p>
+                    <p><strong>Last Updated:</strong><br> <span id="updatedAt">-</span></p>
+                    <p id="createdByRow" style="display:none;">
+                        <strong>Created By:</strong><br> <span id="createdByName">-</span>
+                    </p>
+                </div>
+            </div>
+
+            <div class="card mt-3">
+                <div class="card-header">
+                    <h5><i class="fas fa-file"></i> Documents (<span id="docCount">0</span>)</h5>
+                </div>
+                <div class="card-body" id="documentsList">
+                    <p class="text-muted">No documents uploaded</p>
+                </div>
+            </div>
+
+            <div class="card mt-3" id="remarksCard" style="display:none;">
+                <div class="card-header">
+                    <h5><i class="fas fa-comment"></i> Remarks</h5>
+                </div>
+                <div class="card-body">
+                    <p id="remarksText">-</p>
+                </div>
+            </div>
+
+            <div class="card mt-3 js-admin-only" id="statusChangeCard" style="display:none;">
+                <div class="card-header">
+                    <h5><i class="fas fa-exchange-alt"></i> Change Status</h5>
+                </div>
+                <div class="card-body">
+                    <div class="form-group">
+                        <label for="newStatusSelect">New Status</label>
+                        <select id="newStatusSelect" class="form-control">
+                            <option value="">Select new status...</option>
+                            <option value="shortlisted">Shortlisted</option>
+                            <option value="waitlisted">Waitlisted</option>
+                            <option value="offered">Offered</option>
+                            <option value="accepted">Accepted</option>
+                            <option value="rejected">Rejected</option>
+                            <option value="cancelled">Cancelled</option>
+                            <option value="enrolled">Enrolled</option>
+                        </select>
+                        <small class="text-muted" id="statusTransitionHint"></small>
+                    </div>
+                    <button class="btn btn-success btn-block" id="updateStatusBtn">
+                        <i class="fas fa-check"></i> Update Status
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+
+<script>
+    function waitForApi(callback, attempts = 0) {
+        if (typeof Api !== 'undefined') {
+            callback();
+        } else if (attempts < 20) {
+            setTimeout(() => waitForApi(callback, attempts + 1), 50);
+        }
+    }
+    waitForApi(() => {
+        const id = window.location.pathname.split('/').filter(Boolean).slice(-2, -1)[0];
+
+    (async () => {
+        try {
+            const item = await Api.get('/admissions/applications/' + id + '/');
+
+            const statusClasses = {
+                'applied': 'badge-info', 'shortlisted': 'badge-primary',
+                'waitlisted': 'badge-warning', 'offered': 'badge-success',
+                'accepted': 'badge-success', 'rejected': 'badge-danger',
+                'cancelled': 'badge-secondary', 'enrolled': 'badge-success'
+            };
+
+            document.getElementById('appNumber').textContent = item.application_number;
+            document.getElementById('appNumber2').textContent = item.application_number;
+            document.getElementById('fullName').textContent = item.full_name || '-';
+            document.getElementById('email').textContent = item.email || '-';
+            document.getElementById('phone').textContent = item.phone || '-';
+            document.getElementById('dob').textContent = item.date_of_birth || '-';
+            document.getElementById('gender').textContent = item.gender_display || item.gender || '-';
+            document.getElementById('category').textContent = item.category_display || item.category || '-';
+
+            document.getElementById('cycleName').textContent = item.admission_cycle_details?.name || '-';
+            document.getElementById('pref1').textContent = item.program_preference_1_details?.name || '-';
+            document.getElementById('pref2').textContent = item.program_preference_2_details?.name || 'None';
+            document.getElementById('prevSchool').textContent = item.previous_school || '-';
+            document.getElementById('prevBoard').textContent = item.previous_board || '-';
+            document.getElementById('prevQual').textContent = item.previous_qualification || '-';
+            document.getElementById('prevPct').textContent = item.previous_percentage != null ? item.previous_percentage + '%' : '-';
+            document.getElementById('meritScore').textContent = item.merit_score != null ? item.merit_score : 'Not set';
+
+            const badge = document.getElementById('statusBadge');
+            badge.textContent = item.status_display || item.status;
+            badge.className = 'badge ' + (statusClasses[item.status] || 'badge-secondary');
+
+            if (item.created_at) {
+                const d = new Date(item.created_at);
+                document.getElementById('submittedAt').textContent = d.toLocaleDateString('en-IN', {
+                    day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'
+                });
+            }
+            if (item.updated_at) {
+                const d = new Date(item.updated_at);
+                document.getElementById('updatedAt').textContent = d.toLocaleDateString('en-IN', {
+                    day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'
+                });
+            }
+
+            if (item.created_by_name) {
+                document.getElementById('createdByName').textContent = item.created_by_name;
+                document.getElementById('createdByRow').style.display = '';
+            }
+
+            if (item.documents && item.documents.length > 0) {
+                document.getElementById('docCount').textContent = item.documents.length;
+                const html = item.documents.map(d => `
+                    <div class="d-flex justify-content-between align-items-center border-bottom py-2">
+                        <span>${d.document_type_display || d.document_type}</span>
+                        <span class="badge ${d.is_verified ? 'badge-success' : 'badge-warning'}">
+                            ${d.is_verified ? 'Verified' : 'Pending'}
+                        </span>
+                    </div>
+                `).join('');
+                document.getElementById('documentsList').innerHTML = html;
+            }
+
+            if (item.remarks) {
+                document.getElementById('remarksText').textContent = item.remarks;
+                document.getElementById('remarksCard').style.display = '';
+            }
+
+            // Set edit button link
+            const editBtn = document.getElementById('editBtn');
+            if (editBtn) {
+                editBtn.href = `/admissions/applications/${id}/edit/`;
+            }
+
+            // Show admin-only elements
+            const role = typeof Auth !== 'undefined' ? Auth.getRole() : localStorage.getItem('userRole');
+            if (role === 'super_admin' || role === 'admin_staff' || role === 'principal') {
+                document.querySelectorAll('.js-admin-only').forEach(el => el.style.display = '');
+            }
+
+            // Set up status change functionality
+            const currentStatus = item.status;
+            const validTransitions = {
+                'applied': ['shortlisted', 'rejected', 'cancelled'],
+                'shortlisted': ['offered', 'waitlisted', 'rejected'],
+                'waitlisted': ['offered', 'rejected'],
+                'offered': ['accepted', 'rejected'],
+                'accepted': ['enrolled', 'rejected', 'cancelled'],
+                'rejected': [],
+                'cancelled': [],
+                'enrolled': []
+            };
+
+            // Populate status dropdown based on valid transitions
+            const statusSelect = document.getElementById('newStatusSelect');
+            const statusHint = document.getElementById('statusTransitionHint');
+
+            // Disable terminal statuses
+            if (validTransitions[currentStatus]?.length === 0) {
+                statusSelect.disabled = true;
+                statusHint.textContent = 'Current status is terminal and cannot be changed';
+                statusHint.className = 'text-warning';
+            } else {
+                // Update hint when selection changes
+                statusSelect.addEventListener('change', () => {
+                    const newStatus = statusSelect.value;
+                    if (newStatus && validTransitions[currentStatus]?.includes(newStatus)) {
+                        statusHint.textContent = '✓ Valid status transition';
+                        statusHint.className = 'text-success';
+                    } else if (newStatus) {
+                        statusHint.textContent = '⚠ Invalid status transition';
+                        statusHint.className = 'text-danger';
+                    } else {
+                        statusHint.textContent = '';
+                    }
+                });
+            }
+
+            // Handle status update button
+            document.getElementById('updateStatusBtn').addEventListener('click', async () => {
+                const newStatus = statusSelect.value;
+                if (!newStatus) {
+                    alert('Please select a new status');
+                    return;
+                }
+
+                if (!validTransitions[currentStatus]?.includes(newStatus)) {
+                    alert(`Cannot transition from "${currentStatus}" to "${newStatus}"`);
+                    return;
+                }
+
+                if (!confirm(`Change status from "${currentStatus}" to "${newStatus}"?`)) {
+                    return;
+                }
+
+                try {
+                    // Special handling for 'enrolled' status - use the enroll endpoint
+                    if (newStatus === 'enrolled') {
+                        try {
+                            const result = await Api.post('/admissions/applications/' + id + '/enroll/', {});
+                            alert('Student enrolled successfully!\nStudent ID: ' + result.student_id + '\nEmail: ' + result.student_email);
+                            window.location.reload();
+                        } catch (enrollError) {
+                            console.error('Failed to enroll:', enrollError);
+                            // If enroll fails due to status already being 'enrolled', try update-status
+                            if (enrollError.message && enrollError.message.includes('already enrolled')) {
+                                await Api.post('/admissions/applications/update-status/', {
+                                    application_ids: [parseInt(id)],
+                                    new_status: newStatus
+                                });
+                                alert('Status updated to enrolled (student record may already exist)');
+                                window.location.reload();
+                            } else {
+                                throw enrollError;
+                            }
+                        }
+                    } else {
+                        // For other statuses, use the regular update-status endpoint
+                        await Api.post('/admissions/applications/update-status/', {
+                            application_ids: [parseInt(id)],
+                            new_status: newStatus
+                        });
+                        alert('Status updated successfully');
+                        window.location.reload();
+                    }
+                } catch (error) {
+                    console.error('Failed to update status:', error);
+                    alert('Failed to update status: ' + (error.message || 'Unknown error'));
+                }
+            });
+        } catch (error) {
+            console.error('Failed to load application details:', error);
+            document.getElementById('appDetailContent').innerHTML =
+                '<div class="alert alert-danger m-4">Failed to load application details.</div>';
+        }
+    })();                
+});                      
+</script>
+{% endblock %}

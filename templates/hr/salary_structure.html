@@ -1,0 +1,215 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Salary Structure - College ERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Salary Structure</h1>
+        <p class="text-secondary">Define salary components and structures</p>
+    </div>
+</div>
+
+{% include "print_export_buttons.html" %}
+
+<!-- Tabs -->
+<div class="tabs-container">
+    <div class="tabs-nav">
+        <button class="tab-btn active" data-tab="components" onclick="switchTab('components')">Components</button>
+        <button class="tab-btn" data-tab="structures" onclick="switchTab('structures')">Structures</button>
+    </div>
+
+    <!-- Components Tab -->
+    <div class="tab-content active" id="components-tab">
+        <div class="page-header" style="margin-top: 0;">
+            <div>
+                <h2>Salary Components</h2>
+                <p class="text-secondary">Define earning and deduction components</p>
+            </div>
+            <button class="btn btn-primary" id="addComponentBtn">
+                <i class="fas fa-plus"></i>
+                <span>Add Component</span>
+            </button>
+        </div>
+
+        <div class="card">
+            <div class="table-container">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>Name</th>
+                            <th>Code</th>
+                            <th>Type</th>
+                            <th>Calculation Type</th>
+                            <th>Value</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="componentsTable"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Structures Tab -->
+    <div class="tab-content" id="structures-tab">
+        <div class="page-header" style="margin-top: 0;">
+            <div>
+                <h2>Salary Structures</h2>
+                <p class="text-secondary">Define salary structures by designation and year</p>
+            </div>
+            <button class="btn btn-primary" id="addStructureBtn">
+                <i class="fas fa-plus"></i>
+                <span>Add Structure</span>
+            </button>
+        </div>
+
+        <div class="card">
+            <div class="table-container">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>Designation</th>
+                            <th>Academic Year</th>
+                            <th>Basic Pay</th>
+                            <th>Total Earnings</th>
+                            <th>Total Deductions</th>
+                            <th>Net Salary</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="structuresTable"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Component Modal -->
+<div class="modal" id="componentModal" style="display: none;">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h2 id="componentModalTitle">Add Component</h2>
+            <button class="modal-close" onclick="closeComponentModal()">&times;</button>
+        </div>
+        <div class="modal-body">
+            <form id="componentForm" class="form-grid">
+                <input type="hidden" id="componentId">
+                <div class="form-group">
+                    <label>Component Name *</label>
+                    <input type="text" id="componentName" class="form-control" required placeholder="e.g., Basic Salary, HRA">
+                </div>
+                <div class="form-group">
+                    <label>Component Code *</label>
+                    <input type="text" id="componentCode" class="form-control" required placeholder="e.g., BASIC, HRA">
+                </div>
+                <div class="form-group">
+                    <label>Component Type *</label>
+                    <select id="componentType" class="form-control" required>
+                        <option value="">Select Type</option>
+                        <option value="earning">Earning</option>
+                        <option value="deduction">Deduction</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Calculation Type *</label>
+                    <select id="componentCalcType" class="form-control" required>
+                        <option value="">Select Type</option>
+                        <option value="fixed">Fixed Amount</option>
+                        <option value="percentage">Percentage of Basic</option>
+                    </select>
+                </div>
+                <div class="form-group full-width">
+                    <label>Default Value *</label>
+                    <input type="number" id="componentValue" class="form-control" required step="0.01" min="0" placeholder="Enter amount or percentage">
+                </div>
+                <div class="form-group full-width">
+                    <label>Description</label>
+                    <textarea id="componentDescription" class="form-control" rows="2" placeholder="Optional description"></textarea>
+                </div>
+            </form>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="closeComponentModal()">Cancel</button>
+            <button class="btn btn-primary" id="componentSubmitBtn">Save</button>
+        </div>
+    </div>
+</div>
+
+<!-- Structure Modal -->
+<div class="modal" id="structureModal" style="display: none;">
+    <div class="modal-content modal-lg">
+        <div class="modal-header">
+            <h2 id="structureModalTitle">Add Salary Structure</h2>
+            <button class="modal-close" onclick="closeStructureModal()">&times;</button>
+        </div>
+        <div class="modal-body">
+            <form id="structureForm" class="form-grid">
+                <input type="hidden" id="structureId">
+                <div class="form-group">
+                    <label>Designation *</label>
+                    <select id="structureDesignation" class="form-control" required>
+                        <option value="">Select Designation</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Academic Year *</label>
+                    <select id="structureYear" class="form-control" required>
+                        <option value="">Select Year</option>
+                    </select>
+                </div>
+                <div class="form-group full-width">
+                    <label>Basic Pay *</label>
+                    <input type="number" id="structureBasic" class="form-control" required min="0" step="0.01" placeholder="Enter basic pay amount">
+                </div>
+
+                <div class="full-width" style="grid-column: 1 / -1;">
+                    <h3>Component Values</h3>
+                    <p class="text-secondary">Specify values for each component (either amount or % based on component type)</p>
+                    <div id="componentValuesContainer"></div>
+                </div>
+
+                <div class="form-group full-width" style="background: #f8f9fa; padding: 15px; border-radius: 8px; margin-top: 10px;">
+                    <div style="display: flex; justify-content: space-between; margin-bottom: 5px;">
+                        <span>Total Earnings:</span>
+                        <span id="totalEarningsPreview" class="text-success font-weight-bold">₹0.00</span>
+                    </div>
+                    <div style="display: flex; justify-content: space-between; margin-bottom: 5px;">
+                        <span>Total Deductions:</span>
+                        <span id="totalDeductionsPreview" class="text-danger font-weight-bold">₹0.00</span>
+                    </div>
+                    <div style="display: flex; justify-content: space-between; border-top: 1px solid #ddd; padding-top: 5px;">
+                        <span>Net Salary:</span>
+                        <span id="netSalaryPreview" class="font-weight-bold" style="font-size: 18px; color: var(--primary);">₹0.00</span>
+                    </div>
+                </div>
+            </form>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="closeStructureModal()">Cancel</button>
+            <button class="btn btn-primary" id="structureSubmitBtn">Save Structure</button>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/salary_structure.js' %}"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => SalaryStructure.init());
+
+    function switchTab(tabName) {
+        document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+        document.querySelectorAll('.tab-content').forEach(content => content.classList.remove('active'));
+        document.querySelector(`.tab-btn[data-tab="${tabName}"]`).classList.add('active');
+        document.getElementById(`${tabName}-tab`).classList.add('active');
+    }
+
+    function closeComponentModal() {
+        document.getElementById('componentModal').style.display = 'none';
+    }
+
+    function closeStructureModal() {
+        document.getElementById('structureModal').style.display = 'none';
+    }
+</script>
+{% endblock %}

@@ -1,0 +1,159 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Enrollment Status - College ERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Enrollment Status</h1>
+    <button id="addBtn" class="btn btn-primary" style="display: none;" onclick="Enrollment.openModal()">
+        <i class="fas fa-plus"></i> Add Student
+    </button>
+</div>
+
+{% include "print_export_buttons.html" %}
+
+<!-- Filters -->
+<div class="filter-bar">
+    <input type="text" id="searchInput" placeholder="Search students..." class="form-control">
+    <select id="statusFilter">
+        <option value="">All Status</option>
+        <option value="admitted">Admitted</option>
+        <option value="enrolled">Enrolled</option>
+        <option value="active">Active</option>
+        <option value="graduated">Graduated</option>
+        <option value="alumni">Alumni</option>
+    </select>
+    <select id="departmentFilter">
+        <option value="">All Departments</option>
+    </select>
+    <select id="academicYearFilter">
+        <option value="">All Academic Years</option>
+    </select>
+    <button class="btn btn-secondary" onclick="Enrollment.loadData()">
+        <i class="fas fa-redo"></i>
+        Refresh
+    </button>
+</div>
+
+<!-- Students Table -->
+<div class="card">
+    <div class="card-body">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Student ID</th>
+                    <th>Name</th>
+                    <th>Department</th>
+                    <th>Program</th>
+                    <th>Academic Year</th>
+                    <th>Status</th>
+                    <th>Admission Date</th>
+                    <th>Admission Type</th>
+                    <!-- <th>Actions</th> -->
+                </tr>
+            </thead>
+            <tbody id="studentsTableBody">
+                <tr><td colspan="9" class="text-center">Loading...</td></tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Student Modal -->
+<div id="studentModal" class="modal" style="display: none;">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3 id="modalTitle">Student Details</h3>
+            <button class="btn-close" onclick="Enrollment.closeModal()">&times;</button>
+        </div>
+        <div class="modal-body">
+            <form id="studentForm">
+                <div class="form-group">
+                    <label>Student ID</label>
+                    <input type="text" id="student_id" class="form-control" required>
+                </div>
+                <div class="form-group">
+                    <label>Roll Number</label>
+                    <input type="text" id="roll_number" class="form-control">
+                </div>
+                <div class="form-group">
+                    <label>Department</label>
+                    <select id="department" class="form-control" required>
+                        <option value="">Select Department</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Program</label>
+                    <select id="program" class="form-control" required>
+                        <option value="">Select Program</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Current Year</label>
+                    <select id="current_semester" class="form-control">
+                        <option value="">Select Year</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Current Section</label>
+                    <select id="current_section" class="form-control">
+                        <option value="">Select Section</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Admission Date</label>
+                    <input type="date" id="admission_date" class="form-control" required>
+                </div>
+                <div class="form-group">
+                    <label>Admission Type</label>
+                    <select id="admission_type" class="form-control" required>
+                        <option value="regular">Regular</option>
+                        <option value="lateral">Lateral Entry</option>
+                        <option value="transfer">Transfer</option>
+                        <option value="management">Management Quota</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Date of Birth</label>
+                    <input type="date" id="date_of_birth" class="form-control" required>
+                </div>
+                <div class="form-group">
+                    <label>Gender</label>
+                    <select id="gender" class="form-control" required>
+                        <option value="male">Male</option>
+                        <option value="female">Female</option>
+                        <option value="other">Other</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Status</label>
+                    <select id="status" class="form-control" required>
+                        <option value="admitted">Admitted</option>
+                        <option value="enrolled">Enrolled</option>
+                        <option value="active">Active</option>
+                        <option value="graduated">Graduated</option>
+                        <option value="alumni">Alumni</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>
+                        <input type="checkbox" id="is_active"> Active
+                    </label>
+                </div>
+            </form>
+        </div>
+        <div class="modal-footer">
+            <button id="cancelBtn" class="btn btn-secondary" onclick="Enrollment.closeModal()">Cancel</button>
+            <button id="saveBtn" class="btn btn-primary">Save</button>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/enrollment.js' %}?v=1"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        Enrollment.init();
+    });
+</script>
+{% endblock %}

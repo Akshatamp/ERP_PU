@@ -1,0 +1,212 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}View Timetable - College ERP{% endblock %}
+
+{% block extra_css %}
+<style>
+    @media print {
+
+        /* Hide non-printable elements */
+        .page-header,
+        .timetable-controls,
+        .card:not(.timetable-grid-wrapper):not(:last-child),
+        .btn,
+        #printBtn,
+        .sidebar,
+        .navbar {
+            display: none !important;
+        }
+
+        /* Hide base template elements */
+        body>*:not(.timetable-grid-wrapper):not(.card:last-child) {
+            display: none !important;
+        }
+
+        /* Show only the timetable grid and legend */
+        .timetable-grid-wrapper {
+            margin: 0;
+            padding: 20px;
+            width: 100%;
+        }
+
+        .timetable-grid {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        .timetable-grid th,
+        .timetable-grid td {
+            border: 1px solid #000;
+            padding: 8px;
+            font-size: 12px;
+        }
+
+        .timetable-grid th {
+            background-color: #f0f0f0 !important;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+        }
+
+        /* Print legend */
+        .card:last-child {
+            display: block !important;
+            border: 1px solid #000;
+            margin-top: 20px;
+            padding: 10px;
+        }
+
+        /* Ensure grid body is visible */
+        #sectionFilters,
+        #facultyFilters {
+            display: none !important;
+        }
+
+        /* Add print header */
+        .timetable-grid-wrapper::before {
+            content: "Timetable";
+            display: block;
+            font-size: 18px;
+            font-weight: bold;
+            margin-bottom: 10px;
+            text-align: center;
+        }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>View Timetable</h1>
+        <p class="text-secondary">Visual timetable grid view</p>
+    </div>
+    <div style="display: flex; gap: 12px;">
+        <a href="/timetable/" class="btn btn-secondary">
+            <i class="fas fa-list"></i>
+            <span>List View</span>
+        </a>
+        <button class="btn btn-primary" id="printBtn">
+            <i class="fas fa-print"></i>
+            <span>Print</span>
+        </button>
+    </div>
+</div>
+
+<!-- View Controls -->
+<div class="card" style="padding: 20px; margin-bottom: 20px;">
+    <div class="timetable-controls">
+        <div class="form-group">
+            <label for="viewType">View By</label>
+            <div style="display: flex; gap: 16px; margin-top: 8px;">
+                <label class="radio-label">
+                    <input type="radio" name="viewType" value="section" checked>
+                    <span>Section</span>
+                </label>
+                <label class="radio-label">
+                    <input type="radio" name="viewType" value="faculty">
+                    <span>Faculty</span>
+                </label>
+            </div>
+        </div>
+
+        <!-- Section Filters -->
+        <div id="sectionFilters">
+            <div class="form-group">
+                <label for="academicYear">Academic Year</label>
+                <select id="academicYear">
+                    <option value="">-- Select Academic Year --</option>
+                    <option value="" disabled>Loading...</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="program">Program</label>
+                <select id="program" disabled>
+                    <option value="">-- Select Academic Year First --</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="semester">Year</label>
+                <select id="semester" disabled>
+                    <option value="">-- Select Program First --</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="section">Section</label>
+                <select id="section" disabled>
+                    <option value="">-- Select Year First --</option>
+                </select>
+            </div>
+        </div>
+
+        <!-- Faculty Filters -->
+        <div id="facultyFilters" style="display: none;">
+            <div class="form-group">
+                <label for="facultyAcademicYear">Academic Year</label>
+                <select id="facultyAcademicYear">
+                    <option value="">-- Select Academic Year --</option>
+                    <option value="" disabled>Loading...</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="faculty">Faculty</label>
+                <select id="faculty" disabled>
+                    <option value="">-- Select Academic Year First --</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="form-group" style="flex: 0; min-width: auto;">
+            <label>&nbsp;</label>
+            <button class="btn btn-primary" id="fetchBtn">
+                <i class="fas fa-search"></i>
+                <span>Fetch Timetable</span>
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Timetable Grid -->
+<div class="timetable-grid-wrapper">
+    <table class="timetable-grid" id="timetableGrid">
+        <thead>
+            <tr>
+                <th>Time Slot</th>
+                <th>Monday</th>
+                <th>Tuesday</th>
+                <th>Wednesday</th>
+                <th>Thursday</th>
+                <th>Friday</th>
+                <th>Saturday</th>
+            </tr>
+        </thead>
+        <tbody id="grid-body">
+            <tr>
+                <td colspan="7" class="text-center text-secondary">Select filters and click "Fetch Timetable" to view
+                </td>
+            </tr>
+        </tbody>
+    </table>
+</div>
+
+<!-- Legend -->
+<div class="card" style="padding: 16px; margin-top: 20px;">
+    <div style="display: flex; gap: 24px; align-items: center; flex-wrap: wrap;">
+        <span style="font-weight: 600;">Legend:</span>
+        <div style="display: flex; align-items: center; gap: 8px;">
+            <div class="tt-entry" style="margin: 0; padding: 4px 8px; font-size: 11px;">Lecture</div>
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px;">
+            <div class="tt-entry lab" style="margin: 0; padding: 4px 8px; font-size: 11px;">Lab</div>
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px;">
+            <div class="tt-entry unpublished" style="margin: 0; padding: 4px 8px; font-size: 11px;">Draft</div>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/timetable_view.js' %}?v=12"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => TimetableView.init());
+</script>
+{% endblock %}

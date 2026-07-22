@@ -1,0 +1,1225 @@
+from rest_framework import generics, permissions, status, filters
+from rest_framework.views import APIView
+from rest_framework.response import Response
+from django.db.models import Count, Q, Case, When, IntegerField, F, Sum
+from django.utils import timezone
+from django.shortcuts import get_object_or_404
+from django_filters.rest_framework import DjangoFilterBackend
+from django.core.paginator import Paginator
+from .models import Attendance, AttendanceRecord, FacultyDailyAttendance
+from .serializers import (
+    AttendanceListSerializer, AttendanceDetailSerializer, AttendanceCreateSerializer,
+    AttendanceUpdateSerializer, AttendanceSubmitSerializer, AttendanceApproveSerializer,
+    StudentAttendanceSummarySerializer, AttendanceRecordSerializer,
+    FacultyDailyAttendanceSerializer, FacultyDailyAttendanceMarkSerializer
+)
+from accounts.models import CustomUser
+from accounts.permissions import IsSuperAdmin, IsAdminStaff, IsHOD, IsFaculty, IsStudent, IsPrincipal
+from audit.utils import create_audit_log
+from student.models import Student
+from academic.models import AcademicYear, CourseSubject, Section, Department
+
+class AttendanceListCreateView(generics.ListCreateAPIView):
+    filter_backends = [DjangoFilterBackend]
+    filterset_fields = ['faculty', 'section', 'status', 'academic_year', 'date']
+
+    def get_serializer_class(self):
+        if self.request.method == 'POST':
+            return AttendanceCreateSerializer
+        return AttendanceListSerializer
+
+    def get_queryset(self):
+        user = self.request.user
+        queryset = Attendance.objects.all().annotate(
+            total_students=Count('records'),
+            total_present=Count('records', filter=Q(records__status='present'))
+        ).select_related('faculty', 'course_subject__subject', 'section', 'academic_year')
+
+        if user.role.name in ['super_admin', 'admin_staff', 'principal']:
+            return queryset
+        if user.role.name == 'faculty':
+            return queryset.filter(faculty=user)
+        if user.role.name == 'hod':
+            # Get HOD's department - prefer employee_profile.department over headed_department
+            dept = None
+            if hasattr(user, 'employee_profile') and user.employee_profile:
+                dept = user.employee_profile.department
+            if not dept and hasattr(user, 'headed_department'):
+                dept = user.headed_department
+            if dept:
+                return queryset.filter(section__course_year__program__department=dept)
+            return queryset.none()
+        if user.role.name == 'student':
+            student_profile = getattr(user, 'student_profile', None)
+            if student_profile:
+                return queryset.filter(section=student_profile.current_section, status__in=['submitted', 'approved'])
+        return Attendance.objects.none()
+
+    def perform_create(self, serializer):
+        attendance = serializer.save()
+        create_audit_log(
+            user=self.request.user,
+            action='CREATE',
+            module='attendance',
+            description=f"Recorded attendance for {attendance.course_subject} - {attendance.date}",
+            request=self.request,
+            new_value=serializer.data
+        )
+
+class AttendanceDetailView(generics.RetrieveUpdateDestroyAPIView):
+    queryset = Attendance.objects.select_related('faculty', 'course_subject__subject', 'section', 'academic_year')
+    
+    def get_serializer_class(self):
+        if self.request.method in ['PUT', 'PATCH']:
+            return AttendanceUpdateSerializer
+        return AttendanceDetailSerializer
+
+    def get_object(self):
+        obj = super().get_object()
+        user = self.request.user
+        if user.role.name in ['super_admin', 'admin_staff', 'principal']:
+            return obj
+        if user.role.name == 'faculty' and obj.faculty == user:
+            return obj
+        if user.role.name == 'hod':
+            # Get HOD's department - prefer employee_profile.department over headed_department
+            dept = None
+            if hasattr(user, 'employee_profile') and user.employee_profile:
+                dept = user.employee_profile.department
+            if not dept and hasattr(user, 'headed_department'):
+                dept = user.headed_department
+            if dept and obj.section.course_year.program.department == dept:
+                return obj
+            self.permission_denied(self.request)
+        if user.role.name == 'student' and obj.section == user.student_profile.current_section:
+            return obj
+        self.permission_denied(self.request)
+
+    def update(self, request, *args, **kwargs):
+        instance = self.get_object()
+        if instance.status != 'draft' and request.user.role.name != 'super_admin':
+            return Response({"error": "Only draft attendance can be updated."}, status=status.HTTP_400_BAD_REQUEST)
+        return super().update(request, *args, **kwargs)
+
+    def delete(self, request, *args, **kwargs):
+        instance = self.get_object()
+        if instance.status != 'draft' and request.user.role.name != 'super_admin':
+            return Response({"error": "Only draft attendance can be deleted."}, status=status.HTTP_400_BAD_REQUEST)
+        return super().delete(request, *args, **kwargs)
+
+class AttendanceSubmitView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, pk):
+        attendance = get_object_or_404(Attendance, pk=pk)
+        if attendance.faculty != request.user and request.user.role.name != 'super_admin':
+            return Response({"error": "Only the creator can submit this attendance."}, status=status.HTTP_403_FORBIDDEN)
+        
+        serializer = AttendanceSubmitSerializer(attendance, data={}, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        
+        create_audit_log(
+            user=request.user,
+            action='UPDATE',
+            module='attendance',
+            description=f"Submitted attendance for session {pk}",
+            request=request
+        )
+        return Response({"message": "Attendance submitted successfully."})
+
+class AttendanceApproveView(APIView):
+    permission_classes = [IsHOD | IsSuperAdmin | IsPrincipal]  # Principal can approve attendance
+
+    def post(self, request, pk):
+        attendance = get_object_or_404(Attendance, pk=pk)
+        if request.user.role.name == 'hod':
+            # Get HOD's department - prefer employee_profile.department over headed_department
+            dept = None
+            if hasattr(request.user, 'employee_profile') and request.user.employee_profile:
+                dept = request.user.employee_profile.department
+            if not dept and hasattr(request.user, 'headed_department'):
+                dept = request.user.headed_department
+            if attendance.section.course_year.program.department != dept:
+                return Response({"error": "You can only approve attendance for your department."}, status=status.HTTP_403_FORBIDDEN)
+            
+        serializer = AttendanceApproveSerializer(attendance, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        
+        create_audit_log(
+            user=request.user,
+            action='APPROVE',
+            module='attendance',
+            description=f"Approved attendance for session {pk}",
+            request=request
+        )
+        return Response({"message": "Attendance approved successfully."})
+
+class AttendanceByDateView(APIView):
+    def get(self, request):
+        date = request.query_params.get('date')
+        section_id = request.query_params.get('section_id')
+
+        if not all([date, section_id]):
+            return Response({"error": "date and section_id are required"}, status=status.HTTP_400_BAD_REQUEST)
+
+        attendance = Attendance.objects.filter(date=date, section_id=section_id).first()
+        if not attendance:
+            return Response({"error": "No attendance found for this criteria"}, status=status.HTTP_404_NOT_FOUND)
+
+        user = request.user
+        records = attendance.records.all()
+
+        if user.role.name == 'student':
+            records = records.filter(student__user=user)
+
+        serializer = AttendanceRecordSerializer(records, many=True)
+        return Response(serializer.data)
+
+class StudentAttendanceSummaryView(APIView):
+    def get(self, request):
+        academic_year_id = request.query_params.get('academic_year_id')
+        student_id = request.query_params.get('student_id')
+        subject_id = request.query_params.get('course_subject_id')
+
+        # NEW: Date/Month filters
+        month = request.query_params.get('month')
+        year = request.query_params.get('year')
+        date_from = request.query_params.get('date_from')
+        date_to = request.query_params.get('date_to')
+
+        if not academic_year_id:
+            current_year = AcademicYear.objects.filter(is_current=True).first()
+            if current_year:
+                academic_year_id = current_year.id
+            else:
+                return Response({"error": "No academic year found"}, status=status.HTTP_400_BAD_REQUEST)
+
+        user = request.user
+        if not student_id:
+            if user.role.name == 'student':
+                student = user.student_profile
+            else:
+                return Response({"error": "student_id is required"}, status=status.HTTP_400_BAD_REQUEST)
+        else:
+            student = get_object_or_404(Student, pk=student_id)
+
+        # Permission check
+        if user.role.name == 'student' and student != user.student_profile:
+             return Response({"error": "Access denied"}, status=status.HTTP_403_FORBIDDEN)
+
+        # Query attendance
+        queryset = AttendanceRecord.objects.filter(student=student, attendance__academic_year_id=academic_year_id)
+
+        # NEW: Apply date/month filters
+        if month and year:
+            queryset = queryset.filter(attendance__date__month=month, attendance__date__year=year)
+        if date_from:
+            queryset = queryset.filter(attendance__date__gte=date_from)
+        if date_to:
+            queryset = queryset.filter(attendance__date__lte=date_to)
+
+        if subject_id:
+            queryset = queryset.filter(attendance__course_subject_id=subject_id)
+            
+        summary = queryset.values(
+            'attendance__course_subject_id',
+            'attendance__course_subject__subject__code',
+            'attendance__course_subject__subject__name'
+        ).annotate(
+            total_classes=Count('id'),
+            present_count=Count('id', filter=Q(status='present')),
+            absent_count=Count('id', filter=Q(status='absent')),
+            leave_count=Count('id', filter=Q(status__in=['leave', 'medical_leave'])),
+        )
+        
+        results = []
+        overall_present = 0
+        overall_total = 0
+        
+        for item in summary:
+            total = item['total_classes']
+            present = item['present_count']
+            percentage = (present / total * 100) if total > 0 else 0
+            results.append({
+                "subject_code": item['attendance__course_subject__subject__code'],
+                "subject_name": item['attendance__course_subject__subject__name'],
+                "total_classes": total,
+                "present_count": present,
+                "absent_count": item['absent_count'],
+                "leave_count": item['leave_count'],
+                "percentage": round(percentage, 2)
+            })
+            overall_present += present
+            overall_total += total
+            
+        overall_percentage = (overall_present / overall_total * 100) if overall_total > 0 else 0
+        
+        return Response({
+            "student_id": student.student_id,
+            "student_name": student.user.get_full_name(),
+            "subjects": results,
+            "overall_percentage": round(overall_percentage, 2)
+        })
+
+class AttendanceDefaulterListView(APIView):
+    def get(self, request):
+        # Get parameters with flexible naming
+        academic_year_id = request.query_params.get('academic_year_id') or request.query_params.get('academic_year')
+        program_id = request.query_params.get('program')
+        semester_id = request.query_params.get('course_year')
+        section_id = request.query_params.get('section_id') or request.query_params.get('section')
+        subject_id = request.query_params.get('course_subject_id') or request.query_params.get('subject')
+        threshold = float(request.query_params.get('threshold', 75))
+
+        # Default to current academic year if not provided
+        if not academic_year_id:
+            try:
+                current_year = AcademicYear.objects.get(is_current=True)
+                academic_year_id = current_year.id
+            except AcademicYear.DoesNotExist:
+                # If no current year exists, use the latest academic year
+                latest_year = AcademicYear.objects.order_by('-year').first()
+                if latest_year:
+                    academic_year_id = latest_year.id
+                else:
+                    return Response({"error": "No academic year found in the system"}, status=status.HTTP_400_BAD_REQUEST)
+
+        # Build base query for students
+        students_query = Student.objects.filter(is_active=True)
+
+        # Apply filters
+        if program_id:
+            students_query = students_query.filter(current_section__course_year__program_id=program_id)
+        if semester_id:
+            students_query = students_query.filter(current_section__course_year_id=semester_id)
+        if section_id:
+            students_query = students_query.filter(current_section_id=section_id)
+
+        students = students_query.select_related('user', 'current_section').distinct()
+
+        defaulters = []
+        for student in students:
+            # Get attendance records for this student in the academic year
+            queryset = AttendanceRecord.objects.filter(
+                student=student,
+                attendance__academic_year_id=academic_year_id
+            )
+
+            # Apply subject filter if provided
+            if subject_id:
+                queryset = queryset.filter(attendance__course_subject__subject_id=subject_id)
+
+            # Calculate attendance stats
+            total = queryset.count()
+            present = queryset.filter(status='present').count()
+            absent = queryset.filter(status='absent').count()
+            leave = queryset.filter(status__in=['leave', 'medical_leave']).count()
+
+            percentage = (present / total * 100) if total > 0 else 0
+
+            # Only include if below threshold
+            if percentage < threshold:
+                defaulter_entry = {
+                    "student_id": student.student_id,
+                    "first_name": student.user.first_name,
+                    "last_name": student.user.last_name,
+                    "section_name": student.current_section.name if student.current_section else None,
+                    "total_classes": total,
+                    "present": present,
+                    "absent": absent,
+                    "percentage": round(percentage, 2)
+                }
+
+                # Add subject info if filtering by subject
+                if subject_id:
+                    subject_name = queryset.values('attendance__course_subject__subject__name').first()
+                    if subject_name:
+                        defaulter_entry["subject_name"] = subject_name.get('attendance__course_subject__subject__name', '')
+
+                defaulters.append(defaulter_entry)
+
+        # Return paginated response format
+        from django.core.paginator import Paginator
+        page = int(request.query_params.get('page', 1))
+        page_size = int(request.query_params.get('page_size', 25))
+
+        paginator = Paginator(defaulters, page_size)
+        page_data = paginator.get_page(page)
+
+        result_list = list(page_data)
+
+        return Response({
+            "results": result_list,
+            "page": page,
+            "total_pages": paginator.num_pages,
+            "count": len(defaulters)
+        })
+
+class AllStudentsAttendanceSummaryView(APIView):
+    """
+    Returns attendance summary for all students.
+    For principal/super_admin/admin_staff: returns all students with optional filters.
+    For faculty/hod: returns students from their accessible sections.
+    """
+    def get(self, request):
+        user = request.user
+        academic_year_id = request.query_params.get('academic_year_id')
+        search_query = request.query_params.get('search', '')
+        page = int(request.query_params.get('page', 1))
+        page_size = int(request.query_params.get('page_size', 50))
+
+        # NEW: Date/Month filters
+        month = request.query_params.get('month')
+        year = request.query_params.get('year')
+        date_from = request.query_params.get('date_from')
+        date_to = request.query_params.get('date_to')
+
+        # Build student queryset
+        students_query = Student.objects.filter(is_active=True).select_related(
+            'user', 'current_section', 'current_section__course_year__program__department'
+        )
+
+        # Apply search filter
+        if search_query:
+            students_query = students_query.filter(
+                Q(user__first_name__icontains=search_query) |
+                Q(user__last_name__icontains=search_query) |
+                Q(student_id__icontains=search_query) |
+                Q(user__email__icontains=search_query)
+            )
+
+        # Apply role-based filtering
+        if user.role.name == 'student':
+            students_query = students_query.filter(user=user)
+        elif user.role.name == 'faculty':
+            dept = None
+            if hasattr(user, 'employee_profile') and user.employee_profile:
+                dept = user.employee_profile.department
+            if dept:
+                students_query = students_query.filter(
+                    current_section__course_year__program__department=dept
+                )
+            else:
+                from academic.models import FacultySubjectAllocation
+                allocated_sections = FacultySubjectAllocation.objects.filter(
+                    faculty=user, is_active=True
+                ).values_list('section_id', flat=True).distinct()
+                if allocated_sections:
+                    students_query = students_query.filter(current_section_id__in=allocated_sections)
+                else:
+                    students_query = students_query.none()
+        elif user.role.name == 'hod':
+            # HOD can see students in their department
+            dept = None
+            if hasattr(user, 'employee_profile') and user.employee_profile:
+                dept = user.employee_profile.department
+            if not dept and hasattr(user, 'headed_department'):
+                dept = user.headed_department
+            if dept:
+                students_query = students_query.filter(
+                    current_section__course_year__program__department=dept
+                )
+            else:
+                students_query = students_query.none()
+
+        # Paginate students
+        paginator = Paginator(students_query, page_size)
+        page_obj = paginator.get_page(page)
+        students = list(page_obj.object_list)
+
+        # If no academic year specified, get current academic year
+        if not academic_year_id:
+            from academic.models import AcademicYear
+            current_year = AcademicYear.objects.filter(is_current=True).first()
+            if current_year:
+                academic_year_id = current_year.id
+
+        # Build results
+        results = []
+        for student in students:
+            # Get attendance records for this student
+            records_query = AttendanceRecord.objects.filter(
+                student=student
+            )
+
+            if academic_year_id:
+                records_query = records_query.filter(attendance__academic_year_id=academic_year_id)
+
+            # NEW: Apply date/month filters
+            if month and year:
+                records_query = records_query.filter(attendance__date__month=month, attendance__date__year=year)
+            if date_from:
+                records_query = records_query.filter(attendance__date__gte=date_from)
+            if date_to:
+                records_query = records_query.filter(attendance__date__lte=date_to)
+
+            # Calculate overall stats
+            total_records = records_query.count()
+            present_count = records_query.filter(status='present').count()
+            absent_count = records_query.filter(status='absent').count()
+            leave_count = records_query.filter(status__in=['leave', 'medical_leave']).count()
+
+            overall_percentage = (present_count / total_records * 100) if total_records > 0 else 0
+
+            # Get section info
+            section_name = None
+            program_name = None
+            semester_name = None
+            if student.current_section:
+                section_name = student.current_section.name
+                if hasattr(student.current_section, 'course_year') and student.current_section.course_year:
+                    program = student.current_section.course_year.program
+                    semester = student.current_section.course_year
+                    if program:
+                        program_name = program.name
+                    if semester:
+                        semester_name = f"Year {semester.year_number or ''}"
+
+            results.append({
+                'id': student.id,
+                'student_id': student.student_id,
+                'first_name': student.user.first_name,
+                'last_name': student.user.last_name,
+                'current_section_name': section_name,
+                'program_name': program_name,
+                'current_year_name': semester_name,
+                'total_classes': total_records,
+                'present_count': present_count,
+                'absent_count': absent_count,
+                'leave_count': leave_count,
+                'overall_percentage': round(overall_percentage, 2),
+                'status': 'Safe' if overall_percentage >= 75 else 'Defaulter'
+            })
+
+        # Sort by percentage (ascending - defaulters first)
+        results.sort(key=lambda x: x['overall_percentage'])
+
+        return Response({
+            'results': results,
+            'page': page,
+            'total_pages': paginator.num_pages,
+            'count': paginator.count,
+            'academic_year_id': academic_year_id
+        })
+
+class MonthWiseAttendanceView(APIView):
+    def get(self, request):
+        student_id = request.query_params.get('student_id')
+        month = request.query_params.get('month')
+        year = request.query_params.get('year')
+        academic_year_id = request.query_params.get('academic_year_id')
+
+        if not all([student_id, month, year]):
+            return Response({"error": "student_id, month, and year are required"}, status=status.HTTP_400_BAD_REQUEST)
+
+        user = request.user
+        student = get_object_or_404(Student, pk=student_id)
+
+        if user.role.name == 'student' and student != user.student_profile:
+             return Response({"error": "Access denied"}, status=status.HTTP_403_FORBIDDEN)
+
+        # Build the query with optional academic year filter
+        records_query = AttendanceRecord.objects.filter(
+            student=student,
+            attendance__date__year=year,
+            attendance__date__month=month
+        )
+
+        # Apply academic year filter if provided
+        if academic_year_id:
+            records_query = records_query.filter(attendance__academic_year_id=academic_year_id)
+
+        records = records_query.values('attendance__date', 'status')
+
+        data = {str(r['attendance__date']): r['status'] for r in records}
+        return Response(data)
+
+class FacultyAttendanceSummaryView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        user = request.user
+        academic_year_id = request.query_params.get('academic_year_id')
+        department_id = request.query_params.get('department_id')
+
+        faculty_users = CustomUser.objects.filter(
+            role__name='faculty', is_active=True
+        ).select_related('employee_profile__department', 'employee_profile__designation')
+
+        if user.role.name == 'hod':
+            dept = None
+            if hasattr(user, 'employee_profile') and user.employee_profile:
+                dept = user.employee_profile.department
+            if not dept and hasattr(user, 'headed_department'):
+                dept = user.headed_department
+            if dept:
+                faculty_users = faculty_users.filter(employee_profile__department=dept)
+            else:
+                faculty_users = faculty_users.none()
+        elif user.role.name == 'principal' and department_id:
+            faculty_users = faculty_users.filter(employee_profile__department_id=department_id)
+        elif user.role.name not in ['super_admin', 'hod', 'principal']:
+            return Response({"error": "Access denied. HOD or Principal role required."}, status=status.HTTP_403_FORBIDDEN)
+
+        academic_year = None
+        if academic_year_id:
+            academic_year = AcademicYear.objects.filter(id=academic_year_id).first()
+        else:
+            academic_year = AcademicYear.objects.filter(is_current=True).first()
+
+        results = []
+        for faculty in faculty_users:
+            sessions_query = Attendance.objects.filter(faculty=faculty)
+            if academic_year:
+                sessions_query = sessions_query.filter(academic_year=academic_year)
+
+            total_sessions = sessions_query.count()
+            records_query = AttendanceRecord.objects.filter(attendance__in=sessions_query)
+
+            total_records = records_query.count()
+            present_count = records_query.filter(status__in=['present', 'late']).count()
+            absent_count = records_query.filter(status='absent').count()
+            leave_count = records_query.filter(status__in=['leave', 'medical_leave']).count()
+
+            avg_attendance = round((present_count / total_records * 100), 2) if total_records > 0 else 0
+
+            dept_name = 'N/A'
+            dept_code = 'N/A'
+            designation = 'N/A'
+            if hasattr(faculty, 'employee_profile') and faculty.employee_profile:
+                if faculty.employee_profile.department:
+                    dept_name = faculty.employee_profile.department.name
+                    dept_code = faculty.employee_profile.department.code
+                if faculty.employee_profile.designation:
+                    designation = faculty.employee_profile.designation.title
+
+            results.append({
+                'faculty_id': faculty.id,
+                'faculty_name': faculty.get_full_name() or faculty.username,
+                'email': faculty.email,
+                'department': dept_name,
+                'department_code': dept_code,
+                'designation': designation,
+                'total_sessions': total_sessions,
+                'total_records': total_records,
+                'present_count': present_count,
+                'absent_count': absent_count,
+                'leave_count': leave_count,
+                'avg_attendance': avg_attendance,
+                'status': 'Good' if avg_attendance >= 75 else 'Warning' if avg_attendance >= 50 else 'Critical'
+            })
+
+        results.sort(key=lambda x: x['avg_attendance'])
+
+        return Response({
+            'results': results,
+            'academic_year_id': academic_year.id if academic_year else None,
+            'total_faculty': len(results)
+        })
+
+
+class FacultyMarkDailyAttendanceView(APIView):
+    permission_classes = [permissions.IsAuthenticated, IsFaculty]
+
+    def get(self, request):
+        today = timezone.now().date()
+        current_year = AcademicYear.objects.filter(is_current=True).first()
+
+        existing = FacultyDailyAttendance.objects.filter(
+            faculty=request.user,
+            date=today
+        ).first()
+
+        if existing:
+            serializer = FacultyDailyAttendanceSerializer(existing)
+            return Response(serializer.data)
+
+        return Response({
+            'date': today.isoformat(),
+            'status': 'not_marked',
+            'academic_year': current_year.id if current_year else None,
+            'academic_year_year': current_year.year if current_year else None
+        })
+
+    def post(self, request):
+        # Get date from request or use today
+        attendance_date_str = request.data.get('date')
+        if attendance_date_str:
+            try:
+                attendance_date = timezone.datetime.strptime(attendance_date_str, '%Y-%m-%d').date()
+            except ValueError:
+                return Response({'error': 'Invalid date format. Use YYYY-MM-DD'}, status=status.HTTP_400_BAD_REQUEST)
+        else:
+            attendance_date = timezone.now().date()
+
+        # Validate that the date is today's date only
+        today = timezone.now().date()
+        if attendance_date != today:
+            return Response({'error': 'You can only mark attendance for today\'s date'}, status=status.HTTP_400_BAD_REQUEST)
+
+        attendance_status = request.data.get('status', 'present')
+        time_in = request.data.get('time_in')
+        time_out = request.data.get('time_out')
+        remarks = request.data.get('remarks', '')
+
+        # Get academic year for the attendance date
+        current_year = AcademicYear.objects.filter(is_current=True).first()
+        if not current_year:
+            return Response({'error': 'No active academic year'}, status=status.HTTP_400_BAD_REQUEST)
+
+        attendance, created = FacultyDailyAttendance.objects.update_or_create(
+            faculty=request.user,
+            date=attendance_date,
+            defaults={
+                'status': attendance_status,
+                'academic_year': current_year,
+                'marked_by': request.user,
+                'time_in': time_in,
+                'time_out': time_out,
+                'remarks': remarks
+            }
+        )
+
+        serializer = FacultyDailyAttendanceSerializer(attendance)
+        return Response(
+            serializer.data,
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK
+        )
+
+
+class FacultyDailyAttendanceListView(generics.ListAPIView):
+    """
+    API endpoint for faculty to view their daily attendance history
+    """
+    permission_classes = [permissions.IsAuthenticated, IsFaculty]
+    serializer_class = FacultyDailyAttendanceSerializer
+    filter_backends = [DjangoFilterBackend]
+    filterset_fields = ['date', 'academic_year', 'status']
+
+    def get_queryset(self):
+        queryset = FacultyDailyAttendance.objects.filter(
+            faculty=self.request.user
+        ).select_related('academic_year', 'marked_by')
+
+        # Date range filtering
+        date_from = self.request.query_params.get('date_from')
+        date_to = self.request.query_params.get('date_to')
+
+        if date_from:
+            queryset = queryset.filter(date__gte=date_from)
+        if date_to:
+            queryset = queryset.filter(date__lte=date_to)
+
+        return queryset.order_by('-date')
+
+
+class DailyAttendanceSummaryView(APIView):
+    """
+    Returns daily attendance summary for all students.
+    Shows attendance status for a specific date along with overall attendance data.
+    """
+    def get(self, request):
+        date = request.query_params.get('date')
+        section_id = request.query_params.get('section_id')
+        academic_year_id = request.query_params.get('academic_year_id')
+
+        if not date:
+            return Response({"error": "date parameter is required (format: YYYY-MM-DD)"}, status=status.HTTP_400_BAD_REQUEST)
+
+        user = request.user
+
+        # Build base student query
+        students_query = Student.objects.filter(is_active=True).select_related(
+            'user', 'current_section', 'current_section__course_year__program'
+        )
+
+        # Apply section filter if provided
+        if section_id:
+            students_query = students_query.filter(current_section_id=section_id)
+
+        # Role-based filtering
+        if user.role.name == 'student':
+            students_query = students_query.filter(user=user)
+        elif user.role.name == 'faculty':
+            dept = None
+            if hasattr(user, 'employee_profile') and user.employee_profile:
+                dept = user.employee_profile.department
+            if dept:
+                students_query = students_query.filter(
+                    current_section__course_year__program__department=dept
+                )
+            else:
+                from academic.models import FacultySubjectAllocation
+                allocated_sections = FacultySubjectAllocation.objects.filter(
+                    faculty=user, is_active=True
+                ).values_list('section_id', flat=True).distinct()
+                if allocated_sections:
+                    students_query = students_query.filter(current_section_id__in=allocated_sections)
+                else:
+                    students_query = students_query.none()
+        elif user.role.name == 'hod':
+            dept = None
+            if hasattr(user, 'employee_profile') and user.employee_profile:
+                dept = user.employee_profile.department
+            if not dept and hasattr(user, 'headed_department'):
+                dept = user.headed_department
+            if dept:
+                students_query = students_query.filter(
+                    current_section__course_year__program__department=dept
+                )
+            else:
+                students_query = students_query.none()
+
+        students = students_query.order_by('student_id')
+
+        # Get academic year if not provided
+        if not academic_year_id:
+            current_year = AcademicYear.objects.filter(is_current=True).first()
+            if current_year:
+                academic_year_id = current_year.id
+
+        # Build results
+        results = []
+        for student in students:
+            # Get attendance record for this specific date (daily attendance)
+            attendance_records = AttendanceRecord.objects.filter(
+                student=student,
+                attendance__date=date
+            )
+
+            # Get the status for this date
+            daily_status = None
+            if attendance_records.exists():
+                daily_status = attendance_records.first().status
+
+            # Get overall attendance stats for the academic year
+            overall_records = AttendanceRecord.objects.filter(student=student)
+            if academic_year_id:
+                overall_records = overall_records.filter(attendance__academic_year_id=academic_year_id)
+
+            total_classes = overall_records.count()
+            present_count = overall_records.filter(status='present').count()
+            absent_count = overall_records.filter(status='absent').count()
+            leave_count = overall_records.filter(status__in=['leave', 'medical_leave']).count()
+
+            overall_percentage = (present_count / total_classes * 100) if total_classes > 0 else 0
+
+            results.append({
+                'id': student.id,
+                'student_id': student.student_id,
+                'roll_number': student.roll_number or student.student_id,
+                'first_name': student.user.first_name,
+                'last_name': student.user.last_name,
+                'section_name': student.current_section.name if student.current_section else None,
+                'program_name': student.current_section.course_year.program.short_name if student.current_section and student.current_section.course_year else None,
+                'daily_status': daily_status or 'not_marked',
+                'overall_total_classes': total_classes,
+                'overall_present': present_count,
+                'overall_absent': absent_count,
+                'overall_leave': leave_count,
+                'overall_percentage': round(overall_percentage, 2)
+            })
+
+        return Response({
+            'date': date,
+            'results': results,
+            'total_students': len(results),
+            'academic_year_id': academic_year_id
+        })
+
+
+class MonthlyAttendanceReportView(APIView):
+    """
+    Returns monthly attendance data for all students for PDF export.
+    Shows detailed daily attendance for each day of the month.
+    """
+    def get(self, request):
+        from django.db.models import F
+        from datetime import datetime
+        import calendar
+
+        year = int(request.query_params.get('year'))
+        month = int(request.query_params.get('month'))
+        section_id = request.query_params.get('section_id')
+        academic_year_id = request.query_params.get('academic_year_id')
+
+        if not all([year, month]):
+            return Response({"error": "year and month parameters are required"}, status=status.HTTP_400_BAD_REQUEST)
+
+        user = request.user
+
+        # Build student query
+        students_query = Student.objects.filter(is_active=True).select_related(
+            'user', 'current_section', 'current_section__course_year__program'
+        )
+
+        # Apply section filter
+        if section_id:
+            students_query = students_query.filter(current_section_id=section_id)
+
+        # Role-based filtering
+        if user.role.name == 'student':
+            students_query = students_query.filter(user=user)
+        elif user.role.name == 'faculty':
+            dept = None
+            if hasattr(user, 'employee_profile') and user.employee_profile:
+                dept = user.employee_profile.department
+            if dept:
+                students_query = students_query.filter(
+                    current_section__course_year__program__department=dept
+                )
+            else:
+                from academic.models import FacultySubjectAllocation
+                allocated_sections = FacultySubjectAllocation.objects.filter(
+                    faculty=user, is_active=True
+                ).values_list('section_id', flat=True).distinct()
+                if allocated_sections:
+                    students_query = students_query.filter(current_section_id__in=allocated_sections)
+                else:
+                    students_query = students_query.none()
+        elif user.role.name == 'hod':
+            dept = None
+            if hasattr(user, 'employee_profile') and user.employee_profile:
+                dept = user.employee_profile.department
+            if not dept and hasattr(user, 'headed_department'):
+                dept = user.headed_department
+            if dept:
+                students_query = students_query.filter(
+                    current_section__course_year__program__department=dept
+                )
+            else:
+                students_query = students_query.none()
+
+        students = students_query.distinct().order_by('student_id')
+
+        # Get academic year if not provided
+        if not academic_year_id:
+            current_year = AcademicYear.objects.filter(is_current=True).first()
+            if current_year:
+                academic_year_id = current_year.id
+
+        # Get days in month
+        num_days = calendar.monthrange(year, month)[1]
+        days_in_month = list(range(1, num_days + 1))
+
+        # Build results with daily attendance
+        results = []
+        for student in students:
+            # Build daily attendance dict for this student
+            daily_attendance = {}
+            for day in days_in_month:
+                date_str = f"{year}-{month:02d}-{day:02d}"
+                attendance_records = AttendanceRecord.objects.filter(
+                    student=student,
+                    attendance__date=date_str
+                )
+
+                if attendance_records.exists():
+                    # Get the status - prioritize present, then others
+                    record = attendance_records.first()
+                    daily_attendance[date_str] = record.status
+                else:
+                    daily_attendance[date_str] = 'not_marked'
+
+            # Get overall stats for the month
+            month_start = f"{year}-{month:02d}-01"
+            month_end = f"{year}-{month:02d}-{num_days:02d}"
+
+            overall_records = AttendanceRecord.objects.filter(
+                student=student,
+                attendance__date__gte=month_start,
+                attendance__date__lte=month_end
+            )
+
+            total_classes = overall_records.count()
+            present_count = overall_records.filter(status='present').count()
+            absent_count = overall_records.filter(status='absent').count()
+            leave_count = overall_records.filter(status__in=['leave', 'medical_leave']).count()
+
+            overall_percentage = (present_count / total_classes * 100) if total_classes > 0 else 0
+
+            results.append({
+                'id': student.id,
+                'student_id': student.student_id,
+                'roll_number': student.roll_number or student.student_id,
+                'first_name': student.user.first_name,
+                'last_name': student.user.last_name,
+                'section_name': student.current_section.name if student.current_section else None,
+                'program_name': student.current_section.course_year.program.short_name if student.current_section and student.current_section.course_year else None,
+                'daily_attendance': daily_attendance,
+                'month_stats': {
+                    'total_classes': total_classes,
+                    'present': present_count,
+                    'absent': absent_count,
+                    'leave': leave_count,
+                    'percentage': round(overall_percentage, 2)
+                }
+            })
+
+        # Get month name
+        month_name = calendar.month_name[month]
+
+        return Response({
+            'year': year,
+            'month': month,
+            'month_name': month_name,
+            'days_in_month': days_in_month,
+            'results': results,
+            'total_students': len(results),
+            'academic_year_id': academic_year_id
+        })
+
+
+class FacultyDailyAttendanceSummaryView(APIView):
+    """
+    Returns daily attendance summary for all faculty.
+    For super_admin/principal: returns all faculty with optional filters.
+    For faculty: returns only their own attendance.
+    """
+    def get(self, request):
+        date = request.query_params.get('date')
+        academic_year_id = request.query_params.get('academic_year_id')
+        department_id = request.query_params.get('department_id')
+        search_query = request.query_params.get('search', '')
+
+        if not date:
+            return Response({"error": "date parameter is required (format: YYYY-MM-DD)"}, status=status.HTTP_400_BAD_REQUEST)
+
+        user = request.user
+
+        # Build base faculty query
+        faculty_query = CustomUser.objects.filter(
+            role__name='faculty',
+            is_active=True
+        ).select_related(
+            'employee_profile__department',
+            'employee_profile__designation'
+        )
+
+        # Apply search filter
+        if search_query and (user.role.name in ['super_admin', 'admin_staff', 'principal']):
+            faculty_query = faculty_query.filter(
+                Q(first_name__icontains=search_query) |
+                Q(last_name__icontains=search_query) |
+                Q(email__icontains=search_query) |
+                Q(username__icontains=search_query)
+            )
+
+        # Apply department filter
+        if department_id and (user.role.name in ['super_admin', 'admin_staff', 'principal']):
+            faculty_query = faculty_query.filter(employee_profile__department_id=department_id)
+
+        # Faculty can only see themselves
+        if user.role.name == 'faculty':
+            faculty_query = faculty_query.filter(id=user.id)
+        elif user.role.name == 'hod':
+            dept = None
+            if hasattr(user, 'employee_profile') and user.employee_profile:
+                dept = user.employee_profile.department
+            if not dept and hasattr(user, 'headed_department'):
+                dept = user.headed_department
+            if dept:
+                faculty_query = faculty_query.filter(employee_profile__department=dept)
+            else:
+                faculty_query = faculty_query.none()
+
+        faculty_list = faculty_query.order_by('employee_profile__employee_id')
+
+        # Get academic year if not provided
+        if not academic_year_id:
+            current_year = AcademicYear.objects.filter(is_current=True).first()
+            if current_year:
+                academic_year_id = current_year.id
+
+        # Build results
+        results = []
+        for faculty in faculty_list:
+            # Get daily attendance record
+            daily_attendance = FacultyDailyAttendance.objects.filter(
+                faculty=faculty,
+                date=date
+            ).first()
+
+            daily_status = daily_attendance.status if daily_attendance else 'not_marked'
+            time_in = daily_attendance.time_in if daily_attendance else None
+            time_out = daily_attendance.time_out if daily_attendance else None
+
+            # Get overall stats for the academic year
+            overall_query = FacultyDailyAttendance.objects.filter(faculty=faculty)
+            if academic_year_id:
+                overall_query = overall_query.filter(academic_year_id=academic_year_id)
+
+            total_days = overall_query.count()
+            present_count = overall_query.filter(status='present').count()
+            half_day_count = overall_query.filter(status='half_day').count()
+            absent_count = overall_query.filter(status='absent').count()
+            leave_count = overall_query.filter(status='on_leave').count()
+
+            # Calculate percentage (half day counts as 0.5)
+            effective_present = present_count + (half_day_count * 0.5)
+            overall_percentage = (effective_present / total_days * 100) if total_days > 0 else 0
+
+            # Get department and designation info
+            dept_name = 'N/A'
+            designation = 'N/A'
+            emp_id = 'N/A'
+
+            if hasattr(faculty, 'employee_profile') and faculty.employee_profile:
+                if faculty.employee_profile.department:
+                    dept_name = faculty.employee_profile.department.name
+                if faculty.employee_profile.designation:
+                    designation = faculty.employee_profile.designation.title
+                emp_id = faculty.employee_profile.employee_id or '-'
+
+            results.append({
+                'faculty_id': emp_id,
+                'faculty_name': faculty.get_full_name() or faculty.username,
+                'email': faculty.email,
+                'department': dept_name,
+                'designation': designation,
+                'daily_status': daily_status,
+                'time_in': time_in.strftime('%H:%M') if time_in else None,
+                'time_out': time_out.strftime('%H:%M') if time_out else None,
+                'overall_total': total_days,
+                'overall_present': present_count,
+                'overall_absent': absent_count,
+                'overall_leave': leave_count,
+                'overall_percentage': round(overall_percentage, 2)
+            })
+
+        return Response({
+            'date': date,
+            'results': results,
+            'total_faculty': len(results),
+            'academic_year_id': academic_year_id
+        })
+
+
+class FacultyMonthlyAttendanceReportView(APIView):
+    """
+    Returns monthly attendance data for all faculty for PDF export.
+    Shows detailed daily attendance for each day of the month.
+    """
+    def get(self, request):
+        from django.db.models import F
+        from datetime import datetime
+        import calendar
+
+        year = int(request.query_params.get('year'))
+        month = int(request.query_params.get('month'))
+        academic_year_id = request.query_params.get('academic_year_id')
+        department_id = request.query_params.get('department_id')
+
+        if not all([year, month]):
+            return Response({"error": "year and month parameters are required"}, status=status.HTTP_400_BAD_REQUEST)
+
+        user = request.user
+
+        # Build faculty query
+        faculty_query = CustomUser.objects.filter(
+            role__name='faculty',
+            is_active=True
+        ).select_related(
+            'employee_profile__department',
+            'employee_profile__designation'
+        )
+
+        # Apply department filter
+        if department_id and (user.role.name in ['super_admin', 'admin_staff', 'principal']):
+            faculty_query = faculty_query.filter(employee_profile__department_id=department_id)
+
+        # Faculty can only see themselves
+        if user.role.name == 'faculty':
+            faculty_query = faculty_query.filter(id=user.id)
+        elif user.role.name == 'hod':
+            dept = None
+            if hasattr(user, 'employee_profile') and user.employee_profile:
+                dept = user.employee_profile.department
+            if not dept and hasattr(user, 'headed_department'):
+                dept = user.headed_department
+            if dept:
+                faculty_query = faculty_query.filter(employee_profile__department=dept)
+            else:
+                faculty_query = faculty_query.none()
+
+        faculty_list = faculty_query.order_by('employee_profile__employee_id')
+
+        # Get academic year if not provided
+        if not academic_year_id:
+            current_year = AcademicYear.objects.filter(is_current=True).first()
+            if current_year:
+                academic_year_id = current_year.id
+
+        # Get days in month
+        num_days = calendar.monthrange(year, month)[1]
+        days_in_month = list(range(1, num_days + 1))
+
+        # Build results with daily attendance
+        results = []
+        for faculty in faculty_list:
+            # Build daily attendance dict for this faculty
+            daily_attendance = {}
+            for day in days_in_month:
+                date_str = f"{year}-{month:02d}-{day:02d}"
+                att_record = FacultyDailyAttendance.objects.filter(
+                    faculty=faculty,
+                    date=date_str
+                ).first()
+
+                if att_record:
+                    daily_attendance[date_str] = att_record.status
+                else:
+                    daily_attendance[date_str] = 'not_marked'
+
+            # Get overall stats for the month
+            month_start = f"{year}-{month:02d}-01"
+            month_end = f"{year}-{month:02d}-{num_days:02d}"
+
+            month_records = FacultyDailyAttendance.objects.filter(
+                faculty=faculty,
+                date__gte=month_start,
+                date__lte=month_end
+            )
+
+            total_days = month_records.count()
+            present_count = month_records.filter(status='present').count()
+            absent_count = month_records.filter(status='absent').count()
+            leave_count = month_records.filter(status='on_leave').count()
+            half_day_count = month_records.filter(status='half_day').count()
+
+            effective_present = present_count + (half_day_count * 0.5)
+            percentage = (effective_present / total_days * 100) if total_days > 0 else 0
+
+            # Get employee info
+            emp_id = 'N/A'
+            if hasattr(faculty, 'employee_profile') and faculty.employee_profile:
+                emp_id = faculty.employee_profile.employee_id or '-'
+
+            results.append({
+                'faculty_id': emp_id,
+                'faculty_name': faculty.get_full_name() or faculty.username,
+                'daily_attendance': daily_attendance,
+                'month_stats': {
+                    'total_classes': total_days,
+                    'present': present_count,
+                    'absent': absent_count,
+                    'leave': leave_count,
+                    'half_day': half_day_count,
+                    'percentage': round(percentage, 2)
+                }
+            })
+
+        # Get month name
+        month_name = calendar.month_name[month]
+
+        return Response({
+            'year': year,
+            'month': month,
+            'month_name': month_name,
+            'days_in_month': days_in_month,
+            'results': results,
+            'total_faculty': len(results),
+            'academic_year_id': academic_year_id
+        })

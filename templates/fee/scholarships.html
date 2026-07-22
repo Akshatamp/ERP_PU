@@ -1,0 +1,190 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Scholarships - College ERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Scholarships</h1>
+        <p class="text-secondary">Manage scholarships and student applications</p>
+    </div>
+    <button class="btn btn-primary" id="applyScholarshipBtn" style="display: none;">
+        <i class="fas fa-plus"></i>
+        <span>Apply for Scholarship</span>
+    </button>
+</div>
+
+{% include "print_export_buttons.html" %}
+
+<!-- Tabs -->
+<div class="tabs-container">
+    <nav class="tabs-nav">
+        <button class="tab-btn active" data-tab="typesTab">Scholarship Types</button>
+        <button class="tab-btn" data-tab="applicationsTab">Applications</button>
+    </nav>
+</div>
+
+<!-- Types Tab -->
+<div class="tab-content active" id="typesTab">
+    <div class="card">
+        <div class="card-header d-flex justify-between align-center" id="typesHeader">
+            <h3 class="card-title">Scholarship Types</h3>
+            <button class="btn btn-primary" id="addTypeBtn">
+                <i class="fas fa-plus"></i>
+                <span>Add Type</span>
+            </button>
+        </div>
+        <div class="table-container">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Name</th>
+                        <th>Code</th>
+                        <th>Type</th>
+                        <th>Concession</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="typesTableBody">
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Applications Tab -->
+<div class="tab-content" id="applicationsTab">
+    <div class="filter-bar">
+        <select id="applicationStatusFilter">
+            <option value="">All Status</option>
+            <option value="pending">Pending</option>
+            <option value="approved">Approved</option>
+            <option value="rejected">Rejected</option>
+        </select>
+        <button class="btn btn-primary" id="loadApplicationsBtn">
+            <i class="fas fa-search"></i>
+            <span>Load</span>
+        </button>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h3 class="card-title">Scholarship Applications</h3>
+        </div>
+        <div class="table-container">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Student</th>
+                        <th>Scholarship</th>
+                        <th>Concession Amount</th>
+                        <th>Academic Year</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="applicationsTableBody">
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Scholarship Type Modal -->
+<div class="modal" id="typeModal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h2 id="typeModalTitle">Add Scholarship Type</h2>
+            <button class="modal-close" id="typeModalClose">&times;</button>
+        </div>
+        <div class="modal-body">
+            <form id="typeForm" class="form-grid">
+                <input type="hidden" id="typeId">
+                <div class="form-group">
+                    <label>Name *</label>
+                    <input type="text" id="typeName" class="form-control" placeholder="e.g., Merit Scholarship" required>
+                </div>
+                <div class="form-group">
+                    <label>Code *</label>
+                    <input type="text" id="typeCode" class="form-control" placeholder="e.g., MERIT" required>
+                </div>
+                <div class="form-group">
+                    <label>Type *</label>
+                    <select id="typeType" class="form-control" required>
+                        <option value="">Select Type</option>
+                        <option value="government">Government</option>
+                        <option value="institutional">Institutional</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Status</label>
+                    <select id="typeStatus" class="form-control">
+                        <option value="active">Active</option>
+                        <option value="inactive">Inactive</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Concession Type *</label>
+                    <select id="concessionType" class="form-control" required>
+                        <option value="percentage">Percentage (%)</option>
+                        <option value="fixed">Fixed Amount (₹)</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Concession Value *</label>
+                    <input type="number" id="concessionValue" class="form-control" min="0" placeholder="e.g., 50" required>
+                </div>
+                <div class="form-group full-width">
+                    <label>Description</label>
+                    <textarea id="typeDescription" class="form-control" rows="3" placeholder="Optional description"></textarea>
+                </div>
+            </form>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" id="typeCancelBtn">Cancel</button>
+            <button class="btn btn-primary" id="typeSubmitBtn">Save</button>
+        </div>
+    </div>
+</div>
+
+<!-- Apply Scholarship Modal -->
+<div class="modal" id="applyModal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h2>Apply for Scholarship</h2>
+            <button class="modal-close" id="applyModalClose">&times;</button>
+        </div>
+        <div class="modal-body">
+            <form id="applyForm" class="form-grid">
+                <div class="form-group full-width">
+                    <label>Scholarship *</label>
+                    <select id="applyScholarship" class="form-control" required>
+                        <option value="">Select Scholarship</option>
+                    </select>
+                </div>
+                <div class="form-group full-width">
+                    <label>Academic Year *</label>
+                    <select id="applyAcademicYear" class="form-control" required>
+                        <option value="">Select Year</option>
+                    </select>
+                </div>
+                <div class="form-group full-width">
+                    <label>Remarks</label>
+                    <textarea id="applyRemarks" class="form-control" rows="3" placeholder="Any additional information"></textarea>
+                </div>
+            </form>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" id="applyCancelBtn">Cancel</button>
+            <button class="btn btn-success" id="applySubmitBtn">Submit Application</button>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/scholarships.js' %}"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => Scholarships.init());
+</script>
+{% endblock %}

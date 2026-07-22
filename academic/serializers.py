@@ -1,0 +1,335 @@
+from rest_framework import serializers
+from .models import (
+    AcademicYear, Department, Program, CourseYear,
+    Section, SubjectMaster, CourseSubject, FacultySubjectAllocation, StudyMaterial
+)
+from accounts.serializers import UserListSerializer
+
+
+class AcademicYearSerializer(serializers.ModelSerializer):
+    created_by_name = serializers.CharField(source='created_by.full_name', read_only=True)
+    
+    class Meta:
+        model = AcademicYear
+        fields = [
+            'id', 'year', 'start_date', 'end_date', 'is_current', 'status',
+            'created_by', 'created_by_name', 'created_at', 'updated_at'
+        ]
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
+
+class DepartmentSerializer(serializers.ModelSerializer):
+    hod_name = serializers.CharField(source='hod.full_name', read_only=True)
+    created_by_name = serializers.CharField(source='created_by.full_name', read_only=True)
+
+    class Meta:
+        model = Department
+        fields = [
+            'id', 'code', 'name', 'short_name', 'description', 'hod', 'hod_name',
+            'phone', 'email', 'is_active', 'created_by', 'created_by_name',
+            'created_at', 'updated_at'
+        ]
+        read_only_fields = ['id', 'created_at', 'updated_at', 'created_by', 'created_by_name']
+
+    def validate_hod(self, value):
+        import logging
+        logger = logging.getLogger(__name__)
+
+        # Allow None/empty values - convert empty string to None
+        if value is None or value == '':
+            return None
+
+        # Ensure role is loaded (DRF might pass User object without role relationship)
+        if hasattr(value, 'id'):
+            from accounts.models import User
+            try:
+                value = User.objects.select_related('role').get(id=value.id)
+            except User.DoesNotExist:
+                raise serializers.ValidationError("Selected user does not exist")
+
+        # Debug logging
+        logger.info(f"Validating HOD: {value}, type: {type(value)}")
+        logger.info(f"Has role attr: {hasattr(value, 'role')}")
+        if hasattr(value, 'role'):
+            logger.info(f"Role value: {value.role}")
+            logger.info(f"Role name: {getattr(value.role, 'name', 'NO NAME')}")
+
+        # Check if HOD has the correct role
+        if not hasattr(value, 'role'):
+            logger.error(f"HOD object missing role attribute: {value}")
+            raise serializers.ValidationError("Selected user does not have a valid role")
+
+        if not value.role:
+            logger.error(f"HOD has no role assigned: {value}")
+            raise serializers.ValidationError("Selected user does not have a role assigned")
+
+        if value.role.name != 'hod':
+            logger.error(f"HOD has incorrect role: {value.role.name} instead of 'hod'")
+            raise serializers.ValidationError("HOD must have role=hod")
+
+        # Check if HOD is already assigned to another department
+        queryset = Department.objects.filter(hod=value)
+        if self.instance:
+            queryset = queryset.exclude(id=self.instance.id)
+        if queryset.exists():
+            logger.error(f"HOD already assigned to another department: {value}")
+            raise serializers.ValidationError("This HOD is already assigned to another department")
+
+        return value
+
+
+class ProgramSerializer(serializers.ModelSerializer):
+    department_name = serializers.CharField(source='department.name', read_only=True)
+    department_code = serializers.CharField(source='department.code', read_only=True)
+    created_by_name = serializers.CharField(source='created_by.full_name', read_only=True)
+    
+    class Meta:
+        model = Program
+        fields = [
+            'id', 'department', 'department_name', 'department_code',
+            'code', 'name', 'short_name', 'total_semesters',
+            'duration_years', 'is_active', 'created_by', 'created_by_name',
+            'created_at', 'updated_at'
+        ]
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
+
+class ProgramDetailSerializer(serializers.ModelSerializer):
+    department = DepartmentSerializer(read_only=True)
+    created_by = UserListSerializer(read_only=True)
+    
+    class Meta:
+        model = Program
+        fields = [
+            'id', 'department', 'code', 'name', 'short_name',
+            'total_semesters', 'duration_years', 'is_active',
+            'created_by', 'created_at', 'updated_at'
+        ]
+        read_only_fields = ['id', 'created_at', 'updated_at']
+
+
+class CourseYearSerializer(serializers.ModelSerializer):
+    program_code = serializers.CharField(source='program.code', read_only=True)
+    program_name = serializers.CharField(source='program.name', read_only=True)
+    academic_year_year = serializers.CharField(source='academic_year.year', read_only=True)
+    
+    class Meta:
+        model = CourseYear
+        fields = [
+            'id', 'program', 'program_code', 'program_name', 'year_number',
+            'name', 'academic_year', 'academic_year_year', 'is_current',
+            'start_date', 'end_date', 'status', 'created_at'
+        ]
+        read_only_fields = ['id', 'created_at']
+
+
+class CourseYearDetailSerializer(serializers.ModelSerializer):
+    program = ProgramSerializer(read_only=True)
+    academic_year = AcademicYearSerializer(read_only=True)
+    
+    class Meta:
+        model = CourseYear
+        fields = [
+            'id', 'program', 'year_number', 'name', 'academic_year',
+            'is_current', 'start_date', 'end_date', 'status', 'created_at'
+        ]
+        read_only_fields = ['id', 'created_at']
+
+
+class SectionSerializer(serializers.ModelSerializer):
+    course_year_name = serializers.CharField(source='course_year.name', read_only=True)
+    course_year_program = serializers.CharField(source='course_year.program.short_name', read_only=True)
+    program_name = serializers.CharField(source='course_year.program.name', read_only=True)
+    year_number = serializers.IntegerField(source='course_year.year_number', read_only=True)
+    class_teacher_name = serializers.SerializerMethodField(read_only=True)
+
+    class Meta:
+        model = Section
+        fields = [
+            'id', 'course_year', 'course_year_name', 'course_year_program',
+            'program_name', 'year_number',
+            'name', 'capacity', 'class_teacher', 'class_teacher_name',
+            'is_active', 'created_at'
+        ]
+        read_only_fields = ['id', 'created_at']
+
+    def get_class_teacher_name(self, obj):
+        if obj.class_teacher:
+            return f"{obj.class_teacher.user.first_name} {obj.class_teacher.user.last_name}".strip()
+        return None
+
+
+class SubjectMasterSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = SubjectMaster
+        fields = [
+            'id', 'code', 'name', 'short_name', 'description',
+            'subject_type', 'is_active', 'created_at'
+        ]
+        read_only_fields = ['id', 'created_at']
+
+
+class CourseSubjectSerializer(serializers.ModelSerializer):
+    subject_code = serializers.CharField(source='subject.code', read_only=True)
+    subject_name = serializers.CharField(source='subject.name', read_only=True)
+    subject_type = serializers.CharField(source='subject.subject_type', read_only=True)
+    course_year_name = serializers.CharField(source='course_year.name', read_only=True)
+    course_year_program = serializers.CharField(source='course_year.program.short_name', read_only=True)
+    
+    class Meta:
+        model = CourseSubject
+        fields = [
+            'id', 'course_year', 'course_year_name', 'course_year_program',
+            'subject', 'subject_code', 'subject_name', 'subject_type',
+            'is_elective', 'is_practical', 'lecture_hours_per_week', 'practical_hours_per_week',
+            'created_at'
+        ]
+        read_only_fields = ['id', 'created_at']
+
+
+class CourseSubjectDetailSerializer(serializers.ModelSerializer):
+    course_year = CourseYearSerializer(read_only=True)
+    subject = SubjectMasterSerializer(read_only=True)
+    
+    class Meta:
+        model = CourseSubject
+        fields = [
+            'id', 'course_year', 'subject', 'is_elective', 'is_practical',
+            'lecture_hours_per_week', 'practical_hours_per_week',
+            'created_at'
+        ]
+        read_only_fields = ['id', 'created_at']
+
+
+class FacultySubjectAllocationSerializer(serializers.ModelSerializer):
+    faculty_name = serializers.SerializerMethodField()
+    faculty_first_name = serializers.SerializerMethodField()
+    faculty_last_name = serializers.SerializerMethodField()
+    faculty_email = serializers.CharField(source='faculty.email', read_only=True, allow_null=True, default='')
+    course_subject_name = serializers.SerializerMethodField()
+    course_subject_code = serializers.SerializerMethodField()
+    section_name = serializers.CharField(source='section.name', read_only=True, allow_null=True, default='')
+    course_year = serializers.IntegerField(source='course_subject.course_year_id', read_only=True)
+    year_name = serializers.SerializerMethodField()
+    year_number = serializers.SerializerMethodField()
+    program_name = serializers.SerializerMethodField()
+    academic_year_year = serializers.CharField(source='academic_year.year', read_only=True, allow_null=True, default='')
+    allocated_by_name = serializers.SerializerMethodField()
+
+    def get_faculty_name(self, obj):
+        if obj.faculty:
+            return obj.faculty.get_full_name()
+        return ''
+
+    def get_faculty_first_name(self, obj):
+        if obj.faculty:
+            return obj.faculty.first_name or ''
+        return ''
+
+    def get_faculty_last_name(self, obj):
+        if obj.faculty:
+            return obj.faculty.last_name or ''
+        return ''
+
+    def get_course_subject_name(self, obj):
+        if obj.course_subject and obj.course_subject.subject:
+            return obj.course_subject.subject.name or ''
+        return ''
+
+    def get_course_subject_code(self, obj):
+        if obj.course_subject and obj.course_subject.subject:
+            return obj.course_subject.subject.code or ''
+        return ''
+
+    def get_allocated_by_name(self, obj):
+        if obj.allocated_by:
+            return f"{obj.allocated_by.first_name} {obj.allocated_by.last_name}".strip()
+        return None
+
+    def get_year_name(self, obj):
+        if obj.course_subject and obj.course_subject.course_year:
+            return obj.course_subject.course_year.name or ''
+        return ''
+
+    def get_year_number(self, obj):
+        if obj.course_subject and obj.course_subject.course_year:
+            return obj.course_subject.course_year.year_number
+        return None
+
+    def get_program_name(self, obj):
+        if obj.course_subject and obj.course_subject.course_year and obj.course_subject.course_year.program:
+            return obj.course_subject.course_year.program.short_name or ''
+        return ''
+    
+    class Meta:
+        model = FacultySubjectAllocation
+        fields = [
+            'id', 'course_subject', 'course_subject_name', 'course_subject_code',
+            'faculty', 'faculty_name', 'faculty_first_name', 'faculty_last_name', 'faculty_email',
+            'section', 'section_name', 'course_year', 'year_name', 'year_number', 'program_name',
+            'academic_year', 'academic_year_year',
+            'is_active', 'allocated_by', 'allocated_by_name', 'allocated_at'
+        ]
+        read_only_fields = ['id', 'allocated_at']
+    
+    def validate_faculty(self, value):
+        if value and value.role.name != 'faculty':
+            raise serializers.ValidationError("Faculty must have role=faculty")
+        return value
+
+
+class FacultySubjectAllocationDetailSerializer(serializers.ModelSerializer):
+    course_subject = CourseSubjectDetailSerializer(read_only=True)
+    faculty = UserListSerializer(read_only=True)
+    section = SectionSerializer(read_only=True)
+    academic_year = AcademicYearSerializer(read_only=True)
+    allocated_by = UserListSerializer(read_only=True)
+    
+    class Meta:
+        model = FacultySubjectAllocation
+        fields = [
+            'id', 'course_subject', 'faculty', 'section', 'academic_year',
+            'is_active', 'allocated_by', 'allocated_at'
+        ]
+        read_only_fields = ['id', 'allocated_at']
+
+
+class StudyMaterialSerializer(serializers.ModelSerializer):
+    faculty_name = serializers.CharField(source='faculty.get_full_name', read_only=True)
+    course_subject_name = serializers.CharField(source='course_subject.subject.name', read_only=True)
+    course_subject_code = serializers.CharField(source='course_subject.subject.code', read_only=True)
+    section_name = serializers.CharField(source='section.name', read_only=True, allow_null=True, default='')
+    academic_year_year = serializers.CharField(source='academic_year.year', read_only=True)
+
+    class Meta:
+        model = StudyMaterial
+        fields = [
+            'id', 'title', 'description', 'material_type', 'file', 'file_name', 'file_size',
+            'faculty', 'faculty_name', 'course_subject', 'course_subject_name', 'course_subject_code',
+            'section', 'section_name', 'academic_year', 'academic_year_year',
+            'is_active', 'uploaded_at', 'updated_at'
+        ]
+        read_only_fields = ['id', 'uploaded_at', 'updated_at']
+
+
+class StudyMaterialUploadSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = StudyMaterial
+        fields = ['title', 'description', 'material_type', 'file', 'course_subject', 'section', 'academic_year']
+
+    def validate_file(self, value):
+        if value.size > 10 * 1024 * 1024:
+            raise serializers.ValidationError("File size cannot exceed 10MB")
+        ext = value.name.split('.')[-1].lower()
+        if ext not in ['pdf', 'doc', 'docx', 'ppt', 'pptx', 'xls', 'xlsx', 'jpg', 'jpeg', 'png']:
+            raise serializers.ValidationError("Supported files: pdf, doc, docx, ppt, pptx, xls, xlsx, jpg, jpeg, png")
+        return value
+
+    def create(self, validated_data):
+        file_obj = validated_data.get('file')
+        if file_obj:
+            validated_data['file_size'] = round(file_obj.size / 1024, 2)
+            if not validated_data.get('file_name'):
+                validated_data['file_name'] = file_obj.name
+        validated_data['faculty'] = self.context['request'].user
+        return super().create(validated_data)

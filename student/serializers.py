@@ -1,0 +1,350 @@
+from rest_framework import serializers
+from django.db import transaction
+from django.contrib.auth.hashers import make_password
+from accounts.models import CustomUser, Role
+from academic.models import Department, Program, CourseYear, Section, AcademicYear, CourseSubject
+from .models import ParentInfo, Student, StudentAcademicRecord, StudentSubjectRegistration, Document, StudentLeave
+
+class ParentInfoSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ParentInfo
+        fields = '__all__'
+
+class UserMiniSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = CustomUser
+        fields = ['id', 'email', 'first_name', 'last_name', 'username']
+
+class StudentListSerializer(serializers.ModelSerializer):
+    username = serializers.CharField(source='user.username', read_only=True)
+    user_email = serializers.EmailField(source='user.email', read_only=True)
+    first_name = serializers.CharField(source='user.first_name', read_only=True)
+    last_name = serializers.CharField(source='user.last_name', read_only=True)
+    full_name = serializers.CharField(source='user.full_name', read_only=True)
+    department_name = serializers.CharField(source='department.name', read_only=True)
+    program_name = serializers.CharField(source='program.name', read_only=True)
+    program_short_name = serializers.CharField(source='program.short_name', read_only=True)
+    current_year_name = serializers.CharField(source='current_year.name', read_only=True)
+    current_section_name = serializers.CharField(source='current_section.name', read_only=True)
+    academic_year_year = serializers.CharField(source='academic_year.year', read_only=True)
+    current_percentage = serializers.SerializerMethodField()
+    fee_status = serializers.SerializerMethodField()
+    pending_fee_amount = serializers.SerializerMethodField()
+    is_final_year = serializers.SerializerMethodField()
+    detained_status = serializers.SerializerMethodField()
+
+    def get_current_percentage(self, obj):
+        from result.models import GradeCard
+        gc = GradeCard.objects.filter(student=obj, is_published=True).order_by('-generated_at').first()
+        if gc and gc.percentage is not None:
+            return float(gc.percentage)
+        from student.models import StudentAcademicRecord
+        sar = StudentAcademicRecord.objects.filter(student=obj, course_year=obj.current_year).first()
+        if sar and sar.percentage is not None:
+            return float(sar.percentage)
+        return None
+
+    def get_fee_status(self, obj):
+        """Get fee status: 'paid', 'partial', or 'pending'"""
+        from fees.models import FeeAssignment
+        assignments = FeeAssignment.objects.filter(student=obj).exclude(status__in=['paid', 'waived', 'refunded'])
+        if not assignments.exists():
+            return 'paid'
+        # Check if any payment has been made
+        for assignment in assignments:
+            if assignment.paid_amount > 0:
+                return 'partial'
+        return 'pending'
+
+    def get_pending_fee_amount(self, obj):
+        """Get total pending fee amount"""
+        from fees.models import FeeAssignment
+        from django.db.models import Sum
+        assignments = FeeAssignment.objects.filter(student=obj).exclude(status__in=['paid', 'waived', 'refunded'])
+        total_pending = sum(a.remaining_balance for a in assignments)
+        return float(total_pending) if total_pending > 0 else 0
+
+    def get_is_final_year(self, obj):
+        """Check if student is in their final year"""
+        if obj.current_year and obj.program:
+            return obj.current_year.year_number >= obj.program.duration_years
+        return False
+
+    def get_detained_status(self, obj):
+        """Check if student is detained based on grade card"""
+        from result.models import GradeCard
+        if obj.current_year:
+            gc = GradeCard.objects.filter(
+                student=obj,
+                course_year=obj.current_year
+            ).first()
+            if gc and gc.result_status == 'fail':
+                return True
+        return False
+
+    class Meta:
+        model = Student
+        fields = [
+            'id', 'student_id', 'roll_number', 'user_email', 'first_name', 'last_name', 'full_name',
+            'department', 'department_name', 'program', 'program_name', 'program_short_name',
+            'current_year', 'current_year_name', 'current_section', 'current_section_name',
+            'academic_year', 'academic_year_year',
+            'status', 'admission_type', 'admission_date', 'is_active', 'username',
+            'current_percentage', 'fee_status', 'pending_fee_amount', 'is_final_year', 'detained_status'
+        ]
+
+class StudentDetailSerializer(serializers.ModelSerializer):
+    user = UserMiniSerializer(read_only=True)
+    parent_info = ParentInfoSerializer(read_only=True)
+    department_name = serializers.CharField(source='department.name', read_only=True)
+    program_name = serializers.CharField(source='program.name', read_only=True)
+    current_year_details = serializers.CharField(source='current_year.name', read_only=True)
+
+    class Meta:
+        model = Student
+        fields = '__all__'
+
+class StudentCreateSerializer(serializers.ModelSerializer):
+    user_data = serializers.JSONField(write_only=True)
+    parent_info_data = serializers.JSONField(required=False, write_only=True)
+
+    class Meta:
+        model = Student
+        fields = [
+            'student_id', 'roll_number', 'department', 'program', 'current_year',
+            'current_section', 'admission_date', 'admission_type', 'date_of_birth',
+            'gender', 'blood_group', 'category', 'nationality', 'religion',
+            'phone', 'address', 'permanent_address', 'emergency_contact_name',
+            'emergency_contact_phone', 'photo', 'status', 'academic_year',
+            'user_data', 'parent_info_data'
+        ]
+
+    def validate_user_data(self, value):
+        if 'email' not in value or 'username' not in value or 'password' not in value:
+            raise serializers.ValidationError("email, username, and password are required in user_data")
+        if CustomUser.objects.filter(email=value['email']).exists():
+            raise serializers.ValidationError("User with this email already exists")
+        if CustomUser.objects.filter(username=value['username']).exists():
+            raise serializers.ValidationError("User with this username already exists")
+        return value
+
+    @transaction.atomic
+    def create(self, validated_data):
+        user_data = validated_data.pop('user_data')
+        parent_info_data = validated_data.pop('parent_info_data', None)
+        
+        try:
+            student_role = Role.objects.get(name='student')
+        except Role.DoesNotExist:
+            raise serializers.ValidationError("Student role not found in the system.")
+
+        password = user_data.pop('password')
+        user = CustomUser.objects.create(
+            role=student_role,
+            password=make_password(password),
+            **user_data
+        )
+
+        parent_info = None
+        if parent_info_data:
+            parent_info = ParentInfo.objects.create(**parent_info_data)
+
+        student = Student.objects.create(
+            user=user,
+            parent_info=parent_info,
+            **validated_data
+        )
+
+        if student.current_year and student.academic_year:
+            StudentAcademicRecord.objects.create(
+                student=student,
+                course_year=student.current_year,
+                section=student.current_section,
+                academic_year=student.academic_year,
+                status='in_progress'
+            )
+
+        if student.current_year:
+            subjects = CourseSubject.objects.filter(course_year=student.current_year)
+            registrations = [
+                StudentSubjectRegistration(
+                    student=student,
+                    course_subject=subject,
+                    status='registered'
+                ) for subject in subjects
+            ]
+            StudentSubjectRegistration.objects.bulk_create(registrations)
+
+        return student
+
+class StudentUpdateSerializer(serializers.ModelSerializer):
+    parent_info = ParentInfoSerializer(required=False)
+    user_data = serializers.JSONField(required=False)
+
+    class Meta:
+        model = Student
+        fields = [
+            'student_id',
+            'roll_number',
+            'department',
+            'program',
+            'current_year',
+            'current_section',
+            'academic_year',
+            'admission_date',
+            'admission_type',
+            'date_of_birth',
+            'gender',
+            'blood_group',
+            'category',
+            'nationality',
+            'religion',
+            'phone',
+            'address',
+            'permanent_address',
+            'emergency_contact_name',
+            'emergency_contact_phone',
+            'photo',
+            'status',
+            'is_active',
+            'parent_info',
+            'user_data'
+        ]
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        parent_info_data = validated_data.pop('parent_info', None)
+        user_data = validated_data.pop('user_data', None)
+        
+        if user_data:
+            for key, value in user_data.items():
+                setattr(instance.user, key, value)
+            instance.user.save()
+
+        if parent_info_data:
+            if instance.parent_info:
+                for attr, value in parent_info_data.items():
+                    setattr(instance.parent_info, attr, value)
+                instance.parent_info.save()
+            else:
+                instance.parent_info = ParentInfo.objects.create(**parent_info_data)
+        
+        for attr, value in validated_data.items():
+            setattr(instance, attr, value)
+        instance.save()
+        return instance
+
+class StudentAcademicRecordSerializer(serializers.ModelSerializer):
+    student_id_str = serializers.CharField(source='student.student_id', read_only=True)
+    year_name = serializers.CharField(source='course_year.name', read_only=True)
+
+    class Meta:
+        model = StudentAcademicRecord
+        fields = '__all__'
+
+class StudentSubjectRegistrationSerializer(serializers.ModelSerializer):
+    subject_code = serializers.CharField(source='course_subject.subject.code', read_only=True)
+    subject_name = serializers.CharField(source='course_subject.subject.name', read_only=True)
+
+    class Meta:
+        model = StudentSubjectRegistration
+        fields = '__all__'
+
+class DocumentSerializer(serializers.ModelSerializer):
+    uploaded_by_name = serializers.CharField(source='verified_by.full_name', read_only=True)
+    entity_name = serializers.SerializerMethodField()
+    entity_id = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Document
+        fields = '__all__'
+        read_only_fields = ['file_size', 'is_verified', 'verified_by', 'verified_at']
+
+    def get_entity_name(self, obj):
+        if obj.student:
+            return f"{obj.student.user.first_name} {obj.student.user.last_name}".strip()
+        elif obj.employee:
+            return f"{obj.employee.user.first_name} {obj.employee.user.last_name}".strip()
+        return None
+
+    def get_entity_id(self, obj):
+        if obj.student:
+            return obj.student.id
+        elif obj.employee:
+            return obj.employee.id
+        return None
+
+class DocumentUploadSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Document
+        fields = ['doc_for', 'student', 'employee', 'document_type', 'file', 'file_name', 'remarks']
+
+    def validate_file(self, value):
+        if value.size > 5 * 1024 * 1024:
+            raise serializers.ValidationError("File size cannot exceed 5MB")
+
+        ext = value.name.split('.')[-1].lower()
+        if ext not in ['pdf', 'jpg', 'jpeg', 'png']:
+            raise serializers.ValidationError("Unsupported file extension. Only pdf, jpg, jpeg, png are allowed.")
+
+        return value
+
+    def create(self, validated_data):
+        file_obj = validated_data.get('file')
+        if file_obj:
+            validated_data['file_size'] = round(file_obj.size / 1024, 2)
+            if not validated_data.get('file_name'):
+                validated_data['file_name'] = file_obj.name
+        return super().create(validated_data)
+
+
+class StudentLeaveSerializer(serializers.ModelSerializer):
+    student_name = serializers.CharField(source='student.user.full_name', read_only=True)
+    student_id_str = serializers.CharField(source='student.student_id', read_only=True)
+    section_name = serializers.CharField(source='student.current_section.name', read_only=True)
+
+    class Meta:
+        model = StudentLeave
+        fields = '__all__'
+        read_only_fields = ['student', 'total_days', 'status', 'approved_by', 'approved_at', 'applied_at', 'updated_at']
+
+    def validate(self, data):
+        if data['from_date'] > data['to_date']:
+            raise serializers.ValidationError({"to_date": "To date must be on or after from date"})
+        return data
+
+    def create(self, validated_data):
+        validated_data['student'] = self.context['request'].user.student_profile
+        return super().create(validated_data)
+
+
+class StudentAdmissionCancelSerializer(serializers.Serializer):
+    reason = serializers.CharField(required=True, min_length=20, help_text="Detailed reason for cancellation (min 20 characters)")
+    refund_mode = serializers.ChoiceField(choices=[
+        ('bank_transfer', 'Bank Transfer'),
+        ('cheque', 'Cheque'),
+        ('cash', 'Cash')
+    ], required=True, help_text="Preferred refund mode")
+    bank_details = serializers.JSONField(required=False, help_text="Bank account details for refund transfer")
+    auto_refund_fees = serializers.BooleanField(default=True, help_text="Automatically create refund requests for all paid fees")
+    remarks = serializers.CharField(required=False, allow_blank=True, max_length=500)
+
+    def validate_reason(self, value):
+        if not value or len(value.strip()) < 20:
+            raise serializers.ValidationError("Cancellation reason must be at least 20 characters long.")
+        return value
+
+    def validate_bank_details(self, value):
+        if value and isinstance(value, dict):
+            required_fields = ['account_number', 'ifsc_code', 'account_holder_name']
+            missing_fields = [field for field in required_fields if not value.get(field)]
+            if missing_fields:
+                raise serializers.ValidationError(f"Bank details missing required fields: {', '.join(missing_fields)}")
+        return value
+
+    def validate(self, data):
+        if data.get('refund_mode') == 'bank_transfer' and not data.get('bank_details'):
+            raise serializers.ValidationError({
+                'bank_details': 'Bank details are required when refund mode is bank_transfer.'
+            })
+        return data

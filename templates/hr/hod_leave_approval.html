@@ -1,0 +1,146 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Faculty Leave Approval - College ERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Faculty Leave Approval</h1>
+        <p class="text-secondary">Review and approve faculty leave requests</p>
+    </div>
+    <div class="stat-badge" id="pendingBadge">
+        <i class="fas fa-clock"></i>
+        <span id="pendingCount">--</span>
+        <span>Pending Approvals</span>
+    </div>
+</div>
+
+{% include "print_export_buttons.html" %}
+
+<!-- Filter Bar -->
+<div class="filter-bar">
+    <select id="leaveTypeFilter">
+        <option value="">All Leave Types</option>
+        <option value="" disabled>Loading...</option>
+    </select>
+    <select id="statusFilter">
+        <option value="">All Status</option>
+        <option value="pending">Pending</option>
+        <option value="approved">Approved</option>
+        <option value="rejected">Rejected</option>
+    </select>
+    <input type="date" id="fromDateFilter" placeholder="From Date">
+    <input type="date" id="toDateFilter" placeholder="To Date">
+    <button class="btn btn-secondary" id="resetFilters">
+        <i class="fas fa-redo"></i>
+        Reset
+    </button>
+</div>
+
+<!-- Leave Requests Table -->
+<div class="card">
+    <div class="table-container">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Employee</th>
+                    <th>Employee ID</th>
+                    <th>Leave Type</th>
+                    <th>From Date</th>
+                    <th>To Date</th>
+                    <th>Days</th>
+                    <th>Reason</th>
+                    <th>Applied On</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody id="tableBody">
+                <tr>
+                    <td colspan="10" class="text-center text-secondary">Loading leave requests...</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Pagination -->
+<div id="pagination-container"></div>
+
+<!-- View Details Modal -->
+<div class="modal" id="viewModal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h2>Leave Application Details</h2>
+            <button class="btn-close" id="viewModalClose">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div class="alert alert-danger" id="viewModalAlert" style="display: none;"></div>
+
+            <div id="leaveDetails">
+                <div class="detail-grid">
+                    <div class="detail-item">
+                        <span class="detail-label">Employee:</span>
+                        <span class="detail-value" id="detailEmployee">--</span>
+                    </div>
+                    <div class="detail-item">
+                        <span class="detail-label">Employee ID:</span>
+                        <span class="detail-value" id="detailEmployeeId">--</span>
+                    </div>
+                    <div class="detail-item">
+                        <span class="detail-label">Leave Type:</span>
+                        <span class="detail-value" id="detailLeaveType">--</span>
+                    </div>
+                    <div class="detail-item">
+                        <span class="detail-label">Total Days:</span>
+                        <span class="detail-value" id="detailTotalDays">--</span>
+                    </div>
+                    <div class="detail-item">
+                        <span class="detail-label">From Date:</span>
+                        <span class="detail-value" id="detailFromDate">--</span>
+                    </div>
+                    <div class="detail-item">
+                        <span class="detail-label">To Date:</span>
+                        <span class="detail-value" id="detailToDate">--</span>
+                    </div>
+                    <div class="detail-item full-width">
+                        <span class="detail-label">Reason:</span>
+                        <span class="detail-value" id="detailReason">--</span>
+                    </div>
+                    <div class="detail-item">
+                        <span class="detail-label">Contact During Leave:</span>
+                        <span class="detail-value" id="detailContact">--</span>
+                    </div>
+                    <div class="detail-item">
+                        <span class="detail-label">Applied On:</span>
+                        <span class="detail-value" id="detailAppliedOn">--</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="form-group" style="margin-top: 20px;" id="rejectionReasonGroup">
+                <label for="rejectionReason">Rejection Reason <span class="text-danger">*</span></label>
+                <textarea id="rejectionReason" class="form-control" rows="3" placeholder="Please provide reason for rejection..."></textarea>
+                <span class="error-text" id="rejectionReason-error"></span>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" id="viewCancelBtn">Close</button>
+            <button class="btn btn-success" id="approveBtn">
+                <i class="fas fa-check"></i>
+                Approve
+            </button>
+            <button class="btn btn-danger" id="rejectBtn">
+                <i class="fas fa-times"></i>
+                Reject
+            </button>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/hod_leave_approval.js' %}"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => HODLeaveApproval.init());
+</script>
+{% endblock %}

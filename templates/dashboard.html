@@ -1,0 +1,38 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}Dashboard - College ERP{% endblock %}
+
+{% block content %}
+<div class="dashboard-container">
+    <!-- Page Header -->
+    <div class="page-header">
+        <h1 id="dashboard-title">Dashboard</h1>
+        <p id="dashboard-subtitle" class="text-secondary"></p>
+    </div>
+
+    {% include "print_export_buttons.html" %}
+
+    <!-- Stats Cards Grid -->
+    <div id="stats-container" class="stats-grid">
+        <!-- Dynamically populated -->
+    </div>
+
+    <!-- Charts Grid -->
+    <div id="charts-container" class="charts-grid">
+        <!-- Dynamically populated -->
+    </div>
+
+    <!-- Tables / Lists Grid (for things like Today's Classes, Upcoming Exams) -->
+    <div id="lists-container" class="lists-grid">
+        <!-- Dynamically populated -->
+    </div>
+</div>
+
+<script src="{% static 'js/dashboard.js' %}?v=5"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        Dashboard.init();
+    });
+</script>
+{% endblock %}

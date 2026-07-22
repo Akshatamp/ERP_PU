@@ -1,0 +1,364 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Daily Attendance Summary{% endblock %}
+
+{% block extra_css %}
+<style>
+    /* Make header sticky/fixed at top */
+    .header {
+        position: sticky !important;
+        top: 0 !important;
+        z-index: 1030 !important;
+    }
+
+    .content {
+        overflow: visible !important;
+    }
+
+    .date-navigator {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+    }
+    .date-navigator .btn {
+        padding: 0.375rem 0.75rem;
+    }
+    .stat-cards {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+        gap: 15px;
+        margin-bottom: 20px;
+    }
+    .stat-card {
+        background: white;
+        border-radius: 8px;
+        padding: 15px;
+        text-align: center;
+        box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    }
+    .stat-card h4 {
+        font-size: 1.5rem;
+        margin: 5px 0;
+        font-weight: 700;
+    }
+    .stat-card small {
+        color: #6c757d;
+        text-transform: uppercase;
+        font-size: 0.75rem;
+    }
+    .stat-card.bg-success { border-left: 4px solid var(--success); }
+    .stat-card.bg-danger { border-left: 4px solid var(--danger); }
+    .stat-card.bg-warning { border-left: 4px solid var(--warning); }
+    .stat-card.bg-info { border-left: 4px solid var(--info); }
+    .stat-card.bg-secondary { border-left: 4px solid var(--secondary); }
+    .table-responsive {
+        border-radius: 8px;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+    }
+    .badge {
+        padding: 5px 10px;
+        font-size: 0.85rem;
+    }
+
+    /* Monthly view specific styles */
+    thead th {
+        text-align: center;
+        padding: 8px 4px;
+        font-size: 11px;
+        background: #f8f9fa;
+        border: 1px solid #dee2e6;
+    }
+    tbody td {
+        padding: 4px;
+        border: 1px solid #dee2e6;
+        font-size: 12px;
+    }
+    .bg-success-light { background-color: #d4edda; }
+    .bg-danger-light { background-color: #f8d7da; }
+    .bg-warning-light { background-color: #fff3cd; }
+    .bg-info-light { background-color: #d1ecf1; }
+
+    /* Monthly view table container - horizontal scroll enabled */
+    .table-responsive.monthly-view {
+        width: 100%;
+        overflow-x: auto !important;
+        overflow-y: auto !important;
+        max-height: 60vh;
+        border: 1px solid #dee2e6;
+        border-radius: 8px;
+        -webkit-overflow-scrolling: touch;
+        display: block;
+        position: relative;
+        scrollbar-width: auto;
+    }
+
+    /* Scrollbar styling */
+    .table-responsive.monthly-view::-webkit-scrollbar {
+        width: 14px;
+        height: 14px;
+    }
+    .table-responsive.monthly-view::-webkit-scrollbar-track {
+        background: #e0e0e0;
+        border-radius: 4px;
+        border: 1px solid #d0d0d0;
+    }
+    .table-responsive.monthly-view::-webkit-scrollbar-thumb {
+        background: #888;
+        border-radius: 4px;
+        border: 2px solid #e0e0e0;
+    }
+    .table-responsive.monthly-view::-webkit-scrollbar-thumb:hover {
+        background: #666;
+    }
+    .table-responsive.monthly-view::-webkit-scrollbar-corner {
+        background: #e0e0e0;
+    }
+
+    .table-responsive.monthly-view thead th {
+        position: sticky;
+        top: 0;
+        z-index: 10;
+        background: #f8f9fa !important;
+        white-space: nowrap;
+        padding: 8px 6px !important;
+        border: 1px solid #dee2e6 !important;
+        text-align: center;
+    }
+    .table-responsive.monthly-view thead th:first-child {
+        position: sticky;
+        left: 0;
+        z-index: 20;
+        background: #f8f9fa !important;
+        border-right: 2px solid #dee2e6 !important;
+    }
+    .table-responsive.monthly-view tbody td {
+        white-space: nowrap;
+        padding: 4px 6px !important;
+        border: 1px solid #dee2e6 !important;
+        text-align: center;
+        min-width: 42px;
+    }
+    .table-responsive.monthly-view tbody td:first-child {
+        position: sticky;
+        left: 0;
+        z-index: 5;
+        background: white !important;
+        border-right: 2px solid #dee2e6 !important;
+        text-align: left;
+    }
+    .table-responsive.monthly-view table {
+        width: max-content !important;
+        min-width: max-content !important;
+        table-layout: auto !important;
+        margin: 0;
+        border-collapse: separate;
+        border-spacing: 0;
+    }
+
+    .table-responsive.monthly-view .table {
+        margin-bottom: 0;
+    }
+
+    /* View toggle */
+    .view-toggle {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        margin-left: auto;
+    }
+    .view-toggle .btn-outline-primary.active {
+        background-color: var(--primary);
+        color: white;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid px-4 py-3">
+    <!-- Page Header -->
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h4 class="mb-1">
+                <i class="fas fa-calendar-day text-primary"></i> Attendance Summary
+            </h4>
+            <p class="text-muted mb-0">View daily and monthly attendance status for all students</p>
+        </div>
+        <div class="btn-group">
+            <button class="btn btn-outline-secondary" id="exportBtn" title="Export to CSV">
+                <i class="fas fa-download"></i> Export CSV
+            </button>
+            <button class="btn btn-outline-danger" id="exportPdfBtn" style="display: none;" title="Export Month to PDF">
+                <i class="fas fa-file-pdf"></i> Export PDF
+            </button>
+            <button class="btn btn-outline-primary" id="refreshBtn" title="Refresh Data">
+                <i class="fas fa-sync-alt"></i> Refresh
+            </button>
+        </div>
+    </div>
+
+    <!-- Filters -->
+    <div class="card mb-4">
+        <div class="card-body">
+            <div class="row g-3 align-items-end">
+                <!-- View Mode Toggle -->
+                <div class="col-md-12">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <div class="view-toggle">
+                            <span class="text-muted small me-2">View Mode:</span>
+                            <div class="btn-group btn-group-sm" role="group">
+                                <input type="radio" class="btn-check" name="viewMode" id="dailyView" value="daily" checked>
+                                <label class="btn btn-outline-primary" for="dailyView">
+                                    <i class="fas fa-calendar-day"></i> Daily
+                                </label>
+                                <input type="radio" class="btn-check" name="viewMode" id="monthlyView" value="monthly">
+                                <label class="btn btn-outline-primary" for="monthlyView">
+                                    <i class="fas fa-calendar-alt"></i> Monthly
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Daily Controls -->
+                <div id="dailyControls" class="col-md-12">
+                    <hr>
+                    <div class="row g-3">
+                        <!-- Date Navigator -->
+                        <div class="col-md-3">
+                            <label class="form-label text-muted small">Select Date</label>
+                            <div class="date-navigator">
+                                <button class="btn btn-outline-secondary" id="prevDayBtn">
+                                    <i class="fas fa-chevron-left"></i>
+                                </button>
+                                <input type="date" class="form-control" id="attendanceDate" style="width: 140px;">
+                                <button class="btn btn-outline-secondary" id="nextDayBtn">
+                                    <i class="fas fa-chevron-right"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Section Filter -->
+                        <div class="col-md-3">
+                            <label for="sectionFilter" class="form-label text-muted small">Section</label>
+                            <select class="form-select" id="sectionFilter">
+                                <option value="">All Sections</option>
+                            </select>
+                        </div>
+
+                        <!-- Academic Year Filter -->
+                        <div class="col-md-3">
+                            <label for="academicYearFilter" class="form-label text-muted small">Academic Year</label>
+                            <select class="form-select" id="academicYearFilter">
+                                <option value="">Academic Year</option>
+                            </select>
+                        </div>
+
+                        <!-- Search -->
+                        <div class="col-md-3">
+                            <label for="searchInput" class="form-label text-muted small">Search Student</label>
+                            <input type="text" class="form-control" id="searchInput" placeholder="Search by name, ID, or roll no...">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Monthly Controls -->
+                <div id="monthlyControls" class="col-md-12" style="display: none;">
+                    <hr>
+                    <div class="row g-3">
+                        <!-- Month Selector -->
+                        <div class="col-md-3">
+                            <label for="monthSelect" class="form-label text-muted small">Select Month</label>
+                            <select class="form-select" id="monthSelect">
+                                <option value="">Select Month</option>
+                            </select>
+                        </div>
+
+                        <!-- Year Selector -->
+                        <div class="col-md-3">
+                            <label for="yearSelect" class="form-label text-muted small">Select Year</label>
+                            <select class="form-select" id="yearSelect">
+                                <option value="">Select Year</option>
+                            </select>
+                        </div>
+
+                        <!-- Section Filter -->
+                        <div class="col-md-3">
+                            <label for="sectionFilterMonth" class="form-label text-muted small">Section</label>
+                            <select class="form-select" id="sectionFilterMonth">
+                                <option value="">All Sections</option>
+                            </select>
+                        </div>
+
+                        <!-- Academic Year Filter -->
+                        <div class="col-md-3">
+                            <label for="academicYearFilterMonth" class="form-label text-muted small">Academic Year</label>
+                            <select class="form-select" id="academicYearFilterMonth">
+                                <option value="">Academic Year</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Statistics Cards -->
+    <div class="stat-cards">
+        <div class="stat-card bg-secondary">
+            <h4 id="statTotal">0</h4>
+            <small>Total Students</small>
+        </div>
+        <div class="stat-card bg-success">
+            <h4 id="statPresent">0</h4>
+            <small>Present</small>
+        </div>
+        <div class="stat-card bg-danger">
+            <h4 id="statAbsent">0</h4>
+            <small>Absent</small>
+        </div>
+        <div class="stat-card bg-warning">
+            <h4 id="statLeave">0</h4>
+            <small>On Leave</small>
+        </div>
+        <div class="stat-card bg-info">
+            <h4 id="statNotMarked">0</h4>
+            <small>Not Marked</small>
+        </div>
+        <div class="stat-card bg-primary">
+            <h4 id="statDayPercentage">0%</h4>
+            <small>Day Attendance</small>
+        </div>
+    </div>
+
+    <!-- Attendance Table -->
+    <div class="table-responsive">
+        <table class="table table-hover mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th style="width: 120px;">Student ID</th>
+                    <th style="width: 120px;">Roll Number</th>
+                    <th>Student Name</th>
+                    <th style="width: 100px;">Section</th>
+                    <th style="width: 100px;">Program</th>
+                    <th style="width: 140px;">Daily Status</th>
+                    <th style="width: 160px;">Overall Attendance</th>
+                    <th style="width: 80px;" class="text-center">Actions</th>
+                </tr>
+            </thead>
+            <tbody id="dailyAttendanceBody">
+                <tr>
+                    <td colspan="8" class="text-center text-secondary py-5">
+                        <i class="fas fa-calendar-day fa-3x mb-3" style="opacity: 0.3;"></i>
+                        <p class="mb-0">Loading attendance data...</p>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/pages/daily_attendance_summary.js' %}?v=9"></script>
+{% endblock %}

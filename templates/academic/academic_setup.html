@@ -1,0 +1,171 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Academic Setup - College ERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Academic Structure Setup</h1>
+</div>
+
+{% include "print_export_buttons.html" %}
+
+<!-- Setup Status Cards -->
+<div class="stats-grid">
+    <div class="stat-card clickable" onclick="window.location.href='/academic-years/'">
+        <div class="stat-value" id="academicYearsCount">-</div>
+        <div class="stat-label">Academic Years</div>
+        <div class="stat-icon bg-primary">
+            <i class="fas fa-calendar-alt"></i>
+        </div>
+    </div>
+    <div class="stat-card clickable" onclick="window.location.href='/degree-levels/'">
+        <div class="stat-value" id="degreeLevelsCount">-</div>
+        <div class="stat-label">Degree Levels</div>
+        <div class="stat-icon bg-success">
+            <i class="fas fa-graduation-cap"></i>
+        </div>
+    </div>
+    <div class="stat-card clickable" onclick="window.location.href='/departments/'">
+        <div class="stat-value" id="departmentsCount">-</div>
+        <div class="stat-label">Departments</div>
+        <div class="stat-icon bg-warning">
+            <i class="fas fa-building"></i>
+        </div>
+    </div>
+    <div class="stat-card clickable" onclick="window.location.href='/programs/'">
+        <div class="stat-value" id="programsCount">-</div>
+        <div class="stat-label">Programs</div>
+        <div class="stat-icon bg-info">
+            <i class="fas fa-book"></i>
+        </div>
+    </div>
+    <div class="stat-card clickable" onclick="window.location.href='/semesters/'">
+        <div class="stat-value" id="semestersCount">-</div>
+        <div class="stat-label">Years</div>
+        <div class="stat-icon bg-secondary">
+            <i class="fas fa-layer-group"></i>
+        </div>
+    </div>
+    <div class="stat-card clickable" onclick="window.location.href='/sections/'">
+        <div class="stat-value" id="sectionsCount">-</div>
+        <div class="stat-label">Sections</div>
+        <div class="stat-icon bg-danger">
+            <i class="fas fa-users"></i>
+        </div>
+    </div>
+    <div class="stat-card clickable" onclick="window.location.href='/subjects/'">
+        <div class="stat-value" id="subjectsCount">-</div>
+        <div class="stat-label">Subjects</div>
+        <div class="stat-icon bg-primary">
+            <i class="fas fa-book-open"></i>
+        </div>
+    </div>
+    <div class="stat-card clickable" onclick="window.location.href='/course-subjects/'">
+        <div class="stat-value" id="courseSubjectsCount">-</div>
+        <div class="stat-label">Course Subjects</div>
+        <div class="stat-icon bg-success">
+            <i class="fas fa-link"></i>
+        </div>
+    </div>
+</div>
+
+<!-- Setup Progress -->
+<div class="card" style="margin-top: 20px;">
+    <div class="card-header">
+        <h3>Setup Progress</h3>
+    </div>
+    <div class="card-body">
+        <div class="progress-container">
+            <div class="progress-item">
+                <div class="progress-label">Academic Years</div>
+                <div class="progress-bar">
+                    <div class="progress-fill" id="academicYearsProgress" style="width: 0%"></div>
+                </div>
+                <div class="progress-value" id="academicYearsStatus">Not Configured</div>
+            </div>
+            <div class="progress-item">
+                <div class="progress-label">Degree Levels</div>
+                <div class="progress-bar">
+                    <div class="progress-fill" id="degreeLevelsProgress" style="width: 0%"></div>
+                </div>
+                <div class="progress-value" id="degreeLevelsStatus">Not Configured</div>
+            </div>
+            <div class="progress-item">
+                <div class="progress-label">Departments</div>
+                <div class="progress-bar">
+                    <div class="progress-fill" id="departmentsProgress" style="width: 0%"></div>
+                </div>
+                <div class="progress-value" id="departmentsStatus">Not Configured</div>
+            </div>
+            <div class="progress-item">
+                <div class="progress-label">Programs</div>
+                <div class="progress-bar">
+                    <div class="progress-fill" id="programsProgress" style="width: 0%"></div>
+                </div>
+                <div class="progress-value" id="programsStatus">Not Configured</div>
+            </div>
+            <div class="progress-item">
+                <div class="progress-label">Years</div>
+                <div class="progress-bar">
+                    <div class="progress-fill" id="semestersProgress" style="width: 0%"></div>
+                </div>
+                <div class="progress-value" id="semestersStatus">Not Configured</div>
+            </div>
+            <div class="progress-item">
+                <div class="progress-label">Sections</div>
+                <div class="progress-bar">
+                    <div class="progress-fill" id="sectionsProgress" style="width: 0%"></div>
+                </div>
+                <div class="progress-value" id="sectionsStatus">Not Configured</div>
+            </div>
+            <div class="progress-item">
+                <div class="progress-label">Subjects</div>
+                <div class="progress-bar">
+                    <div class="progress-fill" id="subjectsProgress" style="width: 0%"></div>
+                </div>
+                <div class="progress-value" id="subjectsStatus">Not Configured</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Quick Actions -->
+<div class="card" style="margin-top: 20px;">
+    <div class="card-header">
+        <h3>Quick Actions</h3>
+    </div>
+    <div class="card-body">
+        <div class="quick-actions">
+            <button class="btn btn-primary" onclick="window.location.href='/academic-years/'">
+                <i class="fas fa-plus"></i> Add Academic Year
+            </button>
+            <button class="btn btn-success" onclick="window.location.href='/degree-levels/'">
+                <i class="fas fa-plus"></i> Add Degree Level
+            </button>
+            <button class="btn btn-warning" onclick="window.location.href='/departments/'">
+                <i class="fas fa-plus"></i> Add Department
+            </button>
+            <button class="btn btn-info" onclick="window.location.href='/programs/'">
+                <i class="fas fa-plus"></i> Add Program
+            </button>
+            <button class="btn btn-secondary" onclick="window.location.href='/semesters/'">
+                <i class="fas fa-plus"></i> Add Year
+            </button>
+            <button class="btn btn-danger" onclick="window.location.href='/sections/'">
+                <i class="fas fa-plus"></i> Add Section
+            </button>
+            <button class="btn btn-primary" onclick="window.location.href='/subjects/'">
+                <i class="fas fa-plus"></i> Add Subject
+            </button>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/academic_setup.js' %}?v=1"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        AcademicSetup.init();
+    });
+</script>
+{% endblock %}

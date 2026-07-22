@@ -1,0 +1,167 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Assignments - College ERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Assignments</h1>
+        <p class="text-secondary" id="pageSubtitle">View and manage assignments</p>
+    </div>
+    <button class="btn btn-primary" id="createBtn" style="display: none;">
+        <i class="fas fa-plus"></i>
+        <span>Create Assignment</span>
+    </button>
+</div>
+
+{% include "print_export_buttons.html" %}
+
+<!-- Faculty Filters -->
+<div class="filter-bar" id="facultyFilters" style="display: none;">
+    <select id="academicYearFilter">
+        <option value="">Academic Year</option>
+        <option value="" disabled>Loading...</option>
+    </select>
+    <select id="subjectFilter">
+        <option value="">Subject</option>
+        <option value="" disabled>Select Academic Year</option>
+    </select>
+    <select id="statusFilter">
+        <option value="">All Status</option>
+        <option value="draft">Draft</option>
+        <option value="published">Published</option>
+        <option value="closed">Closed</option>
+    </select>
+    <button class="btn btn-secondary" id="resetFilters">
+        <i class="fas fa-redo"></i>
+        Reset
+    </button>
+</div>
+
+<!-- Student Filters -->
+<div class="filter-bar" id="studentFilters" style="display: none;">
+    <select id="studentStatusFilter">
+        <option value="">All Status</option>
+        <option value="not_submitted">Not Submitted</option>
+        <option value="submitted">Submitted</option>
+        <option value="late">Late</option>
+        <option value="evaluated">Evaluated</option>
+    </select>
+    <button class="btn btn-secondary" id="resetStudentFilters">
+        <i class="fas fa-redo"></i>
+        Reset
+    </button>
+</div>
+
+<!-- Table -->
+<div class="card">
+    <div class="table-container">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Title</th>
+                    <th>Subject</th>
+                    <th>Type</th>
+                    <th>Due Date</th>
+                    <th>Submissions</th>
+                    <th>Status</th>
+                    <th>Marks</th>
+                </tr>
+            </thead>
+            <tbody id="tableBody">
+                <tr>
+                    <td colspan="7" class="text-center text-secondary">Loading...</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Pagination -->
+<div id="pagination-container"></div>
+
+<!-- Student Submit Modal -->
+<div class="modal" id="submitModal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h2>Submit Assignment</h2>
+            <button class="modal-close" id="submitModalClose">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div class="alert alert-warning">
+                <i class="fas fa-exclamation-triangle"></i>
+                <span>Warning: Submissions after the due date will be marked as LATE.</span>
+            </div>
+
+            <div class="assignment-info-header" style="margin-top: 16px;">
+                <h3 id="submitAssignmentTitle">Assignment Title</h3>
+                <div class="assignment-info-meta">
+                    <span><i class="fas fa-book"></i> <span id="submitSubject">Subject</span></span>
+                    <span><i class="fas fa-calendar"></i> Due: <span id="submitDueDate">Date</span></span>
+                    <span><i class="fas fa-star"></i> Max Marks: <span id="submitMaxMarks">0</span></span>
+                </div>
+            </div>
+
+            <form id="submissionForm" style="margin-top: 20px;">
+                <input type="hidden" id="submitAssignmentId">
+
+                <div class="form-group">
+                    <label for="submissionText">Submission Text</label>
+                    <textarea id="submissionText" rows="5"
+                        placeholder="Enter your submission text or description..."></textarea>
+                    <span class="error-text" id="submissionText-error"></span>
+                </div>
+
+                <div class="form-group">
+                    <label>Attachment (Optional)</label>
+                    <div class="file-upload-zone" id="submissionFileZone">
+                        <input type="file" id="submissionFile" hidden>
+                        <i class="fas fa-cloud-upload-alt"
+                            style="font-size: 32px; color: var(--primary); margin-bottom: 8px;"></i>
+                        <p>Click to upload or drag and drop</p>
+                        <p class="text-secondary" style="font-size: 12px;">PDF, DOC, DOCX, Images (Max 10MB)</p>
+                    </div>
+                    <div id="submissionFilePreview"
+                        style="display: none; margin-top: 10px; padding: 10px; background: #f8f9fa; border-radius: 4px;">
+                        <div style="display: flex; align-items: center; gap: 10px;">
+                            <i class="fas fa-file" style="color: var(--primary);"></i>
+                            <span id="submissionFileName" style="flex: 1;"></span>
+                            <button type="button" class="btn btn-sm btn-danger" id="removeSubmissionFile">
+                                <i class="fas fa-times"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </form>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" id="cancelSubmitBtn">Cancel</button>
+            <button class="btn btn-primary" id="submitAssignmentBtn">
+                <span class="btn-text">Submit Assignment</span>
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Student View Submission Modal -->
+<div class="modal" id="viewSubmissionModal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h2>My Submission</h2>
+            <button class="modal-close" id="viewModalClose">&times;</button>
+        </div>
+        <div class="modal-body" id="viewSubmissionBody">
+            <!-- Content will be loaded here -->
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" id="closeViewBtn">Close</button>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/assignments.js' %}?v=8"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => Assignments.init());
+</script>
+{% endblock %}

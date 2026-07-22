@@ -1,0 +1,31 @@
+from django.urls import path
+from rest_framework_simplejwt.views import TokenRefreshView
+from .views import (
+    LoginView, LogoutView, ChangePasswordView, CurrentUserView,
+    RoleListView, RoleDetailView, ModulePermissionListView, ModulePermissionUpdateView,
+    UserListCreateView, UserDetailView, FacultyHODUserCreateView
+)
+
+urlpatterns = [
+    # Authentication endpoints
+    path('login/', LoginView.as_view(), name='login'),
+    path('logout/', LogoutView.as_view(), name='logout'),
+    path('change-password/', ChangePasswordView.as_view(), name='change-password'),
+    path('me/', CurrentUserView.as_view(), name='current-user'),
+    path('token/refresh/', TokenRefreshView.as_view(), name='token-refresh'),
+    
+    # Role endpoints
+    path('roles/', RoleListView.as_view(), name='role-list'),
+    path('roles/<int:id>/', RoleDetailView.as_view(), name='role-detail'),
+    
+    # Permission endpoints
+    path('permissions/', ModulePermissionListView.as_view(), name='permission-list'),
+    path('permissions/bulk-update/', ModulePermissionUpdateView.as_view(), name='permission-bulk-update'),
+    
+    # User endpoints
+    path('users/', UserListCreateView.as_view(), name='user-list-create'),
+    path('users/<int:id>/', UserDetailView.as_view(), name='user-detail'),
+
+    # Principal endpoint for creating Faculty and HOD users
+    path('users/faculty-hod/', FacultyHODUserCreateView.as_view(), name='faculty-hod-create'),
+]

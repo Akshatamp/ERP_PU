@@ -1,0 +1,124 @@
+from rest_framework import serializers
+from django.utils import timezone
+from .models import Assignment, AssignmentSubmission
+from academic.models import FacultySubjectAllocation, CourseSubject
+from student.models import Student
+
+class AssignmentListSerializer(serializers.ModelSerializer):
+    subject_code = serializers.CharField(source='course_subject.subject.code', read_only=True)
+    subject_name = serializers.CharField(source='course_subject.subject.name', read_only=True)
+    section_name = serializers.CharField(source='section.name', read_only=True)
+    faculty_name = serializers.CharField(source='faculty.full_name', read_only=True)
+    total_submissions = serializers.IntegerField(read_only=True)
+
+    class Meta:
+        model = Assignment
+        fields = [
+            'id', 'title', 'description', 'subject_code', 'subject_name', 'section_name', 'faculty_name',
+            'due_date', 'status', 'max_marks', 'assignment_type', 'total_submissions', 'created_at'
+        ]
+
+class AssignmentDetailSerializer(serializers.ModelSerializer):
+    subject_code = serializers.CharField(source='course_subject.subject.code', read_only=True)
+    subject_name = serializers.CharField(source='course_subject.subject.name', read_only=True)
+    section_name = serializers.CharField(source='section.name', read_only=True)
+    faculty_name = serializers.CharField(source='faculty.full_name', read_only=True)
+
+    class Meta:
+        model = Assignment
+        fields = '__all__'
+
+class AssignmentCreateUpdateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Assignment
+        fields = '__all__'
+        read_only_fields = ['faculty', 'submission_date']
+
+    def validate(self, attrs):
+        user = self.context['request'].user
+        if user.role.name == 'faculty':
+            # Check allocation
+            allocation = FacultySubjectAllocation.objects.filter(
+                faculty=user,
+                course_subject=attrs['course_subject'],
+                academic_year=attrs['academic_year'],
+                is_active=True
+            )
+            if attrs.get('section'):
+                 allocation = allocation.filter(section=attrs['section'])
+            
+            if not allocation.exists():
+                raise serializers.ValidationError("You are not allocated to this subject/section.")
+        return attrs
+
+class AssignmentSubmissionListSerializer(serializers.ModelSerializer):
+    assignment_title = serializers.CharField(source='assignment.title', read_only=True)
+    subject_code = serializers.CharField(source='assignment.course_subject.subject.code', read_only=True)
+    subject_name = serializers.CharField(source='assignment.course_subject.subject.name', read_only=True)
+    student_id = serializers.CharField(source='student.student_id', read_only=True)
+    student_name = serializers.CharField(source='student.user.full_name', read_only=True)
+
+    class Meta:
+        model = AssignmentSubmission
+        fields = ['id', 'assignment', 'assignment_title', 'subject_code', 'subject_name', 'student', 'student_id', 'student_name', 'status', 'marks', 'submission_text', 'attachment', 'feedback', 'submitted_at', 'evaluated_at']
+
+class AssignmentSubmissionCreateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = AssignmentSubmission
+        fields = ['assignment', 'submission_text', 'attachment']
+
+    def validate_attachment(self, value):
+        if value:
+            # Max 10MB
+            if value.size > 10 * 1024 * 1024:
+                raise serializers.ValidationError("File size cannot exceed 10MB")
+            ext = value.name.split('.')[-1].lower()
+            if ext not in ['pdf', 'doc', 'docx', 'zip']:
+                raise serializers.ValidationError("Supported files: pdf, doc, docx, zip")
+        return value
+
+    def create(self, validated_data):
+        assignment = validated_data['assignment']
+        student = self.context['request'].user.student_profile
+        
+        # Check if already submitted
+        submission, created = AssignmentSubmission.objects.get_or_create(
+            assignment=assignment,
+            student=student
+        )
+        
+        if not created and submission.status not in ['not_submitted', 'reverted']:
+             raise serializers.ValidationError("You have already submitted this assignment.")
+
+        submission.submission_text = validated_data.get('submission_text', '')
+        submission.attachment = validated_data.get('attachment')
+        submission.submitted_at = timezone.now()
+        
+        if submission.submitted_at > assignment.due_date:
+            submission.status = 'late'
+        else:
+            submission.status = 'submitted'
+            
+        submission.save()
+        return submission
+
+class AssignmentSubmissionEvaluateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = AssignmentSubmission
+        fields = ['marks', 'feedback']
+
+    def validate_marks(self, value):
+        assignment = self.instance.assignment
+        if value > assignment.max_marks:
+            raise serializers.ValidationError(f"Marks cannot exceed {assignment.max_marks}")
+        return value
+
+    def update(self, instance, validated_data):
+        user = self.context['request'].user
+        instance.marks = validated_data.get('marks')
+        instance.feedback = validated_data.get('feedback', '')
+        instance.evaluated_by = user
+        instance.evaluated_at = timezone.now()
+        instance.status = 'evaluated'
+        instance.save()
+        return instance

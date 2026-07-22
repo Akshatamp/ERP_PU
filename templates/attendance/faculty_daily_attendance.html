@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Faculty Daily Attendance - College ERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Faculty Daily Attendance</h1>
+        <p class="text-secondary">Mark your daily attendance</p>
+    </div>
+</div>
+
+{% include "print_export_buttons.html" %}
+
+<!-- Today's Attendance Card -->
+<div id="todayAttendanceCard" class="card" style="margin-bottom: 24px;">
+    <div style="padding: 24px;">
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+            <div>
+                <h3 style="margin: 0 0 8px 0;">Today's Attendance</h3>
+                <p class="text-secondary" style="margin: 0;" id="todayDate"></p>
+            </div>
+            <div id="attendanceStatusBadge">
+                <!-- Status will be loaded here -->
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Attendance Form -->
+<div class="card" id="attendanceFormCard" style="display: none;">
+    <div style="padding: 24px;">
+        <h3 style="margin: 0 0 24px 0;">Mark Attendance</h3>
+        <form id="attendanceForm">
+            <div class="form-group">
+                <label for="attendanceDate">Date *</label>
+                <input type="date" name="date" id="attendanceDate" class="form-control" required min="" max="">
+                <small class="text-secondary">Only today's date can be selected</small>
+            </div>
+            <div style="display: flex; gap: 12px; margin-top: 24px; justify-content: flex-end;">
+                <button type="button" class="btn btn-secondary" id="cancelBtn">Cancel</button>
+                <button type="submit" class="btn btn-primary" id="submitAttendance">Submit Attendance</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Attendance History -->
+<div class="card">
+    <div style="padding: 24px;">
+        <h3 style="margin: 0 0 24px 0;">Attendance History (This Month)</h3>
+        <div class="table-container">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Date</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="attendanceHistoryBody">
+                    <tr>
+                        <td colspan="3" class="text-center text-secondary">Loading...</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/faculty_daily_attendance.js' %}?v=2"></script>
+{% endblock %}

@@ -1,0 +1,304 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}College ERP{% endblock %}</title>
+    <link rel="stylesheet" href="{% static 'css/style.css' %}">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
+    {% block extra_css %}{% endblock %}
+</head>
+
+<body class="{% block body_class %}{% endblock %}">
+    <!-- Global Loader -->
+    <div id="global-loader">
+        <div class="loader-spinner"></div>
+    </div>
+
+    <div class="app-container">
+        <!-- Mobile Sidebar Overlay -->
+        <div class="sidebar-overlay" id="sidebarOverlay"></div>
+
+        <!-- Left Sidebar -->
+        <aside class="sidebar" id="sidebar">
+            <div class="sidebar-header">
+                <div class="sidebar-logo">
+                    <i class="fas fa-graduation-cap"></i>
+                    <span>College ERP</span>
+                </div>
+                <button class="sidebar-close" id="sidebarClose">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+
+            <nav class="sidebar-nav" id="sidebarNav">
+                <!-- Menu items will be rendered dynamically by JavaScript -->
+            </nav>
+        </aside>
+
+        <!-- Main Content Area -->
+        <div class="main-content">
+            <!-- Top Header Bar -->
+            <header class="header">
+                <div class="header-left">
+                    <button class="hamburger" id="hamburgerBtn">
+                        <i class="fas fa-bars"></i>
+                    </button>
+                    <div class="breadcrumb" id="breadcrumb">
+                        <span class="breadcrumb-item">Dashboard</span>
+                    </div>
+                </div>
+
+                <div class="header-right">
+                    <!-- Notifications -->
+                    <button class="header-btn notification-btn" id="notificationBtn">
+                        <i class="fas fa-bell"></i>
+                        <span class="badge badge-danger notification-badge" id="notificationBadge"
+                            style="display: none;">0</span>
+                    </button>
+
+                    <!-- User Dropdown -->
+                    <div class="user-dropdown" id="userDropdown">
+                        <button class="user-btn" id="userBtn">
+                            <div class="user-avatar" id="userAvatar">A</div>
+                            <div class="user-info">
+                                <span class="user-name" id="userName">Admin User</span>
+                                <span class="user-role" id="userRole">Super Admin</span>
+                            </div>
+                            <i class="fas fa-chevron-down dropdown-arrow"></i>
+                        </button>
+
+                        <div class="dropdown-menu" id="userMenu">
+                            <a href="/profile/" class="dropdown-item">
+                                <i class="fas fa-user"></i>
+                                <span>Profile</span>
+                            </a>
+                            <a href="#" class="dropdown-item" id="changePasswordBtn">
+                                <i class="fas fa-key"></i>
+                                <span>Change Password</span>
+                            </a>
+                            <div class="dropdown-divider"></div>
+                            <button class="dropdown-item text-danger" id="logoutBtn">
+                                <i class="fas fa-sign-out-alt"></i>
+                                <span>Logout</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </header>
+
+            <!-- Page Content -->
+            <main class="content" data-print-title="{% block print_title %}College ERP{% endblock %}">
+                {% block content %}{% endblock %}
+            </main>
+        </div>
+    </div>
+
+    <!-- Toast Container -->
+    <div id="toastContainer"></div>
+
+    <!-- Confirm Modal -->
+    <div id="confirmModal" class="modal" style="display: none;">
+        <div class="modal-content modal-sm">
+            <div class="modal-body">
+                <p id="confirmMessage" class="confirm-message"></p>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" id="confirmCancel">Cancel</button>
+                <button class="btn btn-danger" id="confirmOk">Confirm</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Scripts -->
+    <script src="{% static 'js/api.js' %}?v=2"></script>
+    <script src="{% static 'js/auth.js' %}?v=2"></script>
+    <script src="{% static 'js/utils.js' %}?v=2"></script>
+    <script src="{% static 'js/sidebar.js' %}?v=4"></script>
+    <script src="{% static 'js/notifications.js' %}?v=2"></script>
+    <script src="{% static 'js/print-export.js' %}?v=1"></script>
+    <script>
+        // Check authentication on page load
+        if (!Auth.requireAuth()) {
+            // Redirected to login
+        }
+
+        // Initialize app
+        document.addEventListener('DOMContentLoaded', function () {
+            console.log('[Base] DOMContentLoaded, current pathname:', window.location.pathname);
+            console.log('[Base] Full URL:', window.location.href);
+
+            // Fetch current user if not in localStorage
+            let user = Api.getUser();
+            console.log('[Base] User from localStorage:', user);
+
+            if (!user) {
+                console.log('[Base] No user in localStorage, fetching...');
+                Auth.fetchCurrentUser().then(fetchedUser => {
+                    console.log('[Base] Fetched user:', fetchedUser);
+                    if (fetchedUser) {
+                        user = fetchedUser;
+                        initializeApp(user);
+                    }
+                });
+            } else {
+                console.log('[Base] Using user from localStorage');
+                initializeApp(user);
+            }
+        });
+
+        // Detect any redirects
+        window.addEventListener('beforeunload', function() {
+            console.log('[Base] Page unloading, current URL:', window.location.href);
+        });
+
+        function initializeApp(user) {
+            // Update user info in header
+            updateUserInfo(user);
+
+            // Initialize sidebar
+            Sidebar.init(user.role?.name || user.role);
+
+            // Initialize notifications
+            NotificationService.init();
+
+            // Setup mobile sidebar toggle
+            setupSidebarToggle();
+
+            // Setup logout
+            document.getElementById('logoutBtn').addEventListener('click', function (e) {
+                e.preventDefault();
+                Auth.logout();
+            });
+
+            // Setup user dropdown toggle
+            setupDropdowns();
+
+            // Setup change password - navigate to profile page
+            document.getElementById('changePasswordBtn').addEventListener('click', function (e) {
+                e.preventDefault();
+                window.location.href = '/profile/#password-tab';
+            });
+        }
+
+        function updateUserInfo(user) {
+            const initials = (user.first_name?.[0] || '') + (user.last_name?.[0] || '');
+            document.getElementById('userAvatar').textContent = initials.toUpperCase() || 'U';
+            document.getElementById('userName').textContent = `${user.first_name || ''} ${user.last_name || ''}`.trim() || 'User';
+            document.getElementById('userRole').textContent = user.role?.display_name || user.role?.name || 'User';
+        }
+
+        function setupSidebarToggle() {
+            const hamburger = document.getElementById('hamburgerBtn');
+            const sidebar = document.getElementById('sidebar');
+            const overlay = document.getElementById('sidebarOverlay');
+            const closeBtn = document.getElementById('sidebarClose');
+
+            hamburger.addEventListener('click', function () {
+                sidebar.classList.add('active');
+                overlay.classList.add('active');
+                document.body.style.overflow = 'hidden';
+            });
+
+            function closeSidebar() {
+                sidebar.classList.remove('active');
+                overlay.classList.remove('active');
+                document.body.style.overflow = '';
+            }
+
+            closeBtn.addEventListener('click', closeSidebar);
+            overlay.addEventListener('click', closeSidebar);
+        }
+
+        function setupDropdowns() {
+            const userBtn = document.getElementById('userBtn');
+            const userMenu = document.getElementById('userMenu');
+
+            userBtn.addEventListener('click', function (e) {
+                e.stopPropagation();
+                userMenu.classList.toggle('active');
+            });
+
+            document.addEventListener('click', function () {
+                userMenu.classList.remove('active');
+            });
+
+            userMenu.addEventListener('click', function (e) {
+                e.stopPropagation();
+            });
+        }
+
+        // Update breadcrumb based on current path
+        function updateBreadcrumb(title) {
+            document.getElementById('breadcrumb').innerHTML = `<span class="breadcrumb-item">${title}</span>`;
+        }
+
+        // Global error handler for API errors
+        window.addEventListener('unhandledrejection', function (event) {
+            console.error('Unhandled promise rejection:', event.reason);
+            if (event.reason?.status === 401) {
+                Utils.showToast('Session expired. Please login again.', 'danger');
+            }
+        });
+
+        // ============================================
+        // GLOBAL UI BEHAVIORS
+        // ============================================
+
+        // 1. Remove global loader once page is ready
+        window.addEventListener('load', () => {
+            const loader = document.getElementById('global-loader');
+            if (loader) loader.classList.add('hidden');
+            setTimeout(() => loader?.remove(), 300);
+        });
+
+        // 2. Global Keyboard Shortcuts
+        document.addEventListener('keydown', (e) => {
+            // Escape key closes any open modal
+            if (e.key === 'Escape') {
+                document.querySelectorAll('.modal-overlay.active').forEach(modal => {
+                    modal.classList.remove('active');
+                });
+                document.querySelectorAll('.confirm-overlay').forEach(overlay => {
+                    overlay.remove();
+                });
+                document.querySelectorAll('.modal[style*="flex"]').forEach(modal => {
+                    modal.style.display = 'none';
+                });
+            }
+        });
+
+        // 3. Smooth page transitions for internal links (using event delegation for dynamically added links)
+        document.addEventListener('click', function(e) {
+            const link = e.target.closest('a:not([href^="http"]):not(.stat-card-link)');
+            if (!link) return;
+
+            const href = link.getAttribute('href');
+            console.log('[Link Click] Link clicked, href:', href);
+
+            // Only show loader for internal HTML links, not API calls, anchors (#)
+            if (href && !href.startsWith('#') && !href.startsWith('/api') && !href.startsWith('javascript')) {
+                e.preventDefault();
+                console.log('[Link Click] Navigating to:', href);
+                const loader = document.getElementById('global-loader');
+                if (loader) {
+                    loader.classList.remove('hidden');
+                    loader.style.display = 'flex';
+                }
+                setTimeout(() => {
+                    console.log('[Link Click] Executing navigation to:', href);
+                    window.location.href = href;
+                }, 150);
+            }
+        });
+    </script>
+    {% block extra_js %}{% endblock %}
+</body>
+
+</html>

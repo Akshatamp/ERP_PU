@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Notifications - College ERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Notifications</h1>
+        <p class="text-secondary">Stay updated with announcements and alerts</p>
+    </div>
+    <button class="btn btn-primary" id="markAllReadBtn">
+        <i class="fas fa-check-double"></i>
+        <span>Mark All as Read</span>
+    </button>
+</div>
+
+{% include "print_export_buttons.html" %}
+
+<!-- Filters -->
+<div class="filter-bar">
+    <select id="typeFilter">
+        <option value="">All Types</option>
+        <option value="announcement">Announcement</option>
+        <option value="exam">Exam</option>
+        <option value="fee">Fee</option>
+        <option value="result">Result</option>
+        <option value="attendance">Attendance</option>
+        <option value="timetable">Timetable</option>
+        <option value="leave">Leave</option>
+        <option value="assignment">Assignment</option>
+        <option value="general">General</option>
+        <option value="emergency">Emergency</option>
+        <option value="event">Event</option>
+    </select>
+    <select id="priorityFilter">
+        <option value="">All Priorities</option>
+        <option value="low">Low</option>
+        <option value="medium">Medium</option>
+        <option value="high">High</option>
+        <option value="urgent">Urgent</option>
+    </select>
+</div>
+
+<!-- Notifications List -->
+<div class="card">
+    <div id="notificationsList">
+        <!-- Notifications will be rendered here -->
+    </div>
+</div>
+
+<script src="{% static 'js/pages/notifications.js' %}"></script>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => NotificationsPage.init());
+</script>
+{% endblock %}

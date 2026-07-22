@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}HR Reports - College ERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>HR Reports</h1>
+        <p class="text-secondary">Generate and view HR analytics reports</p>
+    </div>
+    <button class="btn btn-secondary" id="exportReportBtn">
+        <i class="fas fa-download"></i>
+        <span>Export Report</span>
+    </button>
+</div>
+
+{% include "print_export_buttons.html" %}
+
+<!-- Report Configuration -->
+<div class="card mb-3 no-print">
+    <div class="card-body">
+        <div class="form-grid">
+            <div class="form-group">
+                <label>Report Type *</label>
+                <select id="reportType" class="form-control" required>
+                    <option value="">Select Report Type</option>
+                    <option value="employee">Employee Report</option>
+                    <option value="leave">Leave Report</option>
+                    <option value="payroll">Payroll Report</option>
+                </select>
+            </div>
+            <div class="form-group" style="display: none;">
+                <label>Department</label>
+                <select id="departmentFilter" class="form-control">
+                    <option value="">All Departments</option>
+                </select>
+            </div>
+            <div class="form-group" style="display: none;">
+                <label>Month</label>
+                <select id="monthFilter" class="form-control">
+                    <option value="">All Months</option>
+                    <option value="1">January</option>
+                    <option value="2">February</option>
+                    <option value="3">March</option>
+                    <option value="4">April</option>
+                    <option value="5">May</option>
+                    <option value="6">June</option>
+                    <option value="7">July</option>
+                    <option value="8">August</option>
+                    <option value="9">September</option>
+                    <option value="10">October</option>
+                    <option value="11">November</option>
+                    <option value="12">December</option>
+                </select>
+            </div>
+            <div class="form-group" style="display: none;">
+                <label>Year</label>
+                <input type="number" id="yearFilter" class="form-control" placeholder="YYYY" min="2020" max="2030">
+            </div>
+            <div class="form-group" style="align-items: flex-end;">
+                <button class="btn btn-primary" id="generateReportBtn">
+                    <i class="fas fa-chart-bar"></i>
+                    <span>Generate Report</span>
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Report Results -->
+<div id="reportResults" class="hidden">
+    <!-- Report content will be rendered here -->
+</div>
+
+<!-- Empty State -->
+<div id="emptyState" class="text-center py-5">
+    <i class="fas fa-chart-pie fa-4x text-secondary mb-3"></i>
+    <h3 class="text-secondary">Select a report type and click Generate</h3>
+    <p class="text-secondary">Choose from Employee, Leave, or Payroll reports</p>
+</div>
+
+<style>
+.report-summary {
+    margin-bottom: 20px;
+}
+
+.report-summary h4 {
+    margin-bottom: 15px;
+}
+
+.summary-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 15px;
+    margin-bottom: 20px;
+}
+
+.summary-card {
+    background: var(--card-bg);
+    padding: 15px;
+    border-radius: 8px;
+    text-align: center;
+}
+
+.summary-card-label {
+    font-size: 12px;
+    color: var(--text-secondary);
+    margin-bottom: 5px;
+}
+
+.summary-card-value {
+    font-size: 24px;
+    font-weight: bold;
+    color: var(--text-primary);
+}
+
+.report-section {
+    margin-bottom: 25px;
+}
+
+.report-section h5 {
+    margin-bottom: 10px;
+    color: var(--text-primary);
+}
+</style>
+
+<script src="{% static 'js/pages/hr_reports.js' %}"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        HRReports.init();
+    });
+</script>
+{% endblock %}

@@ -1,0 +1,197 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Payslips - College ERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Payslips</h1>
+        <p class="text-secondary">View and download salary payslips</p>
+    </div>
+    <button class="btn btn-primary" id="generatePayslipsBtn" style="display: none;">
+        <i class="fas fa-file-invoice"></i>
+        <span>Generate Payslips</span>
+    </button>
+</div>
+
+{% include "print_export_buttons.html" %}
+
+<!-- Filters -->
+<div class="filter-bar no-print">
+    <select id="monthFilter">
+        <option value="">All Months</option>
+        <option value="1">January</option>
+        <option value="2">February</option>
+        <option value="3">March</option>
+        <option value="4">April</option>
+        <option value="5">May</option>
+        <option value="6">June</option>
+        <option value="7">July</option>
+        <option value="8">August</option>
+        <option value="9">September</option>
+        <option value="10">October</option>
+        <option value="11">November</option>
+        <option value="12">December</option>
+    </select>
+    <select id="yearFilter">
+        <option value="">All Years</option>
+    </select>
+    <input type="text" id="employeeSearch" placeholder="Search by name or ID..." style="min-width: 200px;">
+    <button class="btn btn-primary" id="searchBtn">
+        <i class="fas fa-search"></i>
+        <span>Search</span>
+    </button>
+</div>
+
+<!-- Payslips Table -->
+<div class="card">
+    <div class="table-container">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Month/Year</th>
+                    <th>Employee</th>
+                    <th>Designation</th>
+                    <th>Basic Pay</th>
+                    <th>Earnings</th>
+                    <th>Deductions</th>
+                    <th>Net Salary</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody id="payslipsTableBody"></tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Payslip View Modal -->
+<div class="modal" id="payslipViewModal">
+    <div class="modal-content modal-xl">
+        <div class="modal-header">
+            <h2>Payslip</h2>
+            <button class="modal-close" onclick="closePayslipViewModal()">&times;</button>
+        </div>
+        <div class="modal-body" style="background: #f5f5f5; padding: 20px;">
+            <div id="payslipViewDocument" class="payslip-document"></div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="closePayslipViewModal()">Close</button>
+            <button class="btn btn-primary" onclick="printCurrentPayslip()">
+                <i class="fas fa-print"></i>
+                <span>Print</span>
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Generate Payslips Modal -->
+<div class="modal" id="generatePayslipsModal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h2>Generate Payslips</h2>
+            <button class="modal-close" onclick="closeGenerateModal()">&times;</button>
+        </div>
+        <div class="modal-body">
+            <p class="mb-3">Select processed payroll entries to generate payslips for:</p>
+            <div class="form-group">
+                <label>Month *</label>
+                <select id="genMonth" class="form-control" required>
+                    <option value="">Select Month</option>
+                    <option value="1">January</option>
+                    <option value="2">February</option>
+                    <option value="3">March</option>
+                    <option value="4">April</option>
+                    <option value="5">May</option>
+                    <option value="6">June</option>
+                    <option value="7">July</option>
+                    <option value="8">August</option>
+                    <option value="9">September</option>
+                    <option value="10">October</option>
+                    <option value="11">November</option>
+                    <option value="12">December</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Year *</label>
+                <select id="genYear" class="form-control" required>
+                    <option value="">Select Year</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Department</label>
+                <select id="genDepartment" class="form-control">
+                    <option value="">All Departments</option>
+                </select>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="closeGenerateModal()">Cancel</button>
+            <button class="btn btn-primary" id="generateConfirmBtn">Generate</button>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/payslips.js' %}"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => Payslips.init());
+
+    function closePayslipViewModal() {
+        document.getElementById('payslipViewModal').classList.remove('active');
+    }
+
+    function printCurrentPayslip() {
+        const payslipContent = document.getElementById('payslipViewDocument').innerHTML;
+        const printWindow = window.open('', '_blank');
+        printWindow.document.write(`
+            <!DOCTYPE html>
+            <html>
+            <head>
+                <title>Payslip</title>
+                <style>
+                    body { font-family: Arial, sans-serif; margin: 20px; }
+                    .payslip-company-header { text-align: center; margin-bottom: 20px; }
+                    .payslip-company-header h1 { margin: 0; color: #1a73e8; }
+                    .payslip-company-header h2 { margin: 5px 0 0; color: #555; font-size: 16px; }
+                    .payslip-title { text-align: center; font-size: 18px; font-weight: bold; margin: 15px 0; letter-spacing: 3px; }
+                    .payslip-emp-info { margin-bottom: 15px; border: 1px solid #ddd; padding: 10px; }
+                    .payslip-emp-info div { margin: 5px 0; }
+                    .payslip-table { width: 100%; border-collapse: collapse; margin: 10px 0; }
+                    .payslip-table th { background: #1a73e8; color: #fff; padding: 8px; text-align: left; }
+                    .payslip-table td { padding: 6px 8px; border-bottom: 1px solid #ddd; }
+                    .payslip-table tfoot td { font-weight: bold; border-top: 2px solid #333; }
+                    .right { text-align: right; }
+                    .payslip-net-pay { text-align: center; font-size: 18px; font-weight: bold; margin: 20px 0; padding: 12px; background: #e8f0fe; }
+                    .payslip-footer { margin-top: 30px; display: flex; justify-content: space-between; }
+                    .payslip-signature { text-align: center; width: 200px; }
+                    .payslip-signature hr { margin-top: 40px; border: none; border-top: 1px solid #333; }
+                    @media print { body { margin: 0; } }
+                </style>
+            </head>
+            <body>
+                ${payslipContent}
+            </body>
+            </html>
+        `);
+        printWindow.document.close();
+        printWindow.print();
+        printWindow.close();
+    }
+
+    function closeGenerateModal() {
+        document.getElementById('generatePayslipsModal').classList.remove('active');
+    }
+</script>
+
+<style>
+@media print {
+    body > * { display: none !important; }
+    #payslipViewModal { display: block !important; position: static !important; }
+    #payslipViewModal .modal-content { max-width: 100% !important; border: none !important; box-shadow: none !important; }
+    #payslipViewModal .modal-header, #payslipViewModal .modal-footer { display: none !important; }
+    #payslipViewModal .modal-body { padding: 0 !important; background: white !important; }
+    .payslip-document { border: none !important; padding: 20px !important; }
+}
+</style>
+{% endblock %}

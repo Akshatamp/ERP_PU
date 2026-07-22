@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>Grade Card - {{ student.student_id }}</title>
+    <style>
+        @page {
+            size: A4;
+            margin: 10mm;
+        }
+
+        body {
+            font-family: Arial, sans-serif;
+            font-size: 12px;
+            line-height: 1.4;
+            color: #333;
+            margin: 0;
+            padding: 20px;
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 30px;
+            border-bottom: 2px solid #333;
+            padding-bottom: 20px;
+        }
+
+        .header h1 {
+            margin: 0;
+            font-size: 24px;
+            text-transform: uppercase;
+        }
+
+        .header h2 {
+            margin: 5px 0 0;
+            font-size: 16px;
+            font-weight: normal;
+        }
+
+        .student-info {
+            display: table;
+            width: 100%;
+            margin-bottom: 30px;
+        }
+
+        .info-row {
+            display: table-row;
+        }
+
+        .info-label {
+            display: table-cell;
+            width: 150px;
+            font-weight: bold;
+            padding: 5px 0;
+        }
+
+        .info-value {
+            display: table-cell;
+            padding: 5px 0;
+        }
+
+        .grade-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 30px;
+        }
+
+        .grade-table th,
+        .grade-table td {
+            border: 1px solid #333;
+            padding: 8px 12px;
+            text-align: left;
+        }
+
+        .grade-table th {
+            background-color: #f0f0f0;
+            font-weight: bold;
+            text-transform: uppercase;
+            font-size: 11px;
+        }
+
+        .grade-table td {
+            text-align: center;
+        }
+
+        .grade-table td.text-left {
+            text-align: left;
+        }
+
+        .grade-table .pass {
+            color: #006400;
+            font-weight: bold;
+        }
+
+        .grade-table .fail {
+            color: #8b0000;
+            font-weight: bold;
+        }
+
+        .summary-box {
+            border: 2px solid #333;
+            padding: 20px;
+            margin-top: 30px;
+            background-color: #f9f9f9;
+        }
+
+        .summary-row {
+            display: flex;
+            justify-content: space-between;
+            padding: 10px 0;
+            border-bottom: 1px solid #ddd;
+        }
+
+        .summary-row:last-child {
+            border-bottom: none;
+        }
+
+        .summary-label {
+            font-weight: bold;
+        }
+
+        .summary-value {
+            font-weight: bold;
+            font-size: 16px;
+        }
+
+        .sgpa-box {
+            text-align: center;
+            margin: 30px 0;
+            padding: 20px;
+            border: 2px solid #333;
+            background-color: #f0f0f0;
+        }
+
+        .sgpa-label {
+            font-size: 14px;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+        }
+
+        .sgpa-value {
+            font-size: 48px;
+            font-weight: bold;
+            color: #333;
+            margin: 10px 0;
+        }
+
+        .footer {
+            margin-top: 50px;
+            padding-top: 20px;
+            border-top: 1px solid #ccc;
+            display: flex;
+            justify-content: space-between;
+            font-size: 10px;
+            color: #666;
+        }
+
+        .signature-box {
+            text-align: center;
+            width: 200px;
+        }
+
+        .signature-line {
+            border-top: 1px solid #333;
+            margin-top: 60px;
+            padding-top: 5px;
+        }
+
+        .watermark {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%) rotate(-45deg);
+            font-size: 100px;
+            color: rgba(0, 0, 0, 0.05);
+            z-index: -1;
+            font-weight: bold;
+            text-transform: uppercase;
+        }
+    </style>
+</head>
+<body>
+    <div class="watermark">Grade Card</div>
+
+    <div class="header">
+        <h1>College ERP System</h1>
+        <h2>Official Grade Card</h2>
+    </div>
+
+    <div class="student-info">
+        <div class="info-row">
+            <div class="info-label">Student ID:</div>
+            <div class="info-value">{{ student.student_id }}</div>
+        </div>
+        <div class="info-row">
+            <div class="info-label">Student Name:</div>
+            <div class="info-value">{{ student.user.first_name }} {{ student.user.last_name }}</div>
+        </div>
+        <div class="info-row">
+            <div class="info-label">Program:</div>
+            <div class="info-value">{{ student.program.short_name }} - {{ student.program.name }}</div>
+        </div>
+        <div class="info-row">
+            <div class="info-label">Department:</div>
+            <div class="info-value">{{ student.department.name }}</div>
+        </div>
+        <div class="info-row">
+            <div class="info-label">Year:</div>
+            <div class="info-value">{{ grade_card.course_semester.name }}</div>
+        </div>
+        <div class="info-row">
+            <div class="info-label">Academic Year:</div>
+            <div class="info-value">{{ grade_card.academic_year.year }}</div>
+        </div>
+        <div class="info-row">
+            <div class="info-label">Date of Issue:</div>
+            <div class="info-value">{% now "jS F Y" %}</div>
+        </div>
+    </div>
+
+    <table class="grade-table">
+        <thead>
+            <tr>
+                <th style="width: 50px;">#</th>
+                <th class="text-left">Subject Code</th>
+                <th class="text-left">Subject Name</th>
+                <th style="width: 60px;">Max Marks</th>
+                <th style="width: 60px;">Obtained</th>
+                <th style="width: 50px;">Grade</th>
+                <th style="width: 70px;">Result</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for result in results %}
+            <tr>
+                <td>{{ forloop.counter }}</td>
+                <td class="text-left">{{ result.course_subject.subject.code }}</td>
+                <td class="text-left">{{ result.course_subject.subject.name }}</td>
+                <td>{{ result.max_marks }}</td>
+                <td>{{ result.total_marks|default:"-" }}</td>
+                <td class="{% if result.is_pass %}pass{% else %}fail{% endif %}">{{ result.grade|default:"-" }}</td>
+                <td class="{% if result.is_pass %}pass{% else %}fail{% endif %}">
+                    {% if result.is_pass %}PASS{% else %}FAIL{% endif %}
+                </td>
+            </tr>
+            {% empty %}
+            <tr>
+                <td colspan="9" style="text-align: center; padding: 20px;">
+                    No results available for this year
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <div class="sgpa-box">
+        <div class="sgpa-label">Overall Percentage</div>
+        <div class="sgpa-value">{{ grade_card.percentage|default:"-"|floatformat:2 }}%</div>
+    </div>
+
+    <div class="summary-box">
+        <div class="summary-row">
+            <div class="summary-label">Total Marks Obtained:</div>
+            <div class="summary-value">{{ grade_card.total_marks }}</div>
+        </div>
+        <div class="summary-row">
+            <div class="summary-label">Maximum Marks:</div>
+            <div class="summary-value">{{ grade_card.max_marks }}</div>
+        </div>
+        <div class="summary-row">
+            <div class="summary-label">Overall Grade:</div>
+            <div class="summary-value">{{ grade_card.overall_grade|default:"-" }}</div>
+        </div>
+        <div class="summary-row">
+            <div class="summary-label">Result Status:</div>
+            <div class="summary-value {% if grade_card.result_status == 'pass' %}text-success{% else %}text-danger{% endif %}">
+                {{ grade_card.result_status|upper|default:"-" }}
+            </div>
+        </div>
+    </div>
+
+    <div class="footer">
+        <div class="signature-box">
+            <div class="signature-line">
+                <strong>HOD Signature</strong>
+            </div>
+        </div>
+        <div class="signature-box">
+            <div class="signature-line">
+                <strong>Principal Signature</strong>
+            </div>
+        </div>
+        <div style="text-align: right; flex: 1; padding-right: 20px;">
+            <div><strong>Generated by:</strong> College ERP System</div>
+            <div><strong>Date:</strong> {% now "jS F Y, H:i" %}</div>
+            <div style="margin-top: 10px; font-size: 9px;">
+                This is a computer-generated document and does not require signature.
+            </div>
+        </div>
+    </div>
+</body>
+</html>

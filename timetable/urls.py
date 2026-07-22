@@ -1,0 +1,22 @@
+from django.urls import path
+from .views import (
+    ClassroomListCreateView, ClassroomDetailView,
+    LaboratoryListCreateView, LaboratoryDetailView,
+    TimeSlotListCreateView, TimeSlotDetailView,
+    TimetableEntryListCreateView, TimetableEntryDetailView,
+    TimetablePublishView, TimetableViewBySection, TimetableViewByFaculty
+)
+
+urlpatterns = [
+    path('classrooms/', ClassroomListCreateView.as_view(), name='classroom-list-create'),
+    path('classrooms/<int:pk>/', ClassroomDetailView.as_view(), name='classroom-detail'),
+    path('laboratories/', LaboratoryListCreateView.as_view(), name='laboratory-list-create'),
+    path('laboratories/<int:pk>/', LaboratoryDetailView.as_view(), name='laboratory-detail'),
+    path('time-slots/', TimeSlotListCreateView.as_view(), name='time-slot-list-create'),
+    path('time-slots/<int:pk>/', TimeSlotDetailView.as_view(), name='time-slot-detail'),
+    path('timetable-entries/', TimetableEntryListCreateView.as_view(), name='timetable-entry-list-create'),
+    path('timetable-entries/<int:pk>/', TimetableEntryDetailView.as_view(), name='timetable-entry-detail'),
+    path('timetable-entries/publish/', TimetablePublishView.as_view(), name='timetable-publish'),
+    path('timetable/by-section/', TimetableViewBySection.as_view(), name='timetable-by-section'),
+    path('timetable/by-faculty/', TimetableViewByFaculty.as_view(), name='timetable-by-faculty'),
+]

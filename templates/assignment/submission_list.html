@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Assignment Submissions - College ERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Assignment Submissions</h1>
+        <p class="text-secondary" id="pageSubtitle">View and evaluate student submissions</p>
+    </div>
+    <button class="btn btn-secondary" id="backBtn">
+        <i class="fas fa-arrow-left"></i>
+        <span>Back to Assignments</span>
+    </button>
+</div>
+
+{% include "print_export_buttons.html" %}
+
+<!-- Assignment Info Header -->
+<div class="assignment-info-header" id="assignmentHeader">
+    <div class="d-flex align-center gap-3" style="margin-bottom: 12px;">
+        <h2 id="assignmentTitle">Loading...</h2>
+        <span id="assignmentStatus"></span>
+    </div>
+    <div class="assignment-info-meta">
+        <span><i class="fas fa-book"></i> <span id="assignmentSubject">-</span></span>
+        <span><i class="fas fa-users"></i> Section: <span id="assignmentSection">-</span></span>
+        <span><i class="fas fa-tag"></i> <span id="assignmentType">-</span></span>
+        <span><i class="fas fa-calendar"></i> Due: <span id="assignmentDueDate">-</span></span>
+        <span><i class="fas fa-star"></i> Max Marks: <strong id="assignmentMaxMarks">-</strong></span>
+        <span><i class="fas fa-check-circle"></i> Submissions: <strong id="submissionCount">-</strong></span>
+    </div>
+</div>
+
+<!-- Submissions List -->
+<div class="card" id="submissionsCard">
+    <div id="submissionsContainer">
+        <!-- Submission cards will be rendered here -->
+    </div>
+</div>
+
+<!-- No Submissions Message -->
+<div id="noSubmissions" class="card" style="padding: 40px; text-align: center; display: none;">
+    <i class="fas fa-inbox"
+        style="font-size: 48px; color: var(--text-secondary); opacity: 0.5; margin-bottom: 16px;"></i>
+    <p style="color: var(--text-secondary);">No submissions yet for this assignment</p>
+</div>
+
+<!-- Evaluate Modal -->
+<div class="modal" id="evaluateModal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h2>Evaluate Submission</h2>
+            <button class="modal-close" id="evaluateModalClose">&times;</button>
+        </div>
+        <div class="modal-body">
+            <input type="hidden" id="evaluateSubmissionId">
+
+            <div class="submission-card" style="margin-bottom: 20px;">
+                <div class="submission-student-info">
+                    <div class="submission-avatar" id="evaluateStudentAvatar">A</div>
+                    <div class="submission-details">
+                        <h4 id="evaluateStudentName">Student Name</h4>
+                        <div class="submission-meta">
+                            <span><i class="fas fa-calendar"></i> <span id="evaluateSubmittedAt">-</span></span>
+                            <span id="evaluateLateBadge"></span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Student's submission content -->
+            <div id="evaluateSubmissionContent" style="margin-bottom: 20px;">
+                <!-- Will be populated dynamically -->
+            </div>
+
+            <form id="evaluationForm">
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label for="marksObtained">Marks Obtained *</label>
+                        <input type="number" id="marksObtained" name="marksObtained" min="0" required>
+                        <span class="error-text" id="marksObtained-error"></span>
+                        <small class="text-secondary">Maximum marks: <strong id="maxMarksHint">100</strong></small>
+                    </div>
+                </div>
+
+                <div class="form-group" style="margin-top: 16px;">
+                    <label for="feedback">Feedback</label>
+                    <textarea id="feedback" name="feedback" rows="4"
+                        placeholder="Enter feedback for the student..."></textarea>
+                    <span class="error-text" id="feedback-error"></span>
+                </div>
+            </form>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" id="cancelEvaluateBtn">Cancel</button>
+            <button class="btn btn-primary" id="submitEvaluationBtn">
+                <span class="btn-text">Submit Evaluation</span>
+            </button>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/submission_list.js' %}"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => SubmissionList.init());
+</script>
+{% endblock %}

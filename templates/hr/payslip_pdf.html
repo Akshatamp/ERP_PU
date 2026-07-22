@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  @page { size: A4; margin: 20mm 15mm; }
+  body { font-family: 'DejaVu Sans', Arial, sans-serif; font-size: 12px; color: #333; }
+  .header { text-align: center; margin-bottom: 20px; border-bottom: 2px solid #1a73e8; padding-bottom: 10px; }
+  .header h1 { margin: 0; font-size: 22px; color: #1a73e8; }
+  .header h2 { margin: 5px 0 0; font-size: 14px; color: #555; }
+  .title { text-align: center; font-size: 18px; font-weight: bold; margin: 15px 0; letter-spacing: 3px; color: #222; }
+  .emp-info { margin-bottom: 15px; border: 1px solid #ddd; padding: 10px; border-radius: 4px; }
+  .emp-info table { width: 100%; border-collapse: collapse; }
+  .emp-info td { padding: 3px 8px; font-size: 12px; }
+  .emp-info td:first-child { font-weight: bold; width: 140px; }
+  table.data { width: 100%; border-collapse: collapse; margin: 10px 0; }
+  table.data th { background: #1a73e8; color: #fff; padding: 8px; text-align: left; font-size: 12px; }
+  table.data td { padding: 6px 8px; border-bottom: 1px solid #ddd; font-size: 12px; }
+  table.data tfoot td { font-weight: bold; border-top: 2px solid #333; }
+  .right { text-align: right; }
+  .net-pay { text-align: center; font-size: 18px; font-weight: bold; margin: 20px 0; padding: 12px; background: #e8f0fe; border-radius: 4px; }
+  .footer { margin-top: 30px; display: flex; justify-content: space-between; }
+  .signature { text-align: center; width: 200px; }
+  .signature hr { margin-top: 40px; border: none; border-top: 1px solid #333; }
+  .status { display: inline-block; padding: 3px 10px; border-radius: 3px; font-size: 11px; font-weight: bold; }
+  .status-processed { background: #e3f2fd; color: #1565c0; }
+  .status-paid { background: #e8f5e9; color: #2e7d32; }
+  .status-draft { background: #f5f5f5; color: #616161; }
+</style>
+</head>
+<body>
+  <div class="header">
+    <h1>PUC College of Science &amp; Commerce</h1>
+    <h2>Salary Slip for {{ month_name }} {{ year }}</h2>
+  </div>
+
+  <div class="title">PAYSLIP</div>
+
+  <div class="emp-info">
+    <table>
+      <tr><td>Name:</td><td>{{ employee_name }}</td></tr>
+      <tr><td>Employee ID:</td><td>{{ employee_id }}</td></tr>
+      <tr><td>Designation:</td><td>{{ designation }}</td></tr>
+      <tr><td>Department:</td><td>{{ department }}</td></tr>
+      <tr><td>PAN:</td><td>{{ pan_number|default:'-' }}</td></tr>
+      <tr><td>Bank A/C:</td><td>{{ bank_account|default:'-' }}</td></tr>
+      <tr><td>Status:</td><td><span class="status status-{{ status }}">{{ status|title }}</span></td></tr>
+    </table>
+  </div>
+
+  <h3 style="margin-bottom:5px;">Earnings</h3>
+  <table class="data">
+    <thead><tr><th>Component</th><th class="right">Amount</th></tr></thead>
+    <tbody>
+      {% for key, val in earnings.items %}
+        {% if val %}
+        <tr><td>{{ key|title }}</td><td class="right">{{ val|floatformat:2 }}</td></tr>
+        {% endif %}
+      {% empty %}
+        <tr><td colspan="2">No earnings</td></tr>
+      {% endfor %}
+    </tbody>
+    <tfoot><tr><td>Total Earnings</td><td class="right">{{ total_earnings|floatformat:2 }}</td></tr></tfoot>
+  </table>
+
+  <h3 style="margin-bottom:5px;">Deductions</h3>
+  <table class="data">
+    <thead><tr><th>Component</th><th class="right">Amount</th></tr></thead>
+    <tbody>
+      {% for key, val in deductions.items %}
+        {% if val %}
+        <tr><td>{{ key|title }}</td><td class="right">{{ val|floatformat:2 }}</td></tr>
+        {% endif %}
+      {% empty %}
+        <tr><td colspan="2">No deductions</td></tr>
+      {% endfor %}
+    </tbody>
+    <tfoot><tr><td>Total Deductions</td><td class="right">{{ total_deductions|floatformat:2 }}</td></tr></tfoot>
+  </table>
+
+  <div class="net-pay">Net Pay: {{ net_salary|floatformat:2 }}</div>
+
+  <div class="footer">
+    <div class="signature"><div>Employee Signature</div><hr></div>
+    <div class="signature"><div>Authorized Signature</div><hr></div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,678 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Apply for Admission - PUC College of Science & Commerce</title>
+    <link rel="icon" type="image/x-icon" href="{% static 'favicon.ico' %}">
+    <link rel="stylesheet" href="{% static 'css/style.css' %}">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        :root {
+            --primary: #4361ee;
+            --primary-dark: #3f37c9;
+            --success: #2ec4b6;
+            --danger: #e71d36;
+            --text-primary: #1a1a2e;
+            --text-secondary: #6c757d;
+            --border-color: #e0e0e0;
+            --light-gray: #f8f9fa;
+        }
+
+        body {
+            font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            padding: 1rem;
+        }
+
+        /* Top Navbar */
+        .public-navbar {
+            background: #ffffff;
+            border-radius: 12px;
+            padding: 1rem 2rem;
+            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
+            margin-bottom: 2rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .navbar-brand {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            font-size: 1.25rem;
+            font-weight: 700;
+            color: var(--primary);
+        }
+
+        .navbar-brand i {
+            font-size: 1.5rem;
+        }
+
+        .navbar-links a {
+            color: var(--text-secondary);
+            text-decoration: none;
+            font-weight: 500;
+            transition: color 0.2s ease;
+            margin-left: 1.5rem;
+        }
+
+        .navbar-links a:hover {
+            color: var(--primary);
+        }
+
+        .navbar-links .btn-login {
+            background: var(--primary);
+            color: #ffffff;
+            padding: 0.5rem 1.25rem;
+            border-radius: 6px;
+            transition: background 0.2s ease;
+        }
+
+        .navbar-links .btn-login:hover {
+            background: var(--primary-dark);
+            color: #ffffff;
+        }
+
+
+        /* Form Container */
+        .form-container {
+            max-width: 900px;
+            margin: 0 auto;
+            width: 100%;
+        }
+
+        .admission-form-card {
+            background: #ffffff;
+            border-radius: 16px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.2);
+            overflow: hidden;
+            animation: slideUp 0.5s ease-out;
+        }
+
+        @keyframes slideUp {
+            from {
+                opacity: 0;
+                transform: translateY(30px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .form-header {
+            background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+            padding: 2rem;
+            text-align: center;
+            color: #ffffff;
+        }
+
+        .form-header i {
+            font-size: 2.5rem;
+            margin-bottom: 0.75rem;
+            opacity: 0.9;
+        }
+
+        .form-header h1 {
+            font-size: 1.75rem;
+            font-weight: 700;
+            margin-bottom: 0.5rem;
+        }
+
+        .form-header p {
+            font-size: 0.9rem;
+            opacity: 0.9;
+        }
+
+        .form-body {
+            padding: 2rem;
+        }
+
+        .form-row {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1rem;
+            margin-bottom: 1.25rem;
+        }
+
+        .form-group {
+            margin-bottom: 1.25rem;
+        }
+
+        .form-group label {
+            display: block;
+            margin-bottom: 0.5rem;
+            font-weight: 500;
+            font-size: 0.875rem;
+            color: var(--text-primary);
+        }
+
+        .form-group label .required {
+            color: var(--danger);
+        }
+
+        .form-group input,
+        .form-group select {
+            width: 100%;
+            padding: 0.75rem 1rem;
+            font-size: 0.9375rem;
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            transition: all 0.2s ease;
+            background: #ffffff;
+        }
+
+        .form-group input:focus,
+        .form-group select:focus {
+            outline: none;
+            border-color: var(--primary);
+            box-shadow: 0 0 0 3px rgba(67, 97, 238, 0.1);
+        }
+
+        .form-group select {
+            cursor: pointer;
+        }
+
+        .form-group .hint {
+            font-size: 0.75rem;
+            color: var(--text-secondary);
+            margin-top: 0.25rem;
+        }
+
+        .form-error {
+            background: rgba(231, 29, 54, 0.1);
+            border: 1px solid var(--danger);
+            color: var(--danger);
+            padding: 0.75rem 1rem;
+            border-radius: 8px;
+            font-size: 0.875rem;
+            margin-bottom: 1.5rem;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .submit-btn {
+            width: 100%;
+            padding: 1rem;
+            background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+            color: #ffffff;
+            border: none;
+            border-radius: 8px;
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            box-shadow: 0 4px 12px rgba(67, 97, 238, 0.3);
+        }
+
+        .submit-btn:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 16px rgba(67, 97, 238, 0.4);
+        }
+
+        .submit-btn:disabled {
+            opacity: 0.7;
+            cursor: not-allowed;
+        }
+
+        .submit-btn .btn-text {
+            display: inline;
+        }
+
+        .submit-btn .btn-loader {
+            display: none;
+        }
+
+        .submit-btn.loading .btn-text {
+            display: none;
+        }
+
+        .submit-btn.loading .btn-loader {
+            display: inline;
+        }
+
+        .submit-btn.loading .btn-loader i {
+            animation: spin 1s linear infinite;
+            margin-right: 0.5rem;
+        }
+
+        @keyframes spin {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+
+        /* Success Message */
+        .success-container {
+            display: none;
+            text-align: center;
+            padding: 3rem 2rem;
+        }
+
+        .success-container.show {
+            display: block;
+            animation: fadeIn 0.5s ease-out;
+        }
+
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+                transform: scale(0.95);
+            }
+            to {
+                opacity: 1;
+                transform: scale(1);
+            }
+        }
+
+        .success-icon {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 80px;
+            height: 80px;
+            background: linear-gradient(135deg, #2ec4b6, #20a4a3);
+            border-radius: 50%;
+            font-size: 2.5rem;
+            color: #ffffff;
+            margin-bottom: 1.5rem;
+        }
+
+        .success-container h2 {
+            font-size: 1.5rem;
+            color: var(--text-primary);
+            margin-bottom: 0.75rem;
+        }
+
+        .success-container p {
+            color: var(--text-secondary);
+            margin-bottom: 1rem;
+        }
+
+        .application-number {
+            display: inline-block;
+            background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+            color: #ffffff;
+            padding: 1rem 2rem;
+            border-radius: 8px;
+            font-size: 1.25rem;
+            font-weight: 700;
+            margin: 1.5rem 0;
+            letter-spacing: 1px;
+        }
+
+        .success-note {
+            background: rgba(46, 196, 182, 0.1);
+            border: 1px solid var(--success);
+            border-radius: 8px;
+            padding: 1rem;
+            font-size: 0.875rem;
+            color: var(--success);
+        }
+
+        /* Loading state for dropdowns */
+        .loading-dropdown {
+            color: var(--text-secondary);
+            font-style: italic;
+        }
+
+        /* Responsive */
+        @media (max-width: 768px) {
+            .form-row {
+                grid-template-columns: 1fr;
+                gap: 0;
+            }
+
+            .public-navbar {
+                flex-direction: column;
+                gap: 1rem;
+                padding: 1rem;
+            }
+
+            .navbar-links {
+                display: flex;
+                gap: 1rem;
+                width: 100%;
+                justify-content: center;
+            }
+
+            .navbar-links a {
+                margin: 0;
+            }
+
+            .form-body {
+                padding: 1.5rem;
+            }
+        }
+    </style>
+</head>
+<body>
+    <!-- Top Navbar -->
+    <nav class="public-navbar">
+        <div class="navbar-brand">
+            <i class="fas fa-graduation-cap"></i>
+            <span>PUC College of Science & Commerce</span>
+        </div>
+        <div class="navbar-links">
+            <a href="/">Home</a>
+            <a href="/login/" class="btn-login">Login</a>
+        </div>
+    </nav>
+
+    <!-- Form Container -->
+    <div class="form-container">
+        <div class="admission-form-card" id="formCard">
+            <div class="form-header">
+                <i class="fas fa-graduation-cap"></i>
+                <h1>Admission Application Form</h1>
+                <p>Fill out the form below to apply for admission</p>
+            </div>
+
+            <div class="form-body">
+                <div id="formError" class="form-error" style="display: none;"></div>
+
+                <form id="admissionForm">
+                    <!-- Admission Cycle -->
+                    <div class="form-group">
+                        <label for="cycle">
+                            Select Admission Cycle <span class="required">*</span>
+                        </label>
+                        <select id="cycle" name="cycle" required>
+                            <option value="">Loading admission cycles...</option>
+                        </select>
+                        <div class="hint">Choose the academic year and program you're applying for</div>
+                    </div>
+
+                    <!-- Name Fields -->
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="first_name">
+                                First Name <span class="required">*</span>
+                            </label>
+                            <input type="text" id="first_name" name="first_name" placeholder="Enter first name" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="last_name">
+                                Last Name <span class="required">*</span>
+                            </label>
+                            <input type="text" id="last_name" name="last_name" placeholder="Enter last name" required>
+                        </div>
+                    </div>
+
+                    <!-- Contact Fields -->
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="email">
+                                Email Address <span class="required">*</span>
+                            </label>
+                            <input type="email" id="email" name="email" placeholder="your@email.com" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="phone">
+                                Phone Number <span class="required">*</span>
+                            </label>
+                            <input type="tel" id="phone" name="phone" placeholder="+91 9876543210" required>
+                        </div>
+                    </div>
+
+                    <!-- DOB and Gender -->
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="date_of_birth">
+                                Date of Birth <span class="required">*</span>
+                            </label>
+                            <input type="date" id="date_of_birth" name="date_of_birth" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="gender">
+                                Gender <span class="required">*</span>
+                            </label>
+                            <select id="gender" name="gender" required>
+                                <option value="">Select gender</option>
+                                <option value="male">Male</option>
+                                <option value="female">Female</option>
+                                <option value="other">Other</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- Category -->
+                    <div class="form-group">
+                        <label for="category">
+                            Category <span class="required">*</span>
+                        </label>
+                        <select id="category" name="category" required>
+                            <option value="">Select category</option>
+                            <option value="general">General</option>
+                            <option value="obc">OBC</option>
+                            <option value="sc">SC</option>
+                            <option value="st">ST</option>
+                            <option value="ews">EWS</option>
+                            <option value="other">Other</option>
+                        </select>
+                    </div>
+
+                    <!-- Program Preference -->
+                    <div class="form-group">
+                        <label for="program_preference">
+                            Program Preference <span class="required">*</span>
+                        </label>
+                        <select id="program_preference" name="program_preference" required>
+                            <option value="">Loading programs...</option>
+                        </select>
+                        <div class="hint">Choose your preferred program of study</div>
+                    </div>
+
+                    <!-- Previous School Details -->
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="previous_school">
+                                Previous School Name
+                            </label>
+                            <input type="text" id="previous_school" name="previous_school" placeholder="e.g., Government High School">
+                        </div>
+                        <div class="form-group">
+                            <label for="previous_board">
+                                Previous Board
+                            </label>
+                            <select id="previous_board" name="previous_board">
+                                <option value="">Select board</option>
+                                <option value="state">State Board</option>
+                                <option value="cbse">CBSE</option>
+                                <option value="icse">ICSE</option>
+                                <option value="other">Other</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- Previous Qualification -->
+                    <div class="form-group">
+                        <label for="previous_qualification_percentage">
+                            Previous Qualification Percentage (%)
+                        </label>
+                        <input type="number" step="0.01" id="previous_qualification_percentage" name="previous_qualification_percentage" placeholder="e.g., 85.50">
+                        <div class="hint">Percentage from your last qualifying examination</div>
+                    </div>
+
+                    <!-- Submit Button -->
+                    <button type="submit" class="submit-btn" id="submitBtn">
+                        <span class="btn-text">Submit Application</span>
+                        <span class="btn-loader"><i class="fas fa-spinner"></i> Submitting...</span>
+                    </button>
+                </form>
+
+                <!-- Success Message (hidden by default) -->
+                <div class="success-container" id="successContainer">
+                    <div class="success-icon">
+                        <i class="fas fa-check"></i>
+                    </div>
+                    <h2>Application Submitted Successfully!</h2>
+                    <p>Your application has been received and is being processed.</p>
+                    <div class="application-number" id="applicationNumber">APP202500001</div>
+                    <div class="success-note">
+                        <i class="fas fa-info-circle"></i>
+                        Please save this application number for future reference. You will need it to track your application status.
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const API_BASE = '/api';
+
+        // DOM Elements
+        const form = document.getElementById('admissionForm');
+        const formError = document.getElementById('formError');
+        const submitBtn = document.getElementById('submitBtn');
+        const successContainer = document.getElementById('successContainer');
+        const applicationNumberEl = document.getElementById('applicationNumber');
+        const cycleSelect = document.getElementById('cycle');
+        const programSelect = document.getElementById('program_preference');
+
+        // Hide error function
+        function hideError() {
+            formError.style.display = 'none';
+        }
+
+        // Show error function
+        function showError(message) {
+            formError.textContent = message;
+            formError.style.display = 'flex';
+        }
+
+        // Show loading state
+        function setLoading(isLoading) {
+            if (isLoading) {
+                submitBtn.classList.add('loading');
+                submitBtn.disabled = true;
+            } else {
+                submitBtn.classList.remove('loading');
+                submitBtn.disabled = false;
+            }
+        }
+
+        // Fetch admission cycles
+        async function fetchCycles() {
+            try {
+                const response = await fetch('/api/admissions/cycles/?status=active');
+
+                const data = await response.json();
+                const cycles = data.results || data;
+                if (cycles && cycles.length > 0) {
+                    cycles.forEach(cycle => {
+                        const option = document.createElement('option');
+                        option.value = cycle.id;
+                        option.textContent = `${cycle.name} - ${cycle.program_name}`;
+                        cycleSelect.appendChild(option);
+                    });
+                } else {
+                    cycleSelect.innerHTML = '<option value="">No active admission cycles available</option>';
+                    cycleSelect.disabled = true;
+                }
+            } catch (error) {
+                console.error('Error fetching cycles:', error);
+                cycleSelect.innerHTML = '<option value="">Failed to load cycles</option>';
+                cycleSelect.disabled = true;
+            }
+        }
+
+        // Fetch programs
+        async function fetchPrograms() {
+            try {
+                const response = await fetch(`${API_BASE}/academic/programs/`);
+                const data = await response.json();
+                const programs = data.results || data;
+                if (programs && programs.length > 0) {
+                    programs.forEach(program => {
+                        const option = document.createElement('option');
+                        option.value = program.id;
+                        option.textContent = `${program.code} - ${program.name}`;
+                        programSelect.appendChild(option);
+                    });
+                } else {
+                    programSelect.innerHTML = '<option value="">No programs available</option>';
+                    programSelect.disabled = true;
+                }
+            } catch (error) {
+                console.error('Error fetching programs:', error);
+                programSelect.innerHTML = '<option value="">Failed to load programs</option>';
+                programSelect.disabled = true;
+            }
+        }
+
+        // Handle form submission
+        form.addEventListener('submit', async function(e) {
+            e.preventDefault();
+            hideError();
+            setLoading(true);
+
+            const formData = {
+                admission_cycle: parseInt(document.getElementById('cycle').value),
+                first_name: document.getElementById('first_name').value.trim(),
+                last_name: document.getElementById('last_name').value.trim(),
+                email: document.getElementById('email').value.trim(),
+                phone: document.getElementById('phone').value.trim(),
+                date_of_birth: document.getElementById('date_of_birth').value,
+                gender: document.getElementById('gender').value,
+                category: document.getElementById('category').value,
+                program_preference_1: parseInt(document.getElementById('program_preference').value) || null,
+                previous_school: document.getElementById('previous_school').value.trim(),
+                previous_board: document.getElementById('previous_board').value.trim(),
+                previous_percentage: parseFloat(document.getElementById('previous_qualification_percentage').value) || null
+            };
+
+            try {
+                const response = await fetch('/api/admissions/public/apply/', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify(formData)
+                });
+
+                const data = await response.json();
+
+                if (response.ok) {
+                    // Hide form and show success message
+                    form.style.display = 'none';
+                    applicationNumberEl.textContent = data.application_number;
+                    successContainer.classList.add('show');
+                } else {
+                    // Show error
+                    if (data.errors) {
+                        const errorMessages = Object.values(data.errors).flat();
+                        showError(errorMessages[0] || 'Validation failed');
+                    } else {
+                        showError(data.message || 'Submission failed');
+                    }
+                    setLoading(false);
+                }
+            } catch (error) {
+                console.error('Error submitting form:', error);
+                showError('An unexpected error occurred. Please try again.');
+                setLoading(false);
+            }
+        });
+
+        // Initialize on page load
+        document.addEventListener('DOMContentLoaded', function() {
+            fetchCycles();
+            fetchPrograms();
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,243 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Student Enrollment - College ERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Student Enrollment</h1>
+    <div class="page-actions">
+        <button class="btn btn-primary js-admin-only" id="addSessionBtn" style="display: none;">
+            <i class="fas fa-plus"></i>
+            <span>New Session</span>
+        </button>
+    </div>
+</div>
+
+{% include "print_export_buttons.html" %}
+
+<!-- Tab Navigation -->
+<div class="tab-navigation">
+    <button class="tab-btn active" data-tab="pending">Pending Enrollment</button>
+    <button class="tab-btn" data-tab="enrolled">Enrolled Students</button>
+    <button class="tab-btn" data-tab="sessions">Enrollment Sessions</button>
+</div>
+
+<!-- Pending Enrollment Tab -->
+<div id="pending-tab" class="tab-content active">
+    <div class="filter-bar">
+        <input type="text" id="pendingSearchInput" placeholder="Search by student ID or name...">
+        <select id="departmentFilter">
+            <option value="">All Departments</option>
+            <option value="" disabled>Loading...</option>
+        </select>
+        <select id="programFilter">
+            <option value="">All Programs</option>
+            <option value="" disabled>Select Department First</option>
+        </select>
+        <button class="btn btn-secondary" id="resetPendingFilters">
+            <i class="fas fa-redo"></i>
+            Reset
+        </button>
+    </div>
+
+    <!-- Bulk Actions -->
+    <div class="bulk-actions-bar" id="pendingBulkActions" style="display: none;">
+        <span class="bulk-actions-count"><span id="pendingSelectedCount">0</span> selected</span>
+        <div class="bulk-actions-buttons">
+            <select id="enrollmentSessionSelect" class="form-control">
+                <option value="">Select Session to Enroll...</option>
+            </select>
+            <button class="btn btn-success" id="enrollSelectedBtn">
+                <i class="fas fa-user-plus"></i>
+                Enroll Selected
+            </button>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="table-container">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th class="checkbox-column">
+                            <input type="checkbox" id="selectAllPending">
+                        </th>
+                        <th>Student ID</th>
+                        <th>Name</th>
+                        <th>Department</th>
+                        <th>Program</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="pending-table-body">
+                    <tr>
+                        <td colspan="7" class="text-center text-secondary">Loading...</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Enrolled Students Tab -->
+<div id="enrolled-tab" class="tab-content">
+    <div class="filter-bar">
+        <input type="text" id="enrolledSearchInput" placeholder="Search by student ID or name...">
+        <select id="enrolledSessionFilter">
+            <option value="">All Sessions</option>
+            <option value="" disabled>Loading...</option>
+        </select>
+        <button class="btn btn-secondary" id="resetEnrolledFilters">
+            <i class="fas fa-redo"></i>
+            Reset
+        </button>
+    </div>
+
+    <div class="card">
+        <div class="table-container">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Student ID</th>
+                        <th>Name</th>
+                        <th>Session</th>
+                        <th>Program</th>
+                        <th>Year</th>
+                        <th>Status</th>
+                        <th>Enrolled Date</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="enrolled-table-body">
+                    <tr>
+                        <td colspan="8" class="text-center text-secondary">Loading...</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Enrollment Sessions Tab -->
+<div id="sessions-tab" class="tab-content">
+    <div class="card">
+        <div class="table-container">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Session Name</th>
+                        <th>Program</th>
+                        <th>Year</th>
+                        <th>Academic Year</th>
+                        <th>Duration</th>
+                        <th>Enrolled</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="sessions-table-body">
+                    <tr>
+                        <td colspan="8" class="text-center text-secondary">Loading...</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Session Modal -->
+<div id="sessionModal" class="modal" style="display: none;">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3 id="sessionModalTitle">Enrollment Session</h3>
+            <button class="btn-close" onclick="Enrollment.closeSessionModal()">&times;</button>
+        </div>
+        <div class="modal-body">
+            <form id="sessionForm">
+                <input type="hidden" id="session_id">
+                <div class="form-group">
+                    <label for="session_academic_year">Academic Year</label>
+                    <select id="session_academic_year" class="form-control" required>
+                        <option value="">Select Academic Year</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="session_program">Program</label>
+                    <select id="session_program" class="form-control" required>
+                        <option value="">Select Program</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="session_course_semester">Year</label>
+                    <select id="session_course_semester" class="form-control" required>
+                        <option value="">Select Program First</option>
+                    </select>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="session_start_date">Start Date</label>
+                        <input type="date" id="session_start_date" class="form-control" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="session_end_date">End Date</label>
+                        <input type="date" id="session_end_date" class="form-control" required>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label for="session_status">Status</label>
+                    <select id="session_status" class="form-control" required>
+                        <option value="upcoming">Upcoming</option>
+                        <option value="active">Active</option>
+                        <option value="closed">Closed</option>
+                    </select>
+                </div>
+            </form>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="Enrollment.closeSessionModal()">Cancel</button>
+            <button class="btn btn-primary" id="saveSessionBtn">Save</button>
+        </div>
+    </div>
+</div>
+
+<!-- Enroll Student Modal -->
+<div id="enrollModal" class="modal" style="display: none;">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3>Enroll Students</h3>
+            <button class="btn-close" onclick="Enrollment.closeEnrollModal()">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div class="alert alert-info">
+                <i class="fas fa-info-circle"></i>
+                <span>Enrolling <strong id="enrollCount">0</strong> students.</span>
+            </div>
+            <div class="form-group">
+                <label for="enrollSessionSelect">Select Enrollment Session</label>
+                <select id="enrollSessionSelect" class="form-control" required>
+                    <option value="">Select Session</option>
+                </select>
+                <small class="text-secondary">Only active sessions are shown</small>
+            </div>
+            <div class="form-group">
+                <label for="enrollRemarks">Remarks (Optional)</label>
+                <textarea id="enrollRemarks" class="form-control" rows="2"></textarea>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="Enrollment.closeEnrollModal()">Cancel</button>
+            <button class="btn btn-success" id="confirmEnrollBtn">
+                <i class="fas fa-user-plus"></i>
+                Enroll Students
+            </button>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/enrollments.js' %}?v=1"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => Enrollment.init());
+</script>
+{% endblock %}

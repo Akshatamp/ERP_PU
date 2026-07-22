@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Audit Logs - College ERP{% endblock %}
+
+{% block content %}
+<div id="auditLogsContent">
+    <div class="page-header">
+        <div>
+            <h1>Audit Logs</h1>
+            <p class="text-secondary">System activity and security logs</p>
+        </div>
+    </div>
+
+    {% include "print_export_buttons.html" %}
+
+    <!-- Filters -->
+    <div class="filter-bar">
+        <input type="text" id="userFilter" placeholder="Search by user..." style="min-width: 200px;">
+        <select id="actionFilter">
+            <option value="">All Actions</option>
+            <option value="LOGIN">Login</option>
+            <option value="LOGOUT">Logout</option>
+            <option value="CREATE">Create</option>
+            <option value="UPDATE">Update</option>
+            <option value="DELETE">Delete</option>
+            <option value="APPROVE">Approve</option>
+            <option value="REJECT">Reject</option>
+        </select>
+        <select id="moduleFilter">
+            <option value="">All Modules</option>
+            <option value="academic">Academic</option>
+            <option value="student">Student</option>
+            <option value="timetable">Timetable</option>
+            <option value="attendance">Attendance</option>
+            <option value="exam">Exam</option>
+            <option value="result">Result</option>
+            <option value="fee">Fee</option>
+            <option value="hr">HR</option>
+            <option value="payroll">Payroll</option>
+            <option value="user">User</option>
+        </select>
+        <div class="filter-group">
+            <label style="font-size: 13px; font-weight: 500;">From</label>
+            <input type="date" id="dateFromFilter">
+        </div>
+        <div class="filter-group">
+            <label style="font-size: 13px; font-weight: 500;">To</label>
+            <input type="date" id="dateToFilter">
+        </div>
+        <button class="btn btn-primary" id="applyFiltersBtn">
+            <i class="fas fa-filter"></i>
+            <span>Apply</span>
+        </button>
+    </div>
+
+    <!-- Audit Timeline -->
+    <div class="audit-timeline" id="auditTimeline">
+        <!-- Audit logs will be rendered here -->
+    </div>
+
+    <!-- Pagination -->
+    <div id="pagination"></div>
+</div>
+
+<!-- Access Denied Container (hidden by default) -->
+<div id="accessDenied" class="access-denied-container" style="display: none;">
+    <div class="access-denied-icon">🚫</div>
+    <h2>Access Denied</h2>
+    <p>You do not have permission to view audit logs. This feature is restricted to Super Administrators only.</p>
+</div>
+
+<script src="{% static 'js/pages/audit_logs.js' %}"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => AuditLogs.init());
+</script>
+{% endblock %}

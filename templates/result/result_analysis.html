@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Result Analysis - College ERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Result Analysis</h1>
+        <p class="text-secondary">View comprehensive result statistics and performance metrics</p>
+    </div>
+</div>
+
+{% include "print_export_buttons.html" %}
+
+<!-- Filters -->
+<div class="filter-bar">
+    <select id="academicYearFilter">
+        <option value="">Academic Year</option>
+    </select>
+    <select id="departmentFilter">
+        <option value="">Department</option>
+    </select>
+    <select id="programFilter" disabled>
+        <option value="">Program</option>
+    </select>
+    <select id="yearFilter" disabled>
+        <option value="">Year</option>
+    </select>
+    <button class="btn btn-primary" id="analyzeBtn">
+        <i class="fas fa-chart-bar"></i>
+        <span>Analyze Results</span>
+    </button>
+</div>
+
+<!-- Loading State -->
+<div id="loadingState" style="display: none;">
+    <div class="loading-spinner">
+        <div class="spinner"></div>
+        <p>Loading analysis data...</p>
+    </div>
+</div>
+
+<!-- Empty State -->
+<div id="emptyState" class="empty-state" style="display: none;">
+    <i class="fas fa-chart-pie empty-state-icon"></i>
+    <p class="empty-state-text">Select academic year, department, program, and Year to view analysis</p>
+</div>
+
+<!-- Analysis Content -->
+<div id="analysisContent" style="display: none;">
+    <!-- Summary Stats -->
+    <div class="stats-grid">
+        <div class="stats-card">
+            <span class="stats-card-label">Total Students</span>
+            <span class="stats-card-value" id="totalStudents">0</span>
+        </div>
+        <div class="stats-card success">
+            <span class="stats-card-label">Pass Count</span>
+            <div>
+                <span class="stats-card-value" id="passCount">0</span>
+                <span class="stats-change positive" id="passPercentage">0%</span>
+            </div>
+        </div>
+        <div class="stats-card danger">
+            <span class="stats-card-label">Fail Count</span>
+            <div>
+                <span class="stats-card-value" id="failCount">0</span>
+                <span class="stats-change negative" id="failPercentage">0%</span>
+            </div>
+        </div>
+        <div class="stats-card warning">
+            <span class="stats-card-label">Distinction</span>
+            <span class="stats-card-value" id="distinctionCount">0</span>
+        </div>
+    </div>
+
+    <!-- Charts Grid -->
+    <div class="charts-grid">
+        <div class="chart-card">
+            <div class="chart-header">
+                <h3 class="chart-title">Pass vs Fail Percentage</h3>
+            </div>
+            <div class="chart-canvas-container">
+                <canvas id="passFailChart"></canvas>
+            </div>
+        </div>
+        <div class="chart-card">
+            <div class="chart-header">
+                <h3 class="chart-title">Grade Distribution</h3>
+            </div>
+            <div class="chart-canvas-container">
+                <canvas id="gradeDistributionChart"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toppers List -->
+    <div class="list-card">
+        <div class="list-header">
+            <h3 class="list-title">Top Performers</h3>
+        </div>
+        <ul class="custom-list" id="toppersList">
+            <li class="custom-list-item"><span class="text-secondary">Select a Year to view toppers</span></li>
+        </ul>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/result_analysis.js' %}"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => ResultAnalysis.init());
+</script>
+{% endblock %}

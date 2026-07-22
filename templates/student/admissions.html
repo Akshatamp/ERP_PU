@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Admissions - College ERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Admissions</h1>
+</div>
+
+{% include "print_export_buttons.html" %}
+
+<!-- Filter Bar -->
+<div class="filter-bar">
+    <input type="text" id="searchInput" placeholder="Search by name, student ID, or email...">
+    <select id="statusFilter">
+        <option value="">All Status</option>
+        <option value="admitted">Admitted</option>
+        <option value="enrolled">Enrolled</option>
+        <option value="active">Active</option>
+        <option value="suspended">Suspended</option>
+        <option value="graduated">Graduated</option>
+        <option value="withdrawn">Withdrawn</option>
+    </select>
+    <input type="date" id="fromDate" placeholder="From Date">
+    <input type="date" id="toDate" placeholder="To Date">
+    <button class="btn btn-secondary" id="resetFilters">
+        <i class="fas fa-redo"></i>
+        Reset
+    </button>
+</div>
+
+<!-- Table -->
+<div class="card">
+    <div class="table-container">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Student ID</th>
+                    <th>Name</th>
+                    <th>Email</th>
+                    <th>Program</th>
+                    <th>Department</th>
+                    <th>Admission Date</th>
+                    <th>Admission Type</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody id="table-body">
+                <tr>
+                    <td colspan="8" class="text-center">Loading...</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+    <div class="table-footer">
+        <div id="pagination-container"></div>
+        <div class="table-info">
+            <span id="total-count">0</span> total admissions
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/admissions.js' %}"></script>
+{% endblock %}

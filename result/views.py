@@ -1,0 +1,489 @@
+from rest_framework import generics, permissions, status, filters
+from rest_framework.views import APIView
+from rest_framework.response import Response
+from django.db import transaction
+from django.utils import timezone
+from django.shortcuts import get_object_or_404
+from django_filters.rest_framework import DjangoFilterBackend
+from .models import Result, GradeCard, StudentPromotion
+from .utils import calculate_grade
+from .serializers import (
+    ResultListSerializer, ResultDetailSerializer, GradeCardListSerializer,
+    GradeCardDetailSerializer, StudentPromotionSerializer, StudentPerformanceResponseSerializer,
+    StudentGradeCardSerializer
+)
+from accounts.permissions import IsSuperAdmin, IsAdminStaff, IsHOD, IsFaculty, IsStudent, IsPrincipal
+from audit.utils import create_audit_log
+from examination.models import MarksEntry, ExamSchedule
+from student.models import Student, StudentAcademicRecord, StudentSubjectRegistration
+from academic.models import CourseSubject, CourseYear, Section
+import json
+
+class ResultProcessView(APIView):
+    permission_classes = [IsFaculty | IsSuperAdmin | IsHOD | IsPrincipal]
+
+    @transaction.atomic
+    def post(self, request):
+        schedule_id = request.data.get('exam_schedule_id')
+        course_year_id = request.data.get('course_year_id')
+
+        if schedule_id:
+            schedules = [get_object_or_404(ExamSchedule, id=schedule_id)]
+        elif course_year_id:
+            course_year = get_object_or_404(CourseYear, id=course_year_id)
+            schedules = ExamSchedule.objects.filter(
+                course_year=course_year,
+                academic_year__is_current=True
+            )
+        else:
+            return Response(
+                {"detail": "Provide either exam_schedule_id or course_year_id"},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        total_count = 0
+        for schedule in schedules:
+            exam_type_code = schedule.exam_type.code
+            approved_marks = MarksEntry.objects.filter(exam_schedule=schedule, status='approved')
+
+            for marks in approved_marks:
+                result, created = Result.objects.get_or_create(
+                    student=marks.student,
+                    course_subject=schedule.course_subject,
+                    exam_schedule=schedule,
+                    defaults={'max_marks': schedule.exam_type.max_marks}
+                )
+
+                if exam_type_code in ['IA1', 'IA2', 'UT1']:
+                     result.internal_marks = marks.marks_obtained
+                elif exam_type_code == 'ENDSEM':
+                     result.external_marks = marks.marks_obtained
+
+                internal = result.internal_marks or 0
+                external = result.external_marks or 0
+                result.total_marks = internal + external
+
+                grade, gp = calculate_grade(result.total_marks, result.max_marks)
+                result.grade = grade
+                result.percentage = round((result.total_marks / result.max_marks) * 100, 2) if result.max_marks else 0
+                result.is_pass = gp >= 4
+                result.status = 'processed'
+                result.save()
+                total_count += 1
+
+        create_audit_log(
+            user=request.user, action='CREATE', module='result',
+            description=f"Processed {total_count} results",
+            request=request
+        )
+        return Response({"message": f"Successfully processed {total_count} results."})
+
+class ResultListAPIView(generics.ListAPIView):
+    serializer_class = ResultListSerializer
+    filter_backends = [DjangoFilterBackend]
+    filterset_fields = ['student', 'course_subject', 'grade', 'is_pass', 'status']
+
+    def get_queryset(self):
+        user = self.request.user
+        queryset = Result.objects.all().select_related('student__user', 'course_subject__subject')
+        if user.role.name == 'student':
+            return queryset.filter(student__user=user, status='published')
+        if user.role.name == 'faculty':
+             return queryset.filter(course_subject__faculty_allocations__faculty=user).distinct()
+        if user.role.name == 'hod':
+            dept = None
+            if hasattr(user, 'employee_profile') and user.employee_profile:
+                dept = user.employee_profile.department
+            if not dept and hasattr(user, 'headed_department'):
+                dept = user.headed_department
+            if dept:
+                return queryset.filter(course_subject__course_year__program__department=dept)
+            return queryset.none()
+        return queryset
+
+class ResultVerifyView(APIView):
+    permission_classes = [IsHOD | IsSuperAdmin]
+
+    def post(self, request):
+        result_ids = request.data.get('result_ids', [])
+        schedule_id = request.data.get('exam_schedule_id')
+        
+        if schedule_id:
+            results = Result.objects.filter(exam_schedule_id=schedule_id, status='processed')
+        else:
+            results = Result.objects.filter(id__in=result_ids, status='processed')
+            
+        count = results.update(status='verified', verified_by=request.user, verified_at=timezone.now())
+        return Response({"message": f"Verified {count} results."})
+
+class ResultApproveView(APIView):
+    permission_classes = [IsSuperAdmin]
+
+    def post(self, request):
+        result_ids = request.data.get('result_ids', [])
+        schedule_id = request.data.get('exam_schedule_id')
+        
+        if schedule_id:
+            results = Result.objects.filter(exam_schedule_id=schedule_id, status='verified')
+        else:
+            results = Result.objects.filter(id__in=result_ids, status='verified')
+            
+        count = results.update(status='published', approved_by=request.user, approved_at=timezone.now(), published_at=timezone.now())
+        return Response({"message": f"Approved and published {count} results."})
+
+class GradeCardGenerateView(APIView):
+    permission_classes = [IsHOD | IsSuperAdmin | IsAdminStaff | IsPrincipal]
+
+    @transaction.atomic
+    def post(self, request):
+        course_year_id = request.data.get('course_year_id')
+        academic_year_id = request.data.get('academic_year_id')
+        
+        course_year = get_object_or_404(CourseYear, id=course_year_id)
+        students = Student.objects.filter(current_section__course_year=course_year)
+        
+        count = 0
+        for student in students:
+            results = Result.objects.filter(student=student, exam_schedule__course_year=course_year, status='published')
+            if not results.exists():
+                continue
+                
+            total_marks = sum(float(r.total_marks or 0) for r in results)
+            total_max_marks = sum(float(r.max_marks or 0) for r in results)
+            percentage = round((total_marks / total_max_marks) * 100, 2) if total_max_marks else 0
+
+            _, gp = calculate_grade(total_marks, total_max_marks)
+            overall_grade, _ = calculate_grade(percentage, 100)
+                
+            result_status = 'pass'
+            if any(not r.is_pass for r in results):
+                failed_count = results.filter(is_pass=False).count()
+                if failed_count >= len(results):
+                    result_status = 'fail'
+                else:
+                    result_status = 'compartment'
+                
+            gc, created = GradeCard.objects.update_or_create(
+                student=student,
+                course_year=course_year,
+                academic_year_id=academic_year_id,
+                defaults={
+                    'total_marks': total_marks,
+                    'max_marks': total_max_marks,
+                    'percentage': percentage,
+                    'overall_grade': overall_grade,
+                    'result_status': result_status
+                }
+            )
+            
+            academic_record = StudentAcademicRecord.objects.filter(student=student, course_year=course_year).first()
+            if academic_record:
+                academic_record.percentage = percentage
+                academic_record.save()
+            
+            count += 1
+            
+        return Response({"message": f"Generated {count} grade cards."})
+
+class GradeCardPublishView(APIView):
+    permission_classes = [IsSuperAdmin]
+
+    def post(self, request):
+        course_year_id = request.data.get('course_year_id')
+        if course_year_id:
+            cards = GradeCard.objects.filter(course_year_id=course_year_id, is_published=False)
+        else:
+            cards = GradeCard.objects.filter(id__in=request.data.get('grade_card_ids', []), is_published=False)
+            
+        count = cards.update(is_published=True, published_at=timezone.now())
+        return Response({"message": f"Published {count} grade cards."})
+
+class GradeCardListAPIView(generics.ListAPIView):
+    serializer_class = GradeCardListSerializer
+    filter_backends = [DjangoFilterBackend]
+    filterset_fields = ['student', 'course_year', 'academic_year', 'is_published', 'result_status']
+
+    def get_queryset(self):
+        user = self.request.user
+        if user.role.name == 'student':
+            return GradeCard.objects.filter(student__user=user, is_published=True)
+        return GradeCard.objects.all()
+
+class GradeCardDetailView(generics.RetrieveAPIView):
+    queryset = GradeCard.objects.all()
+    serializer_class = GradeCardDetailSerializer
+
+    def get_object(self):
+        obj = super().get_object()
+        if self.request.user.role.name == 'student' and obj.student.user != self.request.user:
+             self.permission_denied(self.request)
+        return obj
+
+class StudentPerformanceView(APIView):
+    def get(self, request):
+        student_id = request.query_params.get('student_id')
+        if not student_id:
+            if request.user.role.name == 'student':
+                student = request.user.student_profile
+            else:
+                return Response({"error": "student_id is required"}, status=status.HTTP_400_BAD_REQUEST)
+        else:
+             student = get_object_or_404(Student, id=student_id)
+             
+        grade_cards = GradeCard.objects.filter(student=student, is_published=True)
+        total_marks = sum(float(gc.total_marks or 0) for gc in grade_cards)
+        total_max_marks = sum(float(gc.max_marks or 0) for gc in grade_cards)
+        overall_percentage = round((total_marks / total_max_marks) * 100, 2) if total_max_marks else 0
+        
+        return Response({
+            "student_id": student.student_id,
+            "student_name": f"{student.user.first_name or ''} {student.user.last_name or ''}".strip() or student.user.username,
+            "current_percentage": overall_percentage,
+            "total_marks_obtained": total_marks,
+            "total_max_marks": total_max_marks,
+            "years_completed": grade_cards.count()
+        })
+
+class StudentPromotionProcessView(APIView):
+    permission_classes = [IsSuperAdmin | IsAdminStaff]
+
+    @transaction.atomic
+    def post(self, request):
+        from_year_id = request.data.get('from_course_year_id')
+        to_year_id = request.data.get('to_course_year_id')
+        academic_year_id = request.data.get('academic_year_id')
+        
+        from_year = get_object_or_404(CourseYear, id=from_year_id)
+        to_year = get_object_or_404(CourseYear, id=to_year_id)
+        
+        students_data = request.data.get('students', [])
+        
+        if not students_data:
+            grade_cards = GradeCard.objects.filter(course_year=from_year, is_published=True)
+            for gc in grade_cards:
+                promotion_status = 'promoted'
+                if gc.result_status == 'fail':
+                     promotion_status = 'detained'
+                elif gc.result_status == 'compartment':
+                     promotion_status = 'passed'
+                
+                StudentPromotion.objects.create(
+                    student=gc.student,
+                    from_year=from_year,
+                    to_year=to_year,
+                    academic_year_id=academic_year_id,
+                    promotion_status=promotion_status
+                )
+        else:
+            for sdata in students_data:
+                student = get_object_or_404(Student, pk=sdata['student_id'])
+                StudentPromotion.objects.create(
+                    student=student,
+                    from_year=from_year,
+                    to_year=to_year,
+                    academic_year_id=academic_year_id,
+                    promotion_status=sdata['promotion_status'],
+                    failed_subjects=json.dumps(sdata.get('failed_subjects', [])),
+                    remarks=sdata.get('remarks', '')
+                )
+                
+        return Response({"message": "Promotion records created. Await approval."})
+
+class StudentPromotionListAPIView(generics.ListAPIView):
+    queryset = StudentPromotion.objects.all()
+    serializer_class = StudentPromotionSerializer
+    filter_backends = [DjangoFilterBackend]
+    filterset_fields = ['student', 'from_year', 'to_year', 'promotion_status', 'status']
+
+class StudentPromotionApproveView(APIView):
+    permission_classes = [IsSuperAdmin]
+
+    @transaction.atomic
+    def post(self, request):
+        from fees.models import FeeAssignment, FeeStructure, FeePayment
+        from notification.models import Notification
+        from accounts.models import CustomUser
+        promotion_ids = request.data.get('promotion_ids', [])
+        promotions = StudentPromotion.objects.filter(id__in=promotion_ids, status='pending')
+
+        count = 0
+        graduating_with_pending_fees = 0
+        fees_carried_forward = 0
+
+        for promo in promotions:
+            if promo.promotion_status in ['promoted', 'passed']:
+                student = promo.student
+                from_year = promo.from_year
+                to_year = promo.to_year
+                is_graduating = to_year.year_number >= to_year.program.duration_years
+
+                # Update student's current year
+                student.current_year = to_year
+                student.save()
+
+                # Create academic record for new year
+                StudentAcademicRecord.objects.get_or_create(
+                    student=student,
+                    course_year=to_year,
+                    academic_year=promo.academic_year
+                )
+
+                # Fee carry-forward logic for non-graduating students
+                if not is_graduating:
+                    # Get pending fee assignments from current year
+                    # Match by year_number and program
+                    pending_assignments = FeeAssignment.objects.filter(
+                        student=student,
+                        fee_structure__year_number=from_year.year_number,
+                        fee_structure__program=from_year.program
+                    ).exclude(status__in=['paid', 'waived', 'refunded'])
+
+                    for pending_assignment in pending_assignments:
+                        remaining_balance = pending_assignment.remaining_balance
+                        if remaining_balance > 0:
+                            # Find equivalent fee structure in next year
+                            fee_component = pending_assignment.fee_structure.fee_component
+                            next_year_structure = FeeStructure.objects.filter(
+                                year_number=to_year.year_number,
+                                program=to_year.program,
+                                fee_component=fee_component,
+                                academic_year=promo.academic_year,
+                                is_active=True
+                            ).first()
+
+                            if next_year_structure:
+                                # Check if assignment already exists for next year
+                                existing = FeeAssignment.objects.filter(
+                                    student=student,
+                                    fee_structure=next_year_structure
+                                ).first()
+
+                                if existing:
+                                    # Add carried forward amount to existing assignment
+                                    existing.amount += remaining_balance
+                                    existing.original_amount = next_year_structure.amount
+                                    existing.status = 'pending'
+                                    existing.save()
+                                else:
+                                    # Create new assignment for carried forward fee
+                                    FeeAssignment.objects.create(
+                                        student=student,
+                                        fee_structure=next_year_structure,
+                                        amount=next_year_structure.amount + remaining_balance,
+                                        original_amount=next_year_structure.amount,
+                                        concession_amount=0,
+                                        due_date=next_year_structure.due_date,
+                                        status='pending',
+                                        assigned_by=request.user
+                                    )
+                                fees_carried_forward += 1
+
+                # Graduation alert for students with pending fees
+                if is_graduating:
+                    pending_assignments = FeeAssignment.objects.filter(
+                        student=student
+                    ).exclude(status__in=['paid', 'waived', 'refunded'])
+
+                    total_pending = sum(a.remaining_balance for a in pending_assignments)
+
+                    if total_pending > 0:
+                        graduating_with_pending_fees += 1
+
+                        # Create notification for student
+                        Notification.objects.create(
+                            title="Pending Fee Dues - Graduation Alert",
+                            message=f"You have ₹{total_pending:.2f} pending fee dues. Please clear your dues before graduation to avoid any issues with your degree certificate.",
+                            notification_type='fee',
+                            priority='urgent',
+                            target_users=[student.user.id],
+                            sent_by=request.user,
+                            sent_at=timezone.now()
+                        )
+
+                        # Create notification for admins
+                        super_admins = CustomUser.objects.filter(role__name='super_admin', is_active=True)
+                        admin_ids = list(super_admins.values_list('id', flat=True))
+
+                        if admin_ids:
+                            Notification.objects.create(
+                                title="Graduating Student with Pending Fees",
+                                message=f"Student {student.user.get_full_name()} (ID: {student.student_id}) is graduating with ₹{total_pending:.2f} pending fee dues.",
+                                notification_type='fee',
+                                priority='high',
+                                target_users=admin_ids,
+                                sent_by=request.user,
+                                sent_at=timezone.now()
+                            )
+
+            promo.status = 'approved'
+            promo.approved_by = request.user
+            promo.approved_at = timezone.now()
+            promo.save()
+            count += 1
+
+        message = f"Approved {count} promotions."
+        if fees_carried_forward > 0:
+            message += f" Carried forward {fees_carried_forward} pending fee records."
+        if graduating_with_pending_fees > 0:
+            message += f" Sent {graduating_with_pending_fees} graduation alerts for students with pending fees."
+
+        return Response({"message": message})
+
+class StudentResultsView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        course_year_id = request.query_params.get('course_year')
+        
+        if not course_year_id:
+            return Response({"error": "course_year parameter is required"}, status=status.HTTP_400_BAD_REQUEST)
+        
+        course_year = get_object_or_404(CourseYear, id=course_year_id)
+        
+        students = Student.objects.filter(current_section__course_year=course_year)
+        
+        results_data = []
+        for student in students:
+            grade_card = GradeCard.objects.filter(
+                student=student,
+                course_year=course_year
+            ).first()
+            
+            results_data.append({
+                'id': grade_card.id if grade_card else None,
+                'student_id': student.id,
+                'student_details': {
+                    'student_id': student.student_id,
+                    'roll_number': student.roll_number,
+                    'first_name': student.user.first_name,
+                    'last_name': student.user.last_name
+                },
+                'percentage': float(grade_card.percentage) if grade_card and grade_card.percentage else None,
+                'overall_grade': grade_card.overall_grade if grade_card else None,
+                'result_status': grade_card.result_status.upper() if grade_card and grade_card.result_status else 'PENDING',
+                'has_grade_card': grade_card is not None
+            })
+        
+        return Response(results_data)
+
+class StudentGradeCardDetailView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        student_result_id = request.query_params.get('student_result_id')
+        grade_card_id = request.query_params.get('grade_card_id')
+        
+        if grade_card_id:
+            grade_card = get_object_or_404(GradeCard, id=grade_card_id)
+        elif student_result_id:
+            grade_card = GradeCard.objects.filter(id=student_result_id).first()
+            if not grade_card:
+                student = get_object_or_404(Student, id=student_result_id)
+                grade_card = GradeCard.objects.filter(student=student).first()
+                if not grade_card:
+                    return Response({"error": "Grade card not found for this student"}, status=status.HTTP_404_NOT_FOUND)
+        else:
+            return Response({"error": "Either student_result_id or grade_card_id is required"}, status=status.HTTP_400_BAD_REQUEST)
+        
+        serializer = StudentGradeCardSerializer(grade_card)
+        return Response(serializer.data)

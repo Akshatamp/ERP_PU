@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Fee Refunds - College ERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Fee Refunds</h1>
+        <p class="text-secondary">Manage fee refund requests</p>
+    </div>
+    <button class="btn btn-primary" id="requestRefundBtn">
+        <i class="fas fa-undo"></i>
+        <span>Request Refund</span>
+    </button>
+</div>
+
+{% include "print_export_buttons.html" %}
+
+<!-- Filters -->
+<div class="filter-bar">
+    <select id="statusFilter">
+        <option value="">All Status</option>
+        <option value="pending">Pending</option>
+        <option value="approved">Approved</option>
+        <option value="processed">Processed</option>
+        <option value="rejected">Rejected</option>
+    </select>
+    <button class="btn btn-primary" id="loadRefundsBtn">
+        <i class="fas fa-search"></i>
+        <span>Load</span>
+    </button>
+</div>
+
+<!-- Refunds Table -->
+<div class="card">
+    <div class="table-container">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Student</th>
+                    <th>Receipt No</th>
+                    <th>Refund Amount</th>
+                    <th>Reason</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody id="refundsTableBody">
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Request Refund Modal -->
+<div class="modal" id="requestRefundModal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h2>Request Fee Refund</h2>
+            <button class="modal-close" id="requestModalClose">&times;</button>
+        </div>
+        <div class="modal-body">
+            <form id="requestRefundForm" class="form-grid">
+                <div class="form-group full-width">
+                    <label>Student *</label>
+                    <select id="refundStudent" class="form-control" required>
+                        <option value="">Select Student</option>
+                    </select>
+                </div>
+                <div class="form-group full-width">
+                    <label>Fee Payment *</label>
+                    <select id="refundPayment" class="form-control" required>
+                        <option value="">Select Payment</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Payment Amount (₹)</label>
+                    <input type="text" id="paymentAmount" class="form-control" readonly>
+                </div>
+                <div class="form-group">
+                    <label>Refund Amount (₹) *</label>
+                    <input type="number" id="refundAmount" class="form-control" min="1" required>
+                </div>
+                <div class="form-group full-width">
+                    <label>Reason *</label>
+                    <textarea id="refundReason" class="form-control" rows="3" placeholder="Reason for refund request" required></textarea>
+                </div>
+            </form>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" id="requestCancelBtn">Cancel</button>
+            <button class="btn btn-primary" id="requestSubmitBtn">Submit Request</button>
+        </div>
+    </div>
+</div>
+
+<!-- Process Refund Modal -->
+<div class="modal" id="processRefundModal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h2>Process Refund</h2>
+            <button class="modal-close" id="processModalClose">&times;</button>
+        </div>
+        <div class="modal-body" id="processRefundBody">
+            <!-- Details will be rendered here -->
+        </div>
+        <div class="modal-footer" id="processModalFooter">
+            <button class="btn btn-secondary" id="processCloseBtn">Close</button>
+            <button class="btn btn-danger" id="processRejectBtn">Reject</button>
+            <button class="btn btn-success" id="processApproveBtn">Approve</button>
+            <button class="btn btn-primary" id="processExecuteBtn" style="display: none;">Process Refund</button>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/refunds.js' %}"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => Refunds.init());
+</script>
+{% endblock %}

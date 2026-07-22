@@ -1,0 +1,148 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Marks Verification - College ERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Marks Verification</h1>
+        <p class="text-secondary">Verify and approve marks from exams and assignments</p>
+    </div>
+    <div class="header-actions">
+        <button class="btn btn-success" id="approveSelectedBtn" disabled>
+            <i class="fas fa-check"></i>
+            <span>Approve Selected</span>
+        </button>
+    </div>
+</div>
+
+{% include "print_export_buttons.html" %}
+
+<!-- Filters -->
+<div class="filter-bar">
+    <select id="typeFilter">
+        <option value="all">All Types</option>
+        <option value="exam">Exam Marks</option>
+        <option value="assignment">Assignment Marks</option>
+    </select>
+    <select id="statusFilter">
+        <option value="all">All Status</option>
+        <option value="entered">Entered</option>
+        <option value="verified">Verified</option>
+        <option value="approved">Approved</option>
+        <option value="rejected">Rejected</option>
+    </select>
+    <select id="departmentFilter">
+        <option value="">All Departments</option>
+        <option value="" disabled>Loading...</option>
+    </select>
+    <select id="subjectFilter">
+        <option value="">All Subjects</option>
+        <option value="" disabled>Select Department First</option>
+    </select>
+    <select id="examTypeFilter">
+        <option value="">All Exam Types</option>
+        <option value="" disabled>Loading...</option>
+    </select>
+    <select id="academicYearFilter">
+        <option value="">All Academic Years</option>
+        <option value="" disabled>Loading...</option>
+    </select>
+    <button class="btn btn-secondary" id="resetFilters">
+        <i class="fas fa-redo"></i>
+        Reset
+    </button>
+</div>
+
+<!-- Stats Cards -->
+<div class="stats-cards" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-bottom: 24px;">
+    <div class="stat-card">
+        <div class="stat-value" id="totalCount">0</div>
+        <div class="stat-label">Total Marks</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-value" id="examCount">0</div>
+        <div class="stat-label">Exam Marks</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-value" id="assignmentCount">0</div>
+        <div class="stat-label">Assignment Marks</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-value" id="pendingCount">0</div>
+        <div class="stat-label">Pending Approval</div>
+    </div>
+</div>
+
+<!-- Table -->
+<div class="card">
+    <div class="table-container">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th><input type="checkbox" id="selectAll"></th>
+                    <th>Type</th>
+                    <th>Student ID</th>
+                    <th>Student Name</th>
+                    <th>Department</th>
+                    <th>Subject</th>
+                    <th>Exam/Assignment</th>
+                    <th>Marks</th>
+                    <th>Status</th>
+                    <th>Entered By</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody id="tableBody">
+                <tr>
+                    <td colspan="11" class="text-center text-secondary">Loading...</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Pagination -->
+<div id="pagination-container"></div>
+
+<!-- Force cache bypass -->
+<script>
+    // Delete all marks_verification from cache
+    if (window.caches) {
+        caches.keys().then(function(cacheNames) {
+            cacheNames.forEach(function(cacheName) {
+                caches.delete(cacheName);
+            });
+        });
+    }
+</script>
+
+<script src="{% static 'js/pages/marks_verification.js' %}?v=999"></script>
+<script>
+    console.log('Template loaded, timestamp:', Date.now());
+    document.addEventListener('DOMContentLoaded', () => {
+        console.log('DOMContentLoaded fired');
+        console.log('MarksVerification defined?', typeof MarksVerification);
+
+        setTimeout(() => {
+            if (typeof MarksVerification !== 'undefined') {
+                console.log('Calling MarksVerification.init()...');
+                MarksVerification.init();
+            } else {
+                console.error('MarksVerification is still not defined! Loading manually...');
+                // Manual fallback
+                var script = document.createElement('script');
+                script.src = '{% static "js/pages/marks_verification.js" %}?v=' + Date.now();
+                script.onload = function() {
+                    console.log('Manual script loaded, calling init...');
+                    if (typeof MarksVerification !== 'undefined') {
+                        MarksVerification.init();
+                    }
+                };
+                document.head.appendChild(script);
+            }
+        }, 100);
+    });
+</script>
+{% endblock %}
