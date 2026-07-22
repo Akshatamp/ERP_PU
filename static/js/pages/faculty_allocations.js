@@ -1,0 +1,1064 @@
+const FacultyAllocations = {
+
+    state: {
+
+        page: 1,
+
+        search: '',
+
+        academicYearFilter: '',
+
+        facultyFilter: '',
+
+        editingId: null,
+
+        programs: [],
+
+        academicYears: [],
+
+        faculty: [],
+
+        courseSemesters: [],
+
+        courseSubjects: [],
+
+        sections: []
+
+    },
+
+
+
+    init() {
+
+        if (!Auth.requireAuth()) return;
+
+
+
+        // Show Add button for Super Admin and HOD
+
+        if (Auth.hasAnyRole('super_admin', 'hod', 'principal')) {
+
+            document.getElementById('addBtn').style.display = 'inline-flex';
+
+        }
+
+
+
+        this.bindEvents();
+
+        this.loadDependencies();
+
+        this.loadData();
+
+    },
+
+
+
+    bindEvents() {
+
+        document.getElementById('addBtn').addEventListener('click', () => this.openModal());
+
+
+
+        const searchInput = document.getElementById('searchInput');
+
+        if (searchInput) {
+
+            searchInput.addEventListener('input', Utils.debounce((e) => {
+
+                this.state.search = e.target.value.trim();
+
+                this.state.page = 1;
+
+                this.loadData();
+
+            }, 300));
+
+        }
+
+
+
+        const academicYearFilter = document.getElementById('academicYearFilter');
+
+        if (academicYearFilter) {
+
+            academicYearFilter.addEventListener('change', (e) => {
+
+                this.state.academicYearFilter = e.target.value;
+
+                this.state.page = 1;
+
+                this.loadData();
+
+            });
+
+        }
+
+
+
+        const facultyFilter = document.getElementById('facultyFilter');
+
+        if (facultyFilter) {
+
+            facultyFilter.addEventListener('change', (e) => {
+
+                this.state.facultyFilter = e.target.value;
+
+                this.state.page = 1;
+
+                this.loadData();
+
+            });
+
+        }
+
+
+
+        document.getElementById('resetFilters').addEventListener('click', () => {
+
+            if (searchInput) searchInput.value = '';
+
+            if (academicYearFilter) academicYearFilter.value = '';
+
+            if (facultyFilter) facultyFilter.value = '';
+
+            this.state.search = '';
+
+            this.state.academicYearFilter = '';
+
+            this.state.facultyFilter = '';
+
+            this.state.page = 1;
+
+            this.loadData();
+
+        });
+
+
+
+        document.getElementById('modalClose').addEventListener('click', () => this.closeModal());
+
+        document.getElementById('cancelBtn').addEventListener('click', () => this.closeModal());
+
+        document.getElementById('modal').addEventListener('click', (e) => {
+
+            if (e.target.id === 'modal') this.closeModal();
+
+        });
+
+
+
+        document.getElementById('modalForm').addEventListener('submit', (e) => this.handleSubmit(e));
+
+
+
+        // Dynamic dropdown change handlers
+
+        this.setupDynamicDropdowns();
+
+    },
+
+
+
+    setupDynamicDropdowns() {
+
+        // Program change -> Load Course Years
+
+        const programSelect = document.getElementById('program');
+
+        if (programSelect) {
+
+            programSelect.addEventListener('change', async (e) => {
+
+                const programId = e.target.value;
+
+                const courseSemesterSelect = document.getElementById('course_semester');
+
+
+
+                if (courseSemesterSelect) {
+
+                    courseSemesterSelect.innerHTML = '<option value="">-- Select Course Year --</option>';
+
+                    document.getElementById('subject').innerHTML = '<option value="">-- Select Subject --</option>';
+
+                    document.getElementById('section').innerHTML = '<option value="">-- Select Section --</option>';
+
+
+
+                    if (programId) {
+
+                        courseSemesterSelect.innerHTML = '<option value="" disabled>Loading...</option>';
+
+                        try {
+
+                            const response = await Api.get(`/academic/course-years/?program=${programId}`);
+
+                            this.state.courseSemesters = response.results || response;
+
+                            this.populateCourseSemesterSelect(courseSemesterSelect);
+
+                        } catch (error) {
+
+                            courseSemesterSelect.innerHTML = '<option value="">-- Select Course Year --</option>';
+
+                        }
+
+                    }
+
+                }
+
+            });
+
+        }
+
+
+
+        // Course Year change -> Load Subjects and Sections
+
+        const courseSemesterSelect = document.getElementById('course_semester');
+
+        if (courseSemesterSelect) {
+
+            courseSemesterSelect.addEventListener('change', async (e) => {
+
+                const semesterId = e.target.value;
+
+                const subjectSelect = document.getElementById('subject');
+
+                const sectionSelect = document.getElementById('section');
+
+
+
+                subjectSelect.innerHTML = '<option value="">-- Select Subject --</option>';
+
+                sectionSelect.innerHTML = '<option value="">-- Select Section --</option>';
+
+
+
+                if (semesterId) {
+
+                    subjectSelect.innerHTML = '<option value="" disabled>Loading...</option>';
+
+                    sectionSelect.innerHTML = '<option value="" disabled>Loading...</option>';
+
+
+
+                    try {
+
+                        const [subjectResp, sectionResp] = await Promise.all([
+
+                            Api.get(`/academic/course-subjects/?course_semester=${semesterId}`),
+
+                            Api.get(`/academic/sections/?course_semester=${semesterId}`)
+
+                        ]);
+
+
+
+                        this.state.courseSubjects = subjectResp.results || subjectResp;
+
+                        this.state.sections = sectionResp.results || sectionResp;
+
+
+
+                        this.populateSubjectSelect(subjectSelect);
+
+                        this.populateSectionSelect(sectionSelect);
+
+                    } catch (error) {
+
+                        subjectSelect.innerHTML = '<option value="">-- Select Subject --</option>';
+
+                        sectionSelect.innerHTML = '<option value="">-- Select Section --</option>';
+
+                    }
+
+                }
+
+            });
+
+        }
+
+    },
+
+
+
+    async loadDependencies() {
+
+        try {
+
+            const [progResp, yearResp, facultyResp] = await Promise.all([
+
+                Api.get('/academic/programs/'),
+
+                Api.get('/academic/academic-years/'),
+
+                Api.get('/auth/users/?role=faculty&is_active=true')
+
+            ]);
+
+
+
+            this.state.programs = progResp.results || progResp;
+
+            this.state.academicYears = yearResp.results || yearResp;
+
+            this.state.faculty = facultyResp.results || facultyResp;
+
+
+
+            this.populateProgramSelect();
+
+            this.populateAcademicYearSelect(document.getElementById('academic_year'));
+
+            this.populateAcademicYearSelect(document.getElementById('academicYearFilter'));
+
+            this.populateFacultySelect(document.getElementById('faculty'));
+
+            this.populateFacultySelect(document.getElementById('facultyFilter'));
+
+        } catch (error) {
+
+            console.error('Failed to load dependencies:', error);
+
+        }
+
+    },
+
+
+
+    populateProgramSelect() {
+
+        const select = document.getElementById('program');
+
+        if (!select) return;
+
+
+
+        select.innerHTML = '<option value="">-- Select Program --</option>';
+
+
+
+        const user = Api.getUser();
+
+        const userDept = user?.employee_profile?.department;
+
+
+
+        let programsToShow = this.state.programs;
+
+
+
+        // If HOD, filter by their department
+
+        if (Auth.hasRole('hod') && userDept) {
+
+            programsToShow = this.state.programs.filter(p => p.department === userDept);
+
+        }
+
+
+
+        programsToShow.forEach(prog => {
+
+            const option = document.createElement('option');
+
+            option.value = prog.id;
+
+            option.textContent = Utils.escapeHtml(prog.short_name || prog.name);
+
+            select.appendChild(option);
+
+        });
+
+    },
+
+
+
+    populateAcademicYearSelect(select) {
+
+        if (!select) return;
+
+        const currentValue = select.value;
+
+        const isFilter = select.id === 'academicYearFilter';
+
+
+
+        select.innerHTML = isFilter ? '<option value="">All Academic Years</option>' : '<option value="">-- Select Academic Year --</option>';
+
+
+
+        this.state.academicYears.forEach(year => {
+
+            const option = document.createElement('option');
+
+            option.value = year.id;
+
+            option.textContent = Utils.escapeHtml(year.year);
+
+            select.appendChild(option);
+
+        });
+
+
+
+        if (currentValue) select.value = currentValue;
+
+    },
+
+
+
+    populateFacultySelect(select) {
+
+        if (!select) return;
+
+        const currentValue = select.value;
+
+        const isFilter = select.id === 'facultyFilter';
+
+
+
+        select.innerHTML = isFilter ? '<option value="">All Faculty</option>' : '<option value="">-- Select Faculty --</option>';
+
+
+
+        const user = Api.getUser();
+
+        const userDept = user?.employee_profile?.department;
+
+
+
+        let facultyToShow = this.state.faculty;
+
+
+
+        // If HOD, filter faculty by their department
+
+        if (Auth.hasRole('hod') && userDept) {
+
+            facultyToShow = this.state.faculty.filter(f => f.employee_profile?.department === userDept);
+
+        }
+
+
+
+        facultyToShow.forEach(fac => {
+
+            const option = document.createElement('option');
+
+            option.value = fac.id;
+
+            option.textContent = `${Utils.escapeHtml(fac.first_name)} ${Utils.escapeHtml(fac.last_name)}`;
+
+            select.appendChild(option);
+
+        });
+
+
+
+        if (currentValue) select.value = currentValue;
+
+    },
+
+
+
+    populateCourseSemesterSelect(select) {
+
+        if (!select) return;
+
+        const currentValue = select.value;
+
+
+
+        select.innerHTML = '<option value="">-- Select Course Year --</option>';
+
+
+
+        this.state.courseSemesters.forEach(cs => {
+
+            const option = document.createElement('option');
+
+            option.value = cs.id;
+
+            option.textContent = `Year ${(cs.year_number)} - ${Utils.escapeHtml(cs.name || '')}`;
+
+            select.appendChild(option);
+
+        });
+
+
+
+        if (currentValue) select.value = currentValue;
+
+    },
+
+
+
+    populateSubjectSelect(select) {
+
+        if (!select) return;
+
+
+
+        select.innerHTML = '<option value="">-- Select Subject --</option>';
+
+
+
+        this.state.courseSubjects.forEach(cs => {
+
+            const option = document.createElement('option');
+
+            option.value = cs.id;
+
+            option.textContent = `${Utils.escapeHtml(cs.subject_code)} - ${Utils.escapeHtml(cs.subject_name)}`;
+
+            select.appendChild(option);
+
+        });
+
+    },
+
+
+
+    populateSectionSelect(select) {
+
+        if (!select) return;
+
+        const subjectCodes = this.state.courseSubjects.map(cs => cs.subject_code).filter(Boolean).join(', ');
+
+        const subjectHint = subjectCodes ? ` (${subjectCodes})` : '';
+
+        select.innerHTML = '<option value="">All Sections</option>';
+
+        this.state.sections.forEach(sec => {
+
+            const option = document.createElement('option');
+
+            option.value = sec.id;
+
+            option.textContent = `Section ${Utils.escapeHtml(sec.name)}${subjectHint}`;
+
+            select.appendChild(option);
+
+        });
+
+    },
+
+
+
+    async loadData() {
+
+        Utils.showLoading('table-body');
+
+
+
+        try {
+
+            const params = { page: this.state.page };
+
+            if (this.state.search) params.search = this.state.search;
+
+            if (this.state.academicYearFilter) params.academic_year = this.state.academicYearFilter;
+
+            if (this.state.facultyFilter) params.faculty = this.state.facultyFilter;
+
+
+
+            const response = await Api.get('/academic/faculty-subject-allocations/', params);
+
+            this.renderTable(response.results || []);
+
+            Utils.renderPagination('pagination-container', response.page || 1, response.total_pages || 1, 'FacultyAllocations.goTo');
+
+        } catch (error) {
+
+            Utils.showError('table-body', 'Failed to load faculty allocations. ' + (error.data?.detail || 'Please try again.'), () => this.loadData());
+
+        }
+
+    },
+
+
+
+    renderTable(data) {
+
+        const tbody = document.getElementById('table-body');
+
+
+
+        if (!data || data.length === 0) {
+
+            tbody.innerHTML = '<tr><td colspan="6" class="text-center text-secondary">No faculty allocations found</td></tr>';
+
+            return;
+
+        }
+
+
+
+        const canEdit = Auth.hasAnyRole('super_admin', 'hod', 'principal');
+
+
+
+        tbody.innerHTML = data.map(item => {
+            const fullName = item.faculty_name || 'Unknown';
+            const initials = (fullName.match(/\b\w/g) || []).join('').toUpperCase().slice(0, 2);
+            const subCode = item.course_subject_code || '-';
+            const subName = item.course_subject_name || '-';
+            const secName = item.section_name ? 'Section ' + item.section_name : 'All Sections';
+            return `
+            <tr>
+                <td>
+                    <div class="d-flex align-center gap-2">
+                        <div class="user-avatar-sm">${initials}</div>
+                        <div>
+                            <div class="font-weight-bold">${Utils.escapeHtml(fullName)}</div>
+                            <div class="text-secondary" style="font-size: 12px;">${Utils.escapeHtml(item.faculty_email || '')}</div>
+                        </div>
+                    </div>
+                </td>
+                <td>
+                    <span class="badge badge-info">${Utils.escapeHtml(subCode)}</span>
+                    <div class="text-secondary" style="font-size: 12px;">${Utils.escapeHtml(subName)}</div>
+                </td>
+                <td>${secName}</td>
+                <td>${Utils.escapeHtml(item.academic_year_year || '-')}</td>
+                <td>${Utils.getStatusBadge(item.is_active ? 'active' : 'inactive')}</td>
+                <td>
+                    <button class="btn btn-sm btn-primary" onclick="FacultyAllocations.openModal('${item.id}')" ${!canEdit ? 'disabled' : ''}>
+                        <i class="fas fa-edit"></i>
+                    </button>
+                    <button class="btn btn-sm btn-danger" onclick="FacultyAllocations.handleDelete('${item.id}')" ${!canEdit ? 'disabled' : ''}>
+                        <i class="fas fa-trash"></i>
+                    </button>
+                </td>
+            </tr>
+            `;
+        }).join('');
+
+    },
+
+
+
+    goTo(page) {
+
+        this.state.page = page;
+
+        this.loadData();
+
+    },
+
+
+
+    async openModal(id = null) {
+
+        if (!Auth.hasAnyRole('super_admin', 'hod', 'principal')) {
+
+            Utils.showToast('You do not have permission to perform this action', 'danger');
+
+            return;
+
+        }
+
+
+
+        this.clearErrors();
+
+        const modal = document.getElementById('modal');
+
+        const form = document.getElementById('modalForm');
+
+        const title = document.getElementById('modal-title');
+
+
+
+        // Reset all dynamic selects
+
+        document.getElementById('course_semester').innerHTML = '<option value="">-- Select Course Year --</option>';
+
+        document.getElementById('subject').innerHTML = '<option value="">-- Select Subject --</option>';
+
+        document.getElementById('section').innerHTML = '<option value="">All Sections</option>';
+
+
+
+        if (id) {
+
+            try {
+
+                const data = await Api.get(`/academic/faculty-subject-allocations/${id}/`);
+
+                this.state.editingId = id;
+
+                title.textContent = 'Edit Faculty Allocation';
+
+
+
+                // Populate dependent selects first
+
+                await this.loadDependentDataForEdit(data);
+
+
+
+                document.getElementById('academic_year').value = data.academic_year || '';
+
+                document.getElementById('program').value = data.program || '';
+
+                document.getElementById('course_semester').value = data.course_semester || '';
+
+                document.getElementById('subject').value = data.course_subject?.id || data.course_subject || '';
+
+                document.getElementById('faculty').value = data.faculty || '';
+
+                document.getElementById('section').value = data.section || '';
+
+                document.getElementById('is_active').checked = data.is_active !== false;
+
+            } catch (error) {
+
+                Utils.showToast('Failed to load allocation details', 'danger');
+
+                return;
+
+            }
+
+        } else {
+
+            this.state.editingId = null;
+
+            title.textContent = 'Add Faculty Allocation';
+
+            form.reset();
+
+            document.getElementById('is_active').checked = true;
+
+        }
+
+
+
+        modal.classList.add('active');
+
+    },
+
+
+
+    async loadDependentDataForEdit(data) {
+
+        // Load Course Years for the program
+
+        if (data.program) {
+
+            try {
+
+                const csResp = await Api.get(`/academic/course-years/?program=${data.program}`);
+
+                this.state.courseSemesters = csResp.results || csResp;
+
+                this.populateCourseSemesterSelect(document.getElementById('course_semester'));
+
+            } catch (error) {
+
+                console.error('Failed to load Course Years:', error);
+
+            }
+
+        }
+
+
+
+        // Load subjects and sections for the Course Year
+
+        if (data.course_semester) {
+
+            try {
+
+                const [subResp, secResp] = await Promise.all([
+
+                    Api.get(`/academic/course-subjects/?course_semester=${data.course_semester}`),
+
+                    Api.get(`/academic/sections/?course_semester=${data.course_semester}`)
+
+                ]);
+
+
+
+                this.state.courseSubjects = subResp.results || subResp;
+
+                this.state.sections = secResp.results || secResp;
+
+
+
+                this.populateSubjectSelect(document.getElementById('subject'));
+
+                this.populateSectionSelect(document.getElementById('section'));
+
+            } catch (error) {
+
+                console.error('Failed to load subjects/sections:', error);
+
+            }
+
+        }
+
+    },
+
+
+
+    closeModal() {
+
+        document.getElementById('modal').classList.remove('active');
+
+        document.getElementById('modalForm').reset();
+
+
+
+        // Reset dependent selects
+
+        document.getElementById('course_semester').innerHTML = '<option value="">-- Select Course Year --</option>';
+
+        document.getElementById('subject').innerHTML = '<option value="">-- Select Subject --</option>';
+
+        document.getElementById('section').innerHTML = '<option value="">All Sections</option>';
+
+
+
+        this.state.editingId = null;
+
+        this.clearErrors();
+
+    },
+
+
+
+    clearErrors() {
+
+        document.querySelectorAll('.form-group').forEach(group => group.classList.remove('has-error'));
+
+        document.querySelectorAll('.error-text').forEach(span => span.textContent = '');
+
+        const alertBox = document.getElementById('modalAlert');
+
+        if (alertBox) alertBox.style.display = 'none';
+
+    },
+
+
+
+    showError(field, message) {
+
+        const group = document.getElementById(field)?.closest('.form-group');
+
+        const errorSpan = document.getElementById(`${field}-error`);
+
+        if (group && errorSpan) {
+
+            group.classList.add('has-error');
+
+            errorSpan.textContent = message;
+
+        }
+
+    },
+
+
+
+    showNonFieldErrors(errors) {
+
+        const alertBox = document.getElementById('modalAlert');
+
+        if (alertBox && errors) {
+
+            alertBox.innerHTML = errors.join('<br>');
+
+            alertBox.style.display = 'block';
+
+        }
+
+    },
+
+
+
+    async handleSubmit(e) {
+
+        e.preventDefault();
+
+
+
+        this.clearErrors();
+
+
+
+        const formData = {
+
+            academic_year: document.getElementById('academic_year').value || null,
+
+            program: document.getElementById('program').value || null,
+
+            course_semester: document.getElementById('course_semester').value || null,
+
+            course_subject: document.getElementById('subject').value || null,
+
+            faculty: document.getElementById('faculty').value || null,
+
+            section: document.getElementById('section').value || null,
+
+            is_active: document.getElementById('is_active').checked
+
+        };
+
+
+
+        if (!formData.academic_year) {
+
+            this.showError('academic_year', 'Academic year is required');
+
+            return;
+
+        }
+
+        if (!formData.program) {
+
+            this.showError('program', 'Program is required');
+
+            return;
+
+        }
+
+        if (!formData.course_semester) {
+
+            this.showError('course_semester', 'Course Year is required');
+
+            return;
+
+        }
+
+        if (!formData.course_subject) {
+
+            this.showError('subject', 'Subject is required');
+
+            return;
+
+        }
+
+        if (!formData.faculty) {
+
+            this.showError('faculty', 'Faculty is required');
+
+            return;
+
+        }
+
+
+
+        try {
+
+            const btn = e.target.querySelector('button[type="submit"]');
+
+            const btnText = btn.querySelector('.btn-text');
+
+            btn.disabled = true;
+
+            btnText.textContent = 'Saving...';
+
+
+
+            if (this.state.editingId) {
+
+                await Api.patch(`/academic/faculty-subject-allocations/${this.state.editingId}/`, formData);
+
+                Utils.showToast('Faculty allocation updated successfully', 'success');
+
+            } else {
+
+                await Api.post('/academic/faculty-subject-allocations/', formData);
+
+                Utils.showToast('Faculty allocation created successfully', 'success');
+
+            }
+
+
+
+            this.closeModal();
+
+            this.loadData();
+
+        } catch (error) {
+
+            const errorMsg = error.data?.detail || 'Failed to save faculty allocation';
+
+            Utils.showToast(errorMsg, 'danger');
+
+
+
+            if (error.data) {
+
+                Object.keys(error.data).forEach(field => {
+
+                    if (field === 'non_field_errors') {
+
+                        this.showNonFieldErrors(Array.isArray(error.data[field]) ? error.data[field] : [error.data[field]]);
+
+                    } else if (Array.isArray(error.data[field])) {
+
+                        this.showError(field, error.data[field][0]);
+
+                    }
+
+                });
+
+            }
+
+        } finally {
+
+            const btn = e.target.querySelector('button[type="submit"]');
+
+            const btnText = btn.querySelector('.btn-text');
+
+            btn.disabled = false;
+
+            btnText.textContent = 'Save';
+
+        }
+
+    },
+
+
+
+    async handleDelete(id) {
+
+        if (!Auth.hasAnyRole('super_admin', 'hod', 'principal')) {
+
+            Utils.showToast('You do not have permission to perform this action', 'danger');
+
+            return;
+
+        }
+
+
+
+        const confirmed = await Utils.confirm('Are you sure you want to delete this faculty allocation?');
+
+        if (!confirmed) return;
+
+
+
+        try {
+
+            await Api.delete(`/academic/faculty-subject-allocations/${id}/`);
+
+            Utils.showToast('Faculty allocation deleted successfully', 'success');
+
+            this.loadData();
+
+        } catch (error) {
+
+            Utils.showToast('Failed to delete faculty allocation. ' + (error.data?.detail || ''), 'danger');
+
+        }
+
+    }
+
+};
+

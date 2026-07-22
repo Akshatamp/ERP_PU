@@ -1,0 +1,643 @@
+const Documents = {
+
+    state: {
+
+        page: 1,
+
+        search: '',
+
+        docForFilter: '',
+
+        documentTypeFilter: '',
+
+        statusFilter: '',
+
+        documentTypes: [
+
+            'sslc_marksheet', 'puc_marksheet', 'aadhar_card', 'pan_card',
+
+            'transfer_certificate', 'conduct_certificate', 'migration_certificate',
+
+            'income_certificate', 'caste_certificate', 'passport', 'other'
+
+        ]
+
+    },
+
+
+
+    init() {
+
+        if (!Auth.requireAuth()) return;
+
+        // Show upload button for admins and students
+        if (Auth.hasAnyRole('super_admin', 'admin_staff', 'hod', 'principal', 'student')) {
+
+            document.getElementById('uploadBtn').style.display = 'inline-flex';
+
+        }
+
+        // If student, pre-fill their student ID and simplify the form
+        if (Auth.hasRole('student')) {
+            this.setupStudentUpload();
+        }
+
+        this.bindEvents();
+
+        this.loadData();
+
+    },
+
+
+
+    bindEvents() {
+
+        document.getElementById('uploadBtn').addEventListener('click', () => this.openUploadModal());
+
+        const searchInput = document.getElementById('searchInput');
+
+        searchInput.addEventListener('input', Utils.debounce((e) => {
+
+            this.state.search = e.target.value.trim();
+
+            this.state.page = 1;
+
+            this.loadData();
+
+        }, 300));
+
+        document.getElementById('docForFilter').addEventListener('change', (e) => {
+
+            this.state.docForFilter = e.target.value;
+
+            this.state.page = 1;
+
+            this.loadData();
+
+        });
+
+        document.getElementById('documentTypeFilter').addEventListener('change', (e) => {
+
+            this.state.documentTypeFilter = e.target.value;
+
+            this.state.page = 1;
+
+            this.loadData();
+
+        });
+
+        document.getElementById('statusFilter').addEventListener('change', (e) => {
+
+            this.state.statusFilter = e.target.value;
+
+            this.state.page = 1;
+
+            this.loadData();
+
+        });
+
+        document.getElementById('resetFilters').addEventListener('click', () => {
+
+            document.getElementById('searchInput').value = '';
+
+            document.getElementById('docForFilter').value = '';
+
+            document.getElementById('documentTypeFilter').value = '';
+
+            document.getElementById('statusFilter').value = '';
+
+            this.state.search = '';
+
+            this.state.docForFilter = '';
+
+            this.state.documentTypeFilter = '';
+
+            this.state.statusFilter = '';
+
+            this.state.page = 1;
+
+            this.loadData();
+
+        });
+
+        document.getElementById('modalClose').addEventListener('click', () => this.closeUploadModal());
+
+        document.getElementById('cancelUpload').addEventListener('click', () => this.closeUploadModal());
+
+        document.getElementById('uploadModal').addEventListener('click', (e) => {
+
+            if (e.target.id === 'uploadModal') this.closeUploadModal();
+
+        });
+
+        document.getElementById('uploadForm').addEventListener('submit', (e) => this.handleUpload(e));
+
+        document.getElementById('docForStudent').addEventListener('change', (e) => {
+
+            if (e.target.checked) {
+
+                document.getElementById('studentSearchGroup').style.display = 'block';
+
+                document.getElementById('employeeSearchGroup').style.display = 'none';
+
+                document.getElementById('entityIdInput').placeholder = 'Enter Student ID';
+
+            }
+
+        });
+
+        document.getElementById('docForEmployee').addEventListener('change', (e) => {
+
+            if (e.target.checked) {
+
+                document.getElementById('studentSearchGroup').style.display = 'none';
+
+                document.getElementById('employeeSearchGroup').style.display = 'block';
+
+                document.getElementById('entityIdInput').placeholder = 'Enter Employee ID';
+
+            }
+
+        });
+
+        this.setupFileUpload();
+
+    },
+
+
+
+    setupFileUpload() {
+
+        const uploadZone = document.getElementById('fileUploadZone');
+
+        const fileInput = document.getElementById('documentFile');
+
+        const fileNameDisplay = document.getElementById('fileNameDisplay');
+
+        uploadZone.addEventListener('click', () => fileInput.click());
+
+        fileInput.addEventListener('change', (e) => {
+
+            if (e.target.files[0]) {
+
+                fileNameDisplay.textContent = e.target.files[0].name;
+
+                fileNameDisplay.style.display = 'block';
+
+            }
+
+        });
+
+        uploadZone.addEventListener('dragover', (e) => {
+
+            e.preventDefault();
+
+            uploadZone.classList.add('dragover');
+
+        });
+
+        uploadZone.addEventListener('dragleave', () => {
+
+            uploadZone.classList.remove('dragover');
+
+        });
+
+        uploadZone.addEventListener('drop', (e) => {
+
+            e.preventDefault();
+
+            uploadZone.classList.remove('dragover');
+
+            if (e.dataTransfer.files[0]) {
+
+                fileInput.files = e.dataTransfer.files;
+
+                fileNameDisplay.textContent = e.dataTransfer.files[0].name;
+
+                fileNameDisplay.style.display = 'block';
+
+            }
+
+        });
+
+    },
+
+
+
+    setupStudentUpload() {
+        // For students: pre-fill their own student ID and simplify the form
+        const user = Api.getUser();
+        const studentProfile = user?.student_profile;
+        const studentId = studentProfile?.student_id;
+
+        if (studentId) {
+            // Pre-fill student ID (read-only)
+            const entityIdInput = document.getElementById('entityIdInput');
+            if (entityIdInput) {
+                entityIdInput.value = studentId;
+                entityIdInput.readOnly = true;
+            }
+
+            // Hide employee option and doc_for radio buttons
+            const docForStudent = document.getElementById('docForStudent');
+            const docForEmployee = document.getElementById('docForEmployee');
+            const studentSearchGroup = document.getElementById('studentSearchGroup');
+            const employeeSearchGroup = document.getElementById('employeeSearchGroup');
+
+            // Force student mode
+            if (docForStudent) docForStudent.checked = true;
+            if (docForEmployee) docForEmployee.disabled = true;
+            if (docForStudent) docForStudent.disabled = true;
+
+            // Show only student input group
+            if (studentSearchGroup) studentSearchGroup.style.display = 'block';
+            if (employeeSearchGroup) employeeSearchGroup.style.display = 'none';
+
+            // Change label to indicate it's pre-filled
+            const label = studentSearchGroup?.querySelector('label');
+            if (label) label.textContent = 'Your Student ID';
+        }
+    },
+
+
+
+    async loadData() {
+
+        Utils.showLoading('table-body');
+
+        try {
+
+            const params = { page: this.state.page };
+
+            if (this.state.search) params.search = this.state.search;
+
+            if (this.state.docForFilter) params.doc_for = this.state.docForFilter;
+
+            if (this.state.documentTypeFilter) params.document_type = this.state.documentTypeFilter;
+
+            if (this.state.statusFilter !== '') params.is_verified = this.state.statusFilter === 'verified';
+
+            const response = await Api.get('/student/documents/', params);
+
+            this.renderTable(response.results || []);
+
+            Utils.renderPagination('pagination-container', response.page || 1, response.total_pages || 1, 'Documents.goTo');
+
+        } catch (error) {
+
+            Utils.showError('table-body', 'Failed to load documents. ' + (error.data?.detail || 'Please try again.'), () => this.loadData());
+
+        }
+
+    },
+
+
+
+    renderTable(data) {
+
+        const tbody = document.getElementById('table-body');
+
+        if (!data || data.length === 0) {
+
+            tbody.innerHTML = '<tr><td colspan="8" class="text-center text-secondary">No documents found</td></tr>';
+
+            return;
+
+        }
+
+        const canVerify = Auth.hasAnyRole('super_admin', 'admin_staff', 'principal');
+
+        tbody.innerHTML = data.map(item => `
+
+            <tr>
+
+                <td>${item.id || '-'}</td>
+
+                <td>
+
+                    <div class="font-weight-bold">${Utils.escapeHtml(item.entity_name || '-')}</div>
+
+                    <div class="text-secondary" style="font-size: 12px;">${item.doc_for === 'student' ? 'Student ID: ' + Utils.escapeHtml(item.entity_id || '-') : 'Employee ID: ' + Utils.escapeHtml(item.entity_id || '-')}</div>
+
+                </td>
+
+                <td>${this.formatDocumentType(item.document_type)}</td>
+
+                <td>${Utils.escapeHtml(item.file_name || '-')}</td>
+
+                <td>${item.file_size ? this.formatFileSize(item.file_size) : '-'}</td>
+
+                <td>${Utils.formatDate(item.uploaded_at)}</td>
+
+                <td>${Utils.getStatusBadge(item.is_verified ? 'verified' : 'pending')}</td>
+
+                <td>
+
+                    <button class="btn btn-sm btn-secondary" onclick="Documents.downloadDocument('${item.id}')">
+
+                        <i class="fas fa-download"></i>
+
+                    </button>
+
+                    ${canVerify && !item.is_verified ? `
+
+                        <button class="btn btn-sm btn-success" onclick="Documents.verifyDocument('${item.id}')" title="Verify">
+
+                            <i class="fas fa-check"></i>
+
+                        </button>
+
+                    ` : ''}
+
+                    <button class="btn btn-sm btn-danger" onclick="Documents.deleteDocument('${item.id}')" title="Delete">
+
+                        <i class="fas fa-trash"></i>
+
+                    </button>
+
+                </td>
+
+            </tr>
+
+        `).join('');
+
+    },
+
+
+
+    formatDocumentType(type) {
+
+        const labels = {
+
+            'sslc_marksheet': 'SSLC Marksheet',
+
+            'puc_marksheet': 'PUC/Diploma Marksheet',
+
+            'aadhar_card': 'Aadhar Card',
+
+            'pan_card': 'PAN Card',
+
+            'transfer_certificate': 'Transfer Certificate',
+
+            'conduct_certificate': 'Conduct Certificate',
+
+            'migration_certificate': 'Migration Certificate',
+
+            'income_certificate': 'Income Certificate',
+
+            'caste_certificate': 'Caste Certificate',
+
+            'passport': 'Passport',
+
+            'other': 'Other'
+
+        };
+
+        return Utils.escapeHtml(labels[type] || type || '-');
+
+    },
+
+
+
+    formatFileSize(bytes) {
+
+        if (!bytes) return '-';
+
+        const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+
+        const i = Math.floor(Math.log(bytes) / Math.log(1024));
+
+        return Math.round(bytes / Math.pow(1024, i) * 100) / 100 + ' ' + sizes[i];
+
+    },
+
+
+
+    goTo(page) {
+
+        this.state.page = page;
+
+        this.loadData();
+
+    },
+
+
+
+    openUploadModal() {
+
+        const modal = document.getElementById('uploadModal');
+
+        modal.classList.add('active');
+
+    },
+
+
+
+    closeUploadModal() {
+
+        const modal = document.getElementById('uploadModal');
+
+        modal.classList.remove('active');
+
+        document.getElementById('uploadForm').reset();
+
+        document.getElementById('fileNameDisplay').style.display = 'none';
+
+        document.getElementById('studentSearchGroup').style.display = 'block';
+
+        document.getElementById('employeeSearchGroup').style.display = 'none';
+
+    },
+
+
+
+    async handleUpload(e) {
+
+        e.preventDefault();
+
+        const form = e.target;
+
+        const fileInput = document.getElementById('documentFile');
+
+        const submitBtn = form.querySelector('button[type="submit"]');
+
+        const btnText = submitBtn.querySelector('.btn-text');
+
+        if (!fileInput.files[0]) {
+
+            Utils.showToast('Please select a file to upload', 'warning');
+
+            return;
+
+        }
+
+        const docFor = document.getElementById('docForStudent').checked ? 'student' : 'employee';
+
+        const entityId = document.getElementById('entityIdInput').value.trim();
+
+        if (!entityId) {
+
+            Utils.showToast('Please enter Student/Employee ID', 'warning');
+
+            return;
+
+        }
+
+        // Resolve entity_id string to a database FK ID before uploading
+
+        let resolvedId = null;
+
+        submitBtn.disabled = true;
+
+        btnText.textContent = 'Resolving...';
+
+        try {
+
+            // For students uploading their own documents, use the current user's student profile
+            if (Auth.hasRole('student') && docFor === 'student') {
+                const user = Api.getUser();
+                const studentProfileId = user?.student_profile?.id;
+                if (studentProfileId) {
+                    resolvedId = studentProfileId;
+                } else {
+                    // Fallback: search by student ID
+                    const resp = await Api.get('/student/students/', { search: entityId });
+                    const students = resp.results || resp;
+                    if (students.length === 0) {
+                        Utils.showToast('Student profile not found', 'danger');
+                        return;
+                    }
+                    resolvedId = students[0].id;
+                }
+            } else if (docFor === 'student') {
+                // Admin uploading for a student
+                const resp = await Api.get('/student/students/', { search: entityId });
+                const students = resp.results || resp;
+                if (students.length === 0) {
+                    Utils.showToast('Student not found with that ID', 'danger');
+                    return;
+                }
+                resolvedId = students[0].id;
+            } else {
+                // For employees, search via the employee/hr endpoint
+                const resp = await Api.get('/hr/employees/', { search: entityId });
+                const employees = resp.results || resp;
+                if (employees.length === 0) {
+                    Utils.showToast('Employee not found with that ID', 'danger');
+                    return;
+                }
+                resolvedId = employees[0].user_id || employees[0].id;
+            }
+
+        } catch (error) {
+
+            Utils.showToast('Failed to look up ' + docFor, 'danger');
+
+            submitBtn.disabled = false;
+
+            btnText.textContent = 'Upload';
+
+            return;
+
+        }
+
+        const formData = new FormData();
+
+        formData.append('file', fileInput.files[0]);
+
+        formData.append('doc_for', docFor);
+
+        formData.append(docFor === 'student' ? 'student' : 'employee', resolvedId);
+
+        formData.append('document_type', document.getElementById('documentType').value);
+
+        formData.append('file_name', fileInput.files[0].name);
+
+        btnText.textContent = 'Uploading...';
+
+        try {
+
+            await Api.post('/student/documents/', formData);
+
+            Utils.showToast('Document uploaded successfully', 'success');
+
+            this.closeUploadModal();
+
+            this.loadData();
+
+        } catch (error) {
+
+            Utils.showToast(error.data?.detail || 'Failed to upload document', 'danger');
+
+        } finally {
+
+            submitBtn.disabled = false;
+
+            btnText.textContent = 'Upload';
+
+        }
+
+    },
+
+
+
+    async downloadDocument(docId) {
+        try {
+            const token = localStorage.getItem('access_token');
+            if (!token) {
+                Utils.showToast('No authentication token found', 'danger');
+                return;
+            }
+            window.open(`/api/student/documents/${docId}/download/?token=${encodeURIComponent(token)}`, '_blank');
+            Utils.showToast('Document download started', 'success');
+        } catch (error) {
+            console.error('Download error:', error);
+            Utils.showToast('Failed to download document', 'danger');
+        }
+    },
+
+
+
+    async verifyDocument(docId) {
+
+        try {
+
+            await Api.patch(`/student/documents/${docId}/`, { is_verified: true });
+
+            Utils.showToast('Document verified successfully', 'success');
+
+            this.loadData();
+
+        } catch (error) {
+
+            Utils.showToast('Failed to verify document', 'danger');
+
+        }
+
+    },
+
+
+
+    async deleteDocument(docId) {
+
+        const confirmed = await Utils.confirm('Are you sure you want to delete this document?');
+
+        if (!confirmed) return;
+
+        try {
+
+            await Api.delete(`/student/documents/${docId}/`);
+
+            Utils.showToast('Document deleted successfully', 'success');
+
+            this.loadData();
+
+        } catch (error) {
+
+            Utils.showToast('Failed to delete document', 'danger');
+
+        }
+
+    }
+
+};

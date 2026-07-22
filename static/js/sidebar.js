@@ -1,0 +1,415 @@
+﻿// Menu configuration by role
+const MENU_CONFIG = {
+    super_admin: [
+        { group: 'Main', items: [
+            { label: 'Dashboard', icon: 'fas fa-tachometer-alt', url: '/dashboard/' },
+        ]},
+        { group: 'Admissions', items: [
+            { label: 'Admission Applications', icon: 'fas fa-user-graduate', url: '/admissions/applications/' },
+            { label: 'Admission Cycles', icon: 'fas fa-calendar-alt', url: '/admissions/cycles/' },
+            { label: 'Admission Statistics', icon: 'fas fa-chart-bar', url: '/admissions/statistics/' },
+        ]},
+        { group: 'Academic Setup', items: [
+            { label: 'Academic Years', icon: 'fas fa-calendar', url: '/academic-years/' },
+            { label: 'Departments', icon: 'fas fa-building', url: '/departments/' },
+            { label: 'Programs', icon: 'fas fa-book', url: '/programs/' },
+            { label: 'Years', icon: 'fas fa-layer-group', url: '/semesters/' },
+            { label: 'Sections', icon: 'fas fa-object-group', url: '/sections/' },
+            { label: 'Subject Master', icon: 'fas fa-list-alt', url: '/subjects/' },
+            { label: 'Course Subjects', icon: 'fas fa-link', url: '/course-subjects/' },
+            { label: 'Faculty Allocation', icon: 'fas fa-user-check', url: '/faculty-allocations/' },
+        ]},
+        { group: 'Student Management', items: [
+            { label: 'Students', icon: 'fas fa-user-graduate', url: '/students/' },
+            { label: 'Documents', icon: 'fas fa-file-alt', url: '/documents/' },
+            { label: 'Promotions', icon: 'fas fa-arrow-up', url: '/promotions/' },
+        ]},
+        { group: 'Timetable', items: [
+            { label: 'Timetable', icon: 'fas fa-clock', url: '/timetable/' },
+        ]},
+        { group: 'Attendance', items: [
+            { label: 'Mark Attendance', icon: 'fas fa-clipboard-check', url: '/attendance/' },
+            { label: 'Daily Attendance Summary', icon: 'fas fa-calendar-day', url: '/attendance/daily-summary/' },
+            { label: 'Attendance Summary', icon: 'fas fa-chart-bar', url: '/attendance/summary/' },
+            { label: 'Faculty Attendance Summary', icon: 'fas fa-chalkboard-teacher', url: '/attendance/faculty/summary/' },
+            { label: 'Defaulters', icon: 'fas fa-exclamation-triangle', url: '/attendance/defaulters/' },
+        ]},
+        { group: 'Assignments', items: [
+            { label: 'Assignments', icon: 'fas fa-tasks', url: '/assignments/' },
+        ]},
+        { group: 'Examinations', items: [
+            { label: 'Exam Schedule', icon: 'fas fa-calendar-check', url: '/exams/' },
+            { label: 'Hall Tickets', icon: 'fas fa-ticket-alt', url: '/exams/hall-tickets/' },
+            { label: 'Seating', icon: 'fas fa-chair', url: '/exams/seating/' },
+        ]},
+        { group: 'Results', items: [
+            { label: 'Grade Cards', icon: 'fas fa-certificate', url: '/results/' },
+            { label: 'Result Analysis', icon: 'fas fa-chart-pie', url: '/results/analysis/' },
+            { label: 'Promotions', icon: 'fas fa-level-up-alt', url: '/results/promotions/' },
+        ]},
+        { group: 'Finance', items: [
+            { label: 'Fee Structure', icon: 'fas fa-money-bill-wave', url: '/fees/structure/' },
+            { label: 'Fee Assignment', icon: 'fas fa-file-invoice-dollar', url: '/fees/assign/' },
+            { label: 'Fee Collection', icon: 'fas fa-cash-register', url: '/fees/collect/' },
+            { label: 'Fee Summary', icon: 'fas fa-receipt', url: '/fees/summary/' },
+            { label: 'Refunds', icon: 'fas fa-undo-alt', url: '/fees/refunds/' },
+            { label: 'Fee Reports', icon: 'fas fa-chart-line', url: '/fees/reports/' },
+        ]},
+        { group: 'Human Resources', items: [
+            { label: 'My Leaves', icon: 'fas fa-calendar-minus', url: '/my-leaves/' },
+            { label: 'Employees', icon: 'fas fa-id-badge', url: '/hr/employees/' },
+            { label: 'Recruitments', icon: 'fas fa-briefcase', url: '/hr/recruitments/' },
+            { label: 'Leave Management', icon: 'fas fa-calendar-minus', url: '/hr/leaves/' },
+            { label: 'Salary Structure', icon: 'fas fa-file-invoice-dollar', url: '/hr/salary-structure/' },
+            { label: 'Payroll', icon: 'fas fa-wallet', url: '/hr/payroll/' },
+            { label: 'Payslips', icon: 'fas fa-file-pdf', url: '/hr/payslips/' },
+        ]},
+        { group: 'Communication', items: [
+            { label: 'Notifications', icon: 'fas fa-bell', url: '/notifications/', badge: 'unread_count' },
+        ]},
+        { group: 'System', items: [
+            { label: 'User Management', icon: 'fas fa-users-cog', url: '/users/' },
+            { label: 'Roles', icon: 'fas fa-user-shield', url: '/roles/' },
+            { label: 'Permissions', icon: 'fas fa-lock', url: '/permissions/' },
+            { label: 'Audit Logs', icon: 'fas fa-history', url: '/audit-logs/' },
+            { label: 'Reports', icon: 'fas fa-chart-bar', url: '/reports/' },
+        ]},
+    ],
+    principal: [
+        { group: 'Main', items: [
+            { label: 'Dashboard', icon: 'fas fa-tachometer-alt', url: '/dashboard/' },
+        ]},
+        { group: 'Academic', items: [
+            { label: 'Academic Years', icon: 'fas fa-calendar', url: '/academic-years/' },
+            { label: 'Departments', icon: 'fas fa-building', url: '/departments/' },
+            { label: 'Programs', icon: 'fas fa-book', url: '/programs/' },
+        ]},
+        { group: 'Student Management', items: [
+            { label: 'Students', icon: 'fas fa-user-graduate', url: '/students/' },
+        ]},
+        { group: 'Timetable', items: [
+            { label: 'Timetable', icon: 'fas fa-clock', url: '/timetable/' },
+        ]},
+        { group: 'Attendance', items: [
+            { label: 'Daily Attendance Summary', icon: 'fas fa-calendar-day', url: '/attendance/daily-summary/' },
+            { label: 'Attendance Summary', icon: 'fas fa-chart-bar', url: '/attendance/summary/' },
+            { label: 'Faculty Attendance Summary', icon: 'fas fa-chalkboard-teacher', url: '/attendance/faculty/summary/' },
+            // { label: 'Faculty Attendance', icon: 'fas fa-chalkboard-teacher', url: '/attendance/faculty/' },
+            { label: 'Defaulters', icon: 'fas fa-exclamation-triangle', url: '/attendance/defaulters/' },
+        ]},
+        { group: 'Assignments', items: [
+            { label: 'Assignments', icon: 'fas fa-tasks', url: '/assignments/' },
+        ]},
+        { group: 'Examinations', items: [
+            { label: 'Exam Schedule', icon: 'fas fa-calendar-check', url: '/exams/' },
+            { label: 'Hall Tickets', icon: 'fas fa-ticket-alt', url: '/exams/hall-tickets/' },
+            { label: 'Seating', icon: 'fas fa-chair', url: '/exams/seating/' },
+        ]},
+        { group: 'Results', items: [
+            { label: 'Grade Cards', icon: 'fas fa-certificate', url: '/results/' },
+            { label: 'Result Analysis', icon: 'fas fa-chart-pie', url: '/results/analysis/' },
+        ]},
+        { group: 'Finance', items: [
+            { label: 'Fee Summary', icon: 'fas fa-receipt', url: '/fees/summary/' },
+            { label: 'Fee Reports', icon: 'fas fa-chart-line', url: '/fees/reports/' },
+        ]},
+        { group: 'Human Resources', items: [
+            { label: 'HOD Allocation', icon: 'fas fa-user-tie', url: '/departments/' },
+            { label: 'My Leaves', icon: 'fas fa-calendar-minus', url: '/my-leaves/' },
+        ]},
+        { group: 'Communication', items: [
+            { label: 'Notifications', icon: 'fas fa-bell', url: '/notifications/', badge: 'unread_count' },
+        ]},
+        { group: 'Reports', items: [
+            { label: 'Reports', icon: 'fas fa-chart-bar', url: '/reports/' },
+        ]},
+    ],
+    hod: [
+        { group: 'Main', items: [
+            { label: 'Dashboard', icon: 'fas fa-tachometer-alt', url: '/dashboard/' },
+        ]},
+        { group: 'Academic', items: [
+            { label: 'Programs', icon: 'fas fa-book', url: '/programs/' },
+            { label: 'Faculty Allocation', icon: 'fas fa-user-check', url: '/faculty-allocations/' },
+            { label: 'Subjects', icon: 'fas fa-book-open', url: '/subjects/' },
+        ]},
+        { group: 'Students', items: [
+            { label: 'Students', icon: 'fas fa-user-graduate', url: '/students/' },
+        ]},
+        { group: 'Timetable', items: [
+            { label: 'Timetable', icon: 'fas fa-clock', url: '/timetable/' },
+        ]},
+        { group: 'Attendance', items: [
+            { label: 'Daily Attendance Summary', icon: 'fas fa-calendar-day', url: '/attendance/daily-summary/' },
+            { label: 'Attendance Summary', icon: 'fas fa-chart-bar', url: '/attendance/summary/' },
+            { label: 'Faculty Attendance Summary', icon: 'fas fa-chalkboard-teacher', url: '/attendance/faculty/summary/' },
+            { label: 'Defaulters', icon: 'fas fa-exclamation-triangle', url: '/attendance/defaulters/' },
+        ]},
+        { group: 'Assignments', items: [
+            { label: 'Assignments', icon: 'fas fa-tasks', url: '/assignments/' },
+        ]},
+        { group: 'Examinations', items: [
+            { label: 'Exam Schedule', icon: 'fas fa-calendar-check', url: '/exams/' },
+            { label: 'Marks Verification', icon: 'fas fa-clipboard-check', url: '/exams/marks-verification/' },
+            { label: 'Hall Tickets', icon: 'fas fa-ticket-alt', url: '/exams/hall-tickets/' },
+            { label: 'Seating', icon: 'fas fa-chair', url: '/exams/seating/' },
+        ]},
+        { group: 'Results', items: [
+            { label: 'Grade Cards', icon: 'fas fa-certificate', url: '/results/' },
+            { label: 'Result Analysis', icon: 'fas fa-chart-pie', url: '/results/analysis/' },
+            { label: 'Promotions', icon: 'fas fa-level-up-alt', url: '/results/promotions/' },
+        ]},
+        { group: 'HR & Approvals', items: [
+            { label: 'My Leaves', icon: 'fas fa-calendar-minus', url: '/my-leaves/' },
+        ]},
+        { group: 'Communication', items: [
+            { label: 'Notifications', icon: 'fas fa-bell', url: '/notifications/', badge: 'unread_count' },
+        ]},
+    ],
+    faculty: [
+        { group: 'Main', items: [
+            { label: 'Dashboard', icon: 'fas fa-tachometer-alt', url: '/dashboard/' },
+        ]},
+        { group: 'Academic', items: [
+            { label: 'Timetable', icon: 'fas fa-clock', url: '/timetable/view/' },
+            { label: 'My Subjects', icon: 'fas fa-book', url: '/faculty-allocations/' },
+            { label: 'Study Materials', icon: 'fas fa-file-upload', url: '/study-materials/' },
+        ]},
+        { group: 'Attendance', items: [
+            { label: 'My Daily Attendance', icon: 'fas fa-user-clock', url: '/attendance/faculty/daily/' },
+            { label: 'Mark Attendance', icon: 'fas fa-clipboard-check', url: '/attendance/' },
+            { label: 'Daily Attendance Summary', icon: 'fas fa-calendar-day', url: '/attendance/daily-summary/' },
+            { label: 'Attendance Summary', icon: 'fas fa-chart-bar', url: '/attendance/summary/' },
+            { label: 'My Attendance Summary', icon: 'fas fa-chalkboard-teacher', url: '/attendance/faculty/summary/' },
+        ]},
+        { group: 'Assignments', items: [
+            { label: 'Assignments', icon: 'fas fa-tasks', url: '/assignments/' },
+            { label: 'Create Assignment', icon: 'fas fa-plus', url: '/assignments/create/' },
+        ]},
+        { group: 'Examinations', items: [
+            { label: 'Exam Schedule', icon: 'fas fa-calendar-check', url: '/exams/' },
+        ]},
+        { group: 'HR', items: [
+            { label: 'My Leaves', icon: 'fas fa-calendar-minus', url: '/my-leaves/' },
+            { label: 'Student Leave Approvals', icon: 'fas fa-user-check', url: '/leaves/' },
+            { label: 'My Payslips', icon: 'fas fa-file-pdf', url: '/hr/payslips/' },
+        ]},
+        { group: 'Other', items: [
+            { label: 'Notifications', icon: 'fas fa-bell', url: '/notifications/', badge: 'unread_count' },
+        ]},
+    ],
+    student: [
+        { group: 'Main', items: [
+            { label: 'Dashboard', icon: 'fas fa-tachometer-alt', url: '/dashboard/' },
+        ]},
+        { group: 'Academic', items: [
+            { label: 'My Timetable', icon: 'fas fa-clock', url: '/timetable/view/' },
+            { label: 'My Attendance', icon: 'fas fa-clipboard-check', url: '/attendance/summary/' },
+            { label: 'Assignments', icon: 'fas fa-tasks', url: '/assignments/' },
+            { label: 'Study Materials', icon: 'fas fa-file-download', url: '/study-materials/view/' },
+            { label: 'My Documents', icon: 'fas fa-file-alt', url: '/documents/' },
+        ]},
+        { group: 'Examinations', items: [
+              { label: 'Exam Schedule', icon: 'fas fa-calendar-check', url: '/exams/' },
+              { label: 'My Results', icon: 'fas fa-certificate', url: '/results/' },
+              { label: 'Hall Tickets', icon: 'fas fa-ticket-alt', url: '/exams/hall-tickets/' },
+          ]},
+        { group: 'Finance', items: [
+            { label: 'Fee Status', icon: 'fas fa-receipt', url: '/fees/summary/' },
+        ]},
+        { group: 'HR', items: [
+            { label: 'Apply Leave', icon: 'fas fa-calendar-minus', url: '/leaves/' },
+        ]},
+        { group: 'Other', items: [
+            { label: 'Notifications', icon: 'fas fa-bell', url: '/notifications/', badge: 'unread_count' },
+        ]},
+    ],
+    admin_staff: [
+        { group: 'Main', items: [
+            { label: 'Dashboard', icon: 'fas fa-tachometer-alt', url: '/dashboard/' },
+        ]},
+        { group: 'Academic Setup', items: [
+            { label: 'Academic Years', icon: 'fas fa-calendar', url: '/academic-years/' },
+            { label: 'Departments', icon: 'fas fa-building', url: '/departments/' },
+            { label: 'Programs', icon: 'fas fa-book', url: '/programs/' },
+            { label: 'Years', icon: 'fas fa-layer-group', url: '/semesters/' },
+            { label: 'Sections', icon: 'fas fa-users', url: '/sections/' },
+            { label: 'Subjects', icon: 'fas fa-book-open', url: '/subjects/' },
+        ]},
+        { group: 'Admissions', items: [
+            { label: 'Admission Applications', icon: 'fas fa-user-graduate', url: '/admissions/applications/' },
+            { label: 'Admission Cycles', icon: 'fas fa-calendar-alt', url: '/admissions/cycles/' },
+            { label: 'Admission Statistics', icon: 'fas fa-chart-bar', url: '/admissions/statistics/' },
+            { label: 'Enrollment Status', icon: 'fas fa-clipboard-list', url: '/enrollment/status/' },
+        ]},
+        { group: 'Student Management', items: [
+            { label: 'Students', icon: 'fas fa-user-graduate', url: '/students/' },
+            { label: 'Create Student', icon: 'fas fa-user-plus', url: '/students/create/' },
+            { label: 'Documents', icon: 'fas fa-file-alt', url: '/documents/' },
+            { label: 'Promotions', icon: 'fas fa-arrow-up', url: '/promotions/' },
+        ]},
+        { group: 'Timetable', items: [
+            { label: 'Timetable', icon: 'fas fa-clock', url: '/timetable/' },
+        ]},
+        { group: 'Communication', items: [
+            { label: 'Notifications', icon: 'fas fa-bell', url: '/notifications/', badge: 'unread_count' },
+        ]},
+        { group: 'HR', items: [
+            { label: 'My Leaves', icon: 'fas fa-calendar-minus', url: '/my-leaves/' },
+        ]},
+    ],
+    accountant: [
+        { group: 'Main', items: [
+            { label: 'Dashboard', icon: 'fas fa-tachometer-alt', url: '/dashboard/' },
+        ]},
+        { group: 'Fee Management', items: [
+            { label: 'Fee Structure', icon: 'fas fa-money-bill-wave', url: '/fees/structure/' },
+            { label: 'Fee Assignment', icon: 'fas fa-file-invoice-dollar', url: '/fees/assign/' },
+            { label: 'Fee Collection', icon: 'fas fa-cash-register', url: '/fees/collect/' },
+            { label: 'Fee Summary', icon: 'fas fa-receipt', url: '/fees/summary/' },
+            { label: 'Refunds', icon: 'fas fa-undo-alt', url: '/fees/refunds/' },
+            { label: 'Fee Reports', icon: 'fas fa-chart-line', url: '/fees/reports/' },
+        ]},
+        { group: 'Communication', items: [
+            { label: 'Notifications', icon: 'fas fa-bell', url: '/notifications/', badge: 'unread_count' },
+        ]},
+        { group: 'HR', items: [
+            { label: 'My Leaves', icon: 'fas fa-calendar-minus', url: '/my-leaves/' },
+        ]},
+    ],
+    hr_manager: [
+        { group: 'Main', items: [
+            { label: 'Dashboard', icon: 'fas fa-tachometer-alt', url: '/dashboard/' },
+        ]},
+        { group: 'Human Resources', items: [
+            { label: 'My Leaves', icon: 'fas fa-calendar-minus', url: '/my-leaves/' },
+            { label: 'Employees', icon: 'fas fa-id-badge', url: '/hr/employees/' },
+            { label: 'Recruitments', icon: 'fas fa-briefcase', url: '/hr/recruitments/' },
+            { label: 'Employee Documents', icon: 'fas fa-folder-open', url: '/hr/documents/' },
+        ]},
+        { group: 'Payroll', items: [
+            { label: 'Salary Structure', icon: 'fas fa-file-invoice-dollar', url: '/hr/salary-structure/' },
+            { label: 'Payroll', icon: 'fas fa-wallet', url: '/hr/payroll/' },
+            { label: 'Payslips', icon: 'fas fa-file-pdf', url: '/hr/payslips/' },
+        ]},
+        { group: 'Reports', items: [
+            { label: 'HR Reports', icon: 'fas fa-chart-bar', url: '/hr/reports/' },
+        ]},
+        { group: 'Communication', items: [
+            { label: 'Notifications', icon: 'fas fa-bell', url: '/notifications/', badge: 'unread_count' },
+        ]},
+    ],
+};
+
+const Sidebar = {
+    init(roleName = null) {
+        // Use provided role or get from Auth
+        const role = roleName || Auth.getRole() || 'student';
+        const menuConfig = MENU_CONFIG[role] || MENU_CONFIG['student'];
+        this.renderMenu(menuConfig);
+        this.highlightActive();
+        this.setupCollapsibleGroups();
+    },
+
+    renderMenu(menuConfig) {
+        const nav = document.getElementById('sidebarNav');
+        if (!nav) return;
+
+        console.log('[Sidebar] Rendering menu for role:', Auth.getRole());
+        console.log('[Sidebar] Menu config:', menuConfig);
+
+        let html = '';
+        menuConfig.forEach(group => {
+            html += `
+                <div class="menu-group">
+                    <div class="menu-group-header" onclick="Sidebar.toggleGroup(this)">
+                        <span>${group.group}</span>
+                        <i class="fas fa-chevron-down group-arrow"></i>
+                    </div>
+                    <div class="menu-group-items">
+            `;
+            group.items.forEach(item => {
+                const badgeHtml = item.badge ? `<span class="menu-badge" id="${item.badge}-badge"></span>` : '';
+                html += `
+                    <a href="${item.url}" class="menu-item">
+                        <i class="${item.icon}"></i>
+                        <span>${item.label}</span>
+                        ${badgeHtml}
+                    </a>
+                `;
+                console.log('[Sidebar] Adding menu item:', item.label, '->', item.url);
+            });
+            html += `
+                    </div>
+                </div>
+            `;
+        });
+
+        nav.innerHTML = html;
+        console.log('[Sidebar] Menu rendered successfully');
+    },
+
+    highlightActive() {
+        const currentPath = window.location.pathname;
+        const menuItems = document.querySelectorAll('.menu-item');
+
+        menuItems.forEach(item => {
+            const href = item.getAttribute('href');
+            if (href === currentPath || (href !== '/' && currentPath.startsWith(href))) {
+                item.classList.add('active');
+                // Expand parent group
+                const group = item.closest('.menu-group');
+                if (group) {
+                    group.classList.add('expanded');
+                    group.querySelector('.menu-group-items').style.display = 'block';
+                }
+            }
+        });
+    },
+
+    setupCollapsibleGroups() {
+        const groups = document.querySelectorAll('.menu-group');
+        groups.forEach(group => {
+            const itemsContainer = group.querySelector('.menu-group-items');
+            const hasActiveItem = itemsContainer.querySelector('.menu-item.active');
+
+            if (hasActiveItem) {
+                group.classList.add('expanded');
+                itemsContainer.style.display = 'block';
+            } else {
+                itemsContainer.style.display = 'none';
+            }
+        });
+    },
+
+    toggleGroup(header) {
+        const group = header.parentElement;
+        const items = group.querySelector('.menu-group-items');
+        const arrow = header.querySelector('.group-arrow');
+
+        group.classList.toggle('expanded');
+
+        if (group.classList.contains('expanded')) {
+            items.style.display = 'block';
+            arrow.classList.remove('fa-chevron-down');
+            arrow.classList.add('fa-chevron-up');
+        } else {
+            items.style.display = 'none';
+            arrow.classList.remove('fa-chevron-up');
+            arrow.classList.add('fa-chevron-down');
+        }
+    },
+
+    updateBadge(badgeId, count) {
+        const badge = document.getElementById(badgeId + '-badge');
+        if (badge) {
+            if (count > 0) {
+                badge.textContent = count > 99 ? '99+' : count;
+                badge.style.display = 'inline-block';
+            } else {
+                badge.style.display = 'none';
+            }
+        }
+    }
+};
+
