@@ -5,15 +5,22 @@
 
 {% block extra_css %}
 <style>
+    /* CRITICAL: Override global body overflow-x to enable horizontal scroll for monthly table */
+    body {
+        overflow-x: auto !important;
+    }
+    .main-content {
+        overflow-x: auto !important;
+    }
+    .content {
+        overflow-x: visible !important;
+    }
+
     /* Make header sticky/fixed at top */
     .header {
         position: sticky !important;
         top: 0 !important;
         z-index: 1030 !important;
-    }
-
-    .content {
-        overflow: visible !important;
     }
 
     .date-navigator {
@@ -91,6 +98,40 @@
         display: block;
         position: relative;
         scrollbar-width: auto;
+        box-sizing: border-box;
+    }
+
+    /* Allow table to expand to full content width */
+    .table-responsive.monthly-view .table {
+        width: max-content !important;
+        min-width: max-content !important;
+        table-layout: auto !important;
+        margin-bottom: 0;
+    }
+
+    /* Ensure each day column has minimum width */
+    .table-responsive.monthly-view th:not(:first-child):not(:last-child),
+    .table-responsive.monthly-view td:not(:first-child):not(:last-child) {
+        min-width: 32px;
+        text-align: center;
+    }
+
+    /* First column (name) minimum width */
+    .table-responsive.monthly-view th:first-child,
+    .table-responsive.monthly-view td:first-child {
+        min-width: 200px;
+    }
+
+    /* Second column (section) minimum width */
+    .table-responsive.monthly-view th:nth-child(2),
+    .table-responsive.monthly-view td:nth-child(2) {
+        min-width: 100px;
+    }
+
+    /* Last column (total) minimum width */
+    .table-responsive.monthly-view th:last-child,
+    .table-responsive.monthly-view td:last-child {
+        min-width: 80px;
     }
 
     /* Scrollbar styling */
@@ -137,7 +178,6 @@
         padding: 4px 6px !important;
         border: 1px solid #dee2e6 !important;
         text-align: center;
-        min-width: 42px;
     }
     .table-responsive.monthly-view tbody td:first-child {
         position: sticky;
@@ -146,18 +186,6 @@
         background: white !important;
         border-right: 2px solid #dee2e6 !important;
         text-align: left;
-    }
-    .table-responsive.monthly-view table {
-        width: max-content !important;
-        min-width: max-content !important;
-        table-layout: auto !important;
-        margin: 0;
-        border-collapse: separate;
-        border-spacing: 0;
-    }
-
-    .table-responsive.monthly-view .table {
-        margin-bottom: 0;
     }
 
     /* View toggle */
@@ -331,8 +359,8 @@
         </div>
     </div>
 
-    <!-- Attendance Table -->
-    <div class="table-responsive">
+    <!-- Daily Attendance Table -->
+    <div class="table-responsive" id="dailyTableContainer">
         <table class="table table-hover mb-0">
             <thead class="table-light">
                 <tr>
@@ -353,6 +381,18 @@
                         <p class="mb-0">Loading attendance data...</p>
                     </td>
                 </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <!-- Monthly Attendance Table -->
+    <div class="table-responsive monthly-view" id="monthlyTableContainer" style="display: none;">
+        <table class="table table-bordered mb-0" id="monthlyAttendanceTable">
+            <thead class="table-light" id="monthlyTableHead">
+                <!-- Will be populated dynamically -->
+            </thead>
+            <tbody id="monthlyAttendanceBody">
+                <!-- Will be populated dynamically -->
             </tbody>
         </table>
     </div>

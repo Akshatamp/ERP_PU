@@ -75,11 +75,11 @@ const FacultyAttendanceSummary = {
         document.getElementById('departmentFilterMonth').addEventListener('change', () => this.loadMonthlyAttendance());
         document.getElementById('academicYearFilterMonth').addEventListener('change', () => this.loadMonthlyAttendance());
 
-        // Export CSV button
-        document.getElementById('exportBtn').addEventListener('click', () => this.exportDailyToCSV());
+        // Export CSV button (handles both daily and monthly)
+        document.getElementById('exportBtn').addEventListener('click', () => this.exportToCSV());
 
-        // Export PDF button
-        document.getElementById('exportPdfBtn').addEventListener('click', () => this.exportMonthlyPDF());
+        // Export PDF button (currently unused, kept for compatibility)
+        document.getElementById('exportPdfBtn').addEventListener('click', () => this.exportToCSV());
 
         // Refresh button
         document.getElementById('refreshBtn').addEventListener('click', () => {
@@ -112,8 +112,8 @@ const FacultyAttendanceSummary = {
             document.getElementById('monthlyControls').style.display = 'block';
             document.getElementById('dailyTableContainer').style.display = 'none';
             document.getElementById('monthlyTableContainer').style.display = 'block';
-            document.getElementById('exportBtn').style.display = 'none';
-            document.getElementById('exportPdfBtn').style.display = 'inline-block';
+            document.getElementById('exportBtn').style.display = 'inline-block';
+            document.getElementById('exportPdfBtn').style.display = 'none';
 
             // Add monthly-view class for scrolling
             const monthlyTable = document.querySelector('#monthlyTableContainer');
@@ -331,7 +331,7 @@ const FacultyAttendanceSummary = {
         // Build header
         let headerHtml = '<tr><th style="min-width: 200px;">Faculty Name</th>';
         days_in_month.forEach(day => {
-            headerHtml += `<th style="min-width: 40px;">${day}</th>`;
+            headerHtml += `<th style="min-width: 32px;">${day}</th>`;
         });
         headerHtml += '<th style="min-width: 80px;">Total</th></tr>';
         thead.innerHTML = headerHtml;
@@ -425,6 +425,66 @@ const FacultyAttendanceSummary = {
         ]);
 
         this.downloadCSV([headers, ...rows], `faculty_attendance_${this.state.currentDate}.csv`);
+    },
+
+    exportToCSV() {
+        // Check current view and export accordingly
+        if (this.state.currentView === 'monthly') {
+            this.exportMonthlyCSV();
+        } else {
+            this.exportDailyToCSV();
+        }
+    },
+
+    exportMonthlyCSV() {
+        const month = document.getElementById('monthSelect')?.value;
+        const year = document.getElementById('yearSelect')?.value;
+        if (!month || !year) {
+            Utils.showToast('Please select a month and year first', 'warning');
+            return;
+        }
+
+        if (!this.state.monthlyData || !this.state.monthlyData.results) {
+            Utils.showToast('No monthly data to export', 'warning');
+            return;
+        }
+
+        const data = this.state.monthlyData;
+        const { year: yr, month: mo, month_name, days_in_month, results } = data;
+
+        // Create header row: Faculty Name, Day 1-31, Total
+        const headers = ['Faculty Name', ...days_in_month.map(d => `${d}`), 'Total'];
+
+        // Create rows for each faculty
+        const rows = results.map(faculty => {
+            const row = [faculty.faculty_name || ''];
+
+            // Add attendance for each day
+            days_in_month.forEach(day => {
+                const dateStr = `${yr}-${mo.toString().padStart(2, '0')}-${day.toString().padStart(2, '0')}`;
+                const status = faculty.daily_attendance?.[dateStr] || 'not_marked';
+                const statusChar = {
+                    'present': 'P',
+                    'absent': 'A',
+                    'on_leave': 'L',
+                    'half_day': 'H',
+                    'not_marked': '-'
+                }[status] || '-';
+                row.push(statusChar);
+            });
+
+            // Add total
+            const monthStats = faculty.month_stats || {};
+            const totalPresent = monthStats.present || 0;
+            const totalDays = monthStats.total_classes || 0;
+            const percentage = totalDays > 0 ? ((totalPresent / totalDays) * 100).toFixed(1) : '0.0';
+            row.push(`${totalPresent}/${totalDays} (${percentage}%)`);
+
+            return row;
+        });
+
+        this.downloadCSV([headers, ...rows], `faculty_monthly_attendance_${month_name || mo}_${yr}.csv`);
+        Utils.showToast('Monthly CSV exported successfully', 'success');
     },
 
     async exportMonthlyPDF() {
