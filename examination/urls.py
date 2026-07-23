@@ -28,4 +28,6 @@ urlpatterns = [
     path('marks-entries/approve/', MarksEntryApproveView.as_view(), name='marks-entry-approve'),
     path('marks-entries/reject/', MarksEntryRejectView.as_view(), name='marks-entry-reject'),
     path('marks-verification/', UnifiedMarksVerificationView.as_view(), name='marks-verification'),
+    # Debug endpoint
+    path('debug/students-by-section/<int:section_id>/', HallTicketGenerateView.as_view(), name='debug-students-by-section'),
 ]

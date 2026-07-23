@@ -436,13 +436,26 @@ const FeeSummary = {
 
 
 
-        const totalAssigned = summary.total_assigned || 0;
+        // New card calculation logic as per requirements:
+        // - Total Assigned (This Year) = current year assigned only
+        // - Total Paid = total paid (all years)
+        // - Total Due (Prev Year Pending) = previous year pending only
+        // - Total Balance = previous year pending + current year assigned - total paid
+        // - Total Refunded = total refunded (no change)
 
+        const feeBreakdown = summary.fee_breakdown || {};
+        const currentYearAssigned = feeBreakdown.current_year_assigned || 0;
+        const previousYearPending = feeBreakdown.previous_pending || 0;
         const totalPaid = summary.total_paid || 0;
-
-        const totalDue = totalAssigned - totalPaid;
-
         const totalRefunded = summary.total_refunded || 0;
+
+        // Total Balance = Previous year pending + Current year assigned - Total paid
+        const totalBalance = previousYearPending + currentYearAssigned - totalPaid;
+
+        const totalAssigned = currentYearAssigned; // This year assigned only
+        const totalDue = previousYearPending; // Previous year pending only
+
+        const balanceId = assignedId.replace('Assigned', 'Balance');
 
 
 
@@ -451,6 +464,8 @@ const FeeSummary = {
         document.getElementById(paidId).textContent = Utils.formatCurrency(totalPaid);
 
         document.getElementById(dueId).textContent = Utils.formatCurrency(totalDue);
+
+        document.getElementById(balanceId).textContent = Utils.formatCurrency(totalBalance);
 
         document.getElementById(refundedId).textContent = Utils.formatCurrency(totalRefunded);
 

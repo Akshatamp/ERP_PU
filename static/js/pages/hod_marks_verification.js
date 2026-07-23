@@ -18,10 +18,19 @@ const HODMarksVerification = {
         if (!Auth.requireAuth()) return;
 
         const role = Auth.getRole();
-        if (role !== 'hod') {
-            Utils.showToast('Access denied. HOD role required.', 'danger');
+        if (!['hod', 'principal', 'super_admin'].includes(role)) {
+            Utils.showToast('Access denied. This page requires HOD, Principal, or Super Admin role.', 'danger');
             window.location.href = '/dashboard/';
             return;
+        }
+
+        // Show appropriate button based on role
+        const verifyBtn = document.getElementById('verifyBtn');
+        const approveBtn = document.getElementById('approveBtn');
+        if (role === 'principal' || role === 'super_admin') {
+            approveBtn.style.display = 'inline-flex';
+        } else {
+            verifyBtn.style.display = 'inline-flex';
         }
 
         this.bindEvents();
@@ -51,6 +60,7 @@ const HODMarksVerification = {
         document.getElementById('modalClose').addEventListener('click', () => this.closeModal());
         document.getElementById('cancelBtn').addEventListener('click', () => this.closeModal());
         document.getElementById('verifyBtn').addEventListener('click', () => this.verifyAllMarks());
+        document.getElementById('approveBtn').addEventListener('click', () => this.approveAllMarks());
         document.getElementById('rejectBtn').addEventListener('click', () => this.rejectAllMarks());
     },
 
@@ -58,6 +68,7 @@ const HODMarksVerification = {
         try {
             Utils.showLoading('examSchedulesContainer');
 
+            // Api.get() automatically prepends /api/, so we don't include it here
             const response = await Api.get('/reports/hod/marks-verification/');
             this.state.examSchedules = response.exam_schedules || [];
             this.state.filterOptions = response.filter_options || { exam_types: [], subjects: [] };
@@ -192,10 +203,17 @@ const HODMarksVerification = {
     async verifyAllMarks() {
         if (!this.state.currentSchedule) return;
 
+        const btn = document.getElementById('verifyBtn');
         try {
-            Utils.showLoading('verifyBtn');
+            btn.disabled = true;
+            const originalText = btn.childNodes[1]?.textContent || btn.textContent;
+            // Update the text node after the icon
+            if (btn.childNodes[1]) {
+                btn.childNodes[1].textContent = ' Verifying...';
+            }
 
             const entryIds = this.state.currentEntries.map(e => e.id);
+            // Api.post() automatically prepends /api/, so we don't include it here
             await Api.post('/examination/marks-entries/verify/', {
                 exam_schedule_id: this.state.currentSchedule.id,
                 marks_entry_ids: entryIds
@@ -208,7 +226,43 @@ const HODMarksVerification = {
             console.error('Failed to verify marks:', error);
             Utils.showToast('Failed to verify marks. ' + (error.data?.detail || error.message || 'Please try again.'), 'danger');
         } finally {
-            Utils.hideLoading('verifyBtn');
+            btn.disabled = false;
+            if (btn.childNodes[1]) {
+                btn.childNodes[1].textContent = ' Verify All';
+            }
+        }
+    },
+
+    async approveAllMarks() {
+        if (!this.state.currentSchedule) return;
+
+        const btn = document.getElementById('approveBtn');
+        try {
+            btn.disabled = true;
+            const originalText = btn.childNodes[1]?.textContent || btn.textContent;
+            // Update the text node after the icon
+            if (btn.childNodes[1]) {
+                btn.childNodes[1].textContent = ' Approving...';
+            }
+
+            const entryIds = this.state.currentEntries.map(e => e.id);
+            // Api.post() automatically prepends /api/, so we don't include it here
+            await Api.post('/examination/marks-entries/approve/', {
+                exam_schedule_id: this.state.currentSchedule.id,
+                marks_entry_ids: entryIds
+            });
+
+            Utils.showToast('Marks approved successfully', 'success');
+            this.closeModal();
+            this.loadInitialData();
+        } catch (error) {
+            console.error('Failed to approve marks:', error);
+            Utils.showToast('Failed to approve marks. ' + (error.data?.detail || error.message || 'Please try again.'), 'danger');
+        } finally {
+            btn.disabled = false;
+            if (btn.childNodes[1]) {
+                btn.childNodes[1].textContent = ' Approve All';
+            }
         }
     },
 
@@ -225,10 +279,17 @@ const HODMarksVerification = {
             return;
         }
 
+        const btn = document.getElementById('rejectBtn');
         try {
-            Utils.showLoading('rejectBtn');
+            btn.disabled = true;
+            const originalText = btn.childNodes[1]?.textContent || btn.textContent;
+            // Update the text node after the icon
+            if (btn.childNodes[1]) {
+                btn.childNodes[1].textContent = ' Rejecting...';
+            }
 
             const entryIds = this.state.currentEntries.map(e => e.id);
+            // Api.post() automatically prepends /api/, so we don't include it here
             await Api.post('/examination/marks-entries/reject/', {
                 marks_entry_ids: entryIds,
                 remarks: remarks
@@ -241,7 +302,10 @@ const HODMarksVerification = {
             console.error('Failed to reject marks:', error);
             Utils.showToast('Failed to reject marks. ' + (error.data?.detail || error.message || 'Please try again.'), 'danger');
         } finally {
-            Utils.hideLoading('rejectBtn');
+            btn.disabled = false;
+            if (btn.childNodes[1]) {
+                btn.childNodes[1].textContent = ' Reject All';
+            }
         }
     },
 

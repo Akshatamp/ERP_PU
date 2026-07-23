@@ -186,7 +186,7 @@ const FeeAssignment = {
 
         }
 
-        document.getElementById('bulkAssignBtn').addEventListener('click', () => this.bulkAssignFees());
+        document.getElementById('bulkAssignBtn').addEventListener('click', () => this.openBulkAssignmentModal());
 
 
 
@@ -209,19 +209,41 @@ const FeeAssignment = {
         // Assignment form events
 
         document.getElementById('assignmentStructure').addEventListener('change', (e) => {
-            const selectedOption = e.target.options[e.target.selectedIndex];
-            const amount = parseFloat(selectedOption.dataset.amount) || 0;
+            const selectedValue = e.target.value;
 
-            if (amount > 0 || e.target.value) {
-                document.getElementById('assignmentOriginalAmount').value = amount;
-                this.updateFinalAmount();
+            if (selectedValue === 'all') {
+                // Show all fee components form
+                this.renderAllFeeComponents();
+                document.getElementById('singleFeeForm').style.display = 'none';
+                document.getElementById('allFeeForm').style.display = 'block';
             } else {
-                document.getElementById('assignmentOriginalAmount').value = '';
-                document.getElementById('assignmentFinalAmount').value = '';
+                // Show single fee form
+                const selectedOption = e.target.options[e.target.selectedIndex];
+                const amount = parseFloat(selectedOption.dataset.amount) || 0;
+
+                document.getElementById('singleFeeForm').style.display = 'grid';
+                document.getElementById('allFeeForm').style.display = 'none';
+
+                if (amount > 0 || e.target.value) {
+                    document.getElementById('assignmentOriginalAmount').value = amount;
+                    this.updateFinalAmount();
+                } else {
+                    document.getElementById('assignmentOriginalAmount').value = '';
+                    document.getElementById('assignmentFinalAmount').value = '';
+                }
             }
         });
 
         document.getElementById('assignmentConcession').addEventListener('input', () => this.updateFinalAmount());
+
+
+        // Bulk Assignment Modal
+        document.getElementById('bulkAssignmentModalClose').addEventListener('click', () => this.closeBulkAssignmentModal());
+        document.getElementById('bulkAssignmentCancelBtn').addEventListener('click', () => this.closeBulkAssignmentModal());
+        document.getElementById('bulkAssignmentSubmitBtn').addEventListener('click', () => this.executeBulkAssignment());
+        document.getElementById('bulkAssignmentModal').addEventListener('click', (e) => {
+            if (e.target.id === 'bulkAssignmentModal') this.closeBulkAssignmentModal();
+        });
 
 
 
@@ -596,72 +618,214 @@ const FeeAssignment = {
 
 
     async bulkAssignFees() {
+        // Deprecated - use openBulkAssignmentModal instead
+        this.openBulkAssignmentModal();
+    },
 
+    async openBulkAssignmentModal() {
         if (!this.state.selectedSemester) {
-
             Utils.showToast('Please select a year', 'warning');
-
             return;
-
         }
 
-
-
-        const program = this.state.programs.find(p => p.id === this.state.selectedProgram);
-
-        const selectedYear = this.state.semesters.find(s => s.id === this.state.selectedSemester);
+        const selectedYear = this.state.semesters.find(s => s.id == this.state.selectedSemester);
         const semNumber = selectedYear?.year_number;
 
+        if (!selectedYear || semNumber === undefined) {
+            Utils.showToast('Please select a valid year', 'warning');
+            return;
+        }
 
-
-        const confirmed = await Utils.confirm(
-
-            `This will assign the active fee structure for year ${semNumber || ''} to all students in ${program?.name || 'this program'}. Continue?`
-
-        );
-
-        if (!confirmed) return;
-
-
-
-        const btn = document.getElementById('bulkAssignBtn');
-
-        btn.disabled = true;
-
-        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Assigning...';
-
-
+        // Show loading state
+        const modalBody = document.getElementById('bulkAssignmentModalBody');
+        modalBody.innerHTML = '<div class="text-center py-5"><i class="fas fa-spinner fa-spin fa-2x"></i><p class="mt-3">Loading fee structures...</p></div>';
+        document.getElementById('bulkAssignmentModal').classList.add('active');
 
         try {
-
-            await Api.post('/fees/fee-assignments/bulk-assign/', {
-
-                program_id: this.state.selectedProgram,
-
+            // Fetch fee structures for the selected program, year, and academic year
+            const params = {
+                program: this.state.selectedProgram,
                 year_number: semNumber,
+                academic_year: this.state.selectedAcademicYear,
+                is_active: true
+            };
 
-                academic_year_id: this.state.selectedAcademicYear
+            const response = await Api.get('/fees/fee-structures/', params);
+            const structures = response.results || response;
 
+            if (structures.length === 0) {
+                modalBody.innerHTML = '<div class="text-center py-5"><p class="text-warning">No active fee structures found for the selected criteria.</p></div>';
+                return;
+            }
+
+            // Render fee structures with checkboxes
+            let html = `
+                <div class="alert alert-info">
+                    <i class="fas fa-info-circle"></i>
+                    Select the fee components to assign to <strong>${this.state.students.length} students</strong>.
+                    You can also set individual concession amounts for each component.
+                </div>
+                <div class="form-group">
+                    <label class="form-label">
+                        <input type="checkbox" id="selectAllFees" checked>
+                        <strong>Select All Fees</strong>
+                    </label>
+                </div>
+                <div class="fee-components-list">
+            `;
+
+            structures.forEach(struct => {
+                html += `
+                    <div class="fee-component-item">
+                        <div class="fee-component-checkbox">
+                            <input type="checkbox" class="fee-checkbox" value="${struct.id}" data-amount="${struct.amount}" checked>
+                            <label>${Utils.escapeHtml(struct.fee_component_name || struct.component_name || 'Fee')}</label>
+                        </div>
+                        <div class="fee-component-amounts">
+                            <div class="amount-field">
+                                <label>Original (₹)</label>
+                                <span class="amount-original">${Utils.formatCurrency(struct.amount)}</span>
+                            </div>
+                            <div class="amount-field">
+                                <label>Concession (₹)</label>
+                                <input type="number" class="form-control concession-input" data-structure-id="${struct.id}" min="0" value="0" step="0.01">
+                            </div>
+                            <div class="amount-field">
+                                <label>Final (₹)</label>
+                                <span class="amount-final">${Utils.formatCurrency(struct.amount)}</span>
+                            </div>
+                        </div>
+                    </div>
+                `;
             });
 
+            html += `
+                </div>
+                <div class="bulk-assign-summary mt-3">
+                    <div class="summary-row">
+                        <span>Total Original Amount:</span>
+                        <span id="totalOriginalAmount">₹0</span>
+                    </div>
+                    <div class="summary-row">
+                        <span>Total Concession:</span>
+                        <span id="totalConcessionAmount">₹0</span>
+                    </div>
+                    <div class="summary-row">
+                        <strong>Total Final Amount:</strong>
+                        <strong id="totalFinalAmount">₹0</strong>
+                    </div>
+                </div>
+            `;
 
+            modalBody.innerHTML = html;
 
-            Utils.showToast('Fees assigned successfully', 'success');
+            // Bind events for select all checkbox
+            document.getElementById('selectAllFees').addEventListener('change', (e) => {
+                document.querySelectorAll('.fee-checkbox').forEach(cb => cb.checked = e.target.checked);
+                this.updateBulkSummary();
+            });
 
+            // Bind events for individual checkboxes
+            document.querySelectorAll('.fee-checkbox').forEach(cb => {
+                cb.addEventListener('change', () => this.updateBulkSummary());
+            });
+
+            // Bind events for concession inputs
+            document.querySelectorAll('.concession-input').forEach(input => {
+                input.addEventListener('input', (e) => {
+                    const structureId = e.target.dataset.structureId;
+                    const checkbox = document.querySelector(`.fee-checkbox[value="${structureId}"]`);
+                    if (checkbox) {
+                        const originalAmount = parseFloat(checkbox.dataset.amount) || 0;
+                        const concession = parseFloat(e.target.value) || 0;
+                        const finalAmount = Math.max(0, originalAmount - concession);
+                        const finalSpan = e.target.closest('.fee-component-amounts').querySelector('.amount-final');
+                        finalSpan.textContent = Utils.formatCurrency(finalAmount);
+                    }
+                    this.updateBulkSummary();
+                });
+            });
+
+            this.updateBulkSummary();
+
+        } catch (error) {
+            console.error('Failed to load fee structures:', error);
+            modalBody.innerHTML = '<div class="text-center py-5"><p class="text-danger">Failed to load fee structures. Please try again.</p></div>';
+        }
+    },
+
+    updateBulkSummary() {
+        let totalOriginal = 0;
+        let totalConcession = 0;
+        let totalFinal = 0;
+
+        document.querySelectorAll('.fee-checkbox:checked').forEach(cb => {
+            const originalAmount = parseFloat(cb.dataset.amount) || 0;
+            const structureId = cb.value;
+            const concessionInput = document.querySelector(`.concession-input[data-structure-id="${structureId}"]`);
+            const concession = parseFloat(concessionInput?.value) || 0;
+            const finalAmount = Math.max(0, originalAmount - concession);
+
+            totalOriginal += originalAmount;
+            totalConcession += concession;
+            totalFinal += finalAmount;
+        });
+
+        document.getElementById('totalOriginalAmount').textContent = Utils.formatCurrency(totalOriginal);
+        document.getElementById('totalConcessionAmount').textContent = Utils.formatCurrency(totalConcession);
+        document.getElementById('totalFinalAmount').textContent = Utils.formatCurrency(totalFinal);
+    },
+
+    async executeBulkAssignment() {
+        // Get selected fee structures
+        const selectedStructures = [];
+        document.querySelectorAll('.fee-checkbox:checked').forEach(cb => {
+            const structureId = cb.value;
+            const concessionInput = document.querySelector(`.concession-input[data-structure-id="${structureId}"]`);
+            selectedStructures.push({
+                fee_structure_id: parseInt(structureId),
+                concession_amount: parseFloat(concessionInput?.value) || 0
+            });
+        });
+
+        if (selectedStructures.length === 0) {
+            Utils.showToast('Please select at least one fee component', 'warning');
+            return;
+        }
+
+        const btn = document.getElementById('bulkAssignmentSubmitBtn');
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Assigning...';
+
+        try {
+            // Assign each selected fee structure to all students
+            for (const struct of selectedStructures) {
+                for (const student of this.state.students) {
+                    const data = {
+                        student: student.id,
+                        fee_structure: struct.fee_structure_id,
+                        concession_amount: struct.concession_amount
+                    };
+
+                    await Api.post('/fees/fee-assignments/', data);
+                }
+            }
+
+            Utils.showToast(`Fees assigned successfully to ${this.state.students.length} students`, 'success');
+            this.closeBulkAssignmentModal();
             this.loadStudents();
 
         } catch (error) {
-
-            Utils.showToast('Failed to assign fees. ' + (error.data?.detail || ''), 'danger');
-
+            console.error('Failed to assign fees:', error);
+            Utils.showToast('Failed to assign fees. ' + (error.data?.detail || error.message || 'Unknown error'), 'danger');
         } finally {
-
             btn.disabled = false;
-
-            btn.innerHTML = '<i class="fas fa-layer-group"></i> <span>Bulk Assign Fees</span>';
-
+            btn.innerHTML = '<i class="fas fa-check"></i> <span>Assign Selected Fees</span>';
         }
+    },
 
+    closeBulkAssignmentModal() {
+        document.getElementById('bulkAssignmentModal').classList.remove('active');
     },
 
 
@@ -771,6 +935,22 @@ const FeeAssignment = {
                                 </div>
 
                                 <small class="${balance <= 0 ? 'text-success' : 'text-warning'}">${status} (${Utils.formatCurrency(paid)})</small>
+
+                                <div class="fee-breakdown-actions" style="margin-top: 8px;">
+
+                                    <button class="btn btn-sm btn-light" onclick="FeeAssignment.editFeeAssignment('${a.id}')" title="Edit">
+
+                                        <i class="fas fa-edit"></i>
+
+                                    </button>
+
+                                    <button class="btn btn-sm btn-danger" onclick="FeeAssignment.deleteFeeAssignment('${a.id}')" title="Delete">
+
+                                        <i class="fas fa-trash"></i>
+
+                                    </button>
+
+                                </div>
 
                             </div>
 
@@ -885,9 +1065,34 @@ const FeeAssignment = {
 
         try {
 
-            await Api.post('/fees/fee-assignments/', data);
+            const structureValue = document.getElementById('assignmentStructure').value;
 
-            Utils.showToast('Fee assigned successfully', 'success');
+            if (structureValue === 'all') {
+
+                // Assign all fees
+
+                await this.assignAllFees();
+
+                return;
+
+            }
+
+            // Check if in edit mode
+            const submitBtn = document.getElementById('assignmentSubmitBtn');
+            const isEditMode = submitBtn.dataset.editMode === 'true';
+            const assignmentId = submitBtn.dataset.assignmentId;
+
+            if (isEditMode && assignmentId) {
+                // Update existing assignment
+                btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Updating...';
+
+                await Api.put(`/fees/fee-assignments/${assignmentId}/`, data);
+                Utils.showToast('Fee assignment updated successfully', 'success');
+            } else {
+                // Create new assignment
+                await Api.post('/fees/fee-assignments/', data);
+                Utils.showToast('Fee assigned successfully', 'success');
+            }
 
             this.closeAssignmentModal();
 
@@ -911,15 +1116,306 @@ const FeeAssignment = {
 
 
 
+    renderAllFeeComponents() {
+
+        const list = document.getElementById('feeComponentsList');
+
+        if (!this.state.feeStructures || this.state.feeStructures.length === 0) {
+
+            list.innerHTML = '<p class="text-secondary">No fee components available</p>';
+
+            return;
+
+        }
+
+
+
+        let html = '';
+
+        this.state.feeStructures.forEach(struct => {
+
+            html += `
+
+                <div class="fee-component-item">
+
+                    <div class="fee-component-checkbox">
+
+                        <input type="checkbox" class="fee-checkbox" value="${struct.id}" data-amount="${struct.amount}" checked>
+
+                        <label>${Utils.escapeHtml(struct.component_name || struct.fee_component?.name || 'Fee')}</label>
+
+                    </div>
+
+                    <div class="fee-component-amounts">
+
+                        <div class="amount-field">
+
+                            <label>Original (₹)</label>
+
+                            <span class="amount-original">${Utils.formatCurrency(struct.amount)}</span>
+
+                        </div>
+
+                        <div class="amount-field">
+
+                            <label>Concession (₹)</label>
+
+                            <input type="number" class="form-control concession-input" data-structure-id="${struct.id}" min="0" value="0" step="0.01">
+
+                        </div>
+
+                        <div class="amount-field">
+
+                            <label>Final (₹)</label>
+
+                            <span class="amount-final">${Utils.formatCurrency(struct.amount)}</span>
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+            `;
+
+        });
+
+
+
+        list.innerHTML = html;
+
+
+
+        // Bind events
+
+        document.getElementById('selectAllFees').addEventListener('change', (e) => {
+
+            document.querySelectorAll('.fee-checkbox').forEach(cb => cb.checked = e.target.checked);
+
+            this.updateAllFeeSummary();
+
+        });
+
+
+
+        document.querySelectorAll('.fee-checkbox').forEach(cb => {
+
+            cb.addEventListener('change', () => this.updateAllFeeSummary());
+
+        });
+
+
+
+        document.querySelectorAll('.concession-input').forEach(input => {
+
+            input.addEventListener('input', (e) => {
+
+                const structureId = e.target.dataset.structureId;
+
+                const checkbox = document.querySelector(`.fee-checkbox[value="${structureId}"]`);
+
+                if (checkbox) {
+
+                    const amount = parseFloat(checkbox.dataset.amount) || 0;
+
+                    const concession = parseFloat(e.target.value) || 0;
+
+                    const finalRow = checkbox.closest('.fee-component-item').querySelector('.amount-final');
+
+                    finalRow.textContent = Utils.formatCurrency(Math.max(0, amount - concession));
+
+                }
+
+                this.updateAllFeeSummary();
+
+            });
+
+        });
+
+
+
+        // Initial summary update
+
+        this.updateAllFeeSummary();
+
+    },
+
+
+
+    updateAllFeeSummary() {
+
+        const checkboxes = document.querySelectorAll('.fee-checkbox:checked');
+
+        let totalOriginal = 0;
+
+        let totalConcession = 0;
+
+
+
+        checkboxes.forEach(cb => {
+
+            const amount = parseFloat(cb.dataset.amount) || 0;
+
+            const structId = cb.value;
+
+            const concessionInput = document.querySelector(`.concession-input[data-structure-id="${structId}"]`);
+
+            const concession = concessionInput ? parseFloat(concessionInput.value) || 0 : 0;
+
+
+
+            totalOriginal += amount;
+
+            totalConcession += concession;
+
+        });
+
+
+
+        const totalFinal = totalOriginal - totalConcession;
+
+
+
+        document.getElementById('totalOriginalAmount').textContent = Utils.formatCurrency(totalOriginal);
+
+        document.getElementById('totalConcessionAmount').textContent = Utils.formatCurrency(totalConcession);
+
+        document.getElementById('totalFinalAmount').textContent = Utils.formatCurrency(Math.max(0, totalFinal));
+
+    },
+
+
+
+    async assignAllFees() {
+
+        const studentId = document.getElementById('assignmentStudent').value;
+
+        const concessionReason = document.getElementById('allFeeReason').value.trim();
+
+
+
+        const checkedBoxes = document.querySelectorAll('.fee-checkbox:checked');
+
+        if (checkedBoxes.length === 0) {
+
+            Utils.showToast('Please select at least one fee component', 'warning');
+
+            return;
+
+        }
+
+
+
+        const assignments = [];
+
+        const btn = document.getElementById('assignmentSubmitBtn');
+
+
+
+        try {
+
+            for (const cb of checkedBoxes) {
+
+                const structId = cb.value;
+
+                const amount = parseFloat(cb.dataset.amount) || 0;
+
+                const concessionInput = document.querySelector(`.concession-input[data-structure-id="${structId}"]`);
+
+                const concession = concessionInput ? parseFloat(concessionInput.value) || 0 : 0;
+
+
+
+                const data = {
+
+                    student: studentId,
+
+                    fee_structure: structId,
+
+                    concession_amount: concession,
+
+                    concession_reason: concessionReason
+
+                };
+
+
+
+                try {
+
+                    await Api.post('/fees/fee-assignments/', data);
+
+                    assignments.push({ success: true, structId });
+
+                } catch (error) {
+
+                    assignments.push({ success: false, structId, error: error.message });
+
+                }
+
+            }
+
+
+
+            const successful = assignments.filter(a => a.success).length;
+
+            const failed = assignments.filter(a => !a.success).length;
+
+
+
+            if (failed === 0) {
+
+                Utils.showToast(`${successful} fee(s) assigned successfully`, 'success');
+
+                this.closeAssignmentModal();
+
+                this.loadStudents();
+
+            } else if (successful === 0) {
+
+                Utils.showToast('Failed to assign any fees', 'danger');
+
+            } else {
+
+                Utils.showToast(`${successful} fee(s) assigned, ${failed} failed`, 'warning');
+
+                this.closeAssignmentModal();
+
+                this.loadStudents();
+
+            }
+
+        } catch (error) {
+
+            console.error('Failed to assign fees:', error);
+
+            Utils.showToast('Failed to assign fees: ' + error.message, 'danger');
+
+        } finally {
+
+            btn.disabled = false;
+
+            btn.innerHTML = 'Assign Fee';
+
+        }
+
+    },
+
+
+
     async openAssignmentModal(studentId = null, studentName = null) {
         const modal = document.getElementById('assignmentModal');
         const studentSelect = document.getElementById('assignmentStudent');
         const structureSelect = document.getElementById('assignmentStructure');
 
-        // Reset form
+        // Reset forms
         document.getElementById('assignmentForm').reset();
         document.getElementById('assignmentOriginalAmount').value = '';
         document.getElementById('assignmentFinalAmount').value = '';
+        document.getElementById('allFeeReason').value = '';
+
+        // Show single fee form by default
+        document.getElementById('singleFeeForm').style.display = 'grid';
+        document.getElementById('allFeeForm').style.display = 'none';
 
         // Populate students dropdown
         studentSelect.innerHTML = '<option value="">Select Student</option>';
@@ -940,20 +1436,50 @@ const FeeAssignment = {
             studentSelect.disabled = false;
         }
 
-        // Populate fee structures dropdown
+        // Populate fee structures dropdown - filtered by program and year
         try {
-            const response = await Api.get('/fees/fee-structures/');
+            // Build query parameters for filtering
+            const params = {};
+            if (this.state.selectedAcademicYear) {
+                params.academic_year = this.state.selectedAcademicYear;
+            }
+            if (this.state.selectedProgram) {
+                // Filter by specific program
+                params.program = this.state.selectedProgram;
+            }
+            if (this.state.selectedSemester) {
+                // Get year_number from selected semester
+                const selectedYear = this.state.semesters.find(s => s.id == this.state.selectedSemester);
+                if (selectedYear && selectedYear.year_number !== undefined) {
+                    params.year_number = selectedYear.year_number;
+                }
+            }
+
+            const response = await Api.get('/fees/fee-structures/', params);
             this.state.feeStructures = response.results || response;
 
             structureSelect.innerHTML = '<option value="">Select Structure</option>';
-            this.state.feeStructures.forEach(struct => {
-                const option = document.createElement('option');
-                option.value = struct.id;
-                option.textContent = `${Utils.escapeHtml(struct.component_name || struct.fee_component?.name || 'Fee')} - ${Utils.formatCurrency(struct.amount)} (${Utils.escapeHtml(struct.program_name || struct.program?.name || '')} - Year ${(struct.year_number)})`;
-                // Store amount in data attribute for easy access
-                option.dataset.amount = struct.amount || 0;
-                structureSelect.appendChild(option);
-            });
+
+            // Add "All Fee" option if there are structures available
+            if (this.state.feeStructures.length > 0) {
+                const allFeeOption = document.createElement('option');
+                allFeeOption.value = 'all';
+                allFeeOption.textContent = `All Fee (${this.state.feeStructures.length} components)`;
+                structureSelect.appendChild(allFeeOption);
+            }
+
+            if (this.state.feeStructures.length === 0) {
+                structureSelect.innerHTML = '<option value="">No fee structures found</option>';
+            } else {
+                this.state.feeStructures.forEach(struct => {
+                    const option = document.createElement('option');
+                    option.value = struct.id;
+                    option.textContent = `${Utils.escapeHtml(struct.component_name || struct.fee_component?.name || 'Fee')} - ${Utils.formatCurrency(struct.amount)} (${Utils.escapeHtml(struct.program_name || struct.program?.name || '')} - Year ${(struct.year_number)})`;
+                    // Store amount in data attribute for easy access
+                    option.dataset.amount = struct.amount || 0;
+                    structureSelect.appendChild(option);
+                });
+            }
         } catch (error) {
             console.error('Failed to load fee structures:', error);
             Utils.showToast('Failed to load fee structures', 'danger');
@@ -975,6 +1501,130 @@ const FeeAssignment = {
 
         document.getElementById('assignmentFinalAmount').value = '';
 
+        document.getElementById('allFeeReason').value = '';
+
+        // Reset to single fee form view
+
+        document.getElementById('singleFeeForm').style.display = 'grid';
+
+        document.getElementById('allFeeForm').style.display = 'none';
+
+        // Reset submit button edit mode
+
+        const submitBtn = document.getElementById('assignmentSubmitBtn');
+
+        submitBtn.textContent = 'Assign Fee';
+
+        submitBtn.dataset.editMode = '';
+
+        submitBtn.dataset.assignmentId = '';
+
+    },
+
+
+
+    async editFeeAssignment(assignmentId) {
+        try {
+            // Close the breakdown modal first
+            this.closeBreakdownModal();
+
+            const assignment = await Api.get(`/fees/fee-assignments/${assignmentId}/`);
+
+            // Get student ID from the assignment
+            const studentId = assignment.student;
+
+            // Open assignment modal in edit mode
+            this.openAssignmentModal(studentId);
+
+            // Pre-fill the form with assignment data after modal is rendered
+            setTimeout(() => {
+                const structureSelect = document.getElementById('assignmentStructure');
+                const concessionInput = document.getElementById('assignmentConcession');
+                const reasonInput = document.getElementById('assignmentReason');
+                const originalAmountInput = document.getElementById('assignmentOriginalAmount');
+
+                // Set the fee structure
+                structureSelect.value = assignment.fee_structure;
+
+                // Trigger change event to update amount
+                structureSelect.dispatchEvent(new Event('change'));
+
+                // Set concession amount
+                if (assignment.concession_amount) {
+                    concessionInput.value = assignment.concession_amount;
+                    this.updateFinalAmount();
+                }
+
+                // Set concession reason
+                if (assignment.concession_reason) {
+                    reasonInput.value = assignment.concession_reason;
+                }
+
+                // Change submit button to indicate edit mode
+                const submitBtn = document.getElementById('assignmentSubmitBtn');
+                submitBtn.textContent = 'Update Fee';
+                submitBtn.dataset.editMode = 'true';
+                submitBtn.dataset.assignmentId = assignmentId;
+            }, 100);
+
+        } catch (error) {
+            // Handle 404 - assignment was deleted
+            if (error.status === 404) {
+                Utils.showToast('This fee assignment was deleted. Refreshing...', 'info');
+                this.loadStudents();
+                return;
+            }
+            Utils.showToast('Failed to load fee assignment. ' + (error.data?.detail || ''), 'danger');
+        }
+    },
+
+
+
+    async deleteFeeAssignment(assignmentId) {
+        // First check if this assignment has payments
+        try {
+            const assignment = await Api.get(`/fees/fee-assignments/${assignmentId}/`);
+            const hasPayments = assignment.payments && assignment.payments.length > 0;
+
+            if (hasPayments) {
+                const paymentCount = assignment.payments.length;
+                Utils.showToast(
+                    `Cannot delete fee assignment. There ${paymentCount === 1 ? 'is' : 'are'} ${paymentCount} payment${paymentCount > 1 ? 's' : ''} associated. Please delete the payments first.`,
+                    'danger'
+                );
+                return;
+            }
+        } catch (error) {
+            // If assignment doesn't exist (404), it was already deleted
+            if (error.status === 404) {
+                Utils.showToast('This fee assignment has already been deleted. Refreshing...', 'info');
+                this.loadStudents();
+                return;
+            }
+            // For other errors, proceed with deletion attempt
+            console.error('Failed to check assignment payments:', error);
+        }
+
+        const confirmed = await Utils.confirm('Are you sure you want to delete this fee assignment? This action cannot be undone.');
+        if (!confirmed) return;
+
+        try {
+            await Api.delete(`/fees/fee-assignments/${assignmentId}/`);
+            Utils.showToast('Fee assignment deleted successfully', 'success');
+
+            // Reload the students list
+            this.loadStudents();
+        } catch (error) {
+            // Handle 404 - assignment already deleted
+            if (error.status === 404) {
+                Utils.showToast('This fee assignment was already deleted. Refreshing...', 'info');
+                this.loadStudents();
+                return;
+            }
+            // Show detailed error message
+            const errorMsg = error.data?.detail || error.message || 'Please try again.';
+            Utils.showToast('Failed to delete fee assignment. ' + errorMsg, 'danger');
+        }
     }
 
 };

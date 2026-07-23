@@ -16,14 +16,12 @@ class FeeStructureSerializer(serializers.ModelSerializer):
     program_code = serializers.CharField(source='program.code', read_only=True)
     program_name = serializers.CharField(source='program.name', read_only=True)
     academic_year_name = serializers.CharField(source='academic_year.name', read_only=True)
-    year_name = serializers.SerializerMethodField(read_only=True)
+    year_name = serializers.CharField(source='year_label', read_only=True)
+    year_label = serializers.CharField(read_only=True)
 
     class Meta:
         model = FeeStructure
         fields = '__all__'
-
-    def get_year_name(self, obj):
-        return f"Year {obj.year_number}"
 
 class FeeAssignmentSerializer(serializers.ModelSerializer):
     student_name = serializers.SerializerMethodField(read_only=True)

@@ -216,16 +216,26 @@
 
             // Set up status change functionality
             const currentStatus = item.status;
-            const validTransitions = {
-                'applied': ['shortlisted', 'rejected', 'cancelled'],
-                'shortlisted': ['offered', 'waitlisted', 'rejected'],
-                'waitlisted': ['offered', 'rejected'],
-                'offered': ['accepted', 'rejected'],
-                'accepted': ['enrolled', 'rejected', 'cancelled'],
-                'rejected': [],
-                'cancelled': [],
-                'enrolled': []
-            };
+
+            // Define status order for forward transitions
+            const statusOrder = ['applied', 'shortlisted', 'waitlisted', 'offered', 'accepted', 'enrolled'];
+            const terminalStatuses = ['rejected', 'cancelled'];
+
+            // Build valid transitions - allow any forward movement or terminal
+            const validTransitions = {};
+            statusOrder.forEach((status, index) => {
+                // Can move to any status that comes after current (forward)
+                // Or can move to terminal statuses
+                validTransitions[status] = [
+                    ...statusOrder.slice(index + 1), // All forward statuses
+                    ...terminalStatuses // Can always go to terminal
+                ];
+            });
+
+            // Terminal statuses cannot be changed
+            terminalStatuses.forEach(status => {
+                validTransitions[status] = [];
+            });
 
             // Populate status dropdown based on valid transitions
             const statusSelect = document.getElementById('newStatusSelect');

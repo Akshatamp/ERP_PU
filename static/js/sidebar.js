@@ -38,6 +38,7 @@ const MENU_CONFIG = {
             { label: 'Assignments', icon: 'fas fa-tasks', url: '/assignments/' },
         ]},
         { group: 'Examinations', items: [
+            { label: 'Exam Types', icon: 'fas fa-list-ol', url: '/exams/types/' },
             { label: 'Exam Schedule', icon: 'fas fa-calendar-check', url: '/exams/' },
             { label: 'Hall Tickets', icon: 'fas fa-ticket-alt', url: '/exams/hall-tickets/' },
             { label: 'Seating', icon: 'fas fa-chair', url: '/exams/seating/' },
@@ -101,7 +102,9 @@ const MENU_CONFIG = {
             { label: 'Assignments', icon: 'fas fa-tasks', url: '/assignments/' },
         ]},
         { group: 'Examinations', items: [
+            { label: 'Exam Types', icon: 'fas fa-list-ol', url: '/exams/types/' },
             { label: 'Exam Schedule', icon: 'fas fa-calendar-check', url: '/exams/' },
+            { label: 'Marks Verification', icon: 'fas fa-clipboard-check', url: '/exams/marks-verification/' },
             { label: 'Hall Tickets', icon: 'fas fa-ticket-alt', url: '/exams/hall-tickets/' },
             { label: 'Seating', icon: 'fas fa-chair', url: '/exams/seating/' },
         ]},
@@ -205,6 +208,7 @@ const MENU_CONFIG = {
         { group: 'Academic', items: [
             { label: 'My Timetable', icon: 'fas fa-clock', url: '/timetable/view/' },
             { label: 'My Attendance', icon: 'fas fa-clipboard-check', url: '/attendance/summary/' },
+            { label: 'Daily Attendance Summary', icon: 'fas fa-calendar-day', url: '/attendance/daily-summary/' },
             { label: 'Assignments', icon: 'fas fa-tasks', url: '/assignments/' },
             { label: 'Study Materials', icon: 'fas fa-file-download', url: '/study-materials/view/' },
             { label: 'My Documents', icon: 'fas fa-file-alt', url: '/documents/' },

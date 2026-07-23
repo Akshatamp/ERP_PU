@@ -47,12 +47,13 @@ const MarksEntryPage = {
 
     async loadData() {
         try {
+            // Use detail endpoint to get specific schedule by ID
             const [schedResponse, marksResponse] = await Promise.all([
-                Api.get('/examination/exam-schedules/', {id: this.state.scheduleId}),
+                Api.get(`/examination/exam-schedules/${this.state.scheduleId}/`),
                 Api.get('/examination/marks-entries/', {exam_schedule: this.state.scheduleId})
             ]);
 
-            const schedule = (schedResponse.results || schedResponse)[0];
+            const schedule = schedResponse;  // Detail endpoint returns single object, not array
             if (!schedule) {
                 this.showAlert('Exam schedule not found.', 'danger');
                 return;
@@ -68,12 +69,11 @@ const MarksEntryPage = {
                 };
             });
 
-            const [examTypeResponse, studentsResponse] = await Promise.all([
-                Api.get(`/examination/exam-types/${schedule.exam_type}/`),
-                Api.get('/student/students/', {current_section: schedule.section, is_active: true})
-            ]);
+            // Detail endpoint includes exam_type_details, so use it directly
+            const maxMarks = schedule.exam_type_details?.max_marks || 100;
+            this.state.maxMarks = maxMarks;
 
-            this.state.maxMarks = examTypeResponse.max_marks || 100;
+            const studentsResponse = await Api.get('/student/students/', {current_section: schedule.section, is_active: true});
             this.state.students = studentsResponse.results || studentsResponse || [];
 
             this.renderExamInfo();
@@ -91,11 +91,17 @@ const MarksEntryPage = {
 
     renderExamInfo() {
         const s = this.state.examSchedule;
-        document.getElementById('infoSubject').textContent = `${s.subject_code || ''} - ${s.subject_name || ''}`;
-        document.getElementById('infoExamType').textContent = s.exam_type_name || '';
+        // Handle both list and detail endpoint structures
+        const subjectCode = s.subject_code || '';
+        const subjectName = s.subject_name || '';
+        const examTypeName = s.exam_type_details?.name || s.exam_type_name || '';
+        const sectionName = s.section_name || '';
+
+        document.getElementById('infoSubject').textContent = `${subjectCode} - ${subjectName}`;
+        document.getElementById('infoExamType').textContent = examTypeName;
         document.getElementById('infoMaxMarks').textContent = this.state.maxMarks;
         document.getElementById('infoDate').textContent = Utils.formatDate(s.exam_date) || s.exam_date;
-        document.getElementById('infoSection').textContent = s.section_name ? 'Section ' + s.section_name : '';
+        document.getElementById('infoSection').textContent = sectionName ? 'Section ' + sectionName : '';
         document.getElementById('examInfo').style.display = 'block';
     },
 

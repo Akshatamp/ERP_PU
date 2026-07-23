@@ -304,6 +304,11 @@ class SectionListCreateView(generics.ListCreateAPIView):
         if academic_year_id:
             queryset = queryset.filter(course_year__academic_year_id=academic_year_id)
 
+        # Handle program parameter for filtering
+        program_id = self.request.query_params.get('program')
+        if program_id:
+            queryset = queryset.filter(course_year__program_id=program_id)
+
         return queryset.select_related('course_year', 'class_teacher')
 
     def get_permissions(self):

@@ -1,5 +1,5 @@
 from django.shortcuts import render, get_object_or_404
-from django.db.models import Count, Q, F
+from django.db.models import Count, Q, F, Exists, OuterRef
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import viewsets, status
@@ -187,6 +187,18 @@ class AdmissionApplicationViewSet(viewsets.ModelViewSet):
             'program_preference_1', 'program_preference_2', 'created_by'
         ).all()
 
+        # Filter out enrolled applications whose student has been deleted (is_active=False)
+        # Annotate with whether an active student exists for this application's email
+        active_student_exists = Student.objects.filter(
+            user__email=OuterRef('email'),
+            user__is_active=True
+        )
+        queryset = queryset.annotate(
+            has_active_student=Exists(active_student_exists)
+        ).exclude(
+            Q(status='enrolled') & ~Q(has_active_student=True)
+        )
+
         # Filters
         search = self.request.query_params.get('search', '')
         cycle = self.request.query_params.get('admission_cycle', '')
@@ -238,17 +250,21 @@ class AdmissionApplicationViewSet(viewsets.ModelViewSet):
         if not request.user.is_authenticated or request.user.role.name not in ['super_admin', 'admin_staff', 'principal']:
             raise PermissionDenied("Only admins can update application status.")
 
-        # Validate state transitions
-        valid_transitions = {
-            'applied': ['shortlisted', 'rejected', 'cancelled'],
-            'shortlisted': ['offered', 'waitlisted', 'rejected'],
-            'waitlisted': ['offered', 'rejected'],
-            'offered': ['accepted', 'rejected'],
-            'accepted': ['enrolled', 'rejected', 'cancelled'],
-            'rejected': [],
-            'cancelled': [],
-            'enrolled': [],
-        }
+        # Validate state transitions - allow forward movement and terminal statuses
+        status_order = ['applied', 'shortlisted', 'waitlisted', 'offered', 'accepted', 'enrolled']
+        terminal_statuses = ['rejected', 'cancelled']
+
+        # Build valid transitions - can move to any forward status or terminal
+        valid_transitions = {}
+        for idx, status in enumerate(status_order):
+            valid_transitions[status] = [
+                *status_order[idx + 1:],  # All forward statuses
+                *terminal_statuses  # Can always go to terminal
+            ]
+
+        # Terminal statuses cannot be changed
+        for status in terminal_statuses:
+            valid_transitions[status] = []
 
         applications = AdmissionApplication.objects.filter(id__in=application_ids)
 
@@ -336,9 +352,16 @@ class AdmissionApplicationViewSet(viewsets.ModelViewSet):
                 'student_email': existing_student.user.email
             }, status=status.HTTP_200_OK)
 
-        # Validate status - allow both 'accepted' and 'enrolled' (for retroactive enrollment)
-        if application.status not in ['accepted', 'enrolled']:
-            raise ValidationError("Only accepted or enrolled applications can have student records created.")
+        # Validate status - allow enrollment from 'offered', 'accepted', or 'enrolled' (for retroactive enrollment)
+        # If status is 'offered', automatically accept it first
+        if application.status == 'offered':
+            application.status = 'accepted'
+            application.save()
+        elif application.status not in ['accepted', 'enrolled']:
+            raise ValidationError(
+                f"Cannot enroll application with status '{application.status}'. "
+                "Application must be 'offered', 'accepted', or 'enrolled' to enroll."
+            )
 
         # If status is already 'enrolled' but no student exists, proceed to create one
         # Use EnrollmentService to convert to student
@@ -371,8 +394,10 @@ class AdmissionApplicationViewSet(viewsets.ModelViewSet):
             permission_classes = [AllowAny]
         elif self.action in ['update', 'partial_update', 'destroy', 'update_status', 'enroll']:
             permission_classes = [IsAuthenticated]
-            if self.request.user.is_authenticated and self.request.user.role.name not in ['super_admin', 'admin_staff', 'principal']:
-                raise PermissionDenied("Only admins can modify applications.")
+            if self.request.user.is_authenticated:
+                user_role = getattr(self.request.user, 'role', None)
+                if not user_role or user_role.name not in ['super_admin', 'admin_staff', 'principal']:
+                    raise PermissionDenied("Only admins can modify applications.")
         else:
             permission_classes = [IsAuthenticated]
 

@@ -36,7 +36,20 @@ class FeeStructure(models.Model):
         unique_together = ('academic_year', 'program', 'year_number', 'fee_component')
 
     def __str__(self):
-        return f"{self.academic_year} - {self.program.code} - Year {self.year_number} - {self.fee_component.code}"
+        return f"{self.academic_year} - {self.program.code} - {self.year_label} - {self.fee_component.code}"
+
+    @property
+    def year_label(self):
+        """Return formatted year label like 'Year I' or 'Year II'"""
+        year_labels = {
+            1: 'Year I',
+            2: 'Year II',
+            3: 'Year III',
+            4: 'Year IV',
+            5: 'Year V',
+            6: 'Year VI'
+        }
+        return year_labels.get(self.year_number, f'Year {self.year_number}')
 
 class FeeAssignment(models.Model):
     STATUS_CHOICES = [

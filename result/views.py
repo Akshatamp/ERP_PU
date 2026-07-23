@@ -54,10 +54,17 @@ class ResultProcessView(APIView):
                     defaults={'max_marks': schedule.exam_type.max_marks}
                 )
 
-                if exam_type_code in ['IA1', 'IA2', 'UT1']:
-                     result.internal_marks = marks.marks_obtained
-                elif exam_type_code == 'ENDSEM':
-                     result.external_marks = marks.marks_obtained
+                # Handle both hardcoded and dynamic exam types
+                # Check if it's an internal exam (IA1, IA2, UT1, MIDSEM, or max_marks < 50)
+                is_internal = (
+                    exam_type_code in ['IA1', 'IA2', 'UT1', 'MIDSEM'] or
+                    schedule.exam_type.max_marks < 50
+                )
+
+                if is_internal:
+                    result.internal_marks = marks.marks_obtained
+                else:
+                    result.external_marks = marks.marks_obtained
 
                 internal = result.internal_marks or 0
                 external = result.external_marks or 0
@@ -141,20 +148,43 @@ class GradeCardGenerateView(APIView):
         
         course_year = get_object_or_404(CourseYear, id=course_year_id)
         students = Student.objects.filter(current_section__course_year=course_year)
-        
+
         count = 0
+        skipped = 0
         for student in students:
-            results = Result.objects.filter(student=student, exam_schedule__course_year=course_year, status='published')
+            # Accept both published and processed results for flexibility
+            results = Result.objects.filter(
+                student=student,
+                exam_schedule__course_year=course_year,
+                status__in=['published', 'processed']
+            )
+
+            # FIXED: Create grade cards even with no results (mark as pending)
             if not results.exists():
+                # Create a placeholder grade card for students with no results yet
+                # This allows tracking which students need marks entered
+                gc, created = GradeCard.objects.update_or_create(
+                    student=student,
+                    course_year=course_year,
+                    academic_year_id=academic_year_id,
+                    defaults={
+                        'total_marks': 0,
+                        'max_marks': 0,
+                        'percentage': None,
+                        'overall_grade': 'Pending',
+                        'result_status': 'pending'
+                    }
+                )
+                skipped += 1
                 continue
-                
+
             total_marks = sum(float(r.total_marks or 0) for r in results)
             total_max_marks = sum(float(r.max_marks or 0) for r in results)
             percentage = round((total_marks / total_max_marks) * 100, 2) if total_max_marks else 0
 
             _, gp = calculate_grade(total_marks, total_max_marks)
             overall_grade, _ = calculate_grade(percentage, 100)
-                
+
             result_status = 'pass'
             if any(not r.is_pass for r in results):
                 failed_count = results.filter(is_pass=False).count()
@@ -162,7 +192,7 @@ class GradeCardGenerateView(APIView):
                     result_status = 'fail'
                 else:
                     result_status = 'compartment'
-                
+
             gc, created = GradeCard.objects.update_or_create(
                 student=student,
                 course_year=course_year,
@@ -175,18 +205,21 @@ class GradeCardGenerateView(APIView):
                     'result_status': result_status
                 }
             )
-            
+
             academic_record = StudentAcademicRecord.objects.filter(student=student, course_year=course_year).first()
             if academic_record:
                 academic_record.percentage = percentage
                 academic_record.save()
-            
+
             count += 1
-            
-        return Response({"message": f"Generated {count} grade cards."})
+
+        message = f"Generated {count} grade cards."
+        if skipped > 0:
+            message += f" {skipped} students marked as pending (no results yet)."
+        return Response({"message": message, "generated": count, "pending": skipped})
 
 class GradeCardPublishView(APIView):
-    permission_classes = [IsSuperAdmin]
+    permission_classes = [IsSuperAdmin | IsPrincipal]
 
     def post(self, request):
         course_year_id = request.data.get('course_year_id')
@@ -245,7 +278,7 @@ class StudentPerformanceView(APIView):
         })
 
 class StudentPromotionProcessView(APIView):
-    permission_classes = [IsSuperAdmin | IsAdminStaff]
+    permission_classes = [IsSuperAdmin | IsAdminStaff | IsHOD | IsPrincipal]
 
     @transaction.atomic
     def post(self, request):
@@ -296,7 +329,7 @@ class StudentPromotionListAPIView(generics.ListAPIView):
     filterset_fields = ['student', 'from_year', 'to_year', 'promotion_status', 'status']
 
 class StudentPromotionApproveView(APIView):
-    permission_classes = [IsSuperAdmin]
+    permission_classes = [IsSuperAdmin | IsAdminStaff | IsHOD | IsPrincipal]
 
     @transaction.atomic
     def post(self, request):

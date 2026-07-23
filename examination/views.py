@@ -13,7 +13,7 @@ from .serializers import (
     InvigilatorAssignmentSerializer, MarksEntryListSerializer, MarksEntryCreateSerializer,
     MarksEntryBulkCreateSerializer
 )
-from accounts.permissions import IsSuperAdmin, IsAdminStaff, IsHOD, IsFaculty, IsStudent, IsPrincipal, IsSuperAdminOrHODOrAdminStaffOrPrincipal, IsSuperAdminOrHODOrPrincipal
+from accounts.permissions import IsSuperAdmin, IsAdminStaff, IsHOD, IsFaculty, IsStudent, IsPrincipal, IsSuperAdminOrHODOrAdminStaffOrPrincipal, IsSuperAdminOrHODOrPrincipal, IsSuperAdminOrPrincipal
 from audit.utils import create_audit_log
 from academic.models import CourseSubject, Section
 from student.models import Student
@@ -22,10 +22,10 @@ import random
 class ExamTypeListCreateView(generics.ListCreateAPIView):
     queryset = ExamType.objects.all()
     serializer_class = ExamTypeSerializer
-    
+
     def get_permissions(self):
         if self.request.method == 'POST':
-            return [IsSuperAdmin()]
+            return [IsSuperAdminOrPrincipal()]
         return [permissions.IsAuthenticated()]
 
     def perform_create(self, serializer):
@@ -38,7 +38,7 @@ class ExamTypeDetailView(generics.RetrieveUpdateDestroyAPIView):
 
     def get_permissions(self):
         if self.request.method in ['PUT', 'PATCH', 'DELETE']:
-            return [IsSuperAdmin()]
+            return [IsSuperAdminOrPrincipal()]
         return [permissions.IsAuthenticated()]
 
 class ExamScheduleListCreateView(generics.ListCreateAPIView):
@@ -123,8 +123,104 @@ class ExamScheduleDetailView(generics.RetrieveUpdateDestroyAPIView):
                 return Response({"error": "Access denied"}, status=status.HTTP_403_FORBIDDEN)
         return super().update(request, *args, **kwargs)
 
+    def destroy(self, request, *args, **kwargs):
+        """Handle deletion with proper error messages for protected related records"""
+        from django.db.models import ProtectedError
+        from examination.models import HallTicket, MarksEntry, SeatingArrangement, InvigilatorAssignment
+        from result.models import Result
+
+        instance = self.get_object()
+
+        # Check for related records before attempting deletion
+        related_records = []
+
+        hall_tickets_count = HallTicket.objects.filter(exam_schedule=instance).count()
+        if hall_tickets_count > 0:
+            related_records.append(f"{hall_tickets_count} hall ticket(s)")
+
+        marks_entries_count = MarksEntry.objects.filter(exam_schedule=instance).count()
+        if marks_entries_count > 0:
+            related_records.append(f"{marks_entries_count} marks entr(y/ies)")
+
+        seating_count = SeatingArrangement.objects.filter(exam_schedule=instance).count()
+        if seating_count > 0:
+            related_records.append(f"{seating_count} seating arrangement(s)")
+
+        invigilators_count = InvigilatorAssignment.objects.filter(exam_schedule=instance).count()
+        if invigilators_count > 0:
+            related_records.append(f"{invigilators_count} invigilator assignment(s)")
+
+        results_count = Result.objects.filter(exam_schedule=instance).count()
+        if results_count > 0:
+            related_records.append(f"{results_count} result(s)")
+
+        if related_records:
+            return Response(
+                {
+                    "error": "Cannot delete this exam schedule because it has related records.",
+                    "detail": "Please delete the following related records first:",
+                    "related_records": related_records
+                },
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        # No related records, proceed with deletion
+        try:
+            response = super().destroy(request, *args, **kwargs)
+            create_audit_log(
+                user=request.user,
+                action='DELETE',
+                module='exam_schedule',
+                description=f"Deleted exam schedule {instance}",
+                request=request
+            )
+            return response
+        except ProtectedError as e:
+            return Response(
+                {
+                    "error": "Cannot delete this exam schedule due to protected related records.",
+                    "detail": str(e)
+                },
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
 class HallTicketGenerateView(APIView):
     permission_classes = [IsHOD | IsSuperAdmin | IsPrincipal]
+
+    def get(self, request, section_id=None):
+        """Debug endpoint to check students in a section"""
+        from academic.models import Section
+
+        data = {
+            "all_sections": [],
+            "students_count_by_section": {},
+            "sample_students": []
+        }
+
+        # Get all sections
+        all_sections = Section.objects.all()[:10]
+        for sec in all_sections:
+            data["all_sections"].append({
+                "id": sec.id,
+                "name": sec.name,
+                "course_year": sec.course_year.name if sec.course_year else None
+            })
+            count = Student.objects.filter(current_section=sec).count()
+            data["students_count_by_section"][sec.name] = count
+
+        # Get sample students with their section info
+        sample_students = Student.objects.all()[:10]
+        for s in sample_students:
+            data["sample_students"].append({
+                "student_id": s.student_id,
+                "name": f"{s.user.first_name or ''} {s.user.last_name or ''}".strip(),
+                "current_section": s.current_section.name if s.current_section else None,
+                "current_section_id": s.current_section_id,
+                "is_active": s.is_active,
+                "status": s.status
+            })
+
+        return Response(data)
 
     @transaction.atomic
     def post(self, request):
@@ -143,16 +239,59 @@ class HallTicketGenerateView(APIView):
             id=schedule_id
         )
 
+        # Debug logging
+        import logging
+        logger = logging.getLogger(__name__)
+        logger.info(f"HallTicketGenerateView: schedule_id={schedule_id}")
+        logger.info(f"HallTicketGenerateView: schedule.section={schedule.section}")
+        logger.info(f"HallTicketGenerateView: schedule.course_year={schedule.course_year}")
+
         if schedule.section:
             students = Student.objects.filter(current_section=schedule.section)
+            logger.info(f"HallTicketGenerateView: students.count={students.count()}")
+
+            # Debug: Show all students with their sections
+            all_students = Student.objects.all()[:5]
+            for s in all_students:
+                logger.info(f"Student: {s.student_id}, current_section={s.current_section}, current_section_id={s.current_section_id if hasattr(s, 'current_section_id') else 'N/A'}")
+
+            if not students.exists():
+                # Get more debug info
+                section_students = Student.objects.filter(current_section_id=schedule.section_id)
+                logger.info(f"HallTicketGenerateView: section_students (by id) count={section_students.count()}")
+
+                # Check if there are any students at all
+                total_students = Student.objects.count()
+                logger.info(f"HallTicketGenerateView: total students in database={total_students}")
+
+                # Check if section exists
+                from academic.models import Section
+                section_exists = Section.objects.filter(id=schedule.section_id).exists()
+                logger.info(f"HallTicketGenerateView: section exists={section_exists}, section_id={schedule.section_id}")
+
+                return Response(
+                    {
+                        "error": f"No students found in Section {schedule.section.name} (ID: {schedule.section_id}). "
+                                f"Please ensure students are enrolled in this section before generating hall tickets.",
+                        "debug": {
+                            "schedule_section_id": schedule.section_id,
+                            "schedule_section_name": schedule.section.name,
+                            "total_students_in_db": total_students,
+                            "students_in_section": students.count()
+                        }
+                    },
+                    status=status.HTTP_400_BAD_REQUEST
+                )
         else:
             students = Student.objects.filter(current_section__course_year=schedule.course_year)
-
-        if not students.exists():
-            return Response(
-                {"error": "No students found for this exam schedule. Please check the section and course year."},
-                status=status.HTTP_400_BAD_REQUEST
-            )
+            if not students.exists():
+                return Response(
+                    {
+                        "error": f"No students found in {schedule.course_year}. "
+                                f"Please ensure students are enrolled in sections under this course year before generating hall tickets."
+                    },
+                    status=status.HTTP_400_BAD_REQUEST
+                )
 
         count = 0
         existing_count = 0
@@ -212,12 +351,21 @@ class HallTicketListView(generics.ListAPIView):
     filter_backends = [DjangoFilterBackend]
     filterset_fields = ['student', 'exam_schedule', 'hall_ticket_number']
     permission_classes = [permissions.IsAuthenticated]
+    pagination_class = CustomPageNumberPagination
 
     def get_queryset(self):
         user = self.request.user
         if user.role.name == 'student':
-            return HallTicket.objects.filter(student__user=user)
-        return HallTicket.objects.all()
+            return HallTicket.objects.select_related(
+                'student__user', 'exam_schedule__exam_type',
+                'exam_schedule__course_subject__subject', 'exam_schedule__section',
+                'classroom'
+            ).filter(student__user=user)
+        return HallTicket.objects.select_related(
+            'student__user', 'exam_schedule__exam_type',
+            'exam_schedule__course_subject__subject', 'exam_schedule__section',
+            'classroom'
+        ).all()
 
 class HallTicketDownloadView(APIView):
     permission_classes = [permissions.IsAuthenticated]

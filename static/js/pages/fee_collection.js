@@ -433,13 +433,22 @@ const FeeCollection = {
 
 
 
-        // Update summary cards
+        // Update summary cards with new calculation logic:
+        // - Total Assigned (This Year) = current year assigned only
+        // - Total Paid = total paid (all years)
+        // - Total Due (Prev Year Pending) = previous year pending only
+        // - Total Balance = previous year pending + current year assigned - total paid
 
-        const totalAssigned = summary.total_assigned || 0;
-
+        const feeBreakdown = summary.fee_breakdown || {};
+        const currentYearAssigned = feeBreakdown.current_year_assigned || 0;
+        const previousYearPending = feeBreakdown.previous_pending || 0;
         const totalPaid = summary.total_paid || 0;
 
-        const totalDue = totalAssigned - totalPaid;
+        // Total Balance = Previous year pending + Current year assigned - Total paid
+        const totalBalance = previousYearPending + currentYearAssigned - totalPaid;
+
+        const totalAssigned = currentYearAssigned; // This year assigned only
+        const totalDue = previousYearPending; // Previous year pending only
 
 
 
@@ -448,6 +457,8 @@ const FeeCollection = {
         document.getElementById('totalPaid').textContent = Utils.formatCurrency(totalPaid);
 
         document.getElementById('totalDue').textContent = Utils.formatCurrency(totalDue);
+
+        document.getElementById('totalBalance').textContent = Utils.formatCurrency(totalBalance);
 
 
 

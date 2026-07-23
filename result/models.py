@@ -39,6 +39,7 @@ class Result(models.Model):
 
 class GradeCard(models.Model):
     RESULT_STATUS_CHOICES = [
+        ('pending', 'Pending'),
         ('pass', 'Pass'),
         ('fail', 'Fail'),
         ('compartment', 'Compartment'),

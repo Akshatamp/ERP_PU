@@ -3,7 +3,13 @@ const HallTickets = {
         isStudent: false,
         studentId: null,
         examSchedules: [],
-        tickets: []
+        tickets: [],
+        currentPage: 1,
+        totalPages: 1,
+        totalCount: 0,
+        nextPage: null,
+        previousPage: null,
+        currentScheduleId: null
     },
 
     init() {
@@ -50,9 +56,9 @@ const HallTickets = {
             examScheduleFilter.addEventListener('change', (e) => {
                 console.log('Exam schedule filter changed:', e.target.value);
                 if (e.target.value) {
-                    this.loadAdminTickets(e.target.value);
+                    this.loadAdminTickets(e.target.value, 1);
                 } else {
-                    this.loadAllAdminTickets();
+                    this.loadAllAdminTickets(1);
                 }
             });
         }
@@ -104,20 +110,33 @@ const HallTickets = {
         }
     },
 
-    async loadAllAdminTickets() {
-        console.log('Loading all admin tickets...');
+    async loadAllAdminTickets(page = 1) {
+        console.log('Loading all admin tickets, page:', page);
         const tbody = document.getElementById('tableBody');
         tbody.innerHTML = '<tr><td colspan="7" class="text-center text-secondary">Loading all hall tickets...</td></tr>';
 
         try {
-            const response = await Api.get('/examination/hall-tickets/');
+            const response = await Api.get(`/examination/hall-tickets/?page=${page}`);
             console.log('All tickets API response:', response);
+
             const tickets = response.results || response;
-            console.log('All tickets found:', tickets);
-            console.log('All tickets length:', tickets.length);
+            this.state.currentPage = response.page || 1;
+            this.state.totalPages = response.total_pages || 1;
+            this.state.totalCount = response.count || 0;
+            this.state.nextPage = response.next;
+            this.state.previousPage = response.previous;
+            this.state.currentScheduleId = null;
+
+            console.log('All tickets found:', tickets.length);
+            console.log('Pagination info:', {
+                page: this.state.currentPage,
+                totalPages: this.state.totalPages,
+                count: this.state.totalCount
+            });
 
             if (tickets.length === 0) {
                 tbody.innerHTML = '<tr><td colspan="7" class="text-center text-secondary">No hall tickets found</td></tr>';
+                this.renderPagination();
                 return;
             }
 
@@ -138,19 +157,27 @@ const HallTickets = {
                     </tr>
                 `;
             }).join('');
+
+            this.renderPagination();
         } catch (error) {
             tbody.innerHTML = '<tr><td colspan="7" class="text-center text-danger">Failed to load tickets</td></tr>';
             console.error('Failed to load all tickets:', error);
         }
     },
 
-    async loadStudentTickets() {
+    async loadStudentTickets(page = 1) {
         const container = document.getElementById('studentTickets');
         container.innerHTML = '<div class="card" style="padding: 40px; text-align: center;"><i class="fas fa-spinner fa-spin" style="font-size: 32px;"></i><p style="margin-top: 16px;">Loading hall tickets...</p></div>';
 
         try {
-            const response = await Api.get(`/examination/hall-tickets/?student=${this.state.studentId}`);
+            const response = await Api.get(`/examination/hall-tickets/?student=${this.state.studentId}&page=${page}`);
             this.state.tickets = response.results || response;
+            this.state.currentPage = response.page || 1;
+            this.state.totalPages = response.total_pages || 1;
+            this.state.totalCount = response.count || 0;
+            this.state.nextPage = response.next;
+            this.state.previousPage = response.previous;
+            this.state.currentScheduleId = null;
 
             if (this.state.tickets.length === 0) {
                 container.innerHTML = `
@@ -163,11 +190,57 @@ const HallTickets = {
                 return;
             }
 
-            container.innerHTML = this.state.tickets.map(ticket => this.renderTicketCard(ticket)).join('');
+            let html = this.state.tickets.map(ticket => this.renderTicketCard(ticket)).join('');
+
+            // Add pagination for students
+            if (this.state.totalPages > 1) {
+                html += this.renderStudentPagination();
+            }
+
+            container.innerHTML = html;
         } catch (error) {
             container.innerHTML = '<div class="card" style="padding: 40px; text-align: center;"><p class="text-danger">Failed to load hall tickets</p></div>';
             console.error('Failed to load tickets:', error);
         }
+    },
+
+    renderStudentPagination() {
+        const currentPage = this.state.currentPage;
+        const totalPages = this.state.totalPages;
+
+        let html = '<div class="pagination-wrapper" style="margin-top: 20px; display: flex; justify-content: center; gap: 8px; align-items: center;">';
+
+        // Previous button
+        if (this.state.previousPage) {
+            html += `<button class="btn btn-sm btn-secondary" onclick="HallTickets.goToStudentPage(${currentPage - 1})">
+                <i class="fas fa-chevron-left"></i> Previous
+            </button>`;
+        } else {
+            html += `<button class="btn btn-sm btn-secondary" disabled>
+                <i class="fas fa-chevron-left"></i> Previous
+            </button>`;
+        }
+
+        // Page info
+        html += `<span style="color: var(--text-secondary);">Page ${currentPage} of ${totalPages}</span>`;
+
+        // Next button
+        if (this.state.nextPage) {
+            html += `<button class="btn btn-sm btn-secondary" onclick="HallTickets.goToStudentPage(${currentPage + 1})">
+                Next <i class="fas fa-chevron-right"></i>
+            </button>`;
+        } else {
+            html += `<button class="btn btn-sm btn-secondary" disabled>
+                Next <i class="fas fa-chevron-right"></i>
+            </button>`;
+        }
+
+        html += '</div>';
+        return html;
+    },
+
+    goToStudentPage(page) {
+        this.loadStudentTickets(page);
     },
 
     renderTicketCard(ticket) {
@@ -183,8 +256,8 @@ const HallTickets = {
                     <p style="margin-top: 8px;">Official Examination Hall Ticket</p>
                 </div>
                 <div class="ht-grid">
-                    <div><strong>Student Name:</strong> ${Utils.escapeHtml(user.first_name + ' ' + user.last_name)}</div>
-                    <div><strong>Roll Number:</strong> ${Utils.escapeHtml(user.student_profile?.student_id || user.username || '-')}</div>
+                    <div><strong>Student Name:</strong> ${Utils.escapeHtml(ticket.student_name || (ticket.student_first_name + ' ' + ticket.student_last_name))}</div>
+                    <div><strong>Roll Number:</strong> ${Utils.escapeHtml(ticket.student_id || '-')}</div>
                     <div><strong>Exam Type:</strong> ${Utils.escapeHtml(ticket.exam_type_name || '-')}</div>
                     <div><strong>Subject:</strong> ${Utils.escapeHtml(ticket.subject_code || '')} - ${Utils.escapeHtml(ticket.subject_name || '')}</div>
                     <div><strong>Date:</strong> ${ticket.exam_date ? Utils.formatDate(ticket.exam_date) : '-'}</div>
@@ -199,24 +272,36 @@ const HallTickets = {
         `;
     },
 
-    async loadAdminTickets(scheduleId) {
-        console.log('Loading admin tickets for schedule ID:', scheduleId);
+    async loadAdminTickets(scheduleId, page = 1) {
+        console.log('Loading admin tickets for schedule ID:', scheduleId, 'page:', page);
         const tbody = document.getElementById('tableBody');
         tbody.innerHTML = '<tr><td colspan="7" class="text-center text-secondary">Loading...</td></tr>';
 
         try {
-            const url = `/examination/hall-tickets/?exam_schedule=${scheduleId}`;
+            const url = `/examination/hall-tickets/?exam_schedule=${scheduleId}&page=${page}`;
             console.log('Fetching tickets from:', url);
             const response = await Api.get(url);
             console.log('Full API response:', response);
+
             const tickets = response.results || response;
-            console.log('Tickets found:', tickets);
-            console.log('Tickets type:', typeof tickets);
-            console.log('Tickets length:', tickets.length);
+            this.state.currentPage = response.page || 1;
+            this.state.totalPages = response.total_pages || 1;
+            this.state.totalCount = response.count || 0;
+            this.state.nextPage = response.next;
+            this.state.previousPage = response.previous;
+            this.state.currentScheduleId = scheduleId;
+
+            console.log('Tickets found:', tickets.length);
+            console.log('Pagination info:', {
+                page: this.state.currentPage,
+                totalPages: this.state.totalPages,
+                count: this.state.totalCount
+            });
 
             if (tickets.length === 0) {
                 console.log('No tickets found for this exam schedule');
                 tbody.innerHTML = '<tr><td colspan="7" class="text-center text-secondary">No hall tickets found for this exam</td></tr>';
+                this.renderPagination();
                 return;
             }
 
@@ -239,6 +324,7 @@ const HallTickets = {
                 `;
             }).join('');
             console.log('Tickets rendered successfully');
+            this.renderPagination();
         } catch (error) {
             console.error('Failed to load tickets:', error);
             tbody.innerHTML = '<tr><td colspan="7" class="text-center text-danger">Failed to load tickets</td></tr>';
@@ -247,6 +333,88 @@ const HallTickets = {
 
     clearAdminTable() {
         document.getElementById('tableBody').innerHTML = '<tr><td colspan="7" class="text-center text-secondary">Select an exam schedule to view tickets</td></tr>';
+        this.renderPagination();
+    },
+
+    renderPagination() {
+        const paginationContainer = document.getElementById('paginationContainer');
+        if (!paginationContainer) return;
+
+        if (this.state.totalPages <= 1) {
+            paginationContainer.innerHTML = '';
+            return;
+        }
+
+        const currentPage = this.state.currentPage;
+        const totalPages = this.state.totalPages;
+
+        let paginationHTML = '<div class="pagination">';
+
+        // Previous button
+        if (this.state.previousPage) {
+            paginationHTML += `<button class="btn btn-sm btn-secondary" onclick="HallTickets.goToPage(${currentPage - 1})">
+                <i class="fas fa-chevron-left"></i> Previous
+            </button>`;
+        } else {
+            paginationHTML += `<button class="btn btn-sm btn-secondary" disabled>
+                <i class="fas fa-chevron-left"></i> Previous
+            </button>`;
+        }
+
+        // Page numbers
+        const maxVisiblePages = 5;
+        let startPage = Math.max(1, currentPage - Math.floor(maxVisiblePages / 2));
+        let endPage = Math.min(totalPages, startPage + maxVisiblePages - 1);
+
+        if (endPage - startPage + 1 < maxVisiblePages) {
+            startPage = Math.max(1, endPage - maxVisiblePages + 1);
+        }
+
+        if (startPage > 1) {
+            paginationHTML += `<button class="btn btn-sm btn-secondary" onclick="HallTickets.goToPage(1)">1</button>`;
+            if (startPage > 2) {
+                paginationHTML += `<span class="pagination-ellipsis">...</span>`;
+            }
+        }
+
+        for (let i = startPage; i <= endPage; i++) {
+            if (i === currentPage) {
+                paginationHTML += `<button class="btn btn-sm btn-primary active">${i}</button>`;
+            } else {
+                paginationHTML += `<button class="btn btn-sm btn-secondary" onclick="HallTickets.goToPage(${i})">${i}</button>`;
+            }
+        }
+
+        if (endPage < totalPages) {
+            if (endPage < totalPages - 1) {
+                paginationHTML += `<span class="pagination-ellipsis">...</span>`;
+            }
+            paginationHTML += `<button class="btn btn-sm btn-secondary" onclick="HallTickets.goToPage(${totalPages})">${totalPages}</button>`;
+        }
+
+        // Next button
+        if (this.state.nextPage) {
+            paginationHTML += `<button class="btn btn-sm btn-secondary" onclick="HallTickets.goToPage(${currentPage + 1})">
+                Next <i class="fas fa-chevron-right"></i>
+            </button>`;
+        } else {
+            paginationHTML += `<button class="btn btn-sm btn-secondary" disabled>
+                Next <i class="fas fa-chevron-right"></i>
+            </button>`;
+        }
+
+        paginationHTML += `<span class="pagination-info">Page ${currentPage} of ${totalPages} (${this.state.totalCount} total)</span>`;
+        paginationHTML += '</div>';
+
+        paginationContainer.innerHTML = paginationHTML;
+    },
+
+    goToPage(page) {
+        if (this.state.currentScheduleId) {
+            this.loadAdminTickets(this.state.currentScheduleId, page);
+        } else {
+            this.loadAllAdminTickets(page);
+        }
     },
 
     async viewTicketDetails(ticketId) {
@@ -277,6 +445,6 @@ const HallTickets = {
 
     resetFilters() {
         document.getElementById('examScheduleFilter').value = '';
-        this.loadAllAdminTickets();
+        this.loadAllAdminTickets(1);
     }
 };
