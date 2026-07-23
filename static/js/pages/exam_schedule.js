@@ -49,21 +49,17 @@ const ExamSchedule = {
 
 
         // Show Create button for Super Admin, HOD, Admin Staff
-
-        if (Auth.hasAnyRole('super_admin', 'hod', 'admin_staff', 'principal')) {
-
-            document.getElementById('createBtn').style.display = 'inline-flex';
-
+        const createBtn = document.getElementById('createBtn');
+        if (Auth.hasAnyRole('super_admin', 'hod', 'admin_staff', 'principal') && createBtn) {
+            createBtn.style.display = 'inline-flex';
         }
 
 
 
         // Show New Exam Type button for Super Admin and Principal
-
-        if (Auth.hasAnyRole('super_admin', 'principal')) {
-
-            document.getElementById('createExamTypeBtn').style.display = 'inline-flex';
-
+        const createExamTypeBtn = document.getElementById('createExamTypeBtn');
+        if (Auth.hasAnyRole('super_admin', 'principal') && createExamTypeBtn) {
+            createExamTypeBtn.style.display = 'inline-flex';
         }
 
 

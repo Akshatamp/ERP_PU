@@ -35,7 +35,9 @@ const Api = {
 
     // Core request method
     async request(endpoint, options = {}) {
-        const url = endpoint.startsWith('http') ? endpoint : API_BASE_URL + endpoint;
+        // Ensure endpoint starts with / for correct URL concatenation
+        const normalizedEndpoint = endpoint.startsWith('/') ? endpoint : '/' + endpoint;
+        const url = endpoint.startsWith('http') ? endpoint : API_BASE_URL + normalizedEndpoint;
         const token = this.getAccessToken();
 
         const config = {
