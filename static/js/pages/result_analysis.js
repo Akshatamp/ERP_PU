@@ -149,6 +149,7 @@ const ResultAnalysis = {
         document.getElementById('yearFilter').addEventListener('change', (e) => {
 
             this.state.selectedYear = e.target.value || null;
+            this.state.selectedSemester = e.target.value || null;
 
         });
 
