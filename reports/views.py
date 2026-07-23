@@ -1036,7 +1036,7 @@ class ResultAnalysisReportView(APIView):
 
 # HOD-specific views for marks verification and leave approval
 class HODMarksVerificationView(APIView):
-    """HOD-specific view for verifying internal marks entered by faculty"""
+    """View for verifying internal marks entered by faculty - accessible by HOD, Principal, and Super Admin"""
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request):
@@ -1044,47 +1044,74 @@ class HODMarksVerificationView(APIView):
         from academic.models import Department, CourseSubject, CourseYear
 
         user = request.user
-        if not getattr(user, 'role', None) or user.role.name != 'hod':
-            return Response({"error": "Access denied. HOD role required."}, status=403)
+        # Allow HOD, Principal, and Super Admin to access
+        if not getattr(user, 'role', None) or user.role.name not in ['hod', 'principal', 'super_admin']:
+            return Response({"error": "Access denied. HOD, Principal, or Super Admin role required."}, status=403)
 
-        # Get HOD's department - prefer employee_profile.department over headed_department
+        # Get department based on user role
         dept = None
-        if hasattr(user, 'employee_profile') and user.employee_profile:
-            dept = user.employee_profile.department
-        if not dept and hasattr(user, 'headed_department'):
-            dept = user.headed_department
-        if not dept:
-            dept = Department.objects.filter(hod=user, is_active=True).first()
-        if not dept:
-            return Response({"error": "No department assigned to this HOD."}, status=400)
+        is_super_admin = user.role.name == 'super_admin'
+        is_principal = user.role.name == 'principal'
+
+        # For HOD, get their assigned department
+        if user.role.name == 'hod':
+            if hasattr(user, 'employee_profile') and user.employee_profile:
+                dept = user.employee_profile.department
+            if not dept and hasattr(user, 'headed_department'):
+                dept = user.headed_department
+            if not dept:
+                dept = Department.objects.filter(hod=user, is_active=True).first()
+            if not dept:
+                return Response({"error": "No department assigned to this HOD."}, status=400)
 
         current_year = AcademicYear.objects.filter(is_current=True).first()
 
         # Get filter options
         exam_types = ExamType.objects.all().values('id', 'name', 'code')
-        
-        # Get subjects for HOD's department
-        dept_programs = Program.objects.filter(department=dept, is_active=True)
-        dept_course_years = CourseYear.objects.filter(program__in=dept_programs)
-        subjects = CourseSubject.objects.filter(
-            course_year__in=dept_course_years
-        ).select_related('subject').values(
-            'id',
-            'subject__name',
-            'subject__code'
-        ).distinct()
+
+        # Get subjects - all departments for Principal/Super Admin, specific department for HOD
+        if is_principal or is_super_admin:
+            # Show all subjects for Principal and Super Admin
+            subjects = CourseSubject.objects.select_related('subject').values(
+                'id',
+                'subject__name',
+                'subject__code'
+            ).distinct()
+        else:
+            # HOD sees only their department's subjects
+            dept_programs = Program.objects.filter(department=dept, is_active=True)
+            dept_course_years = CourseYear.objects.filter(program__in=dept_programs)
+            subjects = CourseSubject.objects.filter(
+                course_year__in=dept_course_years
+            ).select_related('subject').values(
+                'id',
+                'subject__name',
+                'subject__code'
+            ).distinct()
 
         # Get pending marks entries for verification
-        marks_entries = MarksEntry.objects.filter(
-            exam_schedule__course_year__program__department=dept,
-            status='entered'
-        ).select_related(
-            'student__user',
-            'exam_schedule__exam_type',
-            'exam_schedule__course_subject__subject',
-            'exam_schedule__section',
-            'entered_by'
-        )
+        if is_principal or is_super_admin:
+            # Principal and Super Admin see all marks entries (both entered and verified)
+            marks_entries = MarksEntry.objects.filter(status__in=['entered', 'verified']).select_related(
+                'student__user',
+                'exam_schedule__exam_type',
+                'exam_schedule__course_subject__subject',
+                'exam_schedule__section',
+                'exam_schedule__course_year__program__department',
+                'entered_by'
+            )
+        else:
+            # HOD sees only their department's marks entries
+            marks_entries = MarksEntry.objects.filter(
+                exam_schedule__course_year__program__department=dept,
+                status='entered'
+            ).select_related(
+                'student__user',
+                'exam_schedule__exam_type',
+                'exam_schedule__course_subject__subject',
+                'exam_schedule__section',
+                'entered_by'
+            )
 
         if current_year:
             marks_entries = marks_entries.filter(exam_schedule__academic_year=current_year)
@@ -1100,6 +1127,7 @@ class HODMarksVerificationView(APIView):
                 'student_roll': entry.student.roll_number or entry.student.student_id,
                 'marks_obtained': float(entry.marks_obtained),
                 'is_absent': entry.is_absent,
+                'status': entry.status,
                 'entered_by': f"{entry.entered_by.first_name or ''} {entry.entered_by.last_name or ''}".strip() or entry.entered_by.username,
                 'entered_at': entry.entered_at.isoformat() if entry.entered_at else None,
             })
@@ -1108,6 +1136,9 @@ class HODMarksVerificationView(APIView):
         exam_schedules = []
         for schedule_id, entries in grouped_entries.items():
             schedule = marks_entries.filter(exam_schedule_id=schedule_id).first().exam_schedule
+            # Determine overall status based on entries (if any entry is verified, mark as verified)
+            statuses = [e['status'] for e in entries]
+            schedule_status = 'verified' if any(s == 'verified' for s in statuses) else 'entered'
             exam_schedules.append({
                 'id': schedule.id,
                 'exam_type': schedule.exam_type.name,
@@ -1116,6 +1147,7 @@ class HODMarksVerificationView(APIView):
                 'exam_date': schedule.exam_date.isoformat() if schedule.exam_date else None,
                 'max_marks': schedule.exam_type.max_marks,
                 'total_students': len(entries),
+                'status': schedule_status,
                 'entries': entries
             })
 

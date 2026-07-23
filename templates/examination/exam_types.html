@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Exam Types - College ERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Exam Types</h1>
+        <p class="text-secondary">Manage examination types (IA, Mid-sem, End-sem, etc.)</p>
+    </div>
+    <button class="btn btn-primary" id="addExamTypeBtn">
+        <i class="fas fa-plus"></i>
+        <span>Add Exam Type</span>
+    </button>
+</div>
+
+<!-- Exam Types List -->
+<div class="card">
+    <div class="table-container">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Code</th>
+                    <th>Name</th>
+                    <th>Max Marks</th>
+                    <th>Pass Marks</th>
+                    <th>Duration (mins)</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody id="tableBody">
+                <tr>
+                    <td colspan="7" class="text-center text-secondary">Loading exam types...</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/exam_types.js' %}?v=1"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => ExamTypes.init());
+</script>
+{% endblock %}
+
+{% block extra_js %}
+<!-- Add/Edit Modal -->
+<div class="modal" id="examTypeModal">
+    <div class="modal-content modal-md">
+        <div class="modal-header">
+            <h2 id="modalTitle">Add Exam Type</h2>
+            <button class="btn-close" id="modalClose">&times;</button>
+        </div>
+        <div class="modal-body">
+            <form id="examTypeForm">
+                <input type="hidden" id="examTypeId">
+
+                <div class="form-group">
+                    <label for="code">Code *</label>
+                    <input type="text" id="code" name="code" class="form-control" required maxlength="30" placeholder="e.g., IA1, MIDSEM, ENDSEM">
+                    <small class="text-secondary">Unique identifier for the exam type</small>
+                </div>
+
+                <div class="form-group">
+                    <label for="name">Name *</label>
+                    <input type="text" id="name" name="name" class="form-control" required maxlength="100" placeholder="e.g., Internal Assessment 1">
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="max_marks">Max Marks *</label>
+                        <input type="number" id="max_marks" name="max_marks" class="form-control" required min="1" value="100">
+                    </div>
+                    <div class="form-group">
+                        <label for="pass_marks">Pass Marks *</label>
+                        <input type="number" id="pass_marks" name="pass_marks" class="form-control" required min="0" value="40">
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label for="exam_duration_minutes">Duration (minutes) *</label>
+                    <input type="number" id="exam_duration_minutes" name="exam_duration_minutes" class="form-control" required min="1" value="180">
+                </div>
+
+                <div class="form-group">
+                    <label for="description">Description</label>
+                    <textarea id="description" name="description" class="form-control" rows="3" placeholder="Optional description about this exam type"></textarea>
+                </div>
+
+                <div class="form-group">
+                    <label class="checkbox-label">
+                        <input type="checkbox" id="is_active" name="is_active" checked>
+                        <span>Active</span>
+                    </label>
+                    <small class="text-secondary">Inactive exam types won't be shown in dropdowns</small>
+                </div>
+            </form>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" id="cancelBtn">Cancel</button>
+            <button class="btn btn-primary" id="saveBtn">
+                <i class="fas fa-save"></i>
+                <span>Save</span>
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Delete Confirmation Modal -->
+<div class="modal" id="deleteModal">
+    <div class="modal-content modal-sm">
+        <div class="modal-header">
+            <h2>Confirm Delete</h2>
+            <button class="btn-close" id="deleteModalClose">&times;</button>
+        </div>
+        <div class="modal-body">
+            <p>Are you sure you want to delete this exam type?</p>
+            <p class="text-danger"><strong>Note:</strong> This action cannot be undone.</p>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" id="cancelDeleteBtn">Cancel</button>
+            <button class="btn btn-danger" id="confirmDeleteBtn">
+                <i class="fas fa-trash"></i>
+                <span>Delete</span>
+            </button>
+        </div>
+    </div>
+</div>
+{% endblock %}

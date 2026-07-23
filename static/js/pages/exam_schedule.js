@@ -58,6 +58,16 @@ const ExamSchedule = {
 
 
 
+        // Show New Exam Type button for Super Admin and Principal
+
+        if (Auth.hasAnyRole('super_admin', 'principal')) {
+
+            document.getElementById('createExamTypeBtn').style.display = 'inline-flex';
+
+        }
+
+
+
         this.bindEvents();
 
         this.loadDependencies();
@@ -255,6 +265,31 @@ const ExamSchedule = {
         }
 
 
+        // Exam Type Modal events
+        const createExamTypeBtn = document.getElementById('createExamTypeBtn');
+        if (createExamTypeBtn) {
+            createExamTypeBtn.addEventListener('click', () => this.openExamTypeModal());
+        }
+        const examTypeModalClose = document.getElementById('examTypeModalClose');
+        if (examTypeModalClose) {
+            examTypeModalClose.addEventListener('click', () => this.closeExamTypeModal());
+        }
+        const examTypeCancelBtn = document.getElementById('examTypeCancelBtn');
+        if (examTypeCancelBtn) {
+            examTypeCancelBtn.addEventListener('click', () => this.closeExamTypeModal());
+        }
+        const examTypeModal = document.getElementById('examTypeModal');
+        if (examTypeModal) {
+            examTypeModal.addEventListener('click', (e) => {
+                if (e.target.id === 'examTypeModal') this.closeExamTypeModal();
+            });
+        }
+        const examTypeSaveBtn = document.getElementById('examTypeSaveBtn');
+        if (examTypeSaveBtn) {
+            examTypeSaveBtn.addEventListener('click', (e) => this.handleExamTypeSubmit(e));
+        }
+
+
         // Modal dropdown events
 
         this.setupModalDropdowns();
@@ -439,9 +474,9 @@ const ExamSchedule = {
 
                 const option = document.createElement('option');
 
-                option.value = year.id;
+                option.value = sem.id;
 
-                option.textContent = Utils.escapeHtml(year.year);
+                option.textContent = Utils.escapeHtml(sem.year);
 
                 filterSelect.appendChild(option);
 
@@ -479,9 +514,9 @@ const ExamSchedule = {
 
                 const option = document.createElement('option');
 
-                option.value = year.id;
+                option.value = sem.id;
 
-                option.textContent = Utils.escapeHtml(year.year);
+                option.textContent = Utils.escapeHtml(sem.year);
 
                 modalYearSelect.appendChild(option);
 
@@ -561,7 +596,9 @@ const ExamSchedule = {
 
         try {
 
-            const response = await Api.get(`/academic/programs/?academic_year=${academicYearId}`);
+            // Load all active programs (Program model doesn't have direct academic_year relationship)
+            // Filter by department will happen client-side for HOD users
+            const response = await Api.get('/academic/programs/?is_active=true');
 
             this.state.programs = response.results || response;
 
@@ -591,7 +628,7 @@ const ExamSchedule = {
 
             if (Auth.hasRole('hod') && userDept) {
 
-                programsToShow = this.state.programs.filter(p => p.department === userDept);
+                programsToShow = this.state.programs.filter(p => p.department === userDept || p.department === userDept.id);
 
             }
 
@@ -619,7 +656,7 @@ const ExamSchedule = {
 
 
 
-    async loadSemesters(programId, targetId) {
+    async loadYears(programId, targetId) {
 
         try {
 
@@ -811,12 +848,16 @@ const ExamSchedule = {
 
         const canEdit = Auth.hasAnyRole('super_admin', 'hod', 'admin_staff', 'principal');
         const canDelete = Auth.hasAnyRole('super_admin');
+        // Faculty can enter marks for subjects they're assigned to teach
+        const canEnterMarksAny = Auth.hasAnyRole('super_admin', 'hod', 'admin_staff', 'principal', 'faculty');
 
 
 
         tbody.innerHTML = data.map(item => {
 
-            const canEnterMarks = (item.status === 'scheduled' || item.status === 'in_progress') && canEdit;
+            // Allow marks entry for scheduled, in_progress, and completed exams
+            // Admins can enter marks for any exam; faculty only for their assigned subjects
+            const canEnterMarks = (item.status === 'scheduled' || item.status === 'in_progress' || item.status === 'completed') && canEnterMarksAny;
 
             const canGenerateTickets = (item.status === 'scheduled' || item.status === 'in_progress') && canEdit;
 
@@ -1115,20 +1156,22 @@ const ExamSchedule = {
             this.state.currentScheduleId = id;
             this.state.currentStatus = data.status || 'scheduled';
 
-            // Show status change section for principal
+            // Show status change section for Principal and HOD
             const statusChangeSection = document.getElementById('statusChangeSection');
             const updateStatusBtn = document.getElementById('updateStatusBtn');
             const statusChangeSelect = document.getElementById('statusChangeSelect');
 
             console.log('[viewSchedule] Auth.hasRole("principal"):', Auth.hasRole('principal'));
+            console.log('[viewSchedule] Auth.hasRole("hod"):', Auth.hasRole('hod'));
             console.log('[viewSchedule] statusChangeSection:', statusChangeSection);
             console.log('[viewSchedule] updateStatusBtn:', updateStatusBtn);
             console.log('[viewSchedule] statusChangeSelect:', statusChangeSelect);
             console.log('[viewSchedule] User role:', Auth.getRole());
             console.log('[viewSchedule] User object:', Api.getUser());
 
-            if (Auth.hasRole('principal') && statusChangeSection && updateStatusBtn && statusChangeSelect) {
-                console.log('[viewSchedule] Showing status change section for principal');
+            // Allow both Principal and HOD to change status
+            if ((Auth.hasRole('principal') || Auth.hasRole('hod')) && statusChangeSection && updateStatusBtn && statusChangeSelect) {
+                console.log('[viewSchedule] Showing status change section');
                 statusChangeSection.style.display = 'block';
                 updateStatusBtn.style.display = 'inline-flex';
                 updateStatusBtn.disabled = true;
@@ -1380,12 +1423,31 @@ const ExamSchedule = {
             console.log('Posting to /examination/hall-tickets/generate/ with exam_schedule:', id);
             const response = await Api.post('/examination/hall-tickets/generate/', { exam_schedule: id });
             console.log('Generate response:', response);
-            Utils.showToast('Hall tickets generated successfully', 'success');
+
+            // Show detailed success message
+            let message = response.message || 'Hall tickets generated successfully';
+            if (response.existing > 0) {
+                message += ` (${response.existing} already existed)`;
+            }
+            if (response.errors > 0) {
+                message += ` (${response.errors} errors)`;
+            }
+            Utils.showToast(message, response.errors > 0 ? 'warning' : 'success');
 
         } catch (error) {
 
             console.error('Failed to generate hall tickets:', error);
-            Utils.showToast('Failed to generate hall tickets. ' + (error.data?.detail || ''), 'danger');
+
+            // Show detailed error message
+            let errorMsg = 'Failed to generate hall tickets';
+            if (error.data?.error) {
+                errorMsg = error.data.error;
+            } else if (error.data?.detail) {
+                errorMsg = error.data.detail;
+            } else if (error.data?.message) {
+                errorMsg = error.data.message;
+            }
+            Utils.showToast(errorMsg, 'danger');
 
         }
 
@@ -1487,11 +1549,13 @@ const ExamSchedule = {
     async updateStatus() {
         console.log('[updateStatus] Called');
         console.log('[updateStatus] Auth.hasRole("principal"):', Auth.hasRole('principal'));
+        console.log('[updateStatus] Auth.hasRole("hod"):', Auth.hasRole('hod'));
         console.log('[updateStatus] User role:', Auth.getRole());
 
-        if (!Auth.hasRole('principal')) {
-            console.log('[updateStatus] User is not principal, denying access');
-            Utils.showToast('Only Principal can change exam schedule status', 'danger');
+        // Allow both Principal and HOD to change status
+        if (!Auth.hasRole('principal') && !Auth.hasRole('hod')) {
+            console.log('[updateStatus] User is not principal or hod, denying access');
+            Utils.showToast('Only Principal and HOD can change exam schedule status', 'danger');
             return;
         }
 
@@ -1541,6 +1605,141 @@ const ExamSchedule = {
             console.error('Failed to update status:', error);
             const errorMsg = error.data?.detail || error.data?.error || 'Failed to update status';
             Utils.showToast(errorMsg, 'danger');
+        }
+    },
+
+
+
+    openExamTypeModal() {
+        if (!Auth.hasAnyRole('super_admin', 'principal')) {
+            Utils.showToast('You do not have permission to create exam types', 'danger');
+            return;
+        }
+
+        this.clearExamTypeErrors();
+        const modal = document.getElementById('examTypeModal');
+        const title = document.getElementById('examTypeModalTitle');
+        title.textContent = 'Create New Exam Type';
+        document.getElementById('examTypeModalForm').reset();
+        modal.classList.add('active');
+    },
+
+
+
+    closeExamTypeModal() {
+        document.getElementById('examTypeModal').classList.remove('active');
+        document.getElementById('examTypeModalForm').reset();
+        this.clearExamTypeErrors();
+    },
+
+
+
+    clearExamTypeErrors() {
+        document.querySelectorAll('#examTypeModalForm .form-group').forEach(group => group.classList.remove('has-error'));
+        document.querySelectorAll('#examTypeModalForm .error-text').forEach(span => span.textContent = '');
+        document.getElementById('examTypeModalAlert').style.display = 'none';
+    },
+
+
+
+    showExamTypeError(field, message) {
+        const group = document.getElementById(field)?.closest('.form-group');
+        const errorSpan = document.getElementById(`${field}-error`);
+        if (group && errorSpan) {
+            group.classList.add('has-error');
+            errorSpan.textContent = message;
+        }
+    },
+
+
+
+    async handleExamTypeSubmit(e) {
+        e.preventDefault();
+
+        this.clearExamTypeErrors();
+
+        const formData = {
+            name: document.getElementById('exam_type_name').value?.trim() || null,
+            code: document.getElementById('exam_type_code').value?.trim().toUpperCase() || null,
+            max_marks: parseInt(document.getElementById('exam_type_max_marks').value) || null,
+            pass_marks: parseInt(document.getElementById('exam_type_pass_marks').value) || null,
+            exam_duration_minutes: parseInt(document.getElementById('exam_type_duration').value) || null,
+            is_active: document.getElementById('exam_type_is_active').value === 'true',
+            description: document.getElementById('exam_type_description').value?.trim() || ''
+        };
+
+        // Validation
+        if (!formData.name) {
+            this.showExamTypeError('exam_type_name', 'Exam type name is required');
+            return;
+        }
+        if (!formData.code) {
+            this.showExamTypeError('exam_type_code', 'Exam type code is required');
+            return;
+        }
+        if (!formData.max_marks || formData.max_marks <= 0) {
+            this.showExamTypeError('exam_type_max_marks', 'Max marks is required and must be greater than 0');
+            return;
+        }
+        if (formData.pass_marks === null || formData.pass_marks < 0) {
+            this.showExamTypeError('exam_type_pass_marks', 'Pass marks is required and must be 0 or greater');
+            return;
+        }
+        if (formData.pass_marks > formData.max_marks) {
+            this.showExamTypeError('exam_type_pass_marks', 'Pass marks cannot be greater than max marks');
+            return;
+        }
+        if (!formData.exam_duration_minutes || formData.exam_duration_minutes <= 0) {
+            this.showExamTypeError('exam_type_duration', 'Duration is required and must be greater than 0');
+            return;
+        }
+
+        try {
+            const btn = document.getElementById('examTypeSaveBtn');
+            const btnText = btn.querySelector('.btn-text');
+            btn.disabled = true;
+            btnText.textContent = 'Saving...';
+
+            await Api.post('/examination/exam-types/', formData);
+
+            Utils.showToast('Exam type created successfully', 'success');
+            this.closeExamTypeModal();
+
+            // Reload the exam types dropdowns
+            await this.loadDependencies();
+
+        } catch (error) {
+            console.error('Failed to create exam type:', error);
+            console.error('Error data:', error.data);
+
+            let errorMsg = 'Failed to create exam type';
+            if (error.data) {
+                if (error.data.non_field_errors && error.data.non_field_errors.length > 0) {
+                    errorMsg = error.data.non_field_errors[0];
+                } else if (error.data.detail) {
+                    errorMsg = error.data.detail;
+                } else if (error.data.error) {
+                    errorMsg = error.data.error;
+                } else {
+                    // Format field errors
+                    Object.keys(error.data).forEach(field => {
+                        if (Array.isArray(error.data[field])) {
+                            const fieldError = error.data[field][0];
+                            this.showExamTypeError(field === 'code' ? 'exam_type_code' : field === 'name' ? 'exam_type_name' : field, fieldError);
+                        }
+                    });
+                }
+            } else if (error.message) {
+                errorMsg = error.message;
+            }
+
+            Utils.showToast(errorMsg, 'danger');
+
+        } finally {
+            const btn = document.getElementById('examTypeSaveBtn');
+            const btnText = btn.querySelector('.btn-text');
+            btn.disabled = false;
+            btnText.textContent = 'Save';
         }
     }
 

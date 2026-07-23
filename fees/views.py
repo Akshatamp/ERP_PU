@@ -99,6 +99,23 @@ class FeeAssignmentDetailView(generics.RetrieveUpdateDestroyAPIView):
             return [IsSuperAdminOrAccountant()]
         return [permissions.IsAuthenticated()]
 
+    def destroy(self, request, *args, **kwargs):
+        """Override destroy to handle fee assignments with existing payments."""
+        instance = self.get_object()
+
+        # Check if there are any payments associated with this assignment
+        payment_count = instance.payments.count()
+        if payment_count > 0:
+            return Response(
+                {
+                    'detail': f'Cannot delete fee assignment. There {"is" if payment_count == 1 else "are"} {payment_count} payment{"s" if payment_count > 1 else ""} associated with this assignment. Please delete the payments first.'
+                },
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        # If no payments exist, proceed with deletion
+        return super().destroy(request, *args, **kwargs)
+
 class StudentFeeAssignmentListView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 

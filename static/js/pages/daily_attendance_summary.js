@@ -199,7 +199,12 @@ const DailyAttendanceSummary = {
                 this.state.sections.forEach(section => {
                     const option = document.createElement('option');
                     option.value = section.id;
-                    option.textContent = Utils.escapeHtml(section.name);
+                    // Format: PCMB-Year I-Section-A
+                    const yearLabel = section.year_number ? `Year ${section.year_number === 1 ? 'I' : 'II'}` : '';
+                    const sectionName = yearLabel
+                        ? `${section.course_year_program || section.program_name}-${yearLabel}-Section-${section.name}`
+                        : `${section.course_year_program || section.program_name}-Section-${section.name}`;
+                    option.textContent = Utils.escapeHtml(sectionName);
                     select.appendChild(option);
                 });
             }
@@ -222,10 +227,10 @@ const DailyAttendanceSummary = {
 
     async loadDailySummary() {
         const tbody = document.getElementById('dailyAttendanceBody');
-        tbody.innerHTML = '<tr><td colspan="8" class="text-center text-secondary">Loading...</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7" class="text-center text-secondary">Loading...</td></tr>';
 
         if (!this.state.selectedDate) {
-            tbody.innerHTML = '<tr><td colspan="8" class="text-center text-warning">Please select a date</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="7" class="text-center text-warning">Please select a date</td></tr>';
             return;
         }
 
@@ -250,7 +255,7 @@ const DailyAttendanceSummary = {
 
         } catch (error) {
             console.error('Failed to load daily attendance:', error);
-            tbody.innerHTML = '<tr><td colspan="8" class="text-center text-danger">Failed to load attendance data</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="7" class="text-center text-danger">Failed to load attendance data</td></tr>';
         }
     },
 
@@ -269,7 +274,6 @@ const DailyAttendanceSummary = {
                 <th style="width: 100px;">Program</th>
                 <th style="width: 140px;">Daily Status</th>
                 <th style="width: 160px;">Overall Attendance</th>
-                <th style="width: 80px;" class="text-center">Actions</th>
             </tr>
         `;
         thead.innerHTML = dailyHeader;
@@ -287,7 +291,7 @@ const DailyAttendanceSummary = {
         }
 
         if (students.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="8" class="text-center text-secondary">No students found</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="7" class="text-center text-secondary">No students found</td></tr>';
             return;
         }
 
@@ -307,11 +311,6 @@ const DailyAttendanceSummary = {
                     <td>
                         <span style="font-weight: 600; color: ${overallColor};">${overallPercentage.toFixed(1)}%</span>
                         <small class="text-muted">(${student.overall_present}/${student.overall_total_classes})</small>
-                    </td>
-                    <td>
-                        <button class="btn btn-sm btn-outline-primary" onclick="DailyAttendanceSummary.viewStudentDetail('${student.id}')" title="View Details">
-                            <i class="fas fa-eye"></i>
-                        </button>
                     </td>
                 </tr>
             `;
@@ -363,99 +362,72 @@ const DailyAttendanceSummary = {
         const student = this.state.studentsData.find(s => s.id == studentId);
         if (!student) return;
 
-        const modalHtml = `
-            <div class="modal fade" id="studentDetailModal" tabindex="-1">
-                <div class="modal-dialog modal-lg">
-                    <div class="modal-content">
-                        <div class="modal-header">
-                            <h5 class="modal-title">Student Details</h5>
-                            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-                        </div>
-                        <div class="modal-body">
-                            <div class="row">
-                                <div class="col-md-6">
-                                    <p><strong>Student ID:</strong> ${Utils.escapeHtml(student.student_id)}</p>
-                                    <p><strong>Roll Number:</strong> ${Utils.escapeHtml(student.roll_number)}</p>
-                                    <p><strong>Name:</strong> ${Utils.escapeHtml(`${student.first_name} ${student.last_name}`)}</p>
-                                    <p><strong>Section:</strong> ${Utils.escapeHtml(student.section_name || '-')}</p>
-                                </div>
-                                <div class="col-md-6">
-                                    <p><strong>Program:</strong> ${Utils.escapeHtml(student.program_name || '-')}</p>
-                                    <p><strong>Daily Status (${this.state.selectedDate}):</strong> ${this.getDailyStatusBadge(student.daily_status)}</p>
-                                    <p><strong>Overall Attendance:</strong> ${student.overall_percentage.toFixed(1)}%</p>
-                                </div>
-                            </div>
-                            <hr>
-                            <h6>Overall Attendance Summary</h6>
-                            <div class="row text-center">
-                                <div class="col-md-3">
-                                    <div class="stat-card bg-success">
-                                        <h4>${student.overall_present}</h4>
-                                        <small>Present</small>
-                                    </div>
-                                </div>
-                                <div class="col-md-3">
-                                    <div class="stat-card bg-danger">
-                                        <h4>${student.overall_absent}</h4>
-                                        <small>Absent</small>
-                                    </div>
-                                </div>
-                                <div class="col-md-3">
-                                    <div class="stat-card bg-warning">
-                                        <h4>${student.overall_leave}</h4>
-                                        <small>Leave</small>
-                                    </div>
-                                </div>
-                                <div class="col-md-3">
-                                    <div class="stat-card bg-info">
-                                        <h4>${student.overall_total_classes}</h4>
-                                        <small>Total Classes</small>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="modal-footer">
-                            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        `;
-
         // Remove existing modal if any
         const existingModal = document.getElementById('studentDetailModal');
         if (existingModal) {
             existingModal.remove();
         }
 
+        const modalHtml = `
+            <div class="modal" id="studentDetailModal" style="display: none;">
+                <div class="modal-content modal-content-lg">
+                    <div class="modal-header">
+                        <h3>Student Details</h3>
+                        <button class="btn-close" onclick="document.getElementById('studentDetailModal').remove();">&times;</button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="row">
+                            <div class="col-md-6">
+                                <p><strong>Student ID:</strong> ${Utils.escapeHtml(student.student_id)}</p>
+                                <p><strong>Roll Number:</strong> ${Utils.escapeHtml(student.roll_number)}</p>
+                                <p><strong>Name:</strong> ${Utils.escapeHtml(`${student.first_name} ${student.last_name}`)}</p>
+                                <p><strong>Section:</strong> ${Utils.escapeHtml(student.section_name || '-')}</p>
+                            </div>
+                            <div class="col-md-6">
+                                <p><strong>Program:</strong> ${Utils.escapeHtml(student.program_name || '-')}</p>
+                                <p><strong>Daily Status (${this.state.selectedDate}):</strong> ${this.getDailyStatusBadge(student.daily_status)}</p>
+                                <p><strong>Overall Attendance:</strong> ${student.overall_percentage.toFixed(1)}%</p>
+                            </div>
+                        </div>
+                        <hr>
+                        <h6>Overall Attendance Summary</h6>
+                        <div class="row text-center">
+                            <div class="col-md-3">
+                                <div class="stat-card bg-success">
+                                    <h4>${student.overall_present}</h4>
+                                    <small>Present</small>
+                                </div>
+                            </div>
+                            <div class="col-md-3">
+                                <div class="stat-card bg-danger">
+                                    <h4>${student.overall_absent}</h4>
+                                    <small>Absent</small>
+                                </div>
+                            </div>
+                            <div class="col-md-3">
+                                <div class="stat-card bg-warning">
+                                    <h4>${student.overall_leave}</h4>
+                                    <small>Leave</small>
+                                </div>
+                            </div>
+                            <div class="col-md-3">
+                                <div class="stat-card bg-info">
+                                    <h4>${student.overall_total_classes}</h4>
+                                    <small>Total Classes</small>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button class="btn btn-secondary" onclick="document.getElementById('studentDetailModal').remove();">Close</button>
+                    </div>
+                </div>
+            </div>
+        `;
+
         document.body.insertAdjacentHTML('beforeend', modalHtml);
         const modalElement = document.getElementById('studentDetailModal');
-
-        // Try Bootstrap 5 syntax first, fallback to Bootstrap 4/jQuery
-        if (typeof bootstrap !== 'undefined' && bootstrap.Modal) {
-            const modal = new bootstrap.Modal(modalElement);
-            modal.show();
-            modalElement.addEventListener('hidden.bs.modal', function() {
-                this.remove();
-            });
-        } else if (typeof $ !== 'undefined' && $.fn.modal) {
-            // Bootstrap 4 / jQuery syntax
-            $(modalElement).modal('show');
-            $(modalElement).on('hidden.bs.modal', function() {
-                $(this).remove();
-            });
-        } else {
-            // Fallback: just show the modal with basic CSS
-            modalElement.style.display = 'block';
-            modalElement.classList.add('show');
-            // Add close button functionality
-            const closeBtn = modalElement.querySelector('[data-bs-dismiss="modal"], [data-dismiss="modal"]');
-            if (closeBtn) {
-                closeBtn.onclick = function() {
-                    modalElement.remove();
-                };
-            }
-        }
+        modalElement.style.display = 'flex';
     },
 
     exportToCSV() {
@@ -683,7 +655,7 @@ const DailyAttendanceSummary = {
 
         // Show loading state
         const tbody = document.getElementById('dailyAttendanceBody');
-        tbody.innerHTML = '<tr><td colspan="8" class="text-center text-secondary">Loading monthly report...</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7" class="text-center text-secondary">Loading monthly report...</td></tr>';
 
         try {
             const params = { month, year };
@@ -708,7 +680,7 @@ const DailyAttendanceSummary = {
 
         } catch (error) {
             console.error('Failed to load monthly report:', error);
-            tbody.innerHTML = '<tr><td colspan="8" class="text-center text-danger">Failed to load monthly report</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="7" class="text-center text-danger">Failed to load monthly report</td></tr>';
             Utils.showToast('Failed to load monthly report: ' + error.message, 'danger');
         }
     },

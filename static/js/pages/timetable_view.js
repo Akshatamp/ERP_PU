@@ -130,7 +130,8 @@ const TimetableView = {
 
             if (e.target.value) {
 
-                this.loadSections(e.target.value);
+                const programId = document.getElementById('program').value;
+                this.loadSections(e.target.value, programId);
 
             }
 
@@ -352,11 +353,17 @@ const TimetableView = {
 
 
 
-    async loadSections(semesterId) {
+    async loadSections(semesterId, programId = null) {
 
         try {
 
-            const response = await Api.get(`/academic/sections/?course_semester=${semesterId}`);
+            // Filter by course_year, and optionally by program
+            let url = `/academic/sections/?course_year=${semesterId}`;
+            if (programId) {
+                url += `&program=${programId}`;
+            }
+
+            const response = await Api.get(url);
 
             this.state.sections = response.results || response;
 
@@ -368,16 +375,29 @@ const TimetableView = {
 
 
 
+            // Group sections by program for better organization
+            const groupedByProgram = {};
             this.state.sections.forEach(sec => {
+                const programName = sec.course_year_program || 'Unknown Program';
+                if (!groupedByProgram[programName]) {
+                    groupedByProgram[programName] = [];
+                }
+                groupedByProgram[programName].push(sec);
+            });
 
-                const option = document.createElement('option');
+            // Create optgroups for each program
+            Object.keys(groupedByProgram).sort().forEach(programName => {
+                const optgroup = document.createElement('optgroup');
+                optgroup.label = programName;
 
-                option.value = sec.id;
+                groupedByProgram[programName].forEach(sec => {
+                    const option = document.createElement('option');
+                    option.value = sec.id;
+                    option.textContent = `SECTION ${Utils.escapeHtml(sec.name)}`;
+                    optgroup.appendChild(option);
+                });
 
-                option.textContent = `Section ${Utils.escapeHtml(sec.name)}`;
-
-                select.appendChild(option);
-
+                select.appendChild(optgroup);
             });
 
         } catch (error) {

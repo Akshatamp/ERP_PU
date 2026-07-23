@@ -258,7 +258,7 @@ const ResultAnalysis = {
 
         try {
 
-            const response = await Api.get(`/academic/programs/?department=${departmentId}`);
+            const response = await Api.get('academic/programs/', { department: departmentId });
 
             this.state.programs = response.results || response;
 
@@ -294,7 +294,7 @@ const ResultAnalysis = {
 
         try {
 
-            const response = await Api.get(`/academic/course-years/?course=${programId}`);
+            const response = await Api.get('academic/course-years/', { program: programId });
 
             this.state.semesters = response.results || response;
 
@@ -308,7 +308,8 @@ const ResultAnalysis = {
 
                 option.value = sem.id;
 
-                option.textContent = `Year ${Utils.escapeHtml((sem.year_number) || '')} - ${Utils.escapeHtml(sem.academic_year_name || '')}`;
+                // Fixed: show year_number and academic_year_year from serializer
+                option.textContent = `Year ${Utils.escapeHtml(sem.year_number || '')} - ${Utils.escapeHtml(sem.academic_year_year || '')}`;
 
                 select.appendChild(option);
 

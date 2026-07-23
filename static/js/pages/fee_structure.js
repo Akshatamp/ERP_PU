@@ -238,6 +238,34 @@ const FeeStructure = {
 
                 document.getElementById('structureYear').disabled = true;
 
+                document.getElementById('structureComponent').innerHTML = '<option value="">Select Component</option>';
+
+                document.getElementById('structureComponent').disabled = true;
+
+            }
+
+        });
+
+
+
+        // Structure form year change - filter components by selected year
+
+        document.getElementById('structureYear').addEventListener('change', (e) => {
+
+            const programId = document.getElementById('structureProgram').value;
+
+            const yearNumber = e.target.value;
+
+            if (programId && yearNumber) {
+
+                this.loadComponentsForYear(programId, yearNumber);
+
+            } else {
+
+                document.getElementById('structureComponent').innerHTML = '<option value="">Select Component</option>';
+
+                document.getElementById('structureComponent').disabled = true;
+
             }
 
         });
@@ -726,6 +754,44 @@ const FeeStructure = {
 
 
 
+    async loadComponentsForYear(programId, yearNumber) {
+
+        try {
+
+            // Load all active components
+
+            const compResponse = await Api.get('/fees/fee-components/?is_active=true');
+
+            const allComponents = compResponse.results || compResponse;
+
+            const compSelect = document.getElementById('structureComponent');
+
+            compSelect.innerHTML = '<option value="">Select Component</option>';
+
+            allComponents.forEach(comp => {
+
+                const option = document.createElement('option');
+
+                option.value = comp.id;
+
+                option.textContent = `${Utils.escapeHtml(comp.code)} - ${Utils.escapeHtml(comp.name)}`;
+
+                compSelect.appendChild(option);
+
+            });
+
+            compSelect.disabled = false;
+
+        } catch (error) {
+
+            console.error('Failed to load components:', error);
+
+        }
+
+    },
+
+
+
     async loadStructures() {
 
         if (!this.state.selectedYear) {
@@ -802,7 +868,7 @@ const FeeStructure = {
 
             const program = struct.program_details || struct.program_name || '-';
 
-            const Year = struct.year_details || struct.year_name || struct.semester_details || struct.semester_name || '-';
+            const Year = struct.year_label || struct.year_details || struct.year_name || `Year ${struct.year_number || '-'}`;
 
             const component = struct.component_details || struct.component_name || '-';
 

@@ -198,6 +198,10 @@ const GradeCards = {
 
         document.getElementById('processResultsBtn').addEventListener('click', () => this.processResults());
 
+        document.getElementById('verifyResultsBtn').addEventListener('click', () => this.verifyResults());
+
+        document.getElementById('approveResultsBtn').addEventListener('click', () => this.approveResults());
+
         document.getElementById('generateGradeCardsBtn').addEventListener('click', () => this.generateGradeCards());
 
         document.getElementById('publishGradeCardsBtn').addEventListener('click', () => this.publishGradeCards());
@@ -662,7 +666,8 @@ const GradeCards = {
 
         try {
 
-            const response = await Api.get(`/academic/course-years/?course=${programId}`);
+            // Fixed: use 'program' parameter instead of 'course'
+            const response = await Api.get(`/academic/course-years/?program=${programId}`);
 
             this.state.years = response.results || response;
 
@@ -676,7 +681,8 @@ const GradeCards = {
 
                 option.value = yr.id;
 
-                option.textContent = `Year ${Utils.escapeHtml(yr.year_number || '')} - ${Utils.escapeHtml(yr.academic_year_name || '')}`;
+                // Fixed: use academic_year_year from serializer instead of academic_year_name
+                option.textContent = `Year ${Utils.escapeHtml(yr.year_number || '')} - ${Utils.escapeHtml(yr.academic_year_year || '')}`;
 
                 select.appendChild(option);
 
@@ -730,11 +736,32 @@ const GradeCards = {
 
             document.getElementById('summaryStats').style.display = 'grid';
 
+            // Show appropriate action buttons based on result statuses
+            this.updateActionButtons();
+
         } catch (error) {
 
             console.error('Failed to load students:', error);
 
             tbody.innerHTML = '<tr><td colspan="5" class="text-center text-danger">Failed to load students</td></tr>';
+
+        }
+
+    },
+
+
+
+    updateActionButtons() {
+
+        // Check if there are processed results that need verification
+        // This would require fetching result statuses from API
+
+        // For now, show verify button if there are grade cards (implies processing was done)
+        const hasGradeCards = this.state.studentResults && this.state.studentResults.some(sr => sr.has_grade_card);
+
+        if (hasGradeCards) {
+
+            document.getElementById('verifyResultsBtn').style.display = 'inline-flex';
 
         }
 
@@ -804,11 +831,13 @@ const GradeCards = {
 
         const total = this.state.studentResults.length;
 
-        const pass = this.state.studentResults.filter(sr => sr.result_status === 'PASS').length;
+        const pass = this.state.studentResults.filter(sr => sr.result_status === 'pass' || sr.result_status === 'PASS').length;
 
-        const fail = this.state.studentResults.filter(sr => sr.result_status === 'FAIL').length;
+        const fail = this.state.studentResults.filter(sr => sr.result_status === 'fail' || sr.result_status === 'FAIL').length;
 
-        const atkt = this.state.studentResults.filter(sr => sr.result_status === 'COMPARTMENT').length;
+        const atkt = this.state.studentResults.filter(sr => sr.result_status === 'compartment' || sr.result_status === 'COMPARTMENT').length;
+
+        const pending = this.state.studentResults.filter(sr => sr.result_status === 'pending' || sr.result_status === 'PENDING' || !sr.result_status).length;
 
         document.getElementById('totalStudentsStat').textContent = total;
 
@@ -817,6 +846,11 @@ const GradeCards = {
         document.getElementById('failCountStat').textContent = fail;
 
         document.getElementById('atktCountStat').textContent = atkt;
+
+        const pendingCountStat = document.getElementById('pendingCountStat');
+        if (pendingCountStat) {
+            pendingCountStat.textContent = pending;
+        }
 
     },
 
@@ -852,6 +886,9 @@ const GradeCards = {
 
             Utils.showToast('Results processed successfully', 'success');
 
+            // Show the verify button after processing
+            document.getElementById('verifyResultsBtn').style.display = 'inline-flex';
+
             await this.loadStudentsForYear();
 
         } catch (error) {
@@ -863,6 +900,105 @@ const GradeCards = {
             btn.disabled = false;
 
             btn.innerHTML = '<i class="fas fa-cogs"></i> <span>Process Results</span>';
+
+        }
+
+    },
+
+
+
+    async verifyResults() {
+
+        if (!this.state.selectedYear) {
+
+            Utils.showToast('Please select a year', 'warning');
+
+            return;
+
+        }
+
+        const confirmed = await Utils.confirm('This will verify all processed results for the selected year. Continue?');
+
+        if (!confirmed) return;
+
+        const btn = document.getElementById('verifyResultsBtn');
+
+        btn.disabled = true;
+
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Verifying...';
+
+        try {
+
+            await Api.post('/result/results/verify/', {
+
+                course_year_id: this.state.selectedYear
+
+            });
+
+            Utils.showToast('Results verified successfully', 'success');
+
+            // Show the approve button after verification
+            document.getElementById('approveResultsBtn').style.display = 'inline-flex';
+
+            await this.loadStudentsForYear();
+
+        } catch (error) {
+
+            Utils.showToast('Failed to verify results. ' + (error.data?.detail || ''), 'danger');
+
+        } finally {
+
+            btn.disabled = false;
+
+            btn.innerHTML = '<i class="fas fa-check-double"></i> <span>Verify Results</span>';
+
+        }
+
+    },
+
+
+
+    async approveResults() {
+
+        if (!this.state.selectedYear) {
+
+            Utils.showToast('Please select a year', 'warning');
+
+            return;
+
+        }
+
+        const confirmed = await Utils.confirm('This will approve all verified results and publish them for grade card generation. Continue?');
+
+        if (!confirmed) return;
+
+        const btn = document.getElementById('approveResultsBtn');
+
+        btn.disabled = true;
+
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Approving...';
+
+        try {
+
+            await Api.post('/result/results/approve/', {
+
+                course_year_id: this.state.selectedYear
+
+            });
+
+            Utils.showToast('Results approved and published successfully', 'success');
+
+            await this.loadStudentsForYear();
+
+        } catch (error) {
+
+            Utils.showToast('Failed to approve results. ' + (error.data?.detail || ''), 'danger');
+
+        } finally {
+
+            btn.disabled = false;
+
+            btn.innerHTML = '<i class="fas fa-thumbs-up"></i> <span>Approve Results</span>';
 
         }
 

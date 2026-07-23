@@ -60,6 +60,7 @@ urlpatterns = [
     path("assignments/create/", TemplateView.as_view(template_name='assignment/assignment_form.html'), name='assignment_create'),
     path("assignments/<int:id>/submissions/", TemplateView.as_view(template_name='assignment/submission_list.html'), name='assignment_submissions'),
     path("exams/", TemplateView.as_view(template_name='examination/exam_schedule.html'), name='exams'),
+    path("exams/types/", TemplateView.as_view(template_name='examination/exam_types.html'), name='exam_types'),
     path("exams/marks/", TemplateView.as_view(template_name='examination/marks_entry.html'), name='marks_entry'),
     path("exams/marks/<int:schedule_id>/", TemplateView.as_view(template_name='examination/marks_entry.html'), name='marks_entry_detail'),
     path("exams/hall-tickets/", TemplateView.as_view(template_name='examination/hall_tickets.html'), name='hall_tickets'),

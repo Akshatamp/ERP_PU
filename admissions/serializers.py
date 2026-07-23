@@ -159,6 +159,43 @@ class AdmissionApplicationUpdateSerializer(serializers.ModelSerializer):
             'status', 'merit_score', 'remarks'
         ]
 
+    def validate_status(self, value):
+        """
+        Validate status transitions to ensure proper workflow.
+        Only allow valid state transitions.
+        """
+        # Get the current status from the instance
+        if not self.instance:
+            return value
+
+        current_status = self.instance.status
+
+        # Define valid transitions
+        valid_transitions = {
+            'applied': ['shortlisted', 'rejected', 'cancelled'],
+            'shortlisted': ['offered', 'waitlisted', 'rejected'],
+            'waitlisted': ['offered', 'rejected'],
+            'offered': ['accepted', 'rejected'],
+            'accepted': ['enrolled', 'rejected', 'cancelled'],
+            'rejected': [],
+            'cancelled': [],
+            'enrolled': [],
+        }
+
+        # If status hasn't changed, allow it
+        if current_status == value:
+            return value
+
+        # Check if the transition is valid
+        allowed_statuses = valid_transitions.get(current_status, [])
+        if value not in allowed_statuses:
+            raise serializers.ValidationError(
+                f"Cannot transition from '{current_status}' to '{value}'. "
+                f"Valid transitions from '{current_status}' are: {', '.join(allowed_statuses) or 'None'}"
+            )
+
+        return value
+
 
 class AdmissionDocumentSerializer(serializers.ModelSerializer):
     document_type_display = serializers.CharField(source='get_document_type_display', read_only=True)

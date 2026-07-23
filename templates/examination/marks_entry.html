@@ -2,10 +2,91 @@
 {% load static %}
 
 {% block title %}Marks Entry - College ERP{% endblock %}
+
 {% block content %}
 <div class="page-header">
     <h1>Marks Entry</h1>
+    <button class="btn btn-secondary" id="backBtn" onclick="window.location.href='/exams/'">
+        <i class="fas fa-arrow-left"></i>
+        <span>Back to Exams</span>
+    </button>
 </div>
 
-<p>Marks entry page</p>
+<!-- Loading State -->
+<div id="loadingState" style="text-align: center; padding: 60px 20px;">
+    <i class="fas fa-spinner fa-spin" style="font-size: 48px; margin-bottom: 16px; opacity: 0.5;"></i>
+    <p class="text-secondary">Loading exam details...</p>
+</div>
+
+<!-- Exam Info Card -->
+<div id="examInfo" class="card" style="display: none; margin-bottom: 20px;">
+    <div class="card-body">
+        <h3 style="margin-bottom: 16px;">Exam Information</h3>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px;">
+            <div>
+                <span class="text-secondary">Subject:</span>
+                <div style="font-weight: 600;" id="infoSubject">-</div>
+            </div>
+            <div>
+                <span class="text-secondary">Exam Type:</span>
+                <div style="font-weight: 600;" id="infoExamType">-</div>
+            </div>
+            <div>
+                <span class="text-secondary">Max Marks:</span>
+                <div style="font-weight: 600;" id="infoMaxMarks">-</div>
+            </div>
+            <div>
+                <span class="text-secondary">Exam Date:</span>
+                <div style="font-weight: 600;" id="infoDate">-</div>
+            </div>
+            <div>
+                <span class="text-secondary">Section:</span>
+                <div style="font-weight: 600;" id="infoSection">-</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Form Alert -->
+<div id="formAlert" class="alert alert-danger" style="display: none;"></div>
+
+<!-- Success Alert -->
+<div id="successAlert" class="alert alert-success" style="display: none;"></div>
+
+<!-- Marks Table Container -->
+<div id="marksTableContainer" class="card" style="display: none;">
+    <div class="card-body">
+        <div class="table-container">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th style="width: 100px;">Roll No</th>
+                        <th>Student</th>
+                        <th style="width: 150px;">
+                            Marks Obtained
+                            <span id="marksLimitHint" class="text-secondary" style="font-size: 12px; font-weight: normal;"></span>
+                        </th>
+                        <th style="width: 80px; text-align: center;">Absent</th>
+                        <th>Remarks</th>
+                    </tr>
+                </thead>
+                <tbody id="studentGrid">
+                    <!-- Student rows will be rendered here -->
+                </tbody>
+            </table>
+        </div>
+
+        <div style="margin-top: 20px; text-align: right;">
+            <button class="btn btn-primary" id="saveBtn" style="display: none;">
+                <i class="fas fa-save"></i>
+                <span>Save Marks</span>
+            </button>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/marks_entry.js' %}"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => MarksEntryPage.init());
+</script>
 {% endblock %}

@@ -321,11 +321,22 @@ class AttendanceDefaulterListView(APIView):
 
             # Only include if below threshold
             if percentage < threshold:
+                # Format section name as Program-Year I-Section A
+                section_name = None
+                if student.current_section:
+                    section = student.current_section
+                    if hasattr(section, 'course_year') and section.course_year and section.course_year.program:
+                        program = section.course_year.program.short_name or section.course_year.program.name
+                        year_label = f"Year {section.course_year.year_number}" if section.course_year.year_number else ""
+                        section_name = f"{program}-{year_label}-Section {section.name}" if year_label else f"{program}-Section {section.name}"
+                    else:
+                        section_name = section.name
+
                 defaulter_entry = {
                     "student_id": student.student_id,
                     "first_name": student.user.first_name,
                     "last_name": student.user.last_name,
-                    "section_name": student.current_section.name if student.current_section else None,
+                    "section_name": section_name,
                     "total_classes": total,
                     "present": present,
                     "absent": absent,
@@ -463,19 +474,23 @@ class AllStudentsAttendanceSummaryView(APIView):
 
             overall_percentage = (present_count / total_records * 100) if total_records > 0 else 0
 
-            # Get section info
+            # Get section info - Format as Program-Year I-Section A
             section_name = None
             program_name = None
             semester_name = None
             if student.current_section:
-                section_name = student.current_section.name
-                if hasattr(student.current_section, 'course_year') and student.current_section.course_year:
-                    program = student.current_section.course_year.program
-                    semester = student.current_section.course_year
+                section = student.current_section
+                if hasattr(section, 'course_year') and section.course_year:
+                    program = section.course_year.program
+                    semester = section.course_year
                     if program:
                         program_name = program.name
                     if semester:
                         semester_name = f"Year {semester.year_number or ''}"
+                    # Format full section name
+                    section_name = f"{program.short_name or program.name}-{semester_name}-Section {section.name}" if program and semester_name else section.name
+                else:
+                    section_name = section.name
 
             results.append({
                 'id': student.id,
@@ -806,13 +821,24 @@ class DailyAttendanceSummaryView(APIView):
 
             overall_percentage = (present_count / total_classes * 100) if total_classes > 0 else 0
 
+            # Format section name as Program-Year I-Section A
+            section_name = None
+            if student.current_section:
+                section = student.current_section
+                if section.course_year and section.course_year.program:
+                    program = section.course_year.program.short_name or section.course_year.program.name
+                    year_label = f"Year {section.course_year.year_number}" if section.course_year.year_number else ""
+                    section_name = f"{program}-{year_label}-Section {section.name}" if year_label else f"{program}-Section {section.name}"
+                else:
+                    section_name = section.name
+
             results.append({
                 'id': student.id,
                 'student_id': student.student_id,
                 'roll_number': student.roll_number or student.student_id,
                 'first_name': student.user.first_name,
                 'last_name': student.user.last_name,
-                'section_name': student.current_section.name if student.current_section else None,
+                'section_name': section_name,
                 'program_name': student.current_section.course_year.program.short_name if student.current_section and student.current_section.course_year else None,
                 'daily_status': daily_status or 'not_marked',
                 'overall_total_classes': total_classes,
@@ -940,13 +966,24 @@ class MonthlyAttendanceReportView(APIView):
 
             overall_percentage = (present_count / total_classes * 100) if total_classes > 0 else 0
 
+            # Format section name as Program-Year I-Section A
+            section_name = None
+            if student.current_section:
+                section = student.current_section
+                if section.course_year and section.course_year.program:
+                    program = section.course_year.program.short_name or section.course_year.program.name
+                    year_label = f"Year {section.course_year.year_number}" if section.course_year.year_number else ""
+                    section_name = f"{program}-{year_label}-Section {section.name}" if year_label else f"{program}-Section {section.name}"
+                else:
+                    section_name = section.name
+
             results.append({
                 'id': student.id,
                 'student_id': student.student_id,
                 'roll_number': student.roll_number or student.student_id,
                 'first_name': student.user.first_name,
                 'last_name': student.user.last_name,
-                'section_name': student.current_section.name if student.current_section else None,
+                'section_name': section_name,
                 'program_name': student.current_section.course_year.program.short_name if student.current_section and student.current_section.course_year else None,
                 'daily_attendance': daily_attendance,
                 'month_stats': {

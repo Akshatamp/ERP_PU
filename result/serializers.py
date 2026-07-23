@@ -25,14 +25,40 @@ class GradeCardListSerializer(serializers.ModelSerializer):
     student_name = serializers.CharField(source='student.user.full_name', read_only=True)
     student_id = serializers.CharField(source='student.student_id', read_only=True)
     year_name = serializers.CharField(source='course_year.name', read_only=True)
+    student_details = serializers.SerializerMethodField()
+    results = serializers.SerializerMethodField()
+    program_name = serializers.CharField(source='course_year.program.name', read_only=True)
+    academic_year_name = serializers.CharField(source='academic_year.year', read_only=True)
+    generated_date = serializers.DateTimeField(source='generated_at', read_only=True)
 
     class Meta:
         model = GradeCard
         fields = [
-            'id', 'student', 'student_id', 'student_name', 'course_year', 'year_name',
-            'academic_year', 'total_marks', 'max_marks', 'percentage', 'overall_grade',
-            'result_status', 'is_published'
+            'id', 'student', 'student_id', 'student_name', 'student_details', 'course_year',
+            'year_name', 'academic_year', 'academic_year_name', 'total_marks', 'max_marks',
+            'percentage', 'overall_grade', 'result_status', 'is_published', 'results',
+            'program_name', 'generated_date'
         ]
+
+    def get_student_details(self, obj):
+        student = obj.student
+        return {
+            'student_id': student.student_id,
+            'roll_number': student.roll_number,
+            'first_name': student.user.first_name,
+            'last_name': student.user.last_name,
+            'program_name': obj.course_year.program.name if obj.course_year and obj.course_year.program else ''
+        }
+
+    def get_results(self, obj):
+        from .models import Result
+        # Accept both published and processed results for flexibility
+        results = Result.objects.filter(
+            student=obj.student,
+            exam_schedule__course_year=obj.course_year,
+            status__in=['published', 'processed']
+        )
+        return ResultListSerializer(results, many=True).data
 
 class GradeCardDetailSerializer(serializers.ModelSerializer):
     results = ResultListSerializer(many=True, read_only=True)
@@ -99,9 +125,10 @@ class StudentGradeCardSerializer(serializers.ModelSerializer):
 
     def get_results(self, obj):
         from .models import Result
+        # Accept both published and processed results for flexibility
         results = Result.objects.filter(
             student=obj.student,
             exam_schedule__course_year=obj.course_year,
-            status='published'
+            status__in=['published', 'processed']
         )
         return ResultListSerializer(results, many=True).data
