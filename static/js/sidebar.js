@@ -26,6 +26,8 @@ const MENU_CONFIG = {
         ]},
         { group: 'Timetable', items: [
             { label: 'Timetable', icon: 'fas fa-clock', url: '/timetable/' },
+            { label: 'Classrooms', icon: 'fas fa-door-open', url: '/timetable/classrooms/' },
+            { label: 'Laboratories', icon: 'fas fa-flask', url: '/timetable/laboratories/' },
         ]},
         { group: 'Attendance', items: [
             { label: 'Mark Attendance', icon: 'fas fa-clipboard-check', url: '/attendance/' },
@@ -90,6 +92,8 @@ const MENU_CONFIG = {
         ]},
         { group: 'Timetable', items: [
             { label: 'Timetable', icon: 'fas fa-clock', url: '/timetable/' },
+            { label: 'Classrooms', icon: 'fas fa-door-open', url: '/timetable/classrooms/' },
+            { label: 'Laboratories', icon: 'fas fa-flask', url: '/timetable/laboratories/' },
         ]},
         { group: 'Attendance', items: [
             { label: 'Daily Attendance Summary', icon: 'fas fa-calendar-day', url: '/attendance/daily-summary/' },
@@ -141,6 +145,8 @@ const MENU_CONFIG = {
         ]},
         { group: 'Timetable', items: [
             { label: 'Timetable', icon: 'fas fa-clock', url: '/timetable/' },
+            { label: 'Classrooms', icon: 'fas fa-door-open', url: '/timetable/classrooms/' },
+            { label: 'Laboratories', icon: 'fas fa-flask', url: '/timetable/laboratories/' },
         ]},
         { group: 'Attendance', items: [
             { label: 'Daily Attendance Summary', icon: 'fas fa-calendar-day', url: '/attendance/daily-summary/' },
@@ -254,6 +260,8 @@ const MENU_CONFIG = {
         ]},
         { group: 'Timetable', items: [
             { label: 'Timetable', icon: 'fas fa-clock', url: '/timetable/' },
+            { label: 'Classrooms', icon: 'fas fa-door-open', url: '/timetable/classrooms/' },
+            { label: 'Laboratories', icon: 'fas fa-flask', url: '/timetable/laboratories/' },
         ]},
         { group: 'Communication', items: [
             { label: 'Notifications', icon: 'fas fa-bell', url: '/notifications/', badge: 'unread_count' },

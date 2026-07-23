@@ -47,6 +47,8 @@ urlpatterns = [
     path("timetable/", TemplateView.as_view(template_name='timetable/timetable_list.html'), name='timetable'),
     path("timetable/create/", TemplateView.as_view(template_name='timetable/timetable_create.html'), name='timetable_create'),
     path("timetable/view/", TemplateView.as_view(template_name='timetable/timetable_view.html'), name='timetable_view'),
+    path("timetable/classrooms/", TemplateView.as_view(template_name='timetable/classrooms.html'), name='classrooms'),
+    path("timetable/laboratories/", TemplateView.as_view(template_name='timetable/laboratories.html'), name='laboratories'),
     path("attendance/", TemplateView.as_view(template_name='attendance/mark_attendance.html'), name='attendance'),
     path("attendance/mark/", TemplateView.as_view(template_name='attendance/mark_attendance.html'), name='attendance_mark'),
     path("attendance/month-wise/", TemplateView.as_view(template_name='attendance/month_wise.html'), name='attendance_month_wise'),
