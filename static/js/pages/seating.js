@@ -668,7 +668,7 @@ const SeatingArrangement = {
             const content = `
                 <div style="padding: 20px;">
                     <h3>Seating Arrangement Details</h3>
-                    <div style="margin-bottom: 20px; padding: 15px; background: #f5f5f5; border-radius: 8px;">
+                    <div style="margin-bottom: 20px; padding: 15px; background: #F1F5F9; border-radius: 8px;">
                         <div><strong>Room:</strong> ${Utils.escapeHtml(arrangement.room_number || '-')}</div>
                         <div><strong>Total Students Seated:</strong> ${examArrangements.length}</div>
                     </div>
@@ -676,10 +676,10 @@ const SeatingArrangement = {
                     <h3>Student Seating List</h3>
                     <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-top: 15px;">
                         ${examArrangements.sort((a, b) => parseInt(a.seat_number) - parseInt(b.seat_number)).map(student => `
-                            <div style="border: 1px solid #ddd; padding: 12px; border-radius: 6px; text-align: center; background: #f9f9f9;">
+                            <div style="border: 1px solid #E2E8F0; padding: 12px; border-radius: 6px; text-align: center; background: #F8FAFC;">
                                 <div style="font-weight: bold; font-size: 16px; color: var(--primary);">Seat ${student.seat_number || '-'}</div>
                                 <div style="font-size: 13px; margin-top: 8px; font-weight: 500;">${Utils.escapeHtml(student.student_name || 'Empty')}</div>
-                                <div style="font-size: 11px; color: #666; margin-top: 4px;">${Utils.escapeHtml(student.student_id || '')}</div>
+                                <div style="font-size: 11px; color: #64748B; margin-top: 4px;">${Utils.escapeHtml(student.student_id || '')}</div>
                             </div>
                         `).join('')}
                     </div>
@@ -712,7 +712,7 @@ const SeatingArrangement = {
             const content = `
                 <div style="padding: 20px;">
                     <h3>Seating Arrangement Details</h3>
-                    <div style="margin-bottom: 20px; padding: 15px; background: #f5f5f5; border-radius: 8px;">
+                    <div style="margin-bottom: 20px; padding: 15px; background: #F1F5F9; border-radius: 8px;">
                         <div><strong>Room:</strong> ${Utils.escapeHtml(first.room_number || '-')}</div>
                         <div><strong>Total Students Seated:</strong> ${examArrangements.length}</div>
                     </div>
@@ -720,10 +720,10 @@ const SeatingArrangement = {
                     <h3>Student Seating List</h3>
                     <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-top: 15px; max-height: 400px; overflow-y: auto;">
                         ${examArrangements.sort((a, b) => parseInt(a.seat_number || 0) - parseInt(b.seat_number || 0)).map(student => `
-                            <div style="border: 1px solid #ddd; padding: 12px; border-radius: 6px; text-align: center; background: #f9f9f9;">
+                            <div style="border: 1px solid #E2E8F0; padding: 12px; border-radius: 6px; text-align: center; background: #F8FAFC;">
                                 <div style="font-weight: bold; font-size: 16px; color: var(--primary);">Seat ${student.seat_number || '-'}</div>
                                 <div style="font-size: 13px; margin-top: 8px; font-weight: 500;">${Utils.escapeHtml(student.student_name || 'Empty')}</div>
-                                <div style="font-size: 11px; color: #666; margin-top: 4px;">${Utils.escapeHtml(student.student_id || '')}</div>
+                                <div style="font-size: 11px; color: #64748B; margin-top: 4px;">${Utils.escapeHtml(student.student_id || '')}</div>
                             </div>
                         `).join('')}
                     </div>

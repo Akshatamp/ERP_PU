@@ -9,18 +9,18 @@
 }
 
 :root {
-    --primary: #4361ee;
-    --primary-dark: #3f37c9;
-    --danger: #e71d36;
-    --text-primary: #1a1a2e;
-    --text-secondary: #6c757d;
-    --border-color: #e0e0e0;
+    --primary: #2563EB;
+    --primary-dark: #1D4ED8;
+    --danger: #EF4444;
+    --text-primary: #0F172A;
+    --text-secondary: #64748B;
+    --border-color: #E2E8F0;
     --light-gray: #f8f9fa;
 }
 
 body {
     font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    background: linear-gradient(135deg, #2563EB 0%, #06B6D4 100%);
     min-height: 100vh;
     display: flex;
     align-items: center;
@@ -37,7 +37,7 @@ body {
 .login-background {
     position: fixed;
     inset: 0;
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 50%, #f64f59 100%);
+    background: linear-gradient(135deg, #2563EB 0%, #14B8A6 50%, #06B6D4 100%);
     z-index: -1;
 }
 
@@ -157,7 +157,7 @@ body {
 .input-wrapper input:focus {
     outline: none;
     border-color: var(--primary);
-    box-shadow: 0 0 0 3px rgba(67, 97, 238, 0.1);
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
 }
 
 .input-wrapper input::placeholder {
@@ -238,12 +238,12 @@ body {
     font-weight: 600;
     cursor: pointer;
     transition: all 0.2s ease;
-    box-shadow: 0 4px 12px rgba(67, 97, 238, 0.3);
+    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
 }
 
 .login-btn:hover:not(:disabled) {
     transform: translateY(-2px);
-    box-shadow: 0 6px 16px rgba(67, 97, 238, 0.4);
+    box-shadow: 0 6px 16px rgba(37, 99, 235, 0.4);
 }
 
 .login-btn:active:not(:disabled) {
@@ -290,7 +290,7 @@ body {
 
 .demo-info:hover {
     border-color: var(--primary);
-    box-shadow: 0 2px 8px rgba(67, 97, 238, 0.1);
+    box-shadow: 0 2px 8px rgba(37, 99, 235, 0.1);
 }
 
 .demo-info i {

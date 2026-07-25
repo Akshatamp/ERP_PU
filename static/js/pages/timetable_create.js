@@ -497,17 +497,17 @@ const TimetableCreate = {
                 option.value = '';
                 option.disabled = true;
                 option.textContent = 'No faculty allocations found - Configure first';
-                option.style.color = '#999';
+                option.style.color = '#94A3B8';
                 select.appendChild(option);
                 console.warn('No faculty-subject allocations configured for year:', yearId);
 
                 // Show helpful message
                 const helpDiv = document.createElement('div');
                 helpDiv.id = 'allocation-help';
-                helpDiv.style.cssText = 'margin-top: 8px; padding: 10px; background: #fff3cd; border: 1px solid #ffc107; border-radius: 4px; font-size: 13px;';
+                helpDiv.style.cssText = 'margin-top: 8px; padding: 10px; background: #fef3c7; border: 1px solid #F59E0B; border-radius: 4px; font-size: 13px;';
                 helpDiv.innerHTML = `
-                    <i class="fas fa-info-circle" style="color: #856404;"></i>
-                    <strong style="color: #856404;">No Faculty Allocations Found</strong><br>
+                    <i class="fas fa-info-circle" style="color: #92400E;"></i>
+                    <strong style="color: #92400E;">No Faculty Allocations Found</strong><br>
                     You need to configure faculty-subject allocations first.
                     <a href="/faculty-allocations/" target="_blank" style="color: #0066cc; text-decoration: underline;">Open Faculty Allocations</a>
                 `;

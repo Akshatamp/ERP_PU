@@ -535,9 +535,9 @@ const Assignments = {
             ` : ''}
 
             ${submission.marks !== null && submission.marks !== undefined ? `
-                <div style="margin-top: 24px; padding: 16px; background: #d4edda; border-radius: 8px; border-left: 4px solid #28a745;">
-                    <h4 style="margin: 0 0 8px 0; color: #155724;">Evaluation Result</h4>
-                    <div style="font-size: 24px; font-weight: bold; color: #155724;">
+                <div style="margin-top: 24px; padding: 16px; background: #dcfce7; border-radius: 8px; border-left: 4px solid #22C55E;">
+                    <h4 style="margin: 0 0 8px 0; color: #166534;">Evaluation Result</h4>
+                    <div style="font-size: 24px; font-weight: bold; color: #166534;">
                         ${submission.marks} / ${assignment.max_marks}
                     </div>
                     ${submission.feedback ? `
@@ -548,8 +548,8 @@ const Assignments = {
                     ` : ''}
                 </div>
             ` : `
-                <div style="margin-top: 24px; padding: 16px; background: #fff3cd; border-radius: 8px; border-left: 4px solid #ffc107;">
-                    <p style="margin: 0; color: #856404;">
+                <div style="margin-top: 24px; padding: 16px; background: #fef3c7; border-radius: 8px; border-left: 4px solid #F59E0B;">
+                    <p style="margin: 0; color: #92400E;">
                         <i class="fas fa-clock"></i>
                         Your submission is being evaluated. Marks will be updated once reviewed.
                     </p>
