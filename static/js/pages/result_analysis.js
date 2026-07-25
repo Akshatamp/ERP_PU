@@ -434,7 +434,7 @@ const ResultAnalysis = {
 
         // Build Pass/Fail Chart
 
-        this.buildDoughnutChart('passFailChart', ['Pass', 'Fail'], [passCount, failCount], ['#2ec4b6', '#e71d36']);
+        this.buildDoughnutChart('passFailChart', ['Pass', 'Fail'], [passCount, failCount], ['#14B8A6', '#EF4444']);
 
 
 
@@ -446,7 +446,7 @@ const ResultAnalysis = {
 
         const gradeData = gradeLabels.map(g => gradeDist[g] || 0);
 
-        const gradeColors = ['#155724', '#28a745', '#007bff', '#17a2b8', '#ffc107', '#fd7e14', '#6c757d', '#dc3545'];
+        const gradeColors = ['#166534', '#22C55E', '#2563EB', '#06B6D4', '#F59E0B', '#F59E0B', '#64748B', '#EF4444'];
 
 
 

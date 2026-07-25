@@ -77,10 +77,10 @@ const AdmissionStatistics = {
 
         // Define colors for different statuses
         const colorMap = {
-            'pending': 'rgba(255, 206, 86, 0.8)',
-            'approved': 'rgba(75, 192, 192, 0.8)',
-            'rejected': 'rgba(255, 99, 132, 0.8)',
-            'enrolled': 'rgba(54, 162, 235, 0.8)'
+            'pending': 'rgba(245, 158, 11, 0.8)',
+            'approved': 'rgba(20, 184, 166, 0.8)',
+            'rejected': 'rgba(239, 68, 68, 0.8)',
+            'enrolled': 'rgba(37, 99, 235, 0.8)'
         };
 
         const backgroundColors = labels.map(label => colorMap[label] || 'rgba(201, 203, 207, 0.8)');
@@ -134,12 +134,12 @@ const AdmissionStatistics = {
                 datasets: [{
                     data: data,
                     backgroundColor: [
-                        'rgba(54, 162, 235, 0.8)',
-                        'rgba(255, 99, 132, 0.8)',
-                        'rgba(255, 206, 86, 0.8)',
-                        'rgba(75, 192, 192, 0.8)',
-                        'rgba(153, 102, 255, 0.8)',
-                        'rgba(255, 159, 64, 0.8)'
+                        'rgba(37, 99, 235, 0.8)',
+                        'rgba(239, 68, 68, 0.8)',
+                        'rgba(245, 158, 11, 0.8)',
+                        'rgba(20, 184, 166, 0.8)',
+                        'rgba(29, 78, 216, 0.8)',
+                        'rgba(245, 158, 11, 0.8)'
                     ],
                     borderWidth: 1
                 }]

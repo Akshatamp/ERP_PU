@@ -307,12 +307,12 @@ const FeeReports = {
 
         const programColors = componentRevenue.map((_, i) => {
             const colors = [
-                '#4361ee',
-                '#2ec4b6',
-                '#ff9f1c',
-                '#e71d36',
-                '#3f37c9',
-                '#4cc9f0'
+                '#2563EB',
+                '#14B8A6',
+                '#F59E0B',
+                '#EF4444',
+                '#1D4ED8',
+                '#06B6D4'
             ];
             return colors[i % colors.length];
         });
@@ -374,9 +374,9 @@ const FeeReports = {
 
                     data,
 
-                    borderColor: '#4361ee',
+                    borderColor: '#2563EB',
 
-                    backgroundColor: '#4361ee20',
+                    backgroundColor: '#2563EB20',
 
                     fill: true,
 
@@ -386,7 +386,7 @@ const FeeReports = {
 
                     pointRadius: 4,
 
-                    pointBackgroundColor: '#4361ee'
+                    pointBackgroundColor: '#2563EB'
 
                 }]
 

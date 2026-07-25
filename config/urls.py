@@ -7,9 +7,9 @@ from django.views.generic import TemplateView
 
 schema_view = get_schema_view(
     openapi.Info(
-        title="College ERP API",
+        title="Haegl CampusOS API",
         default_version='v1',
-        description="API documentation for College ERP Management System",
+        description="API documentation for Haegl CampusOS Management System",
         terms_of_service="https://www.google.com/policies/terms/",
         contact=openapi.Contact(email="admin@collegeerp.com"),
         license=openapi.License(name="BSD License"),

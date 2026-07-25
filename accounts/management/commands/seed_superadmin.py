@@ -3,7 +3,7 @@ from accounts.models import CustomUser, Role
 
 
 class Command(BaseCommand):
-    help = 'Create a super admin user for the College ERP system'
+    help = 'Create a super admin user for the Haegl CampusOS system'
 
     def handle(self, *args, **options):
         email = 'admin@collegeerp.com'

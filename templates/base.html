@@ -5,7 +5,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{% block title %}College ERP{% endblock %}</title>
+    <title>{% block title %}Haegl CampusOS{% endblock %}</title>
     <link rel="stylesheet" href="{% static 'css/style.css' %}">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
@@ -29,8 +29,7 @@
         <aside class="sidebar" id="sidebar">
             <div class="sidebar-header">
                 <div class="sidebar-logo">
-                    <i class="fas fa-graduation-cap"></i>
-                    <span>College ERP</span>
+                    <img src="/static/images/ERP-Logo-White.png" alt="Haegl CampusOS" class="sidebar-logo-img">
                 </div>
                 <button class="sidebar-close" id="sidebarClose">
                     <i class="fas fa-times"></i>
@@ -94,7 +93,7 @@
             </header>
 
             <!-- Page Content -->
-            <main class="content" data-print-title="{% block print_title %}College ERP{% endblock %}">
+            <main class="content" data-print-title="{% block print_title %}Haegl CampusOS{% endblock %}">
                 {% block content %}{% endblock %}
             </main>
         </div>
