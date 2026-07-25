@@ -285,6 +285,35 @@ class LeaveTypeDetailView(generics.RetrieveUpdateDestroyAPIView):
     serializer_class = LeaveTypeSerializer
     permission_classes = [IsSuperAdminOrHRManager]
 
+    def destroy(self, request, *args, **kwargs):
+        obj = self.get_object()
+        from django.db.models import ProtectedError
+
+        # Check for related leave balances
+        balance_count = obj.balances.count()
+        if balance_count > 0:
+            return Response(
+                {'detail': f'Cannot delete leave type with {balance_count} existing leave balance records. Deactivate it instead.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        # Check for related leave applications
+        application_count = obj.applications.count()
+        if application_count > 0:
+            return Response(
+                {'detail': f'Cannot delete leave type with {application_count} existing leave applications. Deactivate it instead.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        try:
+            self.perform_destroy(obj)
+            return Response(status=status.HTTP_204_NO_CONTENT)
+        except ProtectedError:
+            return Response(
+                {'detail': 'Cannot delete this leave type due to related records. Deactivate it instead.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
 class LeaveBalanceListCreateView(generics.ListCreateAPIView):
     queryset = LeaveBalance.objects.all()
     serializer_class = LeaveBalanceSerializer

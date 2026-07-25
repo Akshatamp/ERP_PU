@@ -100,6 +100,7 @@ class LeaveType(models.Model):
     max_carry_forward_days = models.IntegerField(default=0)
     is_paid = models.BooleanField(default=True)
     applicable_to = models.CharField(max_length=20, choices=APP_CHOICES, default='all')
+    requires_proof = models.BooleanField(default=False, help_text='Requires proof/documents for approval')
     description = models.TextField(blank=True)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)

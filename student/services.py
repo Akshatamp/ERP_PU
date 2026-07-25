@@ -173,15 +173,31 @@ class EnrollmentService:
         """
         year_suffix = str(academic_year.year)[-2:]
         program_code = program.short_name[:3].upper().strip()
+        prefix = f"{program_code}{year_suffix}"
 
-        # Count existing students for this program and year
-        count = Student.objects.filter(
-            program=program,
-            academic_year=academic_year
-        ).count()
+        # Simple approach: check all existing student_ids with this prefix
+        existing_sequences = []
+        existing_students = Student.objects.filter(
+            student_id__startswith=prefix
+        ).values_list('student_id', flat=True)
 
-        sequence = count + 1
-        return f"{program_code}{year_suffix}{sequence:04d}"
+        for student_id in existing_students:
+            # Extract the sequence number (last 4 digits)
+            try:
+                sequence = int(student_id[-4:])
+                existing_sequences.append(sequence)
+            except (ValueError, IndexError):
+                continue
+
+        # Find the next available sequence
+        sequence = 1
+        while sequence in existing_sequences:
+            sequence += 1
+            # Safety check to prevent infinite loop
+            if sequence > 10000:
+                raise ValidationError("Unable to generate unique student_id after many attempts")
+
+        return f"{prefix}{sequence:04d}"
 
     def generate_username(self, application):
         """

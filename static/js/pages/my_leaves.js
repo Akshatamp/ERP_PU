@@ -106,8 +106,12 @@ async function loadLeaveTypes() {
 }
 
 function populateLeaveTypesDropdown() {
-    const select = document.getElementById('leave_type');
-    if (!select) return;
+    // Try both possible IDs (leave_type and leaveType)
+    const select = document.getElementById('leaveType') || document.getElementById('leave_type');
+    if (!select) {
+        console.warn('[MyLeaves] Leave type dropdown not found');
+        return;
+    }
 
     select.innerHTML = '<option value="">Select Leave Type</option>';
     leaveTypes.forEach(lt => {
@@ -117,6 +121,7 @@ function populateLeaveTypesDropdown() {
         option.dataset.code = lt.code;
         select.appendChild(option);
     });
+    console.log('[MyLeaves] Populated leave types dropdown with', leaveTypes.length, 'types');
 }
 
 async function loadLeaveBalance() {

@@ -81,6 +81,7 @@ urlpatterns = [
     path("fees/reports/", TemplateView.as_view(template_name='fee/reports.html'), name='fee_reports'),
     path("hr/employees/", TemplateView.as_view(template_name='hr/employees.html'), name='employees'),
     path("hr/designations/", TemplateView.as_view(template_name='hr/designations.html'), name='designations'),
+    path("hr/leave-types/", TemplateView.as_view(template_name='hr/leave_types.html'), name='leave_types'),
     path("hr/recruitments/", TemplateView.as_view(template_name='hr/recruitments.html'), name='recruitments'),
     path("hr/leaves/", TemplateView.as_view(template_name='hr/leave_management.html'), name='leaves'),
     path("hr/leave-approval/", TemplateView.as_view(template_name='hr/hod_leave_approval.html'), name='hod_leave_approval'),

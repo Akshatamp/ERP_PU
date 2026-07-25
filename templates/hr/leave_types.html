@@ -1,0 +1,612 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Leave Types - College ERP{% endblock %}
+
+{% block extra_css %}
+<style>
+    .leave-types-page {
+        padding: 20px;
+        max-width: 1400px;
+        margin: 0 auto;
+    }
+
+    .page-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 24px;
+        padding-bottom: 16px;
+        border-bottom: 2px solid #e5e7eb;
+    }
+
+    .page-header h1 {
+        font-size: 28px;
+        font-weight: 600;
+        color: #1f2937;
+        margin: 0 0 4px 0;
+    }
+
+    .page-header p {
+        color: #6b7280;
+        margin: 0;
+        font-size: 14px;
+    }
+
+    /* Stats Cards */
+    .stats-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+        gap: 16px;
+        margin-bottom: 24px;
+    }
+
+    .stat-card {
+        background: white;
+        border-radius: 12px;
+        padding: 20px;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        transition: transform 0.2s, box-shadow 0.2s;
+    }
+
+    .stat-card:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+    }
+
+    .stat-icon {
+        width: 56px;
+        height: 56px;
+        border-radius: 12px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 24px;
+    }
+
+    .stat-icon.primary { background: #e0e7ff; color: #4f46e5; }
+    .stat-icon.success { background: #d1fae5; color: #059669; }
+    .stat-icon.warning { background: #fef3c7; color: #d97706; }
+    .stat-icon.info { background: #dbeafe; color: #0284c7; }
+
+    .stat-info h3 {
+        font-size: 24px;
+        font-weight: 600;
+        margin: 0 0 2px 0;
+        color: #1f2937;
+    }
+
+    .stat-info p {
+        font-size: 13px;
+        color: #6b7280;
+        margin: 0;
+    }
+
+    /* Filters */
+    .filters-bar {
+        background: white;
+        border-radius: 12px;
+        padding: 16px 20px;
+        margin-bottom: 20px;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+        display: flex;
+        gap: 12px;
+        align-items: center;
+    }
+
+    .filters-bar label {
+        font-size: 13px;
+        font-weight: 500;
+        color: #6b7280;
+        margin-right: 4px;
+    }
+
+    .filters-bar select {
+        flex: 1;
+        max-width: 200px;
+    }
+
+    /* Table Card */
+    .table-card {
+        background: white;
+        border-radius: 12px;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+        overflow: hidden;
+    }
+
+    .table-card .table {
+        margin: 0;
+    }
+
+    .table-card th {
+        background: #f9fafb;
+        font-weight: 600;
+        font-size: 12px;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        color: #6b7280;
+        padding: 14px 16px;
+        border-bottom: 1px solid #e5e7eb;
+    }
+
+    .table-card td {
+        padding: 14px 16px;
+        border-bottom: 1px solid #f3f4f6;
+    }
+
+    .table-card tr:last-child td {
+        border-bottom: none;
+    }
+
+    .table-card tr:hover td {
+        background: #f9fafb;
+    }
+
+    /* Badges */
+    .badge {
+        display: inline-flex;
+        align-items: center;
+        padding: 4px 10px;
+        border-radius: 6px;
+        font-size: 12px;
+        font-weight: 500;
+    }
+
+    .badge-code {
+        background: #e0e7ff;
+        color: #4f46e5;
+        font-weight: 600;
+    }
+
+    .badge-applicable {
+        background: #f3f4f6;
+        color: #374151;
+    }
+
+    .badge-active {
+        background: #d1fae5;
+        color: #059669;
+    }
+
+    .badge-inactive {
+        background: #fee2e2;
+        color: #dc2626;
+    }
+
+    .check-icon {
+        display: inline-flex;
+        width: 20px;
+        height: 20px;
+        align-items: center;
+        justify-content: center;
+        border-radius: 4px;
+    }
+
+    .check-yes {
+        background: #d1fae5;
+        color: #059669;
+    }
+
+    .check-no {
+        background: #f3f4f6;
+        color: #9ca3af;
+    }
+
+    /* Buttons */
+    .btn-icon {
+        width: 36px;
+        height: 36px;
+        padding: 0;
+        border-radius: 8px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        margin: 0 4px;
+    }
+
+    .action-buttons {
+        display: flex;
+        gap: 4px;
+    }
+
+    /* Modal Improvements */
+    .modal-content {
+        border-radius: 16px;
+        max-width: 560px;
+        width: 90%;
+        max-height: 90vh;
+        overflow-y: auto;
+    }
+
+    .modal-header {
+        padding: 20px 24px;
+        border-bottom: 1px solid #e5e7eb;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+    }
+
+    .modal-header h2 {
+        font-size: 20px;
+        font-weight: 600;
+        margin: 0;
+        color: #1f2937;
+    }
+
+    .modal-body {
+        padding: 24px;
+    }
+
+    .form-section {
+        margin-bottom: 24px;
+    }
+
+    .form-section-title {
+        font-size: 14px;
+        font-weight: 600;
+        color: #374151;
+        margin-bottom: 12px;
+        padding-bottom: 8px;
+        border-bottom: 1px solid #e5e7eb;
+    }
+
+    .form-row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 16px;
+    }
+
+    .form-group {
+        margin-bottom: 16px;
+    }
+
+    .form-group label {
+        display: block;
+        font-size: 13px;
+        font-weight: 500;
+        color: #374151;
+        margin-bottom: 6px;
+    }
+
+    .form-group input[type="text"],
+    .form-group input[type="number"],
+    .form-group select,
+    .form-group textarea {
+        width: 100%;
+        padding: 10px 12px;
+        border: 1px solid #d1d5db;
+        border-radius: 8px;
+        font-size: 14px;
+        transition: border-color 0.2s;
+    }
+
+    .form-group input:focus,
+    .form-group select:focus,
+    .form-group textarea:focus {
+        outline: none;
+        border-color: #4f46e5;
+        box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.1);
+    }
+
+    .checkbox-group {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+
+    .checkbox-group input[type="checkbox"] {
+        width: 18px;
+        height: 18px;
+        accent-color: #4f46e5;
+    }
+
+    .checkbox-group label {
+        margin: 0;
+        cursor: pointer;
+    }
+
+    .modal-actions {
+        padding: 16px 24px;
+        border-top: 1px solid #e5e7eb;
+        display: flex;
+        justify-content: flex-end;
+        gap: 12px;
+        background: #f9fafb;
+    }
+
+    .modal-actions .btn {
+        padding: 10px 20px;
+        border-radius: 8px;
+        font-weight: 500;
+    }
+
+    /* Info Box */
+    .info-box {
+        background: #f0f9ff;
+        border: 1px solid #bae6fd;
+        border-radius: 8px;
+        padding: 12px 16px;
+        margin-bottom: 16px;
+        display: flex;
+        gap: 12px;
+        align-items: start;
+    }
+
+    .info-box i {
+        color: #0284c7;
+        margin-top: 2px;
+    }
+
+    .info-box p {
+        margin: 0;
+        font-size: 13px;
+        color: #0c4a6e;
+    }
+
+    .empty-state {
+        text-align: center;
+        padding: 60px 20px;
+    }
+
+    .empty-state i {
+        font-size: 48px;
+        color: #d1d5db;
+        margin-bottom: 16px;
+    }
+
+    .empty-state h3 {
+        font-size: 18px;
+        color: #374151;
+        margin: 0 0 8px 0;
+    }
+
+    .empty-state p {
+        color: #6b7280;
+        margin: 0;
+    }
+
+    /* Responsive */
+    @media (max-width: 768px) {
+        .form-row {
+            grid-template-columns: 1fr;
+        }
+
+        .stats-grid {
+            grid-template-columns: 1fr;
+        }
+
+        .page-header {
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 12px;
+        }
+
+        .table-card {
+            overflow-x: auto;
+        }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="leave-types-page">
+    <!-- Page Header -->
+    <div class="page-header">
+        <div>
+            <h1><i class="fas fa-tags" style="color: #4f46e5; margin-right: 12px;"></i>Leave Types</h1>
+            <p>Manage leave types, configure policies, and set balance rules</p>
+        </div>
+        <button class="btn btn-primary" id="addLeaveTypeBtn">
+            <i class="fas fa-plus" style="margin-right: 8px;"></i>
+            <span>Add Leave Type</span>
+        </button>
+    </div>
+
+    <!-- Statistics Cards -->
+    <div class="stats-grid" id="statsGrid">
+        <div class="stat-card">
+            <div class="stat-icon primary">
+                <i class="fas fa-tags"></i>
+            </div>
+            <div class="stat-info">
+                <h3 id="totalTypes">-</h3>
+                <p>Total Leave Types</p>
+            </div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-icon success">
+                <i class="fas fa-check-circle"></i>
+            </div>
+            <div class="stat-info">
+                <h3 id="activeTypes">-</h3>
+                <p>Active Types</p>
+            </div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-icon warning">
+                <i class="fas fa-forward"></i>
+            </div>
+            <div class="stat-info">
+                <h3 id="carryForwardTypes">-</h3>
+                <p>Carry Forward Enabled</p>
+            </div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-icon info">
+                <i class="fas fa-money-bill"></i>
+            </div>
+            <div class="stat-info">
+                <h3 id="paidTypes">-</h3>
+                <p>Paid Leave Types</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Filters -->
+    <div class="filters-bar">
+        <label><i class="fas fa-filter"></i> Filter:</label>
+        <select id="applicableToFilter">
+            <option value="">All Applicable To</option>
+            <option value="all">All Employees</option>
+            <option value="faculty">Faculty Only</option>
+            <option value="non_faculty">Non-Faculty Only</option>
+        </select>
+        <select id="statusFilter">
+            <option value="">All Status</option>
+            <option value="true">Active</option>
+            <option value="false">Inactive</option>
+        </select>
+    </div>
+
+    <!-- Leave Types Table -->
+    <div class="table-card">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th style="width: 80px;">Code</th>
+                    <th>Name</th>
+                    <th style="width: 100px;">Days</th>
+                    <th style="width: 140px;">Applicable To</th>
+                    <th style="width: 100px;">Carry Forward</th>
+                    <th style="width: 60px;">Paid</th>
+                    <th style="width: 80px;">Status</th>
+                    <th style="width: 100px;">Actions</th>
+                </tr>
+            </thead>
+            <tbody id="leaveTypesTableBody"></tbody>
+        </table>
+        <div id="emptyState" class="empty-state" style="display: none;">
+            <i class="fas fa-folder-open"></i>
+            <h3>No leave types found</h3>
+            <p>Click "Add Leave Type" to create your first leave type</p>
+        </div>
+    </div>
+</div>
+
+<!-- Add/Edit Leave Type Modal -->
+<div id="leaveTypeModal" class="modal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h2 id="modalTitle"><i class="fas fa-plus-circle" style="color: #4f46e5; margin-right: 8px;"></i>Add Leave Type</h2>
+            <button class="close-btn" onclick="LeaveTypes.closeModal()">&times;</button>
+        </div>
+        <form id="leaveTypeForm">
+            <div class="modal-body">
+                <!-- Basic Information -->
+                <div class="form-section">
+                    <div class="form-section-title"><i class="fas fa-info-circle" style="margin-right: 6px;"></i>Basic Information</div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="code">Code *</label>
+                            <input type="text" id="code" name="code" required maxlength="10" placeholder="e.g., CL, SL, EL">
+                            <small style="color: #6b7280; font-size: 12px;">Short code for identification</small>
+                        </div>
+                        <div class="form-group">
+                            <label for="name">Name *</label>
+                            <input type="text" id="name" name="name" required placeholder="e.g., Casual Leave">
+                            <small style="color: #6b7280; font-size: 12px;">Full name of the leave type</small>
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="total_days">Total Days Per Year *</label>
+                            <input type="number" id="total_days" name="total_days" required min="1" max="365" value="12">
+                            <small style="color: #6b7280; font-size: 12px;">Maximum days allowed per year</small>
+                        </div>
+                        <div class="form-group">
+                            <label for="applicable_to">Applicable To *</label>
+                            <select id="applicable_to" name="applicable_to" required>
+                                <option value="all">All Employees</option>
+                                <option value="faculty">Faculty Only</option>
+                                <option value="non_faculty">Non-Faculty Only</option>
+                            </select>
+                            <small style="color: #6b7280; font-size: 12px;">Who can avail this leave type</small>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label for="description">Description</label>
+                        <textarea id="description" name="description" rows="2" placeholder="Optional description or policy notes"></textarea>
+                    </div>
+                </div>
+
+                <!-- Leave Policies -->
+                <div class="form-section">
+                    <div class="form-section-title"><i class="fas fa-shield-alt" style="margin-right: 6px;"></i>Leave Policies</div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <div class="checkbox-group">
+                                <input type="checkbox" id="is_carry_forward" name="is_carry_forward">
+                                <label for="is_carry_forward">Enable Carry Forward</label>
+                            </div>
+                            <small style="color: #6b7280; font-size: 12px; margin-left: 26px;">Allow unused leaves to carry forward to next year</small>
+                        </div>
+                        <div class="form-group" id="maxCarryForwardGroup" style="display: none;">
+                            <label for="max_carry_forward_days">Max Carry Forward Days</label>
+                            <input type="number" id="max_carry_forward_days" name="max_carry_forward_days" min="0" max="365" value="6">
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <div class="checkbox-group">
+                                <input type="checkbox" id="is_paid" name="is_paid">
+                                <label for="is_paid">Paid Leave</label>
+                            </div>
+                            <small style="color: #6b7280; font-size: 12px; margin-left: 26px;">Employees get paid during this leave</small>
+                        </div>
+                        <div class="form-group">
+                            <div class="checkbox-group">
+                                <input type="checkbox" id="requires_proof" name="requires_proof">
+                                <label for="requires_proof">Requires Proof/Documents</label>
+                            </div>
+                            <small style="color: #6b7280; font-size: 12px; margin-left: 26px;">Medical certificates or other documents needed</small>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Status -->
+                <div class="form-section" style="margin-bottom: 0;">
+                    <div class="checkbox-group">
+                        <input type="checkbox" id="is_active" name="is_active" checked>
+                        <label for="is_active"><strong>Active</strong> - This leave type is available for use</label>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-actions">
+                <button type="button" class="btn btn-secondary" onclick="LeaveTypes.closeModal()">Cancel</button>
+                <button type="submit" class="btn btn-primary">
+                    <i class="fas fa-save" style="margin-right: 6px;"></i>Save Leave Type
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Delete Confirmation Modal -->
+<div id="deleteModal" class="modal">
+    <div class="modal-content modal-sm">
+        <div class="modal-header">
+            <h2><i class="fas fa-exclamation-triangle" style="color: #dc2626; margin-right: 8px;"></i>Confirm Delete</h2>
+            <button class="close-btn" onclick="LeaveTypes.closeDeleteModal()">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div class="info-box" style="background: #fef3c7; border-color: #fcd34d;">
+                <i class="fas fa-info-circle" style="color: #d97706;"></i>
+                <p><strong>Note:</strong> Leave types with existing balances or applications cannot be deleted. Use "Deactivate" instead to prevent future use.</p>
+            </div>
+            <p style="margin-bottom: 8px;">Are you sure you want to delete this leave type?</p>
+            <p class="text-warning" id="deleteWarning" style="color: #dc2626; margin-top: 12px;"></p>
+        </div>
+        <div class="modal-actions">
+            <button type="button" class="btn btn-secondary" onclick="LeaveTypes.closeDeleteModal()">Cancel</button>
+            <button type="button" class="btn btn-danger" id="confirmDeleteBtn">
+                <i class="fas fa-trash" style="margin-right: 6px;"></i>Delete
+            </button>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/leave_types.js' %}"></script>
+{% endblock %}

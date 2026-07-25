@@ -61,6 +61,7 @@ const MENU_CONFIG = {
         ]},
         { group: 'Human Resources', items: [
             { label: 'My Leaves', icon: 'fas fa-calendar-minus', url: '/my-leaves/' },
+            { label: 'Leave Types', icon: 'fas fa-tags', url: '/hr/leave-types/' },
             { label: 'Designations', icon: 'fas fa-user-tag', url: '/hr/designations/' },
             { label: 'Employees', icon: 'fas fa-id-badge', url: '/hr/employees/' },
             { label: 'Recruitments', icon: 'fas fa-briefcase', url: '/hr/recruitments/' },
@@ -301,6 +302,7 @@ const MENU_CONFIG = {
         ]},
         { group: 'Human Resources', items: [
             { label: 'My Leaves', icon: 'fas fa-calendar-minus', url: '/my-leaves/' },
+            { label: 'Leave Types', icon: 'fas fa-tags', url: '/hr/leave-types/' },
             { label: 'Designations', icon: 'fas fa-user-tag', url: '/hr/designations/' },
             { label: 'Employees', icon: 'fas fa-id-badge', url: '/hr/employees/' },
             { label: 'Recruitments', icon: 'fas fa-briefcase', url: '/hr/recruitments/' },
