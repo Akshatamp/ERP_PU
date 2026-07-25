@@ -23,10 +23,10 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS(f"Documentation generated successfully in {docs_dir}/"))
 
     def get_user_manual(self):
-        return """# College ERP Management System — User Manual
+        return """# Haegl CampusOS Management System — User Manual
 
 ## 1. System Overview
-The College ERP is a comprehensive, modular management system designed to automate academic, administrative, financial, and personnel workflows.
+The Haegl CampusOS is a comprehensive, modular management system designed to automate academic, administrative, financial, and personnel workflows.
 
 - **Access**: The system is accessible via REST API. 
 - **API Documentation**: Detailed interactive documentation is available via Swagger UI at `/api/docs/`.
@@ -136,7 +136,7 @@ Manages staff, recruitment, and payroll.
 """
 
     def get_testing_guide(self):
-        return """# College ERP — Testing Guide
+        return """# Haegl CampusOS — Testing Guide
 
 ## 1. Prerequisites
 - Python 3.10+

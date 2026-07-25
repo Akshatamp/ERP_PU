@@ -991,7 +991,7 @@ const LeaveManagement = {
         for (const [role, employees] of Object.entries(groupedByRole)) {
             html += `
                 <div class="role-group" style="margin-bottom: 25px;">
-                    <div class="role-header" style="display: flex; justify-content: space-between; align-items: center; padding: 12px 15px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; border-radius: 8px 8px 0 0; margin-bottom: 0;">
+                    <div class="role-header" style="display: flex; justify-content: space-between; align-items: center; padding: 12px 15px; background: linear-gradient(135deg, #2563EB 0%, #06B6D4 100%); color: white; border-radius: 8px 8px 0 0; margin-bottom: 0;">
                         <div>
                             <h3 style="margin: 0; font-size: 16px; font-weight: 600;">
                                 <i class="fas fa-users"></i> ${role}
@@ -1006,7 +1006,7 @@ const LeaveManagement = {
 
                     <div class="table-container" style="border-radius: 0 0 8px 8px; overflow: hidden;">
                         <table class="table" style="margin: 0;">
-                            <thead style="background: #f8f9fa;">
+                            <thead style="background: #F8FAFC;">
                                 <tr>
                                     <th style="padding: 10px;">Employee</th>
                                     <th style="padding: 10px;">Department</th>

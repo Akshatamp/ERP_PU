@@ -809,20 +809,20 @@ const Payslips = {
                 <style>
                     body { font-family: Arial, sans-serif; margin: 20px; }
                     .payslip-company-header { text-align: center; margin-bottom: 20px; }
-                    .payslip-company-header h1 { margin: 0; color: #1a73e8; }
-                    .payslip-company-header h2 { margin: 5px 0 0; color: #555; font-size: 16px; }
+                    .payslip-company-header h1 { margin: 0; color: #2563EB; }
+                    .payslip-company-header h2 { margin: 5px 0 0; color: #64748B; font-size: 16px; }
                     .payslip-title { text-align: center; font-size: 18px; font-weight: bold; margin: 15px 0; letter-spacing: 3px; }
-                    .payslip-emp-info { margin-bottom: 15px; border: 1px solid #ddd; padding: 10px; }
+                    .payslip-emp-info { margin-bottom: 15px; border: 1px solid #E2E8F0; padding: 10px; }
                     .payslip-emp-info div { margin: 5px 0; }
                     .payslip-table { width: 100%; border-collapse: collapse; margin: 10px 0; }
-                    .payslip-table th { background: #1a73e8; color: #fff; padding: 8px; text-align: left; }
-                    .payslip-table td { padding: 6px 8px; border-bottom: 1px solid #ddd; }
-                    .payslip-table tfoot td { font-weight: bold; border-top: 2px solid #333; }
+                    .payslip-table th { background: #2563EB; color: #fff; padding: 8px; text-align: left; }
+                    .payslip-table td { padding: 6px 8px; border-bottom: 1px solid #E2E8F0; }
+                    .payslip-table tfoot td { font-weight: bold; border-top: 2px solid #334155; }
                     .right { text-align: right; }
                     .payslip-net-pay { text-align: center; font-size: 18px; font-weight: bold; margin: 20px 0; padding: 12px; background: #e8f0fe; }
                     .payslip-footer { margin-top: 30px; display: flex; justify-content: space-between; }
                     .payslip-signature { text-align: center; width: 200px; }
-                    .payslip-signature hr { margin-top: 40px; border: none; border-top: 1px solid #333; }
+                    .payslip-signature hr { margin-top: 40px; border: none; border-top: 1px solid #334155; }
                     @media print { body { margin: 0; } }
                 </style>
             </head>

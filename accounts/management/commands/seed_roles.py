@@ -3,7 +3,7 @@ from accounts.models import Role
 
 
 class Command(BaseCommand):
-    help = 'Seed all roles for the College ERP system'
+    help = 'Seed all roles for the Haegl CampusOS system'
 
     def handle(self, *args, **options):
         roles_data = [

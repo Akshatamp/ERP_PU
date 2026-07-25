@@ -479,7 +479,7 @@ const Employees = {
 
             const user = emp.user_details || {};
 
-            const photoUrl = emp.photo || `https://ui-avatars.com/api/?name=${encodeURIComponent(user.first_name || 'E')}+${encodeURIComponent(user.last_name || 'E')}&background=4361ee&color=fff`;
+            const photoUrl = emp.photo || `https://ui-avatars.com/api/?name=${encodeURIComponent(user.first_name || 'E')}+${encodeURIComponent(user.last_name || 'E')}&background=2563EB&color=fff`;
 
 
 
