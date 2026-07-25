@@ -170,7 +170,7 @@ const Dashboard = {
         });
     },
 
-    buildBarChart(canvasId, labels, data, label='Count', color='#4361ee') {
+    buildBarChart(canvasId, labels, data, label='Count', color='#2563EB') {
         const canvas = document.getElementById(canvasId);
         if (!canvas) {
             console.error(`Canvas not found: ${canvasId}`);
@@ -212,7 +212,7 @@ const Dashboard = {
         }
     },
 
-    buildLineChart(canvasId, labels, data, label = 'Trend', color = '#2ec4b6') {
+    buildLineChart(canvasId, labels, data, label = 'Trend', color = '#14B8A6') {
         if (this.chartInstances[canvasId]) this.chartInstances[canvasId].destroy();
         const ctx = document.getElementById(canvasId)?.getContext('2d');
         if (!ctx) return;
@@ -299,7 +299,7 @@ const Dashboard = {
         document.getElementById('charts-container').innerHTML = chartsHtml;
 
         // Now build all charts after DOM is ready
-        this.buildDoughnutChart('chart-students-faculty', ['Students', 'Faculty'], [d.total_students || 0, d.total_faculty || 0], ['#4361ee', '#2ec4b6']);
+        this.buildDoughnutChart('chart-students-faculty', ['Students', 'Faculty'], [d.total_students || 0, d.total_faculty || 0], ['#2563EB', '#14B8A6']);
 
         const deptData = d.department_stats || [];
         this.buildBarChart(
@@ -307,7 +307,7 @@ const Dashboard = {
             deptData.map(x => x.department_name || x.department || 'Unknown'),
             deptData.map(x => x.student_count || x.students || 0),
             'Students',
-            '#ff9f1c'
+            '#F59E0B'
         );
 
         const progData = d.students_by_program || [];
@@ -315,55 +315,55 @@ const Dashboard = {
             progData.map(x => x.program || 'Unknown'),
             progData.map(x => x.count || 0),
             'Students',
-            '#4361ee'
+            '#2563EB'
         );
 
         const genderData = d.gender_distribution || [];
         this.buildDoughnutChart('chart-gender',
             genderData.map(x => x.gender || 'Unknown'),
             genderData.map(x => x.count || 0),
-            ['#4361ee', '#e71d36', '#2ec4b6']
+            ['#2563EB', '#EF4444', '#14B8A6']
         );
 
         const categoryData = d.category_distribution || [];
         this.buildDoughnutChart('chart-category',
             categoryData.map(x => x.category || 'Unknown'),
             categoryData.map(x => x.count || 0),
-            ['#4361ee', '#2ec4b6', '#ff9f1c', '#e71d36', '#3f37c9']
+            ['#2563EB', '#14B8A6', '#F59E0B', '#EF4444', '#1D4ED8']
         );
 
         const admissionTypeData = d.admission_type_distribution || [];
         this.buildDoughnutChart('chart-admission-type',
             admissionTypeData.map(x => x.admission_type || 'Unknown'),
             admissionTypeData.map(x => x.count || 0),
-            ['#4361ee', '#2ec4b6', '#ff9f1c', '#e71d36']
+            ['#2563EB', '#14B8A6', '#F59E0B', '#EF4444']
         );
 
         const admissionsTrend = d.admissions_trend || [];
-        this.buildLineChart('chart-admissions-trend', ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'], admissionsTrend, 'Admissions', '#2ec4b6');
+        this.buildLineChart('chart-admissions-trend', ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'], admissionsTrend, 'Admissions', '#14B8A6');
 
         const deptAttendance = d.department_attendance || [];
         this.buildBarChart('chart-dept-attendance',
             deptAttendance.map(x => x.department || 'Unknown'),
             deptAttendance.map(x => x.percentage || 0),
             'Attendance %',
-            '#4361ee'
+            '#2563EB'
         );
 
         const monthlyAttendance = d.monthly_attendance_trend || [];
-        this.buildLineChart('chart-monthly-attendance', ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'], monthlyAttendance, 'Attendance %', '#2ec4b6');
+        this.buildLineChart('chart-monthly-attendance', ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'], monthlyAttendance, 'Attendance %', '#14B8A6');
 
         const revenueByMonth = d.revenue_by_month || [];
-        this.buildLineChart('chart-revenue-month', ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'], revenueByMonth, 'Revenue', '#4361ee');
+        this.buildLineChart('chart-revenue-month', ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'], revenueByMonth, 'Revenue', '#2563EB');
 
-        this.buildDoughnutChart('chart-fee-status', ['Collected', 'Pending'], [d.fee_collected || 0, d.fee_pending || 0], ['#2ec4b6', '#e71d36']);
+        this.buildDoughnutChart('chart-fee-status', ['Collected', 'Pending'], [d.fee_collected || 0, d.fee_pending || 0], ['#14B8A6', '#EF4444']);
 
         const outstandingByDept = d.outstanding_by_department || [];
         this.buildBarChart('chart-outstanding-dept',
             outstandingByDept.map(x => x.department || 'Unknown'),
             outstandingByDept.map(x => x.outstanding || 0),
             'Outstanding',
-            '#e71d36'
+            '#EF4444'
         );
 
         const academicStats = d.academic_stats || {};
@@ -371,18 +371,18 @@ const Dashboard = {
             ['Departments', 'Programs', 'Subjects', 'Sections', 'Faculty Allocated'],
             [academicStats.departments || 0, academicStats.programs || 0, academicStats.subjects || 0, academicStats.sections || 0, academicStats.faculty_allocated || 0],
             'Count',
-            '#4361ee'
+            '#2563EB'
         );
 
         const passPercentage = d.pass_percentage || 0;
-        this.buildDoughnutChart('chart-pass-percentage', ['Pass', 'Fail'], [passPercentage, 100 - passPercentage], ['#2ec4b6', '#e71d36']);
+        this.buildDoughnutChart('chart-pass-percentage', ['Pass', 'Fail'], [passPercentage, 100 - passPercentage], ['#14B8A6', '#EF4444']);
 
         const gradeDistribution = d.grade_distribution || [];
         this.buildBarChart('chart-grade-distribution',
             gradeDistribution.map(x => x.grade || 'Unknown'),
             gradeDistribution.map(x => x.count || 0),
             'Count',
-            '#4361ee'
+            '#2563EB'
         );
 
         const empByDept = d.employees_by_department || [];
@@ -390,14 +390,14 @@ const Dashboard = {
             empByDept.map(x => x.department || 'Unknown'),
             empByDept.map(x => x.count || 0),
             'Employees',
-            '#4361ee'
+            '#2563EB'
         );
 
         const leaveStatus = d.leave_status || [];
         this.buildDoughnutChart('chart-leave-status',
             leaveStatus.map(x => x.status || 'Unknown'),
             leaveStatus.map(x => x.count || 0),
-            ['#4361ee', '#2ec4b6', '#ff9f1c', '#e71d36']
+            ['#2563EB', '#14B8A6', '#F59E0B', '#EF4444']
         );
 
         // SECTION 9 - Notifications & Lists
@@ -525,11 +525,11 @@ const Dashboard = {
             deptStats.map(x => x.department || x.department_name || x.name || 'Unknown'),
             deptStats.map(x => x.students || x.student_count || x.count || 0),
             'Students',
-            '#4361ee'
+            '#2563EB'
         );
 
         const passPct = d.pass_percentage || d.result_stats?.pass_percentage || 0;
-        this.buildDoughnutChart('chart-result-stats', ['Pass', 'Fail'], [passPct, 100 - passPct], ['#2ec4b6', '#e71d36']);
+        this.buildDoughnutChart('chart-result-stats', ['Pass', 'Fail'], [passPct, 100 - passPct], ['#14B8A6', '#EF4444']);
 
         // Lists
         document.getElementById('lists-container').innerHTML = `
@@ -601,14 +601,14 @@ const Dashboard = {
             workload.map(f => Utils.escapeHtml(f.faculty_name || f.name || 'Unknown')),
             workload.map(f => f.hours_per_week || f.load || f.hours || 0),
             'Hours',
-            '#ff9f1c'
+            '#F59E0B'
         );
 
         // Use actual attendance records for the chart if available
         const presentRecords = attendance.present_records || 0;
         const totalRecords = attendance.total_records || 0;
         const absentRecords = totalRecords - presentRecords;
-        this.buildDoughnutChart('chart-hod-attendance', ['Present', 'Absent'], [presentRecords, absentRecords], ['#2ec4b6', '#e71d36']);
+        this.buildDoughnutChart('chart-hod-attendance', ['Present', 'Absent'], [presentRecords, absentRecords], ['#14B8A6', '#EF4444']);
 
         // Lists
         document.getElementById('lists-container').innerHTML = `
@@ -762,12 +762,12 @@ const Dashboard = {
             subAtt.map(s => Utils.escapeHtml(s.subject_name || s.subject || 'Subject')),
             subAtt.map(s => s.percentage || s.attendance || s.percent || 0),
             'Percentage',
-            attGood ? '#4361ee' : '#e71d36'
+            attGood ? '#2563EB' : '#EF4444'
         );
 
         const feePaid = d.fee_paid || d.fee_status?.total_paid || d.fees?.paid || 0;
         const feeDue = d.fee_due || d.fee_status?.total_due || d.fees?.due || 0;
-        this.buildDoughnutChart('chart-stud-fee', ['Paid', 'Due'], [feePaid, feeDue], ['#2ec4b6', '#e71d36']);
+        this.buildDoughnutChart('chart-stud-fee', ['Paid', 'Due'], [feePaid, feeDue], ['#14B8A6', '#EF4444']);
 
         // Lists
         document.getElementById('lists-container').innerHTML = `
@@ -830,11 +830,11 @@ const Dashboard = {
             progStats.map(p => Utils.escapeHtml(p.program_name || p.program || p.name || 'Unknown')),
             progStats.map(p => p.count || p.students || 0),
             'Students',
-            '#3f37c9'
+            '#1D4ED8'
         );
 
         const admTrend = d.admissions_trend || d.admission_trend || [20, 35, 45, 50, 60, 75];
-        this.buildLineChart('chart-admissions-trend', ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'], admTrend, 'Admissions', '#2ec4b6');
+        this.buildLineChart('chart-admissions-trend', ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'], admTrend, 'Admissions', '#14B8A6');
 
         // Lists
         document.getElementById('lists-container').innerHTML = `
@@ -886,11 +886,11 @@ const Dashboard = {
         `;
 
         const revTrend = d.revenue_by_month || d.monthly_revenue || [120000, 150000, 110000, 180000, 200000, d.monthly_collection || 0];
-        this.buildLineChart('chart-revenue-monthly', ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'], revTrend, 'Revenue', '#4361ee');
+        this.buildLineChart('chart-revenue-monthly', ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'], revTrend, 'Revenue', '#2563EB');
 
         const paid = d.monthly_collection || d.collected || 0;
         const out = d.outstanding_fees || d.outstanding || 0;
-        this.buildDoughnutChart('chart-fee-overview', ['Collected', 'Outstanding'], [paid, out], ['#2ec4b6', '#e71d36']);
+        this.buildDoughnutChart('chart-fee-overview', ['Collected', 'Outstanding'], [paid, out], ['#14B8A6', '#EF4444']);
 
         // Lists
         document.getElementById('lists-container').innerHTML = `
@@ -936,14 +936,14 @@ const Dashboard = {
             empDept.map(e => Utils.escapeHtml(e.department_name || e.department || e.name || 'Unknown')),
             empDept.map(e => e.count || e.employees || 0),
             'Employees',
-            '#4361ee'
+            '#2563EB'
         );
 
         const empDesig = d.employees_by_designation || d.designation_wise || [];
         this.buildDoughnutChart('chart-emp-desig',
             empDesig.map(e => Utils.escapeHtml(e.designation_name || e.designation || e.name || 'Unknown')),
             empDesig.map(e => e.count || e.employees || 0),
-            ['#4361ee', '#2ec4b6', '#ff9f1c', '#e71d36', '#3f37c9', '#4cc9f0']
+            ['#2563EB', '#14B8A6', '#F59E0B', '#EF4444', '#1D4ED8', '#06B6D4']
         );
 
         // Lists

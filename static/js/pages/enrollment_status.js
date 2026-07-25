@@ -99,8 +99,8 @@ const EnrollmentStatus = {
                 datasets: [{
                     label: 'Enrolled Students',
                     data: data,
-                    backgroundColor: 'rgba(54, 162, 235, 0.8)',
-                    borderColor: 'rgba(54, 162, 235, 1)',
+                    backgroundColor: 'rgba(37, 99, 235, 0.8)',
+                    borderColor: 'rgba(37, 99, 235, 1)',
                     borderWidth: 1
                 }]
             },
@@ -149,8 +149,8 @@ const EnrollmentStatus = {
                 datasets: [{
                     label: 'Active Students',
                     data: data,
-                    borderColor: 'rgba(75, 192, 192, 1)',
-                    backgroundColor: 'rgba(75, 192, 192, 0.2)',
+                    borderColor: 'rgba(20, 184, 166, 1)',
+                    backgroundColor: 'rgba(20, 184, 166, 0.2)',
                     tension: 0.1,
                     fill: true
                 }]

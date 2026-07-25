@@ -313,10 +313,10 @@ const FacultyAttendance = {
         const critical = this.state.faculty.filter(f => (f.avg_attendance || 0) < 50).length;
 
         let statsHtml = '<div style="display: flex; gap: 16px; margin-bottom: 20px;">';
-        statsHtml += `<div style="padding: 12px; border: 1px solid #ddd; flex: 1; text-align: center;"><strong>Total Faculty:</strong> ${totalFaculty}</div>`;
-        statsHtml += `<div style="padding: 12px; border: 1px solid #ddd; flex: 1; text-align: center;"><strong>Good (>=75%):</strong> ${good}</div>`;
-        statsHtml += `<div style="padding: 12px; border: 1px solid #ddd; flex: 1; text-align: center;"><strong>Warning (50-75%):</strong> ${warning}</div>`;
-        statsHtml += `<div style="padding: 12px; border: 1px solid #ddd; flex: 1; text-align: center;"><strong>Critical (&lt;50%):</strong> ${critical}</div>`;
+        statsHtml += `<div style="padding: 12px; border: 1px solid #E2E8F0; flex: 1; text-align: center;"><strong>Total Faculty:</strong> ${totalFaculty}</div>`;
+        statsHtml += `<div style="padding: 12px; border: 1px solid #E2E8F0; flex: 1; text-align: center;"><strong>Good (>=75%):</strong> ${good}</div>`;
+        statsHtml += `<div style="padding: 12px; border: 1px solid #E2E8F0; flex: 1; text-align: center;"><strong>Warning (50-75%):</strong> ${warning}</div>`;
+        statsHtml += `<div style="padding: 12px; border: 1px solid #E2E8F0; flex: 1; text-align: center;"><strong>Critical (&lt;50%):</strong> ${critical}</div>`;
         statsHtml += '</div>';
 
         const renderTableForPrint = () => {
@@ -327,7 +327,7 @@ const FacultyAttendance = {
             let html = `
                 <table border="1" cellpadding="8" cellspacing="0" style="border-collapse: collapse; width: 100%; font-size: 12px;">
                     <thead>
-                        <tr style="background: #f2f2f2;">
+                        <tr style="background: #F1F5F9;">
                             <th>Faculty ID</th>
                             <th>Name</th>
                             <th>Department</th>
@@ -385,7 +385,7 @@ const FacultyAttendance = {
         let tableHtml = `
             <table border="1" cellpadding="6" cellspacing="0" style="border-collapse: collapse; width: 100%;">
                 <thead>
-                    <tr style="background:#f2f2f2;">
+                    <tr style="background:#F1F5F9;">
                         <th>Faculty ID</th>
                         <th>Name</th>
                         <th>Department</th>

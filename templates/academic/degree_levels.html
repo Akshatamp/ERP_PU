@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Degree Levels - Haegl CampusOS{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Degree Levels</h1>
+    <button class="btn btn-primary" id="addBtn" style="display: none;">
+        <i class="fas fa-plus"></i>
+        <span>Add Degree Level</span>
+    </button>
+</div>
+
+{% include "print_export_buttons.html" %}
+
+<!-- Filter Bar -->
+<div class="filter-bar">
+    <input type="text" id="searchInput" placeholder="Search by name or code...">
+    <select id="activeFilter">
+        <option value="">All Status</option>
+        <option value="true">Active</option>
+        <option value="false">Inactive</option>
+    </select>
+    <button class="btn btn-secondary" id="resetFilters">
+        <i class="fas fa-redo"></i>
+        Reset
+    </button>
+</div>
+
+<!-- Table -->
+<div class="card">
+    <div class="table-container">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Code</th>
+                    <th>Name</th>
+                    <th>Duration (Years)</th>
+                    <th>Description</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody id="table-body">
+                <tr>
+                    <td colspan="6" class="text-center text-secondary">Loading...</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Pagination -->
+<div id="pagination-container"></div>
+
+<!-- Modal -->
+<div class="modal-overlay" id="modal">
+    <div class="modal-box">
+        <div class="modal-header">
+            <h3 id="modal-title">Add Degree Level</h3>
+            <button class="modal-close" id="modalClose">&times;</button>
+        </div>
+        <form id="modalForm">
+            <div class="modal-body">
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label for="code">Code *</label>
+                        <input type="text" id="code" name="code" required placeholder="e.g., UG, PG, PhD">
+                        <span class="error-text" id="code-error"></span>
+                    </div>
+                    <div class="form-group">
+                        <label for="name">Name *</label>
+                        <input type="text" id="name" name="name" required placeholder="e.g., Bachelor's Degree">
+                        <span class="error-text" id="name-error"></span>
+                    </div>
+                    <div class="form-group">
+                        <label for="duration_years">Duration (Years) *</label>
+                        <input type="number" id="duration_years" name="duration_years" required min="1" max="10" step="0.5">
+                        <span class="error-text" id="duration_years-error"></span>
+                    </div>
+                    <div class="form-group">
+                        <label for="is_active">Status</label>
+                        <select id="is_active" name="is_active">
+                            <option value="true">Active</option>
+                            <option value="false">Inactive</option>
+                        </select>
+                    </div>
+                    <div class="form-group full-width">
+                        <label for="description">Description</label>
+                        <textarea id="description" name="description" rows="3" placeholder="Brief description about this degree level..."></textarea>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" id="cancelBtn">Cancel</button>
+                <button type="submit" class="btn btn-primary">
+                    <span class="btn-text">Save</span>
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/degree_levels.js' %}"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => DegreeLevels.init());
+</script>
+{% endblock %}

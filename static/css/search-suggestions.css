@@ -3,7 +3,7 @@
     position: absolute !important;
     z-index: 99999 !important;
     background: #ffffff !important;
-    border: 2px solid #4361ee !important;
+    border: 2px solid #2563EB !important;
     border-radius: 8px !important;
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3) !important;
     max-height: 400px !important;
@@ -18,7 +18,7 @@
     padding: 16px 20px !important;
     margin: 0 !important;
     background: #ffffff !important;
-    border-bottom: 1px solid #e0e0e0 !important;
+    border-bottom: 1px solid #E2E8F0 !important;
     cursor: pointer !important;
     transition: all 0.2s ease !important;
     display: block !important;
@@ -28,7 +28,7 @@
 
 #searchSuggestions .suggestion-item:hover {
     background: #f0f4ff !important;
-    border-left: 4px solid #4361ee !important;
+    border-left: 4px solid #2563EB !important;
     padding-left: 16px !important;
 }
 
@@ -40,7 +40,7 @@
     display: block !important;
     font-size: 16px !important;
     font-weight: 600 !important;
-    color: #1a1a2e !important;
+    color: #0F172A !important;
     margin-bottom: 6px !important;
 }
 
@@ -52,7 +52,7 @@
 
 #searchSuggestions .suggestion-roll {
     display: inline-block !important;
-    background: #4361ee !important;
+    background: #2563EB !important;
     color: #ffffff !important;
     padding: 4px 12px !important;
     border-radius: 20px !important;
@@ -62,7 +62,7 @@
 
 #searchSuggestions .suggestion-program {
     display: inline-block !important;
-    color: #2ec4b6 !important;
+    color: #14B8A6 !important;
     font-size: 14px !important;
     font-weight: 500 !important;
 }
