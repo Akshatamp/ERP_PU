@@ -97,17 +97,19 @@
 <div class="card" style="padding: 20px; margin-bottom: 20px;">
     <div class="timetable-controls">
         <div class="form-group">
-            <label for="viewType">View By</label>
-            <div style="display: flex; gap: 16px; margin-top: 8px;">
-                <label class="radio-label">
-                    <input type="radio" name="viewType" value="section" checked>
-                    <span>Section</span>
-                </label>
-                <label class="radio-label">
-                    <input type="radio" name="viewType" value="faculty">
-                    <span>Faculty</span>
-                </label>
-            </div>
+            <fieldset>
+                <legend style="font-weight: 600; margin-bottom: 8px;">View By</legend>
+                <div style="display: flex; gap: 16px;">
+                    <label class="radio-label">
+                        <input type="radio" name="viewType" value="section" checked>
+                        <span>Section</span>
+                    </label>
+                    <label class="radio-label">
+                        <input type="radio" name="viewType" value="faculty">
+                        <span>Faculty</span>
+                    </label>
+                </div>
+            </fieldset>
         </div>
 
         <!-- Section Filters -->
@@ -157,7 +159,6 @@
         </div>
 
         <div class="form-group" style="flex: 0; min-width: auto;">
-            <label>&nbsp;</label>
             <button class="btn btn-primary" id="fetchBtn">
                 <i class="fas fa-search"></i>
                 <span>Fetch Timetable</span>
@@ -205,7 +206,52 @@
     </div>
 </div>
 
-<script src="{% static 'js/pages/timetable_view.js' %}?v=12"></script>
+<!-- Add Time Slot Modal -->
+<div id="timeSlotModal" class="modal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h2>Add Time Slot</h2>
+            <button class="modal-close" id="closeTimeSlotModal">&times;</button>
+        </div>
+        <div class="modal-body">
+            <form id="timeSlotForm">
+                <div class="form-group">
+                    <label for="slotNumber">Slot Number *</label>
+                    <input type="number" id="slotNumber" name="slot_number" required min="1" placeholder="e.g., 1, 2, 3...">
+                </div>
+                <div class="form-group">
+                    <label for="startTime">Start Time *</label>
+                    <input type="time" id="startTime" name="start_time" required>
+                </div>
+                <div class="form-group">
+                    <label for="endTime">End Time *</label>
+                    <input type="time" id="endTime" name="end_time" required>
+                </div>
+                <div class="form-group">
+                    <label for="breakType">Break Type</label>
+                    <select id="breakType" name="break_type">
+                        <option value="none">None</option>
+                        <option value="short_break">Short Break</option>
+                        <option value="lunch">Lunch Break</option>
+                        <option value="tea">Tea Break</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>
+                        <input type="checkbox" id="isActive" name="is_active" checked>
+                        Active
+                    </label>
+                </div>
+            </form>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" id="cancelTimeSlot">Cancel</button>
+            <button type="button" class="btn btn-primary" id="saveTimeSlot">Save Time Slot</button>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/timetable_view.js' %}?v=14"></script>
 <script>
     document.addEventListener('DOMContentLoaded', () => TimetableView.init());
 </script>

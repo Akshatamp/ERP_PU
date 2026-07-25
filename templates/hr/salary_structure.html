@@ -205,11 +205,15 @@
     }
 
     function closeComponentModal() {
-        document.getElementById('componentModal').style.display = 'none';
+        const modal = document.getElementById('componentModal');
+        modal.style.display = 'none';
+        modal.classList.remove('active');
     }
 
     function closeStructureModal() {
-        document.getElementById('structureModal').style.display = 'none';
+        const modal = document.getElementById('structureModal');
+        modal.style.display = 'none';
+        modal.classList.remove('active');
     }
 </script>
 {% endblock %}

@@ -67,9 +67,26 @@ const Dashboard = {
         } catch (error) {
             console.error('Dashboard load error:', error);
             console.error('Error details:', error.response || error.data || error.message);
-            Utils.showError('stats-container', 'Failed to load dashboard data. ' + (error.data?.detail || error.message || 'Please try again.'), () => this.loadDashboard());
-            document.getElementById('charts-container').innerHTML = '';
-            document.getElementById('lists-container').innerHTML = '';
+
+            let errorMsg = 'Failed to load dashboard data.';
+            if (error.data?.error) {
+                errorMsg = error.data.error;
+            } else if (error.data?.detail) {
+                errorMsg = error.data.detail;
+            } else if (error.message) {
+                errorMsg = error.message;
+            }
+
+            // Don't show retry button for permission errors
+            const isPermissionError = error.status === 403 || errorMsg.includes('Access denied') || errorMsg.includes('not found') || errorMsg.includes('profile');
+
+            Utils.showError('stats-container', errorMsg, isPermissionError ? null : () => this.loadDashboard());
+
+            // Safely clear other containers
+            const chartsContainer = document.getElementById('charts-container');
+            const listsContainer = document.getElementById('lists-container');
+            if (chartsContainer) chartsContainer.innerHTML = '';
+            if (listsContainer) listsContainer.innerHTML = '';
         }
     },
 
@@ -237,7 +254,7 @@ const Dashboard = {
         // SECTION 1 - KPI Cards (20+ metrics)
         document.getElementById('stats-container').innerHTML = `
             ${this.createStatCard('Total Students', Utils.formatNumber(d.total_students || 0), 'fas fa-user-graduate', 'primary', '', '/students/')}
-            ${this.createStatCard('Total Faculty', Utils.formatNumber(d.total_faculty || 0), 'fas fa-chalkboard-teacher', 'success', '', '/hr/employees/')}
+            ${this.createStatCard('Total Faculty', Utils.formatNumber(d.total_faculty || 0), 'fas fa-chalkboard-teacher', 'success', '', '/hr/employees/?user_role=faculty')}
             ${this.createStatCard('Total Revenue', Utils.formatCurrency(d.total_revenue || 0), 'fas fa-rupee-sign', 'info', '', '/fees/reports/')}
             ${this.createStatCard('Departments', d.total_departments || 0, 'fas fa-building', 'warning', '', '/departments/')}
             ${this.createStatCard('Programs', d.total_programs || 0, 'fas fa-book', 'secondary', '', '/programs/')}
@@ -828,7 +845,6 @@ const Dashboard = {
         const setup = d.academic_setup_status || d.setup_status || {};
         const setupItems = [
             { title: 'Academic Years', val: setup.academic_years || setup.academic_years_count || 0, url: '/academic-years/' },
-            { title: 'Degree Levels', val: setup.degree_levels || setup.degree_levels_count || 0, url: '/degree-levels/' },
             { title: 'Departments', val: setup.departments || setup.departments_count || 0, url: '/departments/' },
             { title: 'Programs', val: setup.programs || setup.programs_count || 0, url: '/programs/' },
             { title: 'Years', val: setup.years || setup.years_count || 0, url: '/academic/course-years/' },

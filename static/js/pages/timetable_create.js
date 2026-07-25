@@ -292,33 +292,73 @@ const TimetableCreate = {
 
         try {
 
+            console.log('[TimetableCreate] Loading academic years...');
+
             const response = await Api.get('/academic/academic-years/');
 
+            console.log('[TimetableCreate] API response:', response);
+
             this.state.academicYears = response.results || response;
+
+            console.log('[TimetableCreate] Parsed academic years:', this.state.academicYears);
+
+            console.log('[TimetableCreate] Is array?', Array.isArray(this.state.academicYears));
 
 
 
             const select = document.getElementById('academic_year');
 
+            if (!select) {
+
+                console.error('[TimetableCreate] Select element not found!');
+
+                return;
+
+            }
+
             select.innerHTML = '<option value="">-- Select Academic Year --</option>';
 
 
 
-            this.state.academicYears.forEach(sem => {
+            if (Array.isArray(this.state.academicYears) && this.state.academicYears.length > 0) {
 
-                const option = document.createElement('option');
+                this.state.academicYears.forEach((sem, index) => {
 
-                option.value = year.id;
+                    console.log(`[TimetableCreate] Processing year ${index}:`, sem);
 
-                option.textContent = Utils.escapeHtml(year.year);
+                    const option = document.createElement('option');
 
-                select.appendChild(option);
+                    option.value = sem.id;
 
-            });
+                    option.textContent = Utils.escapeHtml(sem.year || sem.name || `Year ${sem.id}`);
+
+                    console.log(`[TimetableCreate] Created option: value=${option.value}, text=${option.textContent}`);
+
+                    select.appendChild(option);
+
+                });
+
+                console.log(`[TimetableCreate] Total options added: ${select.options.length - 1}`);
+
+            } else {
+
+                console.warn('[TimetableCreate] No academic years found!');
+
+                select.innerHTML = '<option value="">-- No Academic Years --</option>';
+
+            }
 
         } catch (error) {
 
-            console.error('Failed to load academic years:', error);
+            console.error('[TimetableCreate] Failed to load academic years:', error);
+
+            const select = document.getElementById('academic_year');
+
+            if (select) {
+
+                select.innerHTML = '<option value="">-- Error Loading --</option>';
+
+            }
 
         }
 
@@ -412,7 +452,7 @@ const TimetableCreate = {
 
                 option.value = sem.id;
 
-                option.textContent = `Year ${(sem.year_number || sem.year_number)} - ${Utils.escapeHtml(sem.name || '')}`;
+                option.textContent = `Year ${sem.year_number || ''} - ${Utils.escapeHtml(sem.name || '')}`;
 
                 select.appendChild(option);
 
@@ -582,6 +622,14 @@ const TimetableCreate = {
 
             console.error('Failed to load time slots:', error);
 
+            const select = document.getElementById('time_slot');
+
+            if (select) {
+
+                select.innerHTML = '<option value="">-- Error Loading --</option>';
+
+            }
+
         }
 
     },
@@ -649,6 +697,22 @@ const TimetableCreate = {
         } catch (error) {
 
             console.error('Failed to load rooms/labs:', error);
+
+            const classroomSelect = document.getElementById('classroom');
+
+            const labSelect = document.getElementById('laboratory');
+
+            if (classroomSelect) {
+
+                classroomSelect.innerHTML = '<option value="">-- Error Loading --</option>';
+
+            }
+
+            if (labSelect) {
+
+                labSelect.innerHTML = '<option value="">-- Error Loading --</option>';
+
+            }
 
         }
 

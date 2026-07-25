@@ -11,9 +11,9 @@ from .models import Role, ModulePermission, CustomUser
 from .serializers import (
     RoleSerializer, ModulePermissionSerializer, UserRegistrationSerializer,
     UserListSerializer, UserDetailSerializer, UserUpdateSerializer,
-    ChangePasswordSerializer, LoginSerializer, FacultyHODCreateSerializer
+    ChangePasswordSerializer, LoginSerializer, FacultyHODCreateSerializer, HRUserCreateSerializer
 )
-from .permissions import IsSuperAdmin, IsOwnerOrSuperAdmin, IsPrincipal
+from .permissions import IsSuperAdmin, IsOwnerOrSuperAdmin, IsPrincipal, IsHRManager
 from audit.utils import create_audit_log
 
 from drf_yasg.utils import swagger_auto_schema
@@ -273,9 +273,68 @@ class UserListCreateView(generics.ListCreateAPIView):
                 {'error': 'Only super admin can create users'},
                 status=status.HTTP_403_FORBIDDEN
             )
-        
+
         user = serializer.save()
-        
+
+        # Auto-create Employee record for roles that are employees (not super_admin or hr_manager)
+        roles_that_need_employee = ['faculty', 'hod', 'principal', 'admin_staff', 'accountant']
+        if user.role and user.role.name in roles_that_need_employee:
+            try:
+                from hr.models import Employee, Designation
+                from django.utils import timezone
+
+                # Role-based designation mapping
+                role_designation_map = {
+                    'faculty': 'Assistant Professor',
+                    'hod': 'Professor',
+                    'principal': 'Principal',
+                    'admin_staff': 'Administrator',
+                    'accountant': 'Accountant'
+                }
+
+                designation_title = role_designation_map.get(user.role.name, 'Faculty')
+
+                # Get or create the designation
+                designation, _ = Designation.objects.get_or_create(
+                    title=designation_title,
+                    defaults={'department': None}
+                )
+
+                # Employment type based on role
+                employment_type_map = {
+                    'faculty': 'permanent',
+                    'hod': 'permanent',
+                    'principal': 'permanent',
+                    'admin_staff': 'permanent',
+                    'accountant': 'permanent'
+                }
+
+                # Generate employee ID
+                import random
+                import string
+                year_str = str(timezone.now().year)[-2:]
+                random_str = ''.join(random.choices(string.digits, k=5))
+                employee_id = f'EMP{year_str}{random_str}'
+
+                # Create Employee record
+                Employee.objects.create(
+                    user=user,
+                    employee_id=employee_id,
+                    first_name=user.first_name,
+                    last_name=user.last_name,
+                    designation=designation,
+                    date_of_joining=timezone.now().date(),
+                    employment_type=employment_type_map.get(user.role.name, 'permanent'),
+                    status='active',
+                    is_active=True,
+                    created_by=self.request.user
+                )
+            except Exception as e:
+                # Log error but don't fail user creation
+                import logging
+                logger = logging.getLogger(__name__)
+                logger.error(f'Failed to create Employee record for user {user.email}: {str(e)}')
+
         # Log audit
         create_audit_log(
             user=self.request.user,
@@ -285,7 +344,7 @@ class UserListCreateView(generics.ListCreateAPIView):
             request=self.request,
             new_value={'email': user.email, 'username': user.username}
         )
-        
+
         return user
 
 
@@ -365,6 +424,31 @@ class FacultyHODUserCreateView(generics.CreateAPIView):
             action='CREATE',
             module='user',
             description=f'Principal created {user.role.name} user {user.email}',
+            request=self.request,
+            new_value={'email': user.email, 'username': user.username, 'role': user.role.name}
+        )
+
+        return user
+
+
+class HRUserCreateView(generics.CreateAPIView):
+    """
+    API endpoint for HR Managers to create Faculty, Admin Staff, and Accountant user accounts.
+    This is a dedicated endpoint that allows HR managers to create new users
+    with faculty, admin_staff, or accountant roles, including setting their initial password.
+    """
+    permission_classes = [IsHRManager]
+    serializer_class = HRUserCreateSerializer
+
+    def perform_create(self, serializer):
+        user = serializer.save()
+
+        # Log audit
+        create_audit_log(
+            user=self.request.user,
+            action='CREATE',
+            module='user',
+            description=f'HR Manager created {user.role.name} user {user.email}',
             request=self.request,
             new_value={'email': user.email, 'username': user.username, 'role': user.role.name}
         )

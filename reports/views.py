@@ -448,7 +448,7 @@ class HODDashboardView(APIView):
         if not dept:
             dept = Department.objects.filter(hod=user, is_active=True).first()
         if not dept:
-            return Response({"error": "No department assigned to this HOD. Please contact administration."}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({"error": "No department assigned to this HOD. Please contact administration."}, status=403)
 
         today = timezone.localdate()
         current_year = AcademicYear.objects.filter(is_current=True).first()
@@ -463,10 +463,9 @@ class HODDashboardView(APIView):
         # Get employees in HOD's department
         employees = Employee.objects.filter(department=dept, is_active=True)
 
-        # Get faculty count - using Employee model where user's role is 'faculty' and department matches
+        # Get faculty count - include faculty in department AND general faculty (department=None)
         faculty_employees = Employee.objects.filter(
-            department=dept,
-            is_active=True,
+            Q(department=dept) | Q(department=None),
             user__role__name='faculty'
         )
         faculty_count = faculty_employees.count()
@@ -725,7 +724,7 @@ class StudentDashboardView(APIView):
     def get(self, request):
         student = getattr(request.user, 'student_profile', None)
         if not student:
-            return Response({"error": "Not a student"}, status=400)
+            return Response({"error": "Student profile not found. Please contact administration."}, status=403)
 
         semester_num = student.current_year.year_number if student.current_year else 1
         program_name = student.program.name if student.program else 'N/A'

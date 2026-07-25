@@ -1070,6 +1070,17 @@ select.form-control {
     box-shadow: var(--shadow-lg);
 }
 
+/* Fix for dropdown options being clipped in modals */
+.modal-content select {
+    position: relative;
+    z-index: 10;
+}
+
+/* Ensure dropdown options are visible */
+.modal-content select option {
+    color: black;
+}
+
 .modal-sm { max-width: 400px; }
 .modal-lg { max-width: 800px; }
 .modal-xl { max-width: 1200px; }

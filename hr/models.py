@@ -36,7 +36,7 @@ class Employee(models.Model):
 
     user = models.OneToOneField(CustomUser, on_delete=models.CASCADE, related_name='employee_profile')
     employee_id = models.CharField(max_length=30, unique=True)
-    department = models.ForeignKey(Department, on_delete=models.PROTECT, related_name='employees')
+    department = models.ForeignKey(Department, on_delete=models.PROTECT, related_name='employees', null=True, blank=True)
     designation = models.ForeignKey(Designation, on_delete=models.PROTECT, related_name='employees')
     date_of_joining = models.DateField()
     date_of_leaving = models.DateField(null=True, blank=True)

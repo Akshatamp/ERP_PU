@@ -135,6 +135,7 @@ class SubjectMaster(models.Model):
     name = models.CharField(max_length=200)
     short_name = models.CharField(max_length=50, blank=True)
     description = models.TextField(blank=True)
+    credit = models.IntegerField(default=1, help_text='Number of credits for this subject')
     subject_type = models.CharField(max_length=20, choices=SUBJECT_TYPE_CHOICES, default='theory')
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)

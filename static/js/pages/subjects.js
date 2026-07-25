@@ -145,7 +145,7 @@ const SubjectMasters = {
 
             this.renderTable(response.results || []);
 
-            const totalPages = Math.ceil(response.count / 100); // since page_size=100
+            const totalPages = response.total_pages || Math.ceil(response.count / 100);
 
             Utils.renderPagination(
                 'pagination-container',

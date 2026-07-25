@@ -130,8 +130,27 @@
     </form>
 </div>
 
-<script src="{% static 'js/pages/timetable_create.js' %}?v=2"></script>
+<script src="{% static 'js/pages/timetable_create.js' %}?v=3"></script>
 <script>
-    document.addEventListener('DOMContentLoaded', () => TimetableCreate.init());
+    (function() {
+        // Initialize immediately if DOM is already ready, otherwise wait for DOMContentLoaded
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', () => {
+                console.log('[TimetableCreate] DOM ready, initializing...');
+                if (typeof TimetableCreate !== 'undefined' && TimetableCreate.init) {
+                    TimetableCreate.init();
+                } else {
+                    console.error('[TimetableCreate] TimetableCreate not loaded!');
+                }
+            });
+        } else {
+            console.log('[TimetableCreate] DOM already ready, initializing immediately...');
+            if (typeof TimetableCreate !== 'undefined' && TimetableCreate.init) {
+                TimetableCreate.init();
+            } else {
+                console.error('[TimetableCreate] TimetableCreate not loaded!');
+            }
+        }
+    })();
 </script>
 {% endblock %}

@@ -2,6 +2,7 @@ from rest_framework import generics, permissions, status, filters
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.exceptions import ValidationError as DRFValidationError
+from config.pagination import CustomPageNumberPagination
 import os
 from django.db import transaction
 from django.db.models import Sum, Q, Count, F
@@ -72,34 +73,52 @@ class EmployeeListCreateView(generics.ListCreateAPIView):
     filter_backends = [DjangoFilterBackend, filters.SearchFilter]
     filterset_fields = ['department', 'designation', 'employment_type', 'status']
     search_fields = ['user__first_name', 'user__last_name', 'employee_id']
+    pagination_class = CustomPageNumberPagination
 
     def get_queryset(self):
-        # Base queryset - only active employees to match dashboard counts
-        queryset = Employee.objects.filter(is_active=True)
-
-        # Handle role filtering from query parameter (for dashboard links)
-        role_param = self.request.query_params.get('user__role')
-        if role_param:
-            queryset = queryset.filter(user__role__name=role_param)
-
         user = self.request.user
         # Check if user.role is an object or string
         role_name = user.role.name if hasattr(user.role, 'name') else user.role
 
         # Base queryset based on user role
         if role_name in ['hr_manager', 'super_admin', 'principal', 'admin_staff']:
-            queryset = Employee.objects.all()
+            queryset = Employee.objects.select_related('user', 'user__role', 'department', 'designation')
         elif role_name == 'hod':
-            # HOD should only see faculty members in their department, not all employees
-            queryset = Employee.objects.filter(
-                department__hod=user,
-                user__role__name='faculty',
-                is_active=True
-            )
-        else:
-            queryset = Employee.objects.filter(user=user)
+            # HOD should see faculty members in their department AND general faculty (without department)
+            # Get the department(s) this HOD heads - could be via Department.hod or their employee_profile.department
+            from academic.models import Department
 
-        # Filter by user role if provided (e.g., ?user_role=faculty)
+            # First, try to get department from the Department model where this user is the HOD
+            headed_departments = Department.objects.filter(hod=user, is_active=True).values_list('id', flat=True)
+
+            # Also check if HOD has an employee profile with a department
+            if hasattr(user, 'employee_profile') and user.employee_profile and user.employee_profile.department:
+                headed_departments = headed_departments | Department.objects.filter(
+                    id=user.employee_profile.department_id,
+                    is_active=True
+                ).values_list('id', flat=True)
+
+            if headed_departments:
+                # Filter employees by the headed departments AND general faculty (department=None)
+                queryset = Employee.objects.filter(
+                    Q(department_id__in=headed_departments) | Q(department=None),
+                    user__role__name='faculty'
+                ).select_related('user', 'user__role', 'department', 'designation')
+            else:
+                # HOD doesn't have any department assigned - show only general faculty
+                queryset = Employee.objects.filter(
+                    department=None,
+                    user__role__name='faculty'
+                ).select_related('user', 'user__role', 'department', 'designation')
+        else:
+            queryset = Employee.objects.filter(user=user).select_related('user', 'user__role', 'department', 'designation')
+
+        # Handle role filtering from query parameter (for dashboard links) - applies AFTER role-based filtering
+        role_param = self.request.query_params.get('user__role')
+        if role_param:
+            queryset = queryset.filter(user__role__name=role_param)
+
+        # Handle user_role parameter (legacy, same as user__role)
         user_role = self.request.query_params.get('user_role')
         if user_role:
             queryset = queryset.filter(user__role__name=user_role)
@@ -130,7 +149,8 @@ class EmployeeListCreateView(generics.ListCreateAPIView):
             if not user:
                 raise DRFValidationError(
                     f"No user account found for '{first_name} {last_name}'. "
-                    f"Every employee must have a user account. Please ask your administrator to create a user account first, "
+                    f"Every employee must have a user account. "
+                    f"Please click the 'Create User Account' button above to create a new user first, "
                     f"or select an existing user from the dropdown."
                 )
         else:
@@ -164,21 +184,39 @@ class EmployeeDetailView(generics.RetrieveUpdateDestroyAPIView):
     def get_object(self):
         obj = super().get_object()
         role_name = self.request.user.role.name if hasattr(self.request.user.role, 'name') else self.request.user.role
+        user = self.request.user
 
         # Allow HR managers, super admins, and principals to view any employee
         if role_name in ['hr_manager', 'super_admin', 'principal']:
             return obj
 
         # Allow users to view their own employee profile
-        if obj.user == self.request.user:
+        if obj.user == user:
             return obj
 
         # Allow HOD to view faculty members in their department
         if role_name == 'hod':
             from rest_framework.exceptions import PermissionDenied
-            # Check if employee is a faculty member in HOD's department
-            if obj.user.role.name == 'faculty' and obj.department == self.request.user.employee_profile.department:
+            from academic.models import Department
+
+            # Check if employee is a faculty member
+            if obj.user.role.name != 'faculty':
+                raise PermissionDenied("You do not have permission to view this employee record.")
+
+            # Get the department(s) this HOD heads
+            headed_departments = Department.objects.filter(hod=user, is_active=True).values_list('id', flat=True)
+
+            # Also check if HOD has an employee profile with a department
+            if hasattr(user, 'employee_profile') and user.employee_profile and user.employee_profile.department:
+                headed_departments = headed_departments | Department.objects.filter(
+                    id=user.employee_profile.department_id,
+                    is_active=True
+                ).values_list('id', flat=True)
+
+            # Check if employee's department is one of the headed departments
+            if obj.department_id in headed_departments:
                 return obj
+
             raise PermissionDenied("You do not have permission to view this employee record.")
 
         # Deny access for all other cases
@@ -295,19 +333,26 @@ class LeaveApplicationListCreateView(generics.ListCreateAPIView):
                 Q(employee__user=user)
             ).distinct()
         if user.role.name == 'hod':
-            # Get HOD's department - prefer employee_profile.department over headed_department
-            dept = None
-            if hasattr(user, 'employee_profile') and user.employee_profile:
-                dept = user.employee_profile.department
-            if not dept and hasattr(user, 'headed_department'):
-                dept = user.headed_department
-            if dept:
+            # Get the department(s) this HOD heads
+            from academic.models import Department
+
+            # First, try to get department from the Department model where this user is the HOD
+            headed_departments = Department.objects.filter(hod=user, is_active=True).values_list('id', flat=True)
+
+            # Also check if HOD has an employee profile with a department
+            if hasattr(user, 'employee_profile') and user.employee_profile and user.employee_profile.department:
+                headed_departments = headed_departments | Department.objects.filter(
+                    id=user.employee_profile.department_id,
+                    is_active=True
+                ).values_list('id', flat=True)
+
+            if headed_departments:
                 # HOD can see:
                 # 1. Their own applications
                 # 2. Department applications with pending approval at level 1 (HOD level) assigned to them
                 return queryset.filter(
                     Q(employee__user=user) |
-                    Q(employee__department=dept, approval_chain__level=1, approval_chain__status='pending', approval_chain__approver=user)
+                    Q(employee__department_id__in=headed_departments, approval_chain__level=1, approval_chain__status='pending', approval_chain__approver=user)
                 ).distinct()
             return queryset.filter(employee__user=user)
         return queryset.filter(employee__user=user)
@@ -614,6 +659,11 @@ class SalaryStructureListCreateView(generics.ListCreateAPIView):
     filter_backends = [DjangoFilterBackend]
     filterset_fields = ['designation', 'academic_year', 'is_active']
 
+    def get_permissions(self):
+        if self.request.method == 'POST':
+            return [IsSuperAdminOrHRManager()]
+        return [permissions.IsAuthenticated()]
+
     def perform_create(self, serializer):
         # Calculate totals
         basic = Decimal(self.request.data.get('basic_pay', 0))
@@ -649,6 +699,11 @@ class SalaryStructureListCreateView(generics.ListCreateAPIView):
 class SalaryStructureDetailView(generics.RetrieveUpdateDestroyAPIView):
     queryset = SalaryStructure.objects.all()
     serializer_class = SalaryStructureSerializer
+
+    def get_permissions(self):
+        if self.request.method in ['PUT', 'PATCH', 'DELETE']:
+            return [IsSuperAdminOrHRManager()]
+        return [permissions.IsAuthenticated()]
 
 class PayrollListCreateView(generics.ListCreateAPIView):
     serializer_class = PayrollSerializer
@@ -1221,15 +1276,25 @@ class LeaveApplicationPendingApprovalsView(generics.ListAPIView):
         # Strict isolation: Only these 3 roles can even ACCESS this endpoint's data
         if role == 'hod':
             # HOD: Only see pending faculty leaves in their department
-            try:
-                dept_id = user.employee_profile.department_id
-            except Exception:
+            from academic.models import Department
+
+            # Get the department(s) this HOD heads
+            headed_departments = Department.objects.filter(hod=user, is_active=True).values_list('id', flat=True)
+
+            # Also check if HOD has an employee profile with a department
+            if hasattr(user, 'employee_profile') and user.employee_profile and user.employee_profile.department:
+                headed_departments = headed_departments | Department.objects.filter(
+                    id=user.employee_profile.department_id,
+                    is_active=True
+                ).values_list('id', flat=True)
+
+            if not headed_departments:
                 return LeaveApplication.objects.none()
 
             return LeaveApplication.objects.filter(
                 status='pending',
                 employee__user__role__name='faculty',
-                employee__department_id=dept_id
+                employee__department_id__in=headed_departments
             ).select_related('employee__user', 'employee__department', 'leave_type').order_by('-applied_at')
 
         elif role == 'principal':

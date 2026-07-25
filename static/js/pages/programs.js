@@ -8,13 +8,9 @@ const Programs = {
 
         departmentFilter: '',
 
-        degreeLevelFilter: '',
-
         editingId: null,
 
-        departments: [],
-
-        degreeLevels: []
+        departments: []
 
     },
 
@@ -64,47 +60,18 @@ const Programs = {
 
 
         document.getElementById('departmentFilter').addEventListener('change', (e) => {
-
             this.state.departmentFilter = e.target.value;
-
             this.state.page = 1;
-
             this.loadData();
-
         });
-
-
-
-        document.getElementById('degreeLevelFilter').addEventListener('change', (e) => {
-
-            this.state.degreeLevelFilter = e.target.value;
-
-            this.state.page = 1;
-
-            this.loadData();
-
-        });
-
-
 
         document.getElementById('resetFilters').addEventListener('click', () => {
-
             document.getElementById('searchInput').value = '';
-
             document.getElementById('departmentFilter').value = '';
-
-            document.getElementById('degreeLevelFilter').value = '';
-
             this.state.search = '';
-
             this.state.departmentFilter = '';
-
-            this.state.degreeLevelFilter = '';
-
             this.state.page = 1;
-
             this.loadData();
-
         });
 
 
@@ -131,29 +98,13 @@ const Programs = {
 
         try {
 
-            const [deptResp, levelResp] = await Promise.all([
-
-                Api.get('/academic/departments/'),
-
-                Api.get('/academic/degree-levels/')
-
-            ]);
-
-
+            const deptResp = await Api.get('/academic/departments/');
 
             this.state.departments = deptResp.results || deptResp;
-
-            this.state.degreeLevels = levelResp.results || levelResp;
-
-
 
             this.populateDepartmentSelect(document.getElementById('department'));
 
             this.populateDepartmentSelect(document.getElementById('departmentFilter'));
-
-            this.populateDegreeLevelSelect(document.getElementById('degree_level'));
-
-            this.populateDegreeLevelSelect(document.getElementById('degreeLevelFilter'));
 
         } catch (error) {
 
@@ -191,32 +142,6 @@ const Programs = {
 
 
 
-    populateDegreeLevelSelect(select) {
-
-        if (!select) return;
-
-        const currentValue = select.value;
-
-        select.innerHTML = '<option value="">-- Select Degree Level --</option>';
-
-        this.state.degreeLevels.forEach(level => {
-
-            const option = document.createElement('option');
-
-            option.value = level.id;
-
-            option.textContent = Utils.escapeHtml(level.name);
-
-            select.appendChild(option);
-
-        });
-
-        if (currentValue) select.value = currentValue;
-
-    },
-
-
-
     async loadData() {
 
         Utils.showLoading('table-body');
@@ -230,8 +155,6 @@ const Programs = {
             if (this.state.search) params.search = this.state.search;
 
             if (this.state.departmentFilter) params.department = this.state.departmentFilter;
-
-            if (this.state.degreeLevelFilter) params.degree_level = this.state.degreeLevelFilter;
 
 
 
@@ -276,8 +199,6 @@ const Programs = {
                 <td>${Utils.escapeHtml(item.name || '-')}</td>
 
                 <td>${Utils.escapeHtml(item.department_name || '-')}</td>
-
-                <td>${Utils.escapeHtml(item.degree_level_name || '-')}</td>
 
                 <td>${item.duration_years || '-'}</td>
 
@@ -349,8 +270,6 @@ const Programs = {
 
 
                 document.getElementById('department').value = data.department || '';
-
-                document.getElementById('degree_level').value = data.degree_level || '';
 
                 document.getElementById('code').value = data.code || '';
 
@@ -470,8 +389,6 @@ const Programs = {
 
             department: document.getElementById('department').value || null,
 
-            degree_level: document.getElementById('degree_level').value || null,
-
             code: document.getElementById('code').value.trim(),
 
             name: document.getElementById('name').value.trim(),
@@ -493,14 +410,6 @@ const Programs = {
         if (!formData.department) {
 
             this.showError('department', 'Department is required');
-
-            return;
-
-        }
-
-        if (!formData.degree_level) {
-
-            this.showError('degree_level', 'Degree level is required');
 
             return;
 

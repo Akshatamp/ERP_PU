@@ -224,6 +224,8 @@ const FacultyAllocations = {
 
                 const semesterId = e.target.value;
 
+                const programId = document.getElementById('program').value;
+
                 const subjectSelect = document.getElementById('subject');
 
                 const sectionSelect = document.getElementById('section');
@@ -248,9 +250,9 @@ const FacultyAllocations = {
 
                         const [subjectResp, sectionResp] = await Promise.all([
 
-                            Api.get(`/academic/course-subjects/?course_semester=${semesterId}`),
+                            Api.get(`/academic/course-subjects/?course_year=${semesterId}`),
 
-                            Api.get(`/academic/sections/?course_semester=${semesterId}`)
+                            Api.get(`/academic/sections/?course_year=${semesterId}&program=${programId}`)
 
                         ]);
 
@@ -570,7 +572,8 @@ const FacultyAllocations = {
 
             this.renderTable(response.results || []);
 
-            Utils.renderPagination('pagination-container', response.page || 1, response.total_pages || 1, 'FacultyAllocations.goTo');
+            const totalPages = response.total_pages || Math.ceil(response.count / 100) || 1;
+            Utils.renderPagination('pagination-container', response.page || 1, totalPages, 'FacultyAllocations.goTo');
 
         } catch (error) {
 
@@ -776,9 +779,9 @@ const FacultyAllocations = {
 
                 const [subResp, secResp] = await Promise.all([
 
-                    Api.get(`/academic/course-subjects/?course_semester=${data.course_semester}`),
+                    Api.get(`/academic/course-subjects/?course_year=${data.course_semester}`),
 
-                    Api.get(`/academic/sections/?course_semester=${data.course_semester}`)
+                    Api.get(`/academic/sections/?course_year=${data.course_semester}&program=${data.program}`)
 
                 ]);
 
