@@ -26,8 +26,9 @@ class EmployeeSerializer(serializers.ModelSerializer):
     user = serializers.PrimaryKeyRelatedField(queryset=CustomUser.objects.all(), required=False, allow_null=True)
     employee_id = serializers.CharField(required=False)
 
-    department_name = serializers.CharField(source="department.name", read_only=True)
+    department_name = serializers.CharField(source="department.name", read_only=True, default='General')
     designation_name = serializers.CharField(source="designation.title", read_only=True)
+    role_name = serializers.CharField(source="user.role.display_name", read_only=True)
 
     photo = serializers.ImageField(read_only=True)
 
@@ -67,7 +68,7 @@ class LeaveBalanceSerializer(serializers.ModelSerializer):
 class LeaveApplicationSerializer(serializers.ModelSerializer):
     employee_name = serializers.CharField(source='employee.user.full_name', read_only=True)
     leave_type_name = serializers.CharField(source='leave_type.name', read_only=True)
-    department_name = serializers.CharField(source='employee.department.name', read_only=True)
+    department_name = serializers.CharField(source='employee.department.name', read_only=True, default='General')
     designation_name = serializers.CharField(source='employee.designation.title', read_only=True)
     employee_details = serializers.SerializerMethodField(read_only=True)
 
@@ -81,7 +82,7 @@ class LeaveApplicationSerializer(serializers.ModelSerializer):
             return {
                 'id': obj.employee.id,
                 'employee_id': obj.employee.employee_id,
-                'department': obj.employee.department.name if obj.employee.department else None,
+                'department': obj.employee.department.name if obj.employee.department else 'General',
                 'department_id': obj.employee.department.id if obj.employee.department else None,
                 'designation': obj.employee.designation.title if obj.employee.designation else None,
                 'user_details': {
@@ -142,8 +143,8 @@ class PayslipSerializer(serializers.ModelSerializer):
                 'employee_id': emp.employee_id,
                 'full_name': emp.user.get_full_name() if emp.user else '',
                 'email': emp.user.email if emp.user else '',
-                'department': emp.department.name if emp.department else None,
-                'department_name': emp.department.name if emp.department else None,
+                'department': emp.department.name if emp.department else 'General',
+                'department_name': emp.department.name if emp.department else 'General',
                 'designation': emp.designation.title if emp.designation else None,
                 'designation_name': emp.designation.title if emp.designation else None,
                 'pan_number': emp.pan_number if emp.pan_number else None,

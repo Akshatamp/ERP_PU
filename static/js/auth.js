@@ -132,6 +132,9 @@ const Auth = {
 
     // Check if user has any of the given roles
     hasAnyRole(...roleNames) {
-        return roleNames.includes(this.getRole());
+        const currentRole = this.getRole();
+        const result = roleNames.includes(currentRole);
+        console.log('[Auth.hasAnyRole] currentRole:', currentRole, 'roleNames:', roleNames, 'result:', result);
+        return result;
     }
 };

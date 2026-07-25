@@ -215,14 +215,79 @@ class FacultyHODCreateSerializer(serializers.ModelSerializer):
 
     def validate_role_id(self, value):
         """
-        Validate that the role is either faculty or hod.
-        Principals can only create faculty and HOD accounts.
+        Validate that the role is a staff role (not super_admin, hr_manager, principal, or student).
+        Staff roles can create other staff accounts.
         """
         try:
             role = Role.objects.get(id=value)
-            if role.name not in ['faculty', 'hod']:
+            # Exclude high-level roles and student role
+            if role.name in ['super_admin', 'hr_manager', 'principal', 'student']:
                 raise serializers.ValidationError(
-                    "Principals can only create faculty and HOD accounts."
+                    f"Cannot create {role.display_name or role.name} accounts through this form."
+                )
+        except Role.DoesNotExist:
+            raise serializers.ValidationError("Invalid role ID.")
+        return value
+
+    def create(self, validated_data):
+        validated_data.pop('password_confirm')
+        role_id = validated_data.pop('role_id')
+        role = Role.objects.get(id=role_id)
+
+        user = CustomUser.objects.create_user(
+            email=validated_data['email'],
+            username=validated_data['username'],
+            first_name=validated_data['first_name'],
+            last_name=validated_data['last_name'],
+            role=role,
+            password=validated_data['password'],
+            phone=validated_data.get('phone', '')
+        )
+        return user
+
+
+class HRUserCreateSerializer(serializers.ModelSerializer):
+    """
+    Serializer for HR Managers to create Faculty, Admin Staff, and Accountant user accounts.
+    Includes password field and restricts role creation to faculty/admin_staff/accountant.
+    """
+    password = serializers.CharField(write_only=True, required=True, style={'input_type': 'password'})
+    password_confirm = serializers.CharField(write_only=True, required=True, style={'input_type': 'password'})
+    role_id = serializers.IntegerField(write_only=True)
+
+    class Meta:
+        model = CustomUser
+        fields = [
+            'email', 'username', 'first_name', 'last_name', 'role_id',
+            'phone', 'password', 'password_confirm'
+        ]
+
+    def validate_password(self, value):
+        if len(value) < 8:
+            raise serializers.ValidationError("Password must be at least 8 characters long.")
+        if not any(char.isalpha() for char in value):
+            raise serializers.ValidationError("Password must contain at least one letter.")
+        if not any(char.isdigit() for char in value):
+            raise serializers.ValidationError("Password must contain at least one number.")
+        validate_password(value)
+        return value
+
+    def validate(self, attrs):
+        if attrs['password'] != attrs['password_confirm']:
+            raise serializers.ValidationError({"password_confirm": "Password fields didn't match."})
+        return attrs
+
+    def validate_role_id(self, value):
+        """
+        Validate that the role is a staff role (not super_admin, hr_manager, principal, or student).
+        HR Managers can create staff accounts but not high-level admin roles.
+        """
+        try:
+            role = Role.objects.get(id=value)
+            # Exclude high-level roles and student role
+            if role.name in ['super_admin', 'hr_manager', 'principal', 'student']:
+                raise serializers.ValidationError(
+                    f"Cannot create {role.display_name or role.name} accounts through this form."
                 )
         except Role.DoesNotExist:
             raise serializers.ValidationError("Invalid role ID.")

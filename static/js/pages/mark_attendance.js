@@ -154,7 +154,11 @@ const MarkAttendance = {
 
             console.log('Academic years response:', response);
 
+            // Handle both paginated and non-paginated responses
             this.state.academicYears = response.results || response;
+
+            console.log('Parsed academic years:', this.state.academicYears);
+            console.log('Number of academic years:', Array.isArray(this.state.academicYears) ? this.state.academicYears.length : 'Not an array');
 
 
 
@@ -164,17 +168,34 @@ const MarkAttendance = {
 
 
 
-            this.state.academicYears.forEach(year => {
+            if (Array.isArray(this.state.academicYears) && this.state.academicYears.length > 0) {
 
-                const option = document.createElement('option');
+                this.state.academicYears.forEach(year => {
 
-                option.value = year.id;
+                    console.log('Processing academic year:', year);
 
-                option.textContent = Utils.escapeHtml(year.year);
+                    const option = document.createElement('option');
 
-                select.appendChild(option);
+                    option.value = year.id;
 
-            });
+                    // Handle multiple possible field names for backward compatibility
+                    const yearText = year.year || year.name || year.display_name || `${year.start_date?.split('-')[0]}-${year.end_date?.split('-')[0]}`;
+
+                    option.textContent = Utils.escapeHtml(yearText);
+
+                    console.log('Created option - value:', option.value, 'text:', option.textContent);
+
+                    select.appendChild(option);
+
+                });
+
+            } else {
+
+                console.warn('No academic years found or invalid data format');
+
+                select.innerHTML = '<option value="">-- No Academic Years Available --</option>';
+
+            }
 
 
 
@@ -186,6 +207,8 @@ const MarkAttendance = {
 
                 select.value = currentYear.id;
 
+                console.log('Auto-selected current academic year:', currentYear.year);
+
                 // Trigger load
 
                 select.dispatchEvent(new Event('change'));
@@ -195,6 +218,16 @@ const MarkAttendance = {
         } catch (error) {
 
             console.error('Failed to load academic years:', error);
+
+            console.error('Error details:', error.message, error.stack);
+
+            const select = document.getElementById('academicYear');
+
+            if (select) {
+
+                select.innerHTML = '<option value="">-- Error Loading --</option>';
+
+            }
 
         }
 

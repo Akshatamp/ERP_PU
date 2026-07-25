@@ -441,55 +441,35 @@ const TimetableList = {
 
 
     async loadAcademicYears() {
-
         try {
-
             const response = await Api.get('/academic/academic-years/');
-
             this.state.academicYears = response.results || response;
 
-
-
             const filterSelect = document.getElementById('academicYearFilter');
-
             const modalSelect = document.getElementById('academic_year');
 
-
-
             filterSelect.innerHTML = '<option value="">Academic Year</option>';
-
             modalSelect.innerHTML = '<option value="">-- Select Academic Year --</option>';
 
-
+            if (!this.state.academicYears || this.state.academicYears.length === 0) {
+                return;
+            }
 
             this.state.academicYears.forEach(sem => {
-
                 const option1 = document.createElement('option');
-
-                option1.value = year.id;
-
-                option1.textContent = Utils.escapeHtml(year.year);
-
+                option1.value = sem.id;
+                option1.textContent = Utils.escapeHtml(sem.year);
                 filterSelect.appendChild(option1);
 
-
-
                 const option2 = document.createElement('option');
-
-                option2.value = year.id;
-
-                option2.textContent = Utils.escapeHtml(year.year);
-
+                option2.value = sem.id;
+                option2.textContent = Utils.escapeHtml(sem.year);
                 modalSelect.appendChild(option2);
-
             });
 
         } catch (error) {
-
             console.error('Failed to load academic years:', error);
-
         }
-
     },
 
 
@@ -498,6 +478,17 @@ const TimetableList = {
 
         try {
 
+            // Validate academicYearId
+            if (!academicYearId || academicYearId === 'year' || isNaN(parseInt(academicYearId))) {
+                console.error('Invalid academicYearId:', academicYearId);
+                const select = document.getElementById(targetId);
+                if (select) {
+                    select.innerHTML = '<option value="">-- Select Academic Year First --</option>';
+                }
+                return;
+            }
+
+            console.log('Loading programs for academic_year:', academicYearId);
             const response = await Api.get(`/academic/programs/?academic_year=${academicYearId}`);
 
             this.state.programs = response.results || response;
@@ -534,21 +525,32 @@ const TimetableList = {
 
 
 
-            programsToShow.forEach(prog => {
-
+            if (programsToShow.length === 0) {
                 const option = document.createElement('option');
-
-                option.value = prog.id;
-
-                option.textContent = Utils.escapeHtml(prog.short_name || prog.name);
-
+                option.value = '';
+                option.disabled = true;
+                option.textContent = 'No programs found for this academic year';
                 select.appendChild(option);
-
-            });
+            } else {
+                programsToShow.forEach(prog => {
+                    const option = document.createElement('option');
+                    option.value = prog.id;
+                    option.textContent = Utils.escapeHtml(prog.short_name || prog.name);
+                    select.appendChild(option);
+                });
+            }
 
         } catch (error) {
 
             console.error('Failed to load programs:', error);
+
+            const select = document.getElementById(targetId);
+
+            if (select) {
+
+                select.innerHTML = '<option value="">-- Error Loading --</option>';
+
+            }
 
         }
 
@@ -1205,9 +1207,9 @@ const TimetableList = {
 
                 const option = document.createElement('option');
 
-                option.value = year.id;
+                option.value = sem.id;
 
-                option.textContent = Utils.escapeHtml(year.year);
+                option.textContent = Utils.escapeHtml(sem.year);
 
                 academicYearSelect.appendChild(option);
 
@@ -1349,22 +1351,18 @@ const TimetableList = {
 
         const laboratory = roomType === 'lab' ? document.getElementById('laboratory').value : null;
 
-
-
         const formData = {
             // Note: faculty_subject_allocation will be converted to faculty and course_subject by the serializer
-            faculty_subject_allocation: document.getElementById('subject_faculty_allocation').value || null,
-            academic_year: document.getElementById('academic_year').value || null,
-            course_year: document.getElementById('year').value || null,
-            section: document.getElementById('section').value || null,
+            faculty_subject_allocation: document.getElementById('subject_faculty_allocation').value ? parseInt(document.getElementById('subject_faculty_allocation').value) : null,
+            academic_year: document.getElementById('academic_year').value ? parseInt(document.getElementById('academic_year').value) : null,
+            course_year: document.getElementById('year').value ? parseInt(document.getElementById('year').value) : null,
+            section: document.getElementById('section').value ? parseInt(document.getElementById('section').value) : null,
             day: document.getElementById('day').value || null,
-            time_slot: document.getElementById('time_slot').value || null,
-            classroom: classroom,
-            laboratory: laboratory,
+            time_slot: document.getElementById('time_slot').value ? parseInt(document.getElementById('time_slot').value) : null,
+            classroom: classroom ? parseInt(classroom) : null,
+            laboratory: laboratory ? parseInt(laboratory) : null,
             is_published: document.getElementById('is_published').checked
         };
-
-        console.log('Submitting form data:', formData); // Debug log
 
 
 
@@ -1472,31 +1470,56 @@ const TimetableList = {
             console.error('Failed to save timetable entry:', error);
             console.error('Error response data:', error.data);
             console.error('Error status:', error.status);
+            console.error('Full error object:', JSON.stringify(error, null, 2));
 
             // Show the actual error message
             let errorMsg = 'Failed to save timetable entry';
-            if (error.data?.non_field_errors) {
-                errorMsg = Array.isArray(error.data.non_field_errors)
-                    ? error.data.non_field_errors[0]
-                    : error.data.non_field_errors;
-                console.error('Non-field errors:', errorMsg);
-            } else if (error.data?.detail) {
-                errorMsg = error.data.detail;
-            }
+            let errorDetails = [];
 
-            Utils.showToast(errorMsg, 'danger');
-
-
-            // Handle conflict errors
             if (error.data) {
+                // Collect all error messages
                 Object.keys(error.data).forEach(field => {
-                    if (field === 'non_field_errors' || field === 'detail') {
+                    if (field === 'non_field_errors' || field === 'detail' || field === '__all__') {
                         const errors = Array.isArray(error.data[field]) ? error.data[field] : [error.data[field]];
-                        this.showNonFieldErrors(errors);
+                        errors.forEach(err => {
+                            // Handle nested error objects that might be stringified
+                            if (typeof err === 'string' && err.startsWith('{')) {
+                                try {
+                                    const parsedErr = JSON.parse(err.replace(/'/g, '"'));
+                                    if (parsedErr['__all__']) {
+                                        errorDetails.push(...parsedErr['__all__']);
+                                    } else {
+                                        errorDetails.push(err);
+                                    }
+                                } catch {
+                                    errorDetails.push(err);
+                                }
+                            } else {
+                                errorDetails.push(err);
+                            }
+                        });
                     } else if (Array.isArray(error.data[field])) {
+                        errorDetails.push(`${field}: ${error.data[field][0]}`);
                         this.showError(field, error.data[field][0]);
+                    } else {
+                        errorDetails.push(`${field}: ${error.data[field]}`);
                     }
                 });
+
+                if (errorDetails.length > 0) {
+                    errorMsg = errorDetails.join('; ');
+                }
+            } else if (error.message) {
+                errorMsg = error.message;
+            }
+
+            console.error('Final error message:', errorMsg);
+            Utils.showToast(errorMsg, 'danger');
+
+            // Show non-field errors in modal
+            const allErrors = error.data?.non_field_errors || error.data?.['__all__'] || error.data?.detail;
+            if (allErrors) {
+                this.showNonFieldErrors(Array.isArray(allErrors) ? allErrors : [allErrors]);
             }
         } finally {
 
@@ -1620,6 +1643,64 @@ const TimetableList = {
 
         }
 
+    },
+
+
+
+    showAddTimeSlotModal() {
+        console.log('showAddTimeSlotModal called');
+        const modal = document.getElementById('timeSlotModal');
+        console.log('Modal element:', modal);
+        if (modal) {
+            modal.classList.add('active');
+            const form = document.getElementById('timeSlotForm');
+            if (form) {
+                form.reset();
+            }
+        } else {
+            console.error('timeSlotModal element not found');
+        }
+    },
+
+
+
+    hideTimeSlotModal() {
+        const modal = document.getElementById('timeSlotModal');
+        if (modal) {
+            modal.classList.remove('active');
+        }
+    },
+
+
+
+    async saveTimeSlot() {
+        const slotNumber = document.getElementById('slotNumber').value;
+        const startTime = document.getElementById('startTime').value;
+        const endTime = document.getElementById('endTime').value;
+        const breakType = document.getElementById('breakType').value;
+        const isActive = document.getElementById('isActive').checked;
+
+        if (!slotNumber || !startTime || !endTime) {
+            Utils.showToast('Please fill in all required fields', 'warning');
+            return;
+        }
+
+        try {
+            const data = {
+                slot_number: parseInt(slotNumber),
+                start_time: startTime,
+                end_time: endTime,
+                break_type: breakType,
+                is_active: isActive
+            };
+
+            await Api.post('/timetable/time-slots/', data);
+            Utils.showToast('Time slot created successfully', 'success');
+            this.hideTimeSlotModal();
+            this.loadTimeSlots(); // Reload time slots
+        } catch (error) {
+            Utils.showToast('Failed to create time slot: ' + (error.data?.detail || error.message), 'error');
+        }
     }
 
 };

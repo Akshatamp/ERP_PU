@@ -10,7 +10,7 @@ from .serializers import (
     ClassroomSerializer, LaboratorySerializer, TimeSlotSerializer,
     TimetableEntryListSerializer, TimetableEntryCreateUpdateSerializer
 )
-from accounts.permissions import IsSuperAdmin, IsAdminStaff, IsHOD, IsFaculty, IsStudent
+from accounts.permissions import IsSuperAdmin, IsAdminStaff, IsHOD, IsFaculty, IsStudent, IsPrincipal, IsSuperAdminOrHODOrPrincipal
 from audit.utils import create_audit_log
 
 class ClassroomListCreateView(generics.ListCreateAPIView):
@@ -115,7 +115,7 @@ class TimeSlotListCreateView(generics.ListCreateAPIView):
 
     def get_permissions(self):
         if self.request.method == 'POST':
-            return [IsSuperAdmin()]
+            return [IsSuperAdminOrHODOrPrincipal()]
         return [permissions.IsAuthenticated()]
 
 class TimeSlotDetailView(generics.RetrieveUpdateDestroyAPIView):
@@ -124,7 +124,7 @@ class TimeSlotDetailView(generics.RetrieveUpdateDestroyAPIView):
 
     def get_permissions(self):
         if self.request.method in ['PUT', 'PATCH', 'DELETE']:
-            return [IsSuperAdmin()]
+            return [IsSuperAdminOrHODOrPrincipal()]
         return [permissions.IsAuthenticated()]
 
 class TimetableEntryListCreateView(generics.ListCreateAPIView):

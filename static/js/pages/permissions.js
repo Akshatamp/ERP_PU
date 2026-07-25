@@ -6,7 +6,7 @@ const Permissions = {
 
         modules: [
 
-            'academic_years', 'degree_levels', 'departments', 'programs', 'semesters', 'sections',
+            'academic_years', 'departments', 'programs', 'semesters', 'sections',
 
             'subjects', 'course_subjects', 'faculty_allocations', 'students', 'student_documents',
 

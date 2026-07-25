@@ -81,16 +81,20 @@ class TimetableEntryCreateUpdateSerializer(serializers.ModelSerializer):
 
                 # Check if selected section matches allocation section
                 selected_section = attrs.get('section')
-                if selected_section and selected_section != allocation.section:
+                if selected_section and allocation.section and selected_section != allocation.section:
+                    selected_section_name = selected_section.name if hasattr(selected_section, 'name') else f'Section {selected_section}'
+                    allocation_section_name = allocation.section.name if hasattr(allocation.section, 'name') else f'Section {allocation.section}'
                     raise serializers.ValidationError({
-                        'section': f'Selected section ({selected_section.name}) does not match the faculty-subject allocation section ({allocation.section.name}). Please select the matching section or use the allocation without specifying a section.'
+                        'section': f'Selected section ({selected_section_name}) does not match the faculty-subject allocation section ({allocation_section_name}). Please select the matching section.'
                     })
 
                 # Check if selected academic_year matches allocation academic_year
                 selected_academic_year = attrs.get('academic_year')
-                if selected_academic_year and selected_academic_year != allocation.academic_year:
+                if selected_academic_year and allocation.academic_year and selected_academic_year != allocation.academic_year:
+                    selected_year_name = selected_academic_year.year if hasattr(selected_academic_year, 'year') else f'Year {selected_academic_year}'
+                    allocation_year_name = allocation.academic_year.year if hasattr(allocation.academic_year, 'year') else f'Year {allocation.academic_year}'
                     raise serializers.ValidationError({
-                        'academic_year': f'Selected academic year does not match the faculty-subject allocation academic year. Please select the matching academic year.'
+                        'academic_year': f'Selected academic year ({selected_year_name}) does not match the faculty-subject allocation academic year ({allocation_year_name}). Please select the matching academic year.'
                     })
 
                 # Use section and academic_year from allocation if not explicitly provided
@@ -119,8 +123,27 @@ class TimetableEntryCreateUpdateSerializer(serializers.ModelSerializer):
             # Exclude created_by from validation since it's set automatically
             instance.full_clean(exclude=['created_by'])
         except serializers.ValidationError as e:
+            # Re-raise DRF ValidationErrors as-is
             raise e
         except Exception as e:
-            raise serializers.ValidationError(str(e))
+            # Convert other exceptions to DRF ValidationError
+            # Check if it's a Django ValidationError with message_dict
+            import django.core.exceptions
+            if isinstance(e, django.core.exceptions.ValidationError):
+                if hasattr(e, 'message_dict'):
+                    # Convert Django ValidationError with dict to DRF format
+                    errors = {}
+                    for field, messages in e.message_dict.items():
+                        errors[field] = messages
+                    raise serializers.ValidationError(errors)
+                elif hasattr(e, 'messages'):
+                    # Django ValidationError with messages list
+                    raise serializers.ValidationError({'__all__': list(e.messages)})
+                else:
+                    # Simple Django ValidationError
+                    raise serializers.ValidationError({'__all__': [str(e)]})
+            else:
+                # Other exceptions
+                raise serializers.ValidationError(str(e))
 
         return attrs

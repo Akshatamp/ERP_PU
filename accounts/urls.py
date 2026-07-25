@@ -3,7 +3,7 @@ from rest_framework_simplejwt.views import TokenRefreshView
 from .views import (
     LoginView, LogoutView, ChangePasswordView, CurrentUserView,
     RoleListView, RoleDetailView, ModulePermissionListView, ModulePermissionUpdateView,
-    UserListCreateView, UserDetailView, FacultyHODUserCreateView
+    UserListCreateView, UserDetailView, FacultyHODUserCreateView, HRUserCreateView
 )
 
 urlpatterns = [
@@ -28,4 +28,7 @@ urlpatterns = [
 
     # Principal endpoint for creating Faculty and HOD users
     path('users/faculty-hod/', FacultyHODUserCreateView.as_view(), name='faculty-hod-create'),
+
+    # HR Manager endpoint for creating Faculty, Admin Staff, and Accountant users
+    path('users/hr-create/', HRUserCreateView.as_view(), name='hr-user-create'),
 ]

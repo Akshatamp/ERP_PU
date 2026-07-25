@@ -2,6 +2,7 @@ from rest_framework import generics, status, permissions
 from rest_framework.response import Response
 from django_filters.rest_framework import DjangoFilterBackend
 from django.db.models import Q
+from config.pagination import CustomPageNumberPagination
 
 from .models import (
     AcademicYear, Department, Program, CourseYear,
@@ -164,17 +165,27 @@ class DepartmentDetailView(generics.RetrieveUpdateDestroyAPIView):
 
 
 class ProgramListCreateView(generics.ListCreateAPIView):
-    queryset = Program.objects.all()
     serializer_class = ProgramSerializer
     permission_classes = [permissions.IsAuthenticated]
     filter_backends = [DjangoFilterBackend]
     filterset_fields = ['department', 'is_active']
-    
+
+    def get_queryset(self):
+        queryset = Program.objects.all()
+
+        # Handle academic_year filter from query params
+        academic_year_id = self.request.query_params.get('academic_year')
+        if academic_year_id:
+            # Filter programs that have course_years for the given academic_year
+            queryset = queryset.filter(course_years__academic_year_id=academic_year_id).distinct()
+
+        return queryset
+
     def get_permissions(self):
         if self.request.method == 'GET':
            return [permissions.AllowAny()]
         return [IsSuperAdminOrAdminStaff()]
-    
+
     def perform_create(self, serializer):
         program = serializer.save(created_by=self.request.user)
         create_audit_log(
@@ -370,6 +381,7 @@ class SubjectMasterListCreateView(generics.ListCreateAPIView):
     permission_classes = [permissions.IsAuthenticated]
     filter_backends = [DjangoFilterBackend]
     filterset_fields = ['subject_type', 'is_active']
+    pagination_class = CustomPageNumberPagination
 
     def get_queryset(self):
         queryset = SubjectMaster.objects.all()
@@ -508,6 +520,7 @@ class FacultySubjectAllocationListCreateView(generics.ListCreateAPIView):
     permission_classes = [permissions.IsAuthenticated]
     filter_backends = [DjangoFilterBackend]
     filterset_fields = ['faculty', 'course_subject', 'section', 'academic_year', 'is_active']
+    pagination_class = CustomPageNumberPagination
 
     def get_queryset(self):
         queryset = FacultySubjectAllocation.objects.select_related(
@@ -526,10 +539,10 @@ class FacultySubjectAllocationListCreateView(generics.ListCreateAPIView):
             queryset = queryset.filter(course_subject__course_year_id=course_year_id)
 
         # Faculty can see only their own allocations
-        if user.role.name == 'faculty':
+        if hasattr(user, 'role') and user.role and user.role.name == 'faculty':
             queryset = queryset.filter(faculty=user)
         # HOD can see allocations for their department
-        elif user.role.name == 'hod':
+        elif hasattr(user, 'role') and user.role and user.role.name == 'hod':
             if hasattr(user, 'employee_profile') and user.employee_profile and user.employee_profile.department:
                 dept_programs = user.employee_profile.department.programs.all()
                 dept_course_years = CourseYear.objects.filter(program__in=dept_programs)
@@ -546,6 +559,13 @@ class FacultySubjectAllocationListCreateView(generics.ListCreateAPIView):
     def perform_create(self, serializer):
         user = self.request.user
         course_subject = serializer.validated_data.get('course_subject')
+
+        # Check if user has a role
+        if not hasattr(user, 'role') or not user.role:
+            return Response(
+                {'error': 'User must have a role assigned'},
+                status=status.HTTP_403_FORBIDDEN
+            )
 
         # Check if user is HOD of the department or super admin
         if user.role.name not in ['super_admin', 'admin_staff']:
@@ -621,9 +641,9 @@ class FacultySubjectAllocationDetailView(generics.RetrieveUpdateDestroyAPIView):
             'allocated_by'
         )
 
-        if user.role.name == "faculty":
+        if hasattr(user, 'role') and user.role and user.role.name == "faculty":
             queryset = queryset.filter(faculty=user)
-        elif user.role.name == 'hod':
+        elif hasattr(user, 'role') and user.role and user.role.name == 'hod':
             if hasattr(user, 'employee_profile') and user.employee_profile and user.employee_profile.department:
                 dept_programs = user.employee_profile.department.programs.all()
                 dept_course_years = CourseYear.objects.filter(program__in=dept_programs)
@@ -634,6 +654,13 @@ class FacultySubjectAllocationDetailView(generics.RetrieveUpdateDestroyAPIView):
     
     def perform_update(self, serializer):
         user = self.request.user
+
+        # Check if user has a role
+        if not hasattr(user, 'role') or not user.role:
+            return Response(
+                {'error': 'User must have a role assigned'},
+                status=status.HTTP_403_FORBIDDEN
+            )
 
         # Check permissions
         if user.role.name not in ['super_admin', 'admin_staff']:
@@ -661,7 +688,14 @@ class FacultySubjectAllocationDetailView(generics.RetrieveUpdateDestroyAPIView):
     
     def perform_destroy(self, instance):
         user = self.request.user
-        
+
+        # Check if user has a role
+        if not hasattr(user, 'role') or not user.role:
+            return Response(
+                {'error': 'User must have a role assigned'},
+                status=status.HTTP_403_FORBIDDEN
+            )
+
         # Check permissions
         if user.role.name not in ['super_admin', 'admin_staff']:
             if user.role.name != 'hod':
@@ -669,7 +703,7 @@ class FacultySubjectAllocationDetailView(generics.RetrieveUpdateDestroyAPIView):
                     {'error': 'Only HOD, Admin or super admin can delete allocations'},
                     status=status.HTTP_403_FORBIDDEN
                 )
-        
+
         # Soft delete
         instance.is_active = False
         instance.save()

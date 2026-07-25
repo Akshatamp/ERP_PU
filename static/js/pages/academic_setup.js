@@ -11,9 +11,8 @@ const AcademicSetup = {
     async loadSetupData() {
         try {
             // Load counts from all academic entities
-            const [academicYears, degreeLevels, departments, programs, years, sections, subjects, courseSubjects] = await Promise.all([
+            const [academicYears, departments, programs, years, sections, subjects, courseSubjects] = await Promise.all([
                 Api.get('/academic/academic-years/'),
-                Api.get('/academic/degree-levels/'),
                 Api.get('/academic/departments/'),
                 Api.get('/academic/programs/'),
                 Api.get('/academic/course-years/'),
@@ -24,7 +23,6 @@ const AcademicSetup = {
 
             this.state.counts = {
                 academicYears: academicYears.count || academicYears.length || 0,
-                degreeLevels: degreeLevels.count || degreeLevels.length || 0,
                 departments: departments.count || departments.length || 0,
                 programs: programs.count || programs.length || 0,
                 years: years.count || years.length || 0,
@@ -42,7 +40,6 @@ const AcademicSetup = {
     updateUI() {
         // Update counts
         document.getElementById('academicYearsCount').textContent = this.state.counts.academicYears;
-        document.getElementById('degreeLevelsCount').textContent = this.state.counts.degreeLevels;
         document.getElementById('departmentsCount').textContent = this.state.counts.departments;
         document.getElementById('programsCount').textContent = this.state.counts.programs;
         document.getElementById('yearsCount').textContent = this.state.counts.years;
@@ -52,7 +49,6 @@ const AcademicSetup = {
 
         // Update progress bars and status
         this.updateProgress('academicYears', this.state.counts.academicYears, 1);
-        this.updateProgress('degreeLevels', this.state.counts.degreeLevels, 1);
         this.updateProgress('departments', this.state.counts.departments, 1);
         this.updateProgress('programs', this.state.counts.programs, 1);
         this.updateProgress('years', this.state.counts.years, 1);

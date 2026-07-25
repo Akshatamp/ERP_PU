@@ -165,7 +165,7 @@ const CourseSubjects = {
 
         this.state.courseYears.forEach(cs => {
 
-            const progKey = cs.program_name || 'Unknown Program';
+            const progKey = cs.program_short_name || cs.program_name || 'Unknown Program';
 
             if (!grouped[progKey]) grouped[progKey] = [];
 
@@ -187,7 +187,7 @@ const CourseSubjects = {
 
                 option.value = cs.id;
 
-                option.textContent = `Year ${cs.year_number} - ${Utils.escapeHtml(cs.name || '')}`;
+                option.textContent = `${Utils.escapeHtml(cs.program_short_name || cs.program_name || '')} - Year ${cs.year_number}`;
 
                 optgroup.appendChild(option);
 
@@ -327,7 +327,7 @@ const CourseSubjects = {
 
         tbody.innerHTML = data.map(item => {
 
-            const semesterLabel = `${item.program_short_name || ''} - Year ${item.year_number || ''}`.trim();
+            const semesterLabel = `${item.course_year_program || ''} - Year ${item.year_number || ''}`.trim();
 
             return `
 

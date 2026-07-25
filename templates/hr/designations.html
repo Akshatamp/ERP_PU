@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Designations - College ERP{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Designations</h1>
+        <p class="text-secondary">Manage job designations and titles</p>
+    </div>
+    <button class="btn btn-primary" id="addDesignationBtn">
+        <i class="fas fa-plus"></i>
+        <span>Add Designation</span>
+    </button>
+</div>
+
+{% include "print_export_buttons.html" %}
+
+<!-- Filters -->
+<div class="filter-bar">
+    <select id="deptFilter">
+        <option value="">All Departments</option>
+    </select>
+    <select id="statusFilter">
+        <option value="">All Status</option>
+        <option value="true">Active</option>
+        <option value="false">Inactive</option>
+    </select>
+</div>
+
+<!-- Designations Table -->
+<div class="card">
+    <div class="table-container">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Code</th>
+                    <th>Title</th>
+                    <th>Department</th>
+                    <th>Salary Range</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody id="designationsTableBody"></tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Designation Modal -->
+<div class="modal" id="designationModal">
+    <div class="modal-content modal-lg">
+        <div class="modal-header">
+            <h2 id="designationModalTitle">Add Designation</h2>
+            <button class="modal-close" onclick="closeDesignationModal()">&times;</button>
+        </div>
+        <div class="modal-body">
+            <form id="designationForm" class="form-grid">
+                <input type="hidden" id="designationId">
+                <div class="form-group">
+                    <label>Code *</label>
+                    <input type="text" id="designationCode" class="form-control" required placeholder="e.g., PROF, ASST_PROF" maxlength="30">
+                    <span class="error-text" id="designationCode-error"></span>
+                </div>
+                <div class="form-group">
+                    <label>Title *</label>
+                    <input type="text" id="designationTitle" class="form-control" required placeholder="e.g., Professor" maxlength="200">
+                    <span class="error-text" id="designationTitle-error"></span>
+                </div>
+                <div class="form-group">
+                    <label>Department</label>
+                    <select id="designationDept" class="form-control">
+                        <option value="">General (All Departments)</option>
+                    </select>
+                    <span class="error-text" id="designationDept-error"></span>
+                </div>
+                <div class="form-group">
+                    <label>Status</label>
+                    <select id="designationStatus" class="form-control">
+                        <option value="true">Active</option>
+                        <option value="false">Inactive</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Minimum Salary (₹)</label>
+                    <input type="number" id="designationMinSalary" class="form-control" min="0" step="0.01" placeholder="0">
+                    <span class="error-text" id="designationMinSalary-error"></span>
+                </div>
+                <div class="form-group">
+                    <label>Maximum Salary (₹)</label>
+                    <input type="number" id="designationMaxSalary" class="form-control" min="0" step="0.01" placeholder="0">
+                    <span class="error-text" id="designationMaxSalary-error"></span>
+                </div>
+                <div class="form-group full-width">
+                    <label>Description</label>
+                    <textarea id="designationDescription" class="form-control" rows="3" placeholder="Job description and responsibilities"></textarea>
+                </div>
+            </form>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="closeDesignationModal()">Cancel</button>
+            <button class="btn btn-primary" id="designationSubmitBtn">Save</button>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/designations.js' %}?v=1"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => Designations.init());
+
+    function closeDesignationModal() {
+        document.getElementById('designationModal').classList.remove('active');
+    }
+</script>
+{% endblock %}

@@ -10,8 +10,6 @@ const SalaryStructure = {
 
         academicYears: [],
 
-        structureComponents: [],
-
         editingComponent: null,
 
         editingStructure: null
@@ -21,49 +19,94 @@ const SalaryStructure = {
 
 
     init() {
-
         if (!Auth.requireAuth()) return;
 
-
-
         const role = Auth.getRole();
+        console.log('[SalaryStructure.init] User role:', role);
 
         if (!['super_admin', 'admin_staff', 'hr_manager'].includes(role)) {
-
             Utils.showToast('Access denied', 'danger');
-
             window.location.href = '/dashboard/';
-
             return;
-
         }
 
+        // Show add buttons only for super_admin and hr_manager
+        const canAdd = Auth.hasAnyRole('super_admin', 'hr_manager');
+        console.log('[SalaryStructure.init] canAdd:', canAdd, 'for role:', role);
 
+        const addComponentBtn = document.getElementById('addComponentBtn');
+        const addStructureBtn = document.getElementById('addStructureBtn');
+
+        console.log('[SalaryStructure.init] addComponentBtn:', addComponentBtn, 'addStructureBtn:', addStructureBtn);
+
+        // Force button visibility for debugging
+        if (canAdd) {
+            if (addComponentBtn) {
+                addComponentBtn.style.display = 'inline-flex';
+                addComponentBtn.style.visibility = 'visible';
+                addComponentBtn.style.opacity = '1';
+                console.log('[SalaryStructure.init] addComponentBtn display set to:', addComponentBtn.style.display);
+            }
+            if (addStructureBtn) {
+                addStructureBtn.style.display = 'inline-flex';
+                addStructureBtn.style.visibility = 'visible';
+                addStructureBtn.style.opacity = '1';
+                console.log('[SalaryStructure.init] addStructureBtn display set to:', addStructureBtn.style.display);
+            }
+        } else {
+            if (addComponentBtn) addComponentBtn.style.display = 'none';
+            if (addStructureBtn) addStructureBtn.style.display = 'none';
+            console.log('[SalaryStructure.init] Buttons hidden - user does not have add permission');
+        }
 
         this.bindEvents();
-
         this.loadInitialData();
-
     },
 
 
 
     bindEvents() {
+        console.log('[SalaryStructure.bindEvents] Binding events...');
 
-        document.getElementById('addComponentBtn').addEventListener('click', () => this.openComponentModal());
+        const addComponentBtn = document.getElementById('addComponentBtn');
+        const addStructureBtn = document.getElementById('addStructureBtn');
+        const componentSubmitBtn = document.getElementById('componentSubmitBtn');
+        const structureSubmitBtn = document.getElementById('structureSubmitBtn');
+        const structureBasic = document.getElementById('structureBasic');
 
-        document.getElementById('componentSubmitBtn').addEventListener('click', () => this.saveComponent());
+        console.log('[SalaryStructure.bindEvents] Buttons found:', {
+            addComponentBtn,
+            addStructureBtn,
+            componentSubmitBtn,
+            structureSubmitBtn,
+            structureBasic
+        });
 
+        if (addComponentBtn) {
+            addComponentBtn.addEventListener('click', () => {
+                console.log('[addComponentBtn] Clicked!');
+                this.openComponentModal();
+            });
+        }
+        if (componentSubmitBtn) {
+            componentSubmitBtn.addEventListener('click', () => this.saveComponent());
+        }
 
+        if (addStructureBtn) {
+            addStructureBtn.addEventListener('click', () => {
+                console.log('[addStructureBtn] Clicked!');
+                this.openStructureModal();
+            });
+        }
+        if (structureSubmitBtn) {
+            structureSubmitBtn.addEventListener('click', () => this.saveStructure());
+        }
 
-        document.getElementById('addStructureBtn').addEventListener('click', () => this.openStructureModal());
+        if (structureBasic) {
+            structureBasic.addEventListener('input', () => this.calculateSalaryPreview());
+        }
 
-        document.getElementById('structureSubmitBtn').addEventListener('click', () => this.saveStructure());
-
-
-
-        document.getElementById('structureBasic').addEventListener('input', () => this.calculateSalaryPreview());
-
+        console.log('[SalaryStructure.bindEvents] Events bound successfully');
     },
 
 
@@ -117,51 +160,29 @@ const SalaryStructure = {
 
 
     renderComponents() {
-
         const tbody = document.getElementById('componentsTable');
-
-
+        const canEdit = Auth.hasAnyRole('super_admin', 'hr_manager');
 
         if (!this.state.components || this.state.components.length === 0) {
-
             tbody.innerHTML = '<tr><td colspan="6" class="text-center text-secondary">No components found</td></tr>';
-
             return;
-
         }
 
-
-
         tbody.innerHTML = this.state.components.map(comp => `
-
             <tr>
-
                 <td>${Utils.escapeHtml(comp.name)}</td>
-
                 <td><code>${Utils.escapeHtml(comp.code)}</code></td>
-
                 <td>${comp.component_type === 'earning' ? '<span class="badge badge-success">Earning</span>' : '<span class="badge badge-danger">Deduction</span>'}</td>
-
                 <td>${comp.calculation_type === 'fixed' ? 'Fixed Amount' : '% of Basic'}</td>
-
-                <td>${comp.calculation_type === 'fixed' ? Utils.formatCurrency(comp.value) : comp.value + '%'}</td>
-
+                <td>${comp.calculation_type === 'fixed' ? Utils.formatCurrency(comp.calculation_value) : comp.calculation_value + '%'}</td>
                 <td>
-
-                    <button class="btn btn-sm btn-primary" onclick="SalaryStructure.editComponent('${comp.id}')">
-
+                    <button class="btn btn-sm btn-primary" onclick="SalaryStructure.editComponent('${comp.id}')" ${!canEdit ? 'disabled' : ''}>
                         <i class="fas fa-edit"></i>
-
                     </button>
-
-                    <button class="btn btn-sm btn-danger" onclick="SalaryStructure.deleteComponent('${comp.id}')">
-
+                    <button class="btn btn-sm btn-danger" onclick="SalaryStructure.deleteComponent('${comp.id}')" ${!canEdit ? 'disabled' : ''}>
                         <i class="fas fa-trash"></i>
-
                     </button>
-
                 </td>
-
             </tr>
 
         `).join('');
@@ -171,43 +192,33 @@ const SalaryStructure = {
 
 
     openComponentModal(component = null) {
-
+        console.log('[SalaryStructure.openComponentModal] Called with component:', component);
         this.state.editingComponent = component;
 
-
-
         if (component) {
-
             document.getElementById('componentModalTitle').textContent = 'Edit Component';
-
             document.getElementById('componentId').value = component.id;
-
             document.getElementById('componentName').value = component.name;
-
             document.getElementById('componentCode').value = component.code;
-
             document.getElementById('componentType').value = component.component_type;
-
             document.getElementById('componentCalcType').value = component.calculation_type;
-
-            document.getElementById('componentValue').value = component.value;
-
+            document.getElementById('componentValue').value = component.calculation_value;
             document.getElementById('componentDescription').value = component.description || '';
-
         } else {
-
             document.getElementById('componentModalTitle').textContent = 'Add Component';
-
             document.getElementById('componentForm').reset();
-
             document.getElementById('componentId').value = '';
-
         }
 
-
-
-        document.getElementById('componentModal').style.display = 'flex';
-
+        const modal = document.getElementById('componentModal');
+        console.log('[SalaryStructure.openComponentModal] Modal element:', modal);
+        if (modal) {
+            modal.style.display = 'flex';
+            modal.classList.add('active');  // Add this to make modal visible
+            console.log('[SalaryStructure.openComponentModal] Modal display set to flex and active class added');
+        } else {
+            console.error('[SalaryStructure.openComponentModal] Modal element not found!');
+        }
     },
 
 
@@ -227,19 +238,12 @@ const SalaryStructure = {
 
 
         const data = {
-
             name: document.getElementById('componentName').value.trim(),
-
             code: document.getElementById('componentCode').value.trim().toUpperCase(),
-
             component_type: document.getElementById('componentType').value,
-
             calculation_type: document.getElementById('componentCalcType').value,
-
-            value: parseFloat(document.getElementById('componentValue').value),
-
+            calculation_value: parseFloat(document.getElementById('componentValue').value),
             description: document.getElementById('componentDescription').value.trim()
-
         };
 
 
@@ -268,7 +272,9 @@ const SalaryStructure = {
 
             Utils.showToast('Component saved successfully', 'success');
 
-            document.getElementById('componentModal').style.display = 'none';
+            const modal = document.getElementById('componentModal');
+            modal.style.display = 'none';
+            modal.classList.remove('active');
 
             await this.loadComponents();
 
@@ -289,11 +295,16 @@ const SalaryStructure = {
 
 
     editComponent(id) {
-
-        const comp = this.state.components.find(c => c.id === id);
-
-        if (comp) this.openComponentModal(comp);
-
+        console.log('[SalaryStructure.editComponent] Called with id:', id, 'Type:', typeof id);
+        console.log('[SalaryStructure.editComponent] Available components:', this.state.components);
+        // Convert both to string for comparison to handle type mismatches
+        const comp = this.state.components.find(c => String(c.id) === String(id));
+        console.log('[SalaryStructure.editComponent] Found component:', comp);
+        if (comp) {
+            this.openComponentModal(comp);
+        } else {
+            console.error('[SalaryStructure.editComponent] Component not found with id:', id);
+        }
     },
 
 
@@ -325,37 +336,26 @@ const SalaryStructure = {
 
 
     async loadStructures() {
-
         try {
-
+            console.log('[SalaryStructure.loadStructures] Fetching structures...');
             const response = await Api.get('/hr/salary-structures/');
-
             this.state.structures = response.results || response;
-
+            console.log('[SalaryStructure.loadStructures] Loaded structures:', this.state.structures);
             this.renderStructures();
-
         } catch (error) {
-
-            console.error('Failed to load structures:', error);
-
+            console.error('[SalaryStructure.loadStructures] Failed to load structures:', error);
         }
-
     },
 
 
 
     renderStructures() {
-
         const tbody = document.getElementById('structuresTable');
-
-
+        const canEdit = Auth.hasAnyRole('super_admin', 'hr_manager');
 
         if (!this.state.structures || this.state.structures.length === 0) {
-
             tbody.innerHTML = '<tr><td colspan="7" class="text-center text-secondary">No structures found</td></tr>';
-
             return;
-
         }
 
 
@@ -363,35 +363,20 @@ const SalaryStructure = {
         tbody.innerHTML = this.state.structures.map(struct => `
 
             <tr>
-
                 <td>${Utils.escapeHtml(struct.designation_name || '-')}</td>
-
                 <td>${Utils.escapeHtml(struct.academic_year_name || '-')}</td>
-
                 <td>${Utils.formatCurrency(struct.basic_pay)}</td>
-
                 <td class="text-success">${Utils.formatCurrency(struct.total_earnings || 0)}</td>
-
                 <td class="text-danger">${Utils.formatCurrency(struct.total_deductions || 0)}</td>
-
                 <td class="font-weight-bold">${Utils.formatCurrency(struct.net_salary || 0)}</td>
-
                 <td>
-
-                    <button class="btn btn-sm btn-primary" onclick="SalaryStructure.editStructure('${struct.id}')">
-
+                    <button class="btn btn-sm btn-primary" onclick="SalaryStructure.editStructure('${struct.id}')" ${!canEdit ? 'disabled' : ''}>
                         <i class="fas fa-edit"></i>
-
                     </button>
-
-                    <button class="btn btn-sm btn-danger" onclick="SalaryStructure.deleteStructure('${struct.id}')">
-
+                    <button class="btn btn-sm btn-danger" onclick="SalaryStructure.deleteStructure('${struct.id}')" ${!canEdit ? 'disabled' : ''}>
                         <i class="fas fa-trash"></i>
-
                     </button>
-
                 </td>
-
             </tr>
 
         `).join('');
@@ -401,37 +386,25 @@ const SalaryStructure = {
 
 
     async loadDesignations() {
-
         try {
-
             const response = await Api.get('/hr/designations/');
-
             this.state.designations = response.results || response;
-
+            console.log('[SalaryStructure.loadDesignations] Loaded designations:', this.state.designations);
         } catch (error) {
-
             console.error('Failed to load designations:', error);
-
         }
-
     },
 
 
 
     async loadAcademicYears() {
-
         try {
-
             const response = await Api.get('/academic/academic-years/');
-
             this.state.academicYears = response.results || response;
-
+            console.log('[SalaryStructure.loadAcademicYears] Loaded academic years:', this.state.academicYears);
         } catch (error) {
-
             console.error('Failed to load academic years:', error);
-
         }
-
     },
 
 
@@ -443,40 +416,31 @@ const SalaryStructure = {
 
 
         // Populate dropdowns
+        console.log('[SalaryStructure.openStructureModal] Populating dropdowns...');
+        console.log('[SalaryStructure.openStructureModal] Designations:', this.state.designations);
+        console.log('[SalaryStructure.openStructureModal] Academic years:', this.state.academicYears);
 
         const desigSelect = document.getElementById('structureDesignation');
-
         desigSelect.innerHTML = '<option value="">Select Designation</option>';
-
         this.state.designations.forEach(d => {
-
             const option = document.createElement('option');
-
             option.value = d.id;
-
-            option.textContent = Utils.escapeHtml(d.name);
-
+            // Use 'name' or 'title' depending on what the API returns
+            option.textContent = Utils.escapeHtml(d.name || d.title || d.id);
             desigSelect.appendChild(option);
-
         });
-
-
+        console.log('[SalaryStructure.openStructureModal] Designation options added:', desigSelect.options.length);
 
         const yearSelect = document.getElementById('structureYear');
-
         yearSelect.innerHTML = '<option value="">Select Year</option>';
-
         this.state.academicYears.forEach(y => {
-
             const option = document.createElement('option');
-
             option.value = y.id;
-
-            option.textContent = Utils.escapeHtml(y.name);
-
+            // Use 'name' or 'year' depending on what the API returns
+            option.textContent = Utils.escapeHtml(y.name || y.year || y.id);
             yearSelect.appendChild(option);
-
         });
+        console.log('[SalaryStructure.openStructureModal] Academic year options added:', yearSelect.options.length);
 
 
 
@@ -500,20 +464,17 @@ const SalaryStructure = {
 
 
 
-            // Load existing component values
+            // Load existing component values - backend returns components as a dictionary
+            // Format: { 'BASIC': {'type': 'fixed', 'value': 10000}, 'HRA': {...} }
+            const componentsDict = structure.components || {};
 
-            this.state.structureComponents = structure.component_values || [];
-
-
-
-            // Set values in the form
-
-            this.state.structureComponents.forEach(compVal => {
-
-                const input = document.getElementById(`comp_val_${compVal.component}`);
-
-                if (input) input.value = compVal.value;
-
+            // Set values in the form by matching component codes
+            this.state.components.forEach(comp => {
+                const compData = componentsDict[comp.code];
+                if (compData && compData.value !== undefined) {
+                    const input = document.getElementById(`comp_val_${comp.id}`);
+                    if (input) input.value = compData.value;
+                }
             });
 
         } else {
@@ -524,15 +485,21 @@ const SalaryStructure = {
 
             document.getElementById('structureId').value = '';
 
-            this.state.structureComponents = [];
-
         }
 
 
 
         this.calculateSalaryPreview();
 
-        document.getElementById('structureModal').style.display = 'flex';
+        const modal = document.getElementById('structureModal');
+        console.log('[SalaryStructure.openStructureModal] Modal element:', modal);
+        if (modal) {
+            modal.style.display = 'flex';
+            modal.classList.add('active');  // Add this to make modal visible
+            console.log('[SalaryStructure.openStructureModal] Modal display set to flex and active class added');
+        } else {
+            console.error('[SalaryStructure.openStructureModal] Modal element not found!');
+        }
 
     },
 
@@ -668,40 +635,24 @@ const SalaryStructure = {
 
 
 
-        // Build component values array
-
-        const componentValues = [];
-
+        // Build component values in the format expected by the backend
+        // Backend expects: { 'CODE': { 'type': 'fixed|percentage_of_basic', 'value': 10000 } }
+        const components = {};
         this.state.components.forEach(comp => {
-
             const input = document.getElementById(`comp_val_${comp.id}`);
-
             if (input && input.value) {
-
-                componentValues.push({
-
-                    component: comp.id,
-
+                components[comp.code] = {
+                    type: comp.calculation_type,
                     value: parseFloat(input.value)
-
-                });
-
+                };
             }
-
         });
 
-
-
         const data = {
-
             designation: document.getElementById('structureDesignation').value,
-
             academic_year: document.getElementById('structureYear').value,
-
             basic_pay: parseFloat(document.getElementById('structureBasic').value),
-
-            component_values: componentValues
-
+            components: components
         };
 
 
@@ -715,27 +666,25 @@ const SalaryStructure = {
 
 
         try {
-
+            console.log('[SalaryStructure.saveStructure] Saving structure with data:', data);
             if (this.state.editingStructure) {
-
                 await Api.put(`/hr/salary-structures/${this.state.editingStructure.id}/`, data);
-
             } else {
-
                 await Api.post('/hr/salary-structures/', data);
-
             }
-
-
 
             Utils.showToast('Salary structure saved successfully', 'success');
 
-            document.getElementById('structureModal').style.display = 'none';
+            const modal = document.getElementById('structureModal');
+            modal.style.display = 'none';
+            modal.classList.remove('active');
 
+            console.log('[SalaryStructure.saveStructure] Reloading structures...');
             await this.loadStructures();
+            console.log('[SalaryStructure.saveStructure] Structures reloaded:', this.state.structures);
 
         } catch (error) {
-
+            console.error('[SalaryStructure.saveStructure] Error saving structure:', error);
             Utils.showToast('Failed to save structure. ' + (error.data?.detail || ''), 'danger');
 
         } finally {
@@ -751,11 +700,16 @@ const SalaryStructure = {
 
 
     editStructure(id) {
-
-        const struct = this.state.structures.find(s => s.id === id);
-
-        if (struct) this.openStructureModal(struct);
-
+        console.log('[SalaryStructure.editStructure] Called with id:', id, 'Type:', typeof id);
+        console.log('[SalaryStructure.editStructure] Available structures:', this.state.structures);
+        // Convert both to string for comparison to handle type mismatches
+        const struct = this.state.structures.find(s => String(s.id) === String(id));
+        console.log('[SalaryStructure.editStructure] Found structure:', struct);
+        if (struct) {
+            this.openStructureModal(struct);
+        } else {
+            console.error('[SalaryStructure.editStructure] Structure not found with id:', id);
+        }
     },
 
 

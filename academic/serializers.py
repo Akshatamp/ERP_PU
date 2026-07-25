@@ -41,10 +41,10 @@ class DepartmentSerializer(serializers.ModelSerializer):
 
         # Ensure role is loaded (DRF might pass User object without role relationship)
         if hasattr(value, 'id'):
-            from accounts.models import User
+            from accounts.models import CustomUser
             try:
-                value = User.objects.select_related('role').get(id=value.id)
-            except User.DoesNotExist:
+                value = CustomUser.objects.select_related('role').get(id=value.id)
+            except CustomUser.DoesNotExist:
                 raise serializers.ValidationError("Selected user does not exist")
 
         # Debug logging
@@ -111,12 +111,13 @@ class ProgramDetailSerializer(serializers.ModelSerializer):
 class CourseYearSerializer(serializers.ModelSerializer):
     program_code = serializers.CharField(source='program.code', read_only=True)
     program_name = serializers.CharField(source='program.name', read_only=True)
+    program_short_name = serializers.CharField(source='program.short_name', read_only=True)
     academic_year_year = serializers.CharField(source='academic_year.year', read_only=True)
-    
+
     class Meta:
         model = CourseYear
         fields = [
-            'id', 'program', 'program_code', 'program_name', 'year_number',
+            'id', 'program', 'program_code', 'program_name', 'program_short_name', 'year_number',
             'name', 'academic_year', 'academic_year_year', 'is_current',
             'start_date', 'end_date', 'status', 'created_at'
         ]
@@ -163,7 +164,7 @@ class SubjectMasterSerializer(serializers.ModelSerializer):
     class Meta:
         model = SubjectMaster
         fields = [
-            'id', 'code', 'name', 'short_name', 'description',
+            'id', 'code', 'name', 'short_name', 'description', 'credit',
             'subject_type', 'is_active', 'created_at'
         ]
         read_only_fields = ['id', 'created_at']
@@ -175,11 +176,12 @@ class CourseSubjectSerializer(serializers.ModelSerializer):
     subject_type = serializers.CharField(source='subject.subject_type', read_only=True)
     course_year_name = serializers.CharField(source='course_year.name', read_only=True)
     course_year_program = serializers.CharField(source='course_year.program.short_name', read_only=True)
-    
+    year_number = serializers.IntegerField(source='course_year.year_number', read_only=True)
+
     class Meta:
         model = CourseSubject
         fields = [
-            'id', 'course_year', 'course_year_name', 'course_year_program',
+            'id', 'course_year', 'course_year_name', 'course_year_program', 'year_number',
             'subject', 'subject_code', 'subject_name', 'subject_type',
             'is_elective', 'is_practical', 'lecture_hours_per_week', 'practical_hours_per_week',
             'created_at'

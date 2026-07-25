@@ -546,7 +546,7 @@ const Users = {
 
             phone: document.getElementById('phone').value.trim(),
 
-            role: document.getElementById('role').value,
+            role_id: document.getElementById('role').value,
 
             password_confirm: document.getElementById('password_confirm')?.value.trim() || ''
 
@@ -632,7 +632,7 @@ const Users = {
 
 
 
-        if (!formData.role) {
+        if (!formData.role_id) {
 
             this.showError('role', 'Role is required');
 

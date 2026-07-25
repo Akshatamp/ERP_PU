@@ -1,4 +1,4 @@
-﻿// Menu configuration by role
+// Menu configuration by role
 const MENU_CONFIG = {
     super_admin: [
         { group: 'Main', items: [
@@ -26,6 +26,7 @@ const MENU_CONFIG = {
         ]},
         { group: 'Timetable', items: [
             { label: 'Timetable', icon: 'fas fa-clock', url: '/timetable/' },
+            { label: 'Time Slots', icon: 'fas fa-hourglass-half', url: '/timetable/time-slots/' },
             { label: 'Classrooms', icon: 'fas fa-door-open', url: '/timetable/classrooms/' },
             { label: 'Laboratories', icon: 'fas fa-flask', url: '/timetable/laboratories/' },
         ]},
@@ -60,6 +61,7 @@ const MENU_CONFIG = {
         ]},
         { group: 'Human Resources', items: [
             { label: 'My Leaves', icon: 'fas fa-calendar-minus', url: '/my-leaves/' },
+            { label: 'Designations', icon: 'fas fa-user-tag', url: '/hr/designations/' },
             { label: 'Employees', icon: 'fas fa-id-badge', url: '/hr/employees/' },
             { label: 'Recruitments', icon: 'fas fa-briefcase', url: '/hr/recruitments/' },
             { label: 'Leave Management', icon: 'fas fa-calendar-minus', url: '/hr/leaves/' },
@@ -92,6 +94,7 @@ const MENU_CONFIG = {
         ]},
         { group: 'Timetable', items: [
             { label: 'Timetable', icon: 'fas fa-clock', url: '/timetable/' },
+            { label: 'Time Slots', icon: 'fas fa-hourglass-half', url: '/timetable/time-slots/' },
             { label: 'Classrooms', icon: 'fas fa-door-open', url: '/timetable/classrooms/' },
             { label: 'Laboratories', icon: 'fas fa-flask', url: '/timetable/laboratories/' },
         ]},
@@ -145,6 +148,7 @@ const MENU_CONFIG = {
         ]},
         { group: 'Timetable', items: [
             { label: 'Timetable', icon: 'fas fa-clock', url: '/timetable/' },
+            { label: 'Time Slots', icon: 'fas fa-hourglass-half', url: '/timetable/time-slots/' },
             { label: 'Classrooms', icon: 'fas fa-door-open', url: '/timetable/classrooms/' },
             { label: 'Laboratories', icon: 'fas fa-flask', url: '/timetable/laboratories/' },
         ]},
@@ -260,6 +264,7 @@ const MENU_CONFIG = {
         ]},
         { group: 'Timetable', items: [
             { label: 'Timetable', icon: 'fas fa-clock', url: '/timetable/' },
+            { label: 'Time Slots', icon: 'fas fa-hourglass-half', url: '/timetable/time-slots/' },
             { label: 'Classrooms', icon: 'fas fa-door-open', url: '/timetable/classrooms/' },
             { label: 'Laboratories', icon: 'fas fa-flask', url: '/timetable/laboratories/' },
         ]},
@@ -267,6 +272,7 @@ const MENU_CONFIG = {
             { label: 'Notifications', icon: 'fas fa-bell', url: '/notifications/', badge: 'unread_count' },
         ]},
         { group: 'HR', items: [
+            { label: 'Designations', icon: 'fas fa-user-tag', url: '/hr/designations/' },
             { label: 'My Leaves', icon: 'fas fa-calendar-minus', url: '/my-leaves/' },
         ]},
     ],
@@ -295,6 +301,7 @@ const MENU_CONFIG = {
         ]},
         { group: 'Human Resources', items: [
             { label: 'My Leaves', icon: 'fas fa-calendar-minus', url: '/my-leaves/' },
+            { label: 'Designations', icon: 'fas fa-user-tag', url: '/hr/designations/' },
             { label: 'Employees', icon: 'fas fa-id-badge', url: '/hr/employees/' },
             { label: 'Recruitments', icon: 'fas fa-briefcase', url: '/hr/recruitments/' },
             { label: 'Employee Documents', icon: 'fas fa-folder-open', url: '/hr/documents/' },

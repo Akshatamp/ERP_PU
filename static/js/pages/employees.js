@@ -20,6 +20,79 @@ const Employees = {
 
 
 
+    async loadInitialData() {
+        try {
+            // Show Create User button for Principal and HR Manager
+            const role = Auth.getRole();
+            const createUserBtn = document.getElementById('createUserBtn');
+            if (createUserBtn && (role === 'principal' || role === 'hr_manager')) {
+                createUserBtn.style.display = 'inline-flex';
+            }
+
+            // Load Departments
+            const deptResponse = await Api.get('/academic/departments/');
+            this.state.departments = deptResponse.results || deptResponse;
+            this.populateDepartmentSelect();
+
+
+
+            // Load Designations
+
+            const desigResponse = await Api.get('/hr/designations/');
+
+            this.state.designations = desigResponse.results || desigResponse;
+
+            this.populateDesignationSelect();
+
+
+
+            // Load Roles for Create User Modal
+            try {
+                const rolesResponse = await Api.get('/auth/roles/');
+                this.state.roles = rolesResponse;
+            } catch (e) {
+                console.log('Could not load roles:', e);
+            }
+
+
+            // Load Users without employee profiles
+
+            try {
+
+                const userResponse = await Api.get('/auth/users/', {
+
+                    role__in: 'faculty,hod,admin_staff,accountant,hr_manager,principal',
+
+                    limit: 100
+
+                });
+
+                this.state.users = userResponse.results || userResponse;
+
+                this.populateUserSelect();
+
+            } catch (e) {
+
+                console.log('Could not load users:', e);
+
+            }
+
+
+
+            await this.loadEmployees();
+
+        } catch (error) {
+
+            console.error('Failed to load initial data:', error);
+
+            Utils.showToast('Failed to load data', 'danger');
+
+        }
+
+    },
+
+
+
     init() {
         console.log('[Employees] Page loaded, pathname:', window.location.pathname);
         console.log('[Employees] Starting initialization...');
@@ -140,10 +213,10 @@ const Employees = {
 
     async loadInitialData() {
         try {
-            // Show Create User button for Principal
+            // Show Create User button for Principal and HR Manager
             const role = Auth.getRole();
             const createUserBtn = document.getElementById('createUserBtn');
-            if (createUserBtn && role === 'principal') {
+            if (createUserBtn && (role === 'principal' || role === 'hr_manager')) {
                 createUserBtn.style.display = 'inline-flex';
             }
 
@@ -152,52 +225,37 @@ const Employees = {
             this.state.departments = deptResponse.results || deptResponse;
             this.populateDepartmentSelect();
 
-
-
             // Load Designations
-
             const desigResponse = await Api.get('/hr/designations/');
-
             this.state.designations = desigResponse.results || desigResponse;
-
             this.populateDesignationSelect();
 
-
-
-            // Load Users without employee profiles
-
+            // Load Roles for Create User Modal
             try {
-
-                const userResponse = await Api.get('/auth/users/', {
-
-                    role__in: 'faculty,hod,admin_staff,accountant,hr_manager,principal',
-
-                    limit: 100
-
-                });
-
-                this.state.users = userResponse.results || userResponse;
-
-                this.populateUserSelect();
-
+                const rolesResponse = await Api.get('/auth/roles/');
+                this.state.roles = rolesResponse.results || rolesResponse;
+                console.log('Loaded roles:', this.state.roles);
             } catch (e) {
-
-                console.log('Could not load users:', e);
-
+                console.log('Could not load roles:', e);
             }
 
-
+            // Load Users without employee profiles
+            try {
+                const userResponse = await Api.get('/auth/users/', {
+                    role__in: 'faculty,hod,admin_staff,accountant,hr_manager,principal',
+                    limit: 100
+                });
+                this.state.users = userResponse.results || userResponse;
+                this.populateUserSelect();
+            } catch (e) {
+                console.log('Could not load users:', e);
+            }
 
             await this.loadEmployees();
-
         } catch (error) {
-
             console.error('Failed to load initial data:', error);
-
             Utils.showToast('Failed to load data', 'danger');
-
         }
-
     },
 
 
@@ -210,7 +268,16 @@ const Employees = {
 
             const currentVal = select.value;
 
-            select.innerHTML = id === 'departmentFilter' ? '<option value="">All Departments</option>' : '<option value="">Select Department</option>';
+            // For filter: "All Departments", for form: "General (All Departments)" + regular departments
+            if (id === 'departmentFilter') {
+                select.innerHTML = '<option value="">All Departments</option>';
+            } else {
+                // Add General option for employee form
+                const generalOption = document.createElement('option');
+                generalOption.value = '';
+                generalOption.textContent = 'General (All Departments)';
+                select.appendChild(generalOption);
+            }
 
             this.state.departments.forEach(dept => {
 
@@ -324,7 +391,7 @@ const Employees = {
 
             // Check URL params for role filter (from dashboard cards)
             const urlParams = new URLSearchParams(window.location.search);
-            const roleParam = urlParams.get('role');
+            const roleParam = urlParams.get('role') || urlParams.get('user_role');
             if (roleParam) {
                 params.user__role = roleParam;
                 // Also set the page title to reflect the filter
@@ -360,12 +427,8 @@ const Employees = {
             if (statusFilter)
                 params.status = statusFilter;
 
-            // Filter to show only faculty members for Principal panel
-            // HR Manager should see all employee types
-            const role = Auth.getRole();
-            if (role === 'principal') {
-                params.user_role = 'faculty';
-            }
+            // NOTE: User role filtering is now controlled via URL parameter (?user_role=faculty)
+            // This allows Principals to see all employees when unfiltered, or filter by specific role when needed
 
             const response = await Api.get('/hr/employees/', params);
 
@@ -373,6 +436,9 @@ const Employees = {
             console.log('Has results?', 'results' in response);
             console.log('Has page?', 'page' in response);
             console.log('Has total_pages?', 'total_pages' in response);
+            console.log('Response type:', typeof response);
+            console.log('Response keys:', Object.keys(response));
+            console.log('Results or response length:', (response.results?.length || response.length || 0));
 
             this.state.employees = response.results || response;
 
@@ -782,8 +848,55 @@ const Employees = {
     },
 
     // Create User Modal functions
-    openCreateUserModal() {
+    async openCreateUserModal() {
         document.getElementById('createUserForm').reset();
+
+        // Populate roles from database
+        const roleSelect = document.getElementById('newUserRole');
+        roleSelect.innerHTML = '<option value="">Loading roles...</option>';
+
+        // Get current user's role
+        const currentRole = Auth.getRole();
+
+        // Ensure roles are loaded
+        let roles = this.state.roles;
+        if (!roles || !Array.isArray(roles) || roles.length === 0) {
+            try {
+                const rolesResponse = await Api.get('/auth/roles/');
+                roles = rolesResponse.results || rolesResponse;
+                this.state.roles = roles;
+                console.log('Fetched roles:', roles);
+            } catch (e) {
+                console.error('Failed to load roles:', e);
+                roleSelect.innerHTML = '<option value="">Failed to load roles</option>';
+                return;
+            }
+        }
+
+        // Filter roles based on current user's permissions
+        const allowedRoles = {
+            'hr_manager': ['faculty', 'admin_staff', 'accountant'],
+            'principal': ['faculty', 'hod'],
+            'super_admin': ['faculty', 'hod', 'admin_staff', 'accountant', 'hr_manager', 'principal']
+        };
+
+        const allowed = allowedRoles[currentRole] || [];
+
+        roleSelect.innerHTML = '<option value="">Select Role</option>';
+
+        // Ensure roles is an array before using forEach
+        const rolesArray = Array.isArray(roles) ? roles : [];
+
+        rolesArray.forEach(role => {
+            // Show all roles if super_admin, otherwise filter by allowed roles
+            if (currentRole === 'super_admin' || allowed.includes(role.name)) {
+                const option = document.createElement('option');
+                option.value = role.name;
+                option.textContent = role.display_name || role.name;
+                roleSelect.appendChild(option);
+            }
+        });
+
         document.getElementById('createUserModal').classList.add('active');
     },
 
@@ -812,21 +925,21 @@ const Employees = {
             return;
         }
 
-        const role = document.getElementById('newUserRole').value;
-        const roleMap = {
-            'faculty': null, // Will fetch ID
-            'hod': null
-        };
+        const roleName = document.getElementById('newUserRole').value;
 
-        // Get role ID
+        if (!roleName) {
+            Utils.showToast('Please select a role', 'danger');
+            return;
+        }
+
+        // Get role ID from loaded roles
+        const roleObj = this.state.roles.find(r => r.name === roleName);
+        if (!roleObj) {
+            Utils.showToast('Invalid role selected', 'danger');
+            return;
+        }
+
         try {
-            const rolesResponse = await Api.get('/auth/roles/');
-            const roleObj = rolesResponse.find(r => r.name === role);
-            if (!roleObj) {
-                Utils.showToast('Invalid role selected', 'danger');
-                return;
-            }
-
             const data = {
                 email: document.getElementById('newUserEmail').value,
                 username: document.getElementById('newUserUsername').value,
@@ -842,7 +955,10 @@ const Employees = {
             btn.disabled = true;
             btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Creating...';
 
-            await Api.post('/auth/users/faculty-hod/', data);
+            // Use the appropriate endpoint based on user role
+            const currentUserRole = Auth.getRole();
+            const endpoint = currentUserRole === 'hr_manager' ? '/auth/users/hr-create/' : '/auth/users/faculty-hod/';
+            await Api.post(endpoint, data);
 
             Utils.showToast('User account created successfully! Now create the employee record.', 'success');
             this.closeCreateUserModal();
@@ -850,7 +966,7 @@ const Employees = {
             // Reload users list
             try {
                 const userResponse = await Api.get('/auth/users/', {
-                    role__in: 'faculty,hod,admin_staff,accountant,hr_manager',
+                    role__in: 'faculty,hod,admin_staff,accountant,hr_manager,principal',
                     limit: 100
                 });
                 this.state.users = userResponse.results || userResponse;

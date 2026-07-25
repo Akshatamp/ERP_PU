@@ -34,6 +34,8 @@ const TimetableView = {
 
         this.loadTimeSlots();
 
+        this.checkPermissions();
+
     },
 
 
@@ -67,6 +69,34 @@ const TimetableView = {
         // Print button
 
         document.getElementById('printBtn').addEventListener('click', () => window.print());
+
+
+
+        // Add Time Slot button
+
+        const addTimeSlotBtn = document.getElementById('addTimeSlotBtn');
+        if (addTimeSlotBtn) {
+            addTimeSlotBtn.addEventListener('click', () => this.showAddTimeSlotModal());
+        }
+
+
+
+        // Time Slot Modal events
+
+        const closeTimeSlotModal = document.getElementById('closeTimeSlotModal');
+        if (closeTimeSlotModal) {
+            closeTimeSlotModal.addEventListener('click', () => this.hideTimeSlotModal());
+        }
+
+        const cancelTimeSlot = document.getElementById('cancelTimeSlot');
+        if (cancelTimeSlot) {
+            cancelTimeSlot.addEventListener('click', () => this.hideTimeSlotModal());
+        }
+
+        const saveTimeSlot = document.getElementById('saveTimeSlot');
+        if (saveTimeSlot) {
+            saveTimeSlot.addEventListener('click', () => this.saveTimeSlot());
+        }
 
 
 
@@ -756,6 +786,64 @@ const TimetableView = {
 
         tbody.innerHTML = '<tr><td colspan="7" class="text-center text-secondary">Select filters and click "Fetch Timetable" to view</td></tr>';
 
+    },
+
+
+
+    checkPermissions() {
+        // No permission checks needed for view page
+    },
+
+
+
+    showAddTimeSlotModal() {
+        const modal = document.getElementById('timeSlotModal');
+        if (modal) {
+            modal.classList.add('active');
+            const form = document.getElementById('timeSlotForm');
+            if (form) {
+                form.reset();
+            }
+        }
+    },
+
+    hideTimeSlotModal() {
+        const modal = document.getElementById('timeSlotModal');
+        if (modal) {
+            modal.classList.remove('active');
+        }
+    },
+
+
+
+    async saveTimeSlot() {
+        const slotNumber = document.getElementById('slotNumber').value;
+        const startTime = document.getElementById('startTime').value;
+        const endTime = document.getElementById('endTime').value;
+        const breakType = document.getElementById('breakType').value;
+        const isActive = document.getElementById('isActive').checked;
+
+        if (!slotNumber || !startTime || !endTime) {
+            Utils.showToast('Please fill in all required fields', 'warning');
+            return;
+        }
+
+        try {
+            const data = {
+                slot_number: parseInt(slotNumber),
+                start_time: startTime,
+                end_time: endTime,
+                break_type: breakType,
+                is_active: isActive
+            };
+
+            await Api.post('/timetable/time-slots/', data);
+            Utils.showToast('Time slot created successfully', 'success');
+            this.hideTimeSlotModal();
+            this.loadTimeSlots(); // Reload time slots
+        } catch (error) {
+            Utils.showToast('Failed to create time slot: ' + (error.data?.detail || error.message), 'error');
+        }
     }
 
 };

@@ -9,10 +9,16 @@
         <h1>Employees</h1>
         <p class="text-secondary">Manage faculty and staff records</p>
     </div>
-    <button class="btn btn-primary" id="addEmployeeBtn">
-        <i class="fas fa-user-plus"></i>
-        <span>Add New Employee</span>
-    </button>
+    <div style="display: flex; gap: 10px;">
+        <button class="btn btn-secondary" id="createUserBtn" style="display: none;">
+            <i class="fas fa-user-plus"></i>
+            <span>Create User Account</span>
+        </button>
+        <button class="btn btn-primary" id="addEmployeeBtn">
+            <i class="fas fa-user-plus"></i>
+            <span>Add New Employee</span>
+        </button>
+    </div>
 </div>
 
 {% include "print_export_buttons.html" %}
@@ -104,13 +110,21 @@
                     <select id="employeeUser" class="form-control">
                         <option value="">Select User (Optional)</option>
                     </select>
-                    <small class="text-secondary">Link to existing user account if available</small>
+                    <small class="text-secondary">
+                        <i class="fas fa-info-circle"></i>
+                        Select an existing user account OR enter First/Last Name below.
+                        If the user doesn't exist, click "Create User Account" button above first.
+                    </small>
                 </div>
                 <div class="form-group">
-                    <label>Department *</label>
-                    <select id="employeeDepartment" class="form-control" required>
+                    <label>Department</label>
+                    <select id="employeeDepartment" class="form-control">
                         <option value="">Select Department</option>
                     </select>
+                    <small class="text-secondary">
+                        <i class="fas fa-info-circle"></i>
+                        Select "General" for employees not assigned to a specific department (e.g., HR, Principal, Super Admin)
+                    </small>
                 </div>
                 <div class="form-group">
                     <label>Designation *</label>
@@ -249,6 +263,59 @@
         <div class="modal-footer">
             <button class="btn btn-secondary" id="employeeCancelBtn">Cancel</button>
             <button class="btn btn-primary" id="employeeSubmitBtn">Save</button>
+        </div>
+    </div>
+</div>
+
+<!-- Create User Modal -->
+<div class="modal" id="createUserModal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h2>Create User Account</h2>
+            <button class="modal-close" id="createUserModalClose">&times;</button>
+        </div>
+        <div class="modal-body">
+            <form id="createUserForm" class="form-grid">
+                <div class="form-group full-width">
+                    <label>Role *</label>
+                    <select id="newUserRole" class="form-control" required>
+                        <option value="">Select Role</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label>First Name *</label>
+                    <input type="text" id="newUserFirstName" class="form-control" required>
+                </div>
+                <div class="form-group">
+                    <label>Last Name *</label>
+                    <input type="text" id="newUserLastName" class="form-control" required>
+                </div>
+                <div class="form-group">
+                    <label>Email *</label>
+                    <input type="email" id="newUserEmail" class="form-control" required>
+                </div>
+                <div class="form-group">
+                    <label>Username *</label>
+                    <input type="text" id="newUserUsername" class="form-control" required>
+                </div>
+                <div class="form-group">
+                    <label>Phone</label>
+                    <input type="tel" id="newUserPhone" class="form-control">
+                </div>
+                <div class="form-group">
+                    <label>Password *</label>
+                    <input type="password" id="newUserPassword" class="form-control" required minlength="8">
+                </div>
+                <div class="form-group">
+                    <label>Confirm Password *</label>
+                    <input type="password" id="newUserPasswordConfirm" class="form-control" required minlength="8">
+                </div>
+            </form>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" id="createUserCancelBtn">Cancel</button>
+            <button class="btn btn-primary" id="createUserSubmitBtn">Create Account</button>
         </div>
     </div>
 </div>
