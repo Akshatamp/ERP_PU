@@ -246,7 +246,7 @@ const DefaultersList = {
 
 
 
-            this.state.academicYears.forEach(sem => {
+            this.state.academicYears.forEach(year => {
 
                 const option = document.createElement('option');
 

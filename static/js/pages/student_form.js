@@ -404,13 +404,13 @@ const StudentForm = {
 
                 yearSelect.innerHTML = '<option value="">-- Select Academic Year --</option>';
 
-                this.state.academicYears.forEach(sem => {
+                this.state.academicYears.forEach(ay => {
 
                     const option = document.createElement('option');
 
-                    option.value = year.id;
+                    option.value = ay.id;
 
-                    option.textContent = Utils.escapeHtml(year.year);
+                    option.textContent = Utils.escapeHtml(ay.year);
 
                     yearSelect.appendChild(option);
 

@@ -53,7 +53,7 @@ class LoginView(GenericAPIView):
 
 
 class LogoutView(TokenBlacklistView):
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [permissions.AllowAny]
     
     @swagger_auto_schema(request_body=serializers.Serializer)
     def post(self, request):
@@ -63,14 +63,15 @@ class LogoutView(TokenBlacklistView):
                 self.token = refresh_token
                 self.blacklist()
             
-            # Log logout audit
-            create_audit_log(
-                user=request.user,
-                action='LOGOUT',
-                module='auth',
-                description=f'User {request.user.email} logged out',
-                request=request
-            )
+            # Log logout audit if user is authenticated
+            if request.user.is_authenticated:
+                create_audit_log(
+                    user=request.user,
+                    action='LOGOUT',
+                    module='auth',
+                    description=f'User {request.user.email} logged out',
+                    request=request
+                )
             
             return Response({'message': 'Successfully logged out'}, status=status.HTTP_200_OK)
         except Exception as e:

@@ -4,6 +4,7 @@ from rest_framework import permissions
 from drf_yasg.views import get_schema_view
 from drf_yasg import openapi
 from django.views.generic import TemplateView
+from django.views.generic import RedirectView
 
 schema_view = get_schema_view(
     openapi.Info(
@@ -22,6 +23,7 @@ urlpatterns = [
     # Template view routes - serve HTML pages
     path("", TemplateView.as_view(template_name='landing.html'), name='landing'),
     path("login/", TemplateView.as_view(template_name='login.html'), name='login'),
+    path("logout/", RedirectView.as_view(url='/login/', permanent=False), name='logout'),
     path("dashboard/", TemplateView.as_view(template_name='dashboard.html'), name='dashboard'),
     path("users/", TemplateView.as_view(template_name='user_management/users.html'), name='users'),
     path("roles/", TemplateView.as_view(template_name='user_management/roles.html'), name='roles'),
