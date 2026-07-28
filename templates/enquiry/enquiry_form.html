@@ -1,0 +1,189 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Enquiry Management - Haegl CampusOS{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Walk-in Enquiry</h1>
+        <p class="text-secondary">Manage walk-in student enquiries</p>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-body">
+        <!-- Alert Messages -->
+        <div id="formAlert" class="alert alert-danger" style="display: none;"></div>
+        <div id="successAlert" class="alert alert-success" style="display: none;"></div>
+
+        <!-- Enquiry Form -->
+        <form id="enquiryForm">
+            <div class="form-grid">
+                <!-- Auto-generated fields (read-only) - hidden from form -->
+                <input type="hidden" id="enquiryNo" name="enquiryNo">
+                <input type="hidden" id="enquiryDate" name="enquiryDate">
+
+                <!-- Student Details -->
+                <div class="form-group" style="grid-column: span 2;">
+                    <h4 style="margin: 20px 0 15px 0; color: var(--primary);">Student Details</h4>
+                </div>
+
+                <div class="form-group">
+                    <label for="studentName">Student Name *</label>
+                    <input type="text" id="studentName" name="studentName" required placeholder="Enter student name">
+                </div>
+                <div class="form-group">
+                    <label for="parentName">Parent Name *</label>
+                    <input type="text" id="parentName" name="parentName" required placeholder="Enter parent name">
+                </div>
+                <div class="form-group">
+                    <label for="contactNo1">Contact No. 1 *</label>
+                    <input type="tel" id="contactNo1" name="contactNo1" required placeholder="Enter primary contact number">
+                </div>
+                <div class="form-group">
+                    <label for="contactNo2">Contact No. 2</label>
+                    <input type="tel" id="contactNo2" name="contactNo2" placeholder="Enter secondary contact number">
+                </div>
+                <div class="form-group">
+                    <label for="emailId">Email ID</label>
+                    <input type="email" id="emailId" name="emailId" placeholder="Enter email address">
+                </div>
+                <div class="form-group">
+                    <label for="schoolName">School Name *</label>
+                    <input type="text" id="schoolName" name="schoolName" required placeholder="Enter school name">
+                </div>
+                <div class="form-group">
+                    <label for="percentage">Percentage *</label>
+                    <input type="number" id="percentage" name="percentage" required min="0" max="100" step="0.01" placeholder="Enter percentage">
+                </div>
+                <div class="form-group">
+                    <label for="pucCourse">PUC Course *</label>
+                    <select id="pucCourse" name="pucCourse" required>
+                        <option value="">-- Select Course --</option>
+                        <option value="science">Science</option>
+                        <option value="commerce">Commerce</option>
+                        <option value="arts">Arts</option>
+                    </select>
+                </div>
+                <div class="form-group" style="grid-column: span 2;">
+                    <label for="remarks">Remarks</label>
+                    <textarea id="remarks" name="remarks" rows="3" placeholder="Enter any additional remarks"></textarea>
+                </div>
+            </div>
+
+            <!-- Action Buttons -->
+            <div class="form-actions">
+                <button type="submit" class="btn btn-primary" id="submitBtn">
+                    <i class="fas fa-save"></i>
+                    <span>Save Enquiry</span>
+                </button>
+                <button type="button" class="btn btn-secondary" id="resetBtn">
+                    <i class="fas fa-undo"></i>
+                    <span>Reset</span>
+                </button>
+            </div>
+        </form>
+
+        <!-- Enquiry List -->
+        <div id="enquiryListSection" style="margin-top: 40px;">
+            <div class="section-header" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+                <h3>Enquiry List</h3>
+                <div class="search-box">
+                    <input type="text" id="searchEnquiry" placeholder="Search enquiries..." style="padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px; width: 250px;">
+                </div>
+            </div>
+            
+            <div class="table-responsive" style="overflow-x: auto; -webkit-overflow-scrolling: touch;">
+                <table class="table" style="min-width: 900px;">
+                    <thead>
+                        <tr>
+                            <th>Enquiry No.</th>
+                            <th>Date</th>
+                            <th>Student Name</th>
+                            <th>Parent Name</th>
+                            <th>Contact No.</th>
+                            <th>School</th>
+                            <th>Percentage</th>
+                            <th>Course</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="enquiryTableBody">
+                        <tr>
+                            <td colspan="9" class="text-center text-secondary">Loading enquiries...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Edit Modal -->
+<div id="editModal" class="modal" style="display: none;">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3>Edit Enquiry</h3>
+            <button class="modal-close" id="closeModal">&times;</button>
+        </div>
+        <div class="modal-body">
+            <form id="editEnquiryForm">
+                <input type="hidden" id="editEnquiryId">
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label for="editStudentName">Student Name *</label>
+                        <input type="text" id="editStudentName" name="studentName" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="editParentName">Parent Name *</label>
+                        <input type="text" id="editParentName" name="parentName" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="editContactNo1">Contact No. 1 *</label>
+                        <input type="tel" id="editContactNo1" name="contactNo1" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="editContactNo2">Contact No. 2</label>
+                        <input type="tel" id="editContactNo2" name="contactNo2">
+                    </div>
+                    <div class="form-group">
+                        <label for="editEmailId">Email ID</label>
+                        <input type="email" id="editEmailId" name="emailId">
+                    </div>
+                    <div class="form-group">
+                        <label for="editSchoolName">School Name *</label>
+                        <input type="text" id="editSchoolName" name="schoolName" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="editPercentage">Percentage *</label>
+                        <input type="number" id="editPercentage" name="percentage" required min="0" max="100" step="0.01">
+                    </div>
+                    <div class="form-group">
+                        <label for="editPucCourse">PUC Course *</label>
+                        <select id="editPucCourse" name="pucCourse" required>
+                            <option value="">-- Select Course --</option>
+                            <option value="science">Science</option>
+                            <option value="commerce">Commerce</option>
+                            <option value="arts">Arts</option>
+                        </select>
+                    </div>
+                    <div class="form-group" style="grid-column: span 2;">
+                        <label for="editRemarks">Remarks</label>
+                        <textarea id="editRemarks" name="remarks" rows="3"></textarea>
+                    </div>
+                </div>
+                <div class="form-actions">
+                    <button type="submit" class="btn btn-primary">
+                        <i class="fas fa-save"></i>
+                        <span>Update Enquiry</span>
+                    </button>
+                    <button type="button" class="btn btn-secondary" id="cancelEdit">Cancel</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/enquiry.js' %}"></script>
+{% endblock %}

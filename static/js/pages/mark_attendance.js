@@ -24,23 +24,23 @@ const MarkAttendance = {
 
 
 
-        // Only faculty can mark attendance
+        // Only faculty and super admin can mark attendance
 
         const userRole = Auth.getRole();
 
         console.log('User role:', userRole);
 
-        if (!Auth.hasRole('faculty')) {
+        if (!Auth.hasRole('faculty') && !Auth.hasRole('super_admin')) {
 
-            console.error('User is not faculty, cannot mark attendance');
+            console.error('User is not faculty or super admin, cannot mark attendance');
 
-            Utils.showToast('Only faculty can mark attendance', 'danger');
+            Utils.showToast('Only faculty and super admin can mark attendance', 'danger');
 
             return;
 
         }
 
-        console.log('User is faculty, loading data...');
+        console.log('User is faculty or super admin, loading data...');
 
         this.bindEvents();
 

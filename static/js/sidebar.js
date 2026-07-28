@@ -9,6 +9,9 @@ const MENU_CONFIG = {
             { label: 'Admission Cycles', icon: 'fas fa-calendar-alt', url: '/admissions/cycles/' },
             { label: 'Admission Statistics', icon: 'fas fa-chart-bar', url: '/admissions/statistics/' },
         ]},
+        { group: 'Enquiry', items: [
+            { label: 'Walk-in Enquiry', icon: 'fas fa-clipboard-list', url: '/enquiry/' },
+        ]},
         { group: 'Academic Setup', items: [
             { label: 'Academic Years', icon: 'fas fa-calendar', url: '/academic-years/' },
             { label: 'Departments', icon: 'fas fa-building', url: '/departments/' },
@@ -374,18 +377,37 @@ const Sidebar = {
         const currentPath = window.location.pathname;
         const menuItems = document.querySelectorAll('.menu-item');
 
+        // Remove all active classes first
+        menuItems.forEach(item => {
+            item.classList.remove('active');
+        });
+
+        // Find the best matching item
+        let bestMatch = null;
+        let bestMatchLength = 0;
+
         menuItems.forEach(item => {
             const href = item.getAttribute('href');
-            if (href === currentPath || (href !== '/' && currentPath.startsWith(href))) {
-                item.classList.add('active');
-                // Expand parent group
-                const group = item.closest('.menu-group');
-                if (group) {
-                    group.classList.add('expanded');
-                    group.querySelector('.menu-group-items').style.display = 'block';
-                }
+            if (href === currentPath) {
+                // Exact match - this is the best
+                bestMatch = item;
+                bestMatchLength = href.length;
+            } else if (href !== '/' && currentPath.startsWith(href) && href.length > bestMatchLength) {
+                // Prefix match - use the longest match
+                bestMatch = item;
+                bestMatchLength = href.length;
             }
         });
+
+        // Apply active class to the best match
+        if (bestMatch) {
+            bestMatch.classList.add('active');
+            // Expand parent group
+            const group = bestMatch.closest('.menu-group');
+            if (group) {
+                group.classList.add('expanded');
+            }
+        }
     },
 
     setupCollapsibleGroups() {
@@ -396,9 +418,8 @@ const Sidebar = {
 
             if (hasActiveItem) {
                 group.classList.add('expanded');
-                itemsContainer.style.display = 'block';
             } else {
-                itemsContainer.style.display = 'none';
+                group.classList.remove('expanded');
             }
         });
     },

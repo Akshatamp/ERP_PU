@@ -569,6 +569,67 @@
             formError.style.display = 'flex';
         }
 
+        // Show field-specific error below input
+        function showFieldError(fieldName, message) {
+            // Map field names to input IDs
+            const fieldMap = {
+                'email': 'email',
+                'first_name': 'first_name',
+                'last_name': 'last_name',
+                'phone': 'phone',
+                'admission_cycle': 'cycle',
+                'program_preference_1': 'program_preference'
+            };
+
+            const inputId = fieldMap[fieldName];
+            if (!inputId) return;
+
+            const inputElement = document.getElementById(inputId);
+            if (!inputElement) return;
+
+            // Remove existing error if any
+            const formGroup = inputElement.closest('.form-group');
+            if (formGroup) {
+                const existingError = formGroup.querySelector('.field-error');
+                if (existingError) {
+                    existingError.remove();
+                }
+                inputElement.style.borderColor = '';
+            }
+
+            // Create error message element
+            const errorElement = document.createElement('div');
+            errorElement.className = 'field-error';
+            errorElement.style.color = 'var(--danger)';
+            errorElement.style.fontSize = '12px';
+            errorElement.style.marginTop = '4px';
+            errorElement.textContent = message;
+
+            // Insert error after the input's parent form-group
+            if (formGroup) {
+                formGroup.appendChild(errorElement);
+                inputElement.style.borderColor = 'var(--danger)';
+            }
+        }
+
+        // Clear all field errors
+        function clearFieldErrors() {
+            const fieldIds = ['email', 'first_name', 'last_name', 'phone', 'cycle', 'program_preference'];
+            fieldIds.forEach(id => {
+                const inputElement = document.getElementById(id);
+                if (inputElement) {
+                    const formGroup = inputElement.closest('.form-group');
+                    if (formGroup) {
+                        const existingError = formGroup.querySelector('.field-error');
+                        if (existingError) {
+                            existingError.remove();
+                        }
+                        inputElement.style.borderColor = '';
+                    }
+                }
+            });
+        }
+
         // Show loading state
         function setLoading(isLoading) {
             if (isLoading) {
@@ -633,6 +694,7 @@
         form.addEventListener('submit', async function(e) {
             e.preventDefault();
             hideError();
+            clearFieldErrors();
             setLoading(true);
 
             const formData = {
@@ -667,11 +729,14 @@
                     applicationNumberEl.textContent = data.application_number;
                     successContainer.classList.add('show');
                 } else {
-                    // Show error
+                    // Show field-specific errors below inputs
                     if (data.errors) {
-                        const errorMessages = Object.values(data.errors).flat();
-                        showError(errorMessages[0] || 'Validation failed');
+                        for (const [key, value] of Object.entries(data.errors)) {
+                            const errorMessage = Array.isArray(value) ? value.join(', ') : value;
+                            showFieldError(key, errorMessage);
+                        }
                     } else {
+                        // Show general error at top
                         showError(data.message || 'Submission failed');
                     }
                     setLoading(false);
@@ -683,10 +748,72 @@
             }
         });
 
+        // Debounce function to prevent too many API calls
+        function debounce(func, wait) {
+            let timeout;
+            return function executedFunction(...args) {
+                const later = () => {
+                    clearTimeout(timeout);
+                    func(...args);
+                };
+                clearTimeout(timeout);
+                timeout = setTimeout(later, wait);
+            };
+        }
+
+        // Validate email on input (with debounce)
+        async function validateEmail(email) {
+            const emailInput = document.getElementById('email');
+            const emailGroup = emailInput.closest('.form-group');
+            
+            // Remove existing error if any
+            const existingError = emailGroup.querySelector('.field-error');
+            if (existingError) {
+                existingError.remove();
+            }
+            emailInput.style.borderColor = '';
+
+            // Skip validation if email is empty or too short
+            if (!email || email.trim() === '' || email.length < 5) {
+                return;
+            }
+
+            try {
+                // Check if email already exists in admission applications
+                const response = await fetch('/api/admissions/applications/');
+                const data = await response.json();
+                const applications = data.results || data;
+                const emailExists = applications.some(app => app.email && app.email.toLowerCase() === email.toLowerCase());
+
+                if (emailExists) {
+                    // Create error message element
+                    const errorElement = document.createElement('div');
+                    errorElement.className = 'field-error';
+                    errorElement.style.color = 'var(--danger)';
+                    errorElement.style.fontSize = '12px';
+                    errorElement.style.marginTop = '4px';
+                    errorElement.textContent = 'An application with this email already exists.';
+                    
+                    emailGroup.appendChild(errorElement);
+                    emailInput.style.borderColor = 'var(--danger)';
+                }
+            } catch (error) {
+                console.error('Email validation error:', error);
+            }
+        }
+
+        // Debounced version of validateEmail
+        const debouncedValidateEmail = debounce(validateEmail, 500);
+
         // Initialize on page load
         document.addEventListener('DOMContentLoaded', function() {
             fetchCycles();
             fetchPrograms();
+            
+            // Add email validation on input (real-time with debounce)
+            document.getElementById('email').addEventListener('input', function(e) {
+                debouncedValidateEmail(e.target.value);
+            });
         });
     </script>
 </body>

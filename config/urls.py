@@ -23,7 +23,7 @@ urlpatterns = [
     # Template view routes - serve HTML pages
     path("", TemplateView.as_view(template_name='landing.html'), name='landing'),
     path("login/", TemplateView.as_view(template_name='login.html'), name='login'),
-    path("logout/", RedirectView.as_view(url='/login/', permanent=False), name='logout'),
+    path("logout/", RedirectView.as_view(url='/', permanent=False), name='logout'),
     path("dashboard/", TemplateView.as_view(template_name='dashboard.html'), name='dashboard'),
     path("users/", TemplateView.as_view(template_name='user_management/users.html'), name='users'),
     path("roles/", TemplateView.as_view(template_name='user_management/roles.html'), name='roles'),
@@ -112,6 +112,7 @@ urlpatterns = [
     path("admissions/", include("admissions.urls")),
     path("apply-now/", TemplateView.as_view(template_name='public_admission.html'), name='public_admission'),
     path("leaves/", TemplateView.as_view(template_name='student/leaves.html'), name='student_leaves'),
+    path("enquiry/", TemplateView.as_view(template_name='enquiry/enquiry_form.html'), name='enquiry'),
 
     # API routes
     path("admin/", admin.site.urls),
@@ -130,6 +131,7 @@ urlpatterns = [
     path("api/notifications/", include("notification.urls")),
     path("api/enrollment/", include("enrollment.api_urls")),
     path("api/reports/", include("reports.urls")),
+    path("api/enquiry/", include("enquiry.urls")),
     path("api/docs/", schema_view.with_ui('swagger', cache_timeout=0), name='schema-swagger-ui'),
     path("api/swagger.json", schema_view.without_ui(cache_timeout=0), name='schema-json'),
     path("test-api/", TemplateView.as_view(template_name='test_api.html'), name='test-api'),

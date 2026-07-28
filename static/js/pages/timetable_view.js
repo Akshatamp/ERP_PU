@@ -61,7 +61,6 @@ const TimetableView = {
 
 
         // Fetch button
-
         document.getElementById('fetchBtn').addEventListener('click', () => this.fetchTimetable());
 
 

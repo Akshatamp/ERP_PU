@@ -253,6 +253,10 @@ body {
 
 .menu-group.expanded .menu-group-items {
     max-height: 1000px;
+    background: rgba(137, 207, 240, 0.3);
+    border-radius: 8px;
+    margin: 0 8px;
+    padding: 4px 0;
 }
 
 .menu-item {
@@ -289,10 +293,10 @@ body {
 }
 
 .menu-item.active {
-    background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+    background: rgba(137, 207, 240, 0.5);
     color: #ffffff;
     font-weight: 600;
-    box-shadow: 0 8px 20px -6px rgba(37, 99, 235, 0.6);
+    box-shadow: none;
 }
 
 .menu-item.active::before {
@@ -2322,14 +2326,31 @@ select.form-control {
 /* Timetable Grid */
 .timetable-controls {
     display: flex;
-    gap: 16px;
+    gap: 12px;
     margin-bottom: 24px;
     align-items: flex-end;
     flex-wrap: wrap;
 }
 .timetable-controls .form-group {
+    flex: 0 0 auto;
+    min-width: 140px;
+}
+.timetable-controls > .form-group:first-child {
+    flex: 0 0 auto;
+    min-width: auto;
+}
+#sectionFilters,
+#facultyFilters {
+    display: flex;
+    gap: 12px;
+    flex-wrap: nowrap;
+    align-items: flex-end;
     flex: 1;
-    min-width: 200px;
+}
+#sectionFilters .form-group,
+#facultyFilters .form-group {
+    flex: 1;
+    min-width: 120px;
 }
 
 .timetable-grid-wrapper {
