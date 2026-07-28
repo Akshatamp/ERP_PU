@@ -593,7 +593,7 @@ const FacultyAllocations = {
 
         if (!data || data.length === 0) {
 
-            tbody.innerHTML = '<tr><td colspan="7" class="text-center text-secondary">No faculty allocations found</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="8" class="text-center text-secondary">No faculty allocations found</td></tr>';
 
             return;
 
@@ -608,6 +608,7 @@ const FacultyAllocations = {
         tbody.innerHTML = data.map(item => {
             const fullName = item.faculty_name || 'Unknown';
             const initials = (fullName.match(/\b\w/g) || []).join('').toUpperCase().slice(0, 2);
+            const programName = item.program_name || '-';
             const subCode = item.course_subject_code || '-';
             const subName = item.course_subject_name || '-';
             const secName = item.section_name ? 'Section ' + item.section_name : 'All Sections';
@@ -622,6 +623,9 @@ const FacultyAllocations = {
                             <div class="text-secondary" style="font-size: 12px;">${Utils.escapeHtml(item.faculty_email || '')}</div>
                         </div>
                     </div>
+                </td>
+                <td>
+                    <span class="badge badge-primary">${Utils.escapeHtml(programName)}</span>
                 </td>
                 <td>
                     <span class="badge badge-info">${Utils.escapeHtml(subCode)}</span>

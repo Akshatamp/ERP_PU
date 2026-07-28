@@ -173,6 +173,19 @@ class ProgramListCreateView(generics.ListCreateAPIView):
 
     def get_queryset(self):
         queryset = Program.objects.all()
+        user = self.request.user
+
+        # HOD sees only their department's programs
+        if hasattr(user, 'role') and user.role and user.role.name == 'hod':
+            dept = None
+            if hasattr(user, 'employee_profile') and user.employee_profile:
+                dept = user.employee_profile.department
+            if not dept and hasattr(user, 'headed_department'):
+                dept = user.headed_department
+            if dept:
+                queryset = queryset.filter(department=dept)
+            else:
+                queryset = queryset.none()
 
         # Handle academic_year filter from query params
         academic_year_id = self.request.query_params.get('academic_year')
@@ -201,9 +214,26 @@ class ProgramListCreateView(generics.ListCreateAPIView):
 
 
 class ProgramDetailView(generics.RetrieveUpdateDestroyAPIView):
-    queryset = Program.objects.all()
     permission_classes = [permissions.IsAuthenticated]
-    
+
+    def get_queryset(self):
+        queryset = Program.objects.all()
+        user = self.request.user
+
+        # HOD sees only their department's programs
+        if hasattr(user, 'role') and user.role and user.role.name == 'hod':
+            dept = None
+            if hasattr(user, 'employee_profile') and user.employee_profile:
+                dept = user.employee_profile.department
+            if not dept and hasattr(user, 'headed_department'):
+                dept = user.headed_department
+            if dept:
+                queryset = queryset.filter(department=dept)
+            else:
+                queryset = queryset.none()
+
+        return queryset
+
     def get_serializer_class(self):
         if self.request.method == 'GET':
             return ProgramDetailSerializer
@@ -240,11 +270,28 @@ class ProgramDetailView(generics.RetrieveUpdateDestroyAPIView):
 
 
 class CourseYearListCreateView(generics.ListCreateAPIView):
-    queryset = CourseYear.objects.all()
     serializer_class = CourseYearSerializer
     permission_classes = [permissions.IsAuthenticated]
     filter_backends = [DjangoFilterBackend]
     filterset_fields = ['program', 'is_current', 'status', 'academic_year']
+
+    def get_queryset(self):
+        queryset = CourseYear.objects.all()
+        user = self.request.user
+
+        # HOD sees only their department's course years
+        if hasattr(user, 'role') and user.role and user.role.name == 'hod':
+            dept = None
+            if hasattr(user, 'employee_profile') and user.employee_profile:
+                dept = user.employee_profile.department
+            if not dept and hasattr(user, 'headed_department'):
+                dept = user.headed_department
+            if dept:
+                queryset = queryset.filter(program__department=dept)
+            else:
+                queryset = queryset.none()
+
+        return queryset
     
     def get_permissions(self):
         if self.request.method == 'POST':
@@ -265,9 +312,26 @@ class CourseYearListCreateView(generics.ListCreateAPIView):
 
 
 class CourseYearDetailView(generics.RetrieveUpdateDestroyAPIView):
-    queryset = CourseYear.objects.all()
     permission_classes = [permissions.IsAuthenticated]
-    
+
+    def get_queryset(self):
+        queryset = CourseYear.objects.all()
+        user = self.request.user
+
+        # HOD sees only their department's course years
+        if hasattr(user, 'role') and user.role and user.role.name == 'hod':
+            dept = None
+            if hasattr(user, 'employee_profile') and user.employee_profile:
+                dept = user.employee_profile.department
+            if not dept and hasattr(user, 'headed_department'):
+                dept = user.headed_department
+            if dept:
+                queryset = queryset.filter(program__department=dept)
+            else:
+                queryset = queryset.none()
+
+        return queryset
+
     def get_serializer_class(self):
         if self.request.method == 'GET':
             return CourseYearDetailSerializer
@@ -302,7 +366,6 @@ class CourseYearDetailView(generics.RetrieveUpdateDestroyAPIView):
 
 
 class SectionListCreateView(generics.ListCreateAPIView):
-    queryset = Section.objects.all()
     serializer_class = SectionSerializer
     permission_classes = [permissions.IsAuthenticated]
     filter_backends = [DjangoFilterBackend]
@@ -310,6 +373,19 @@ class SectionListCreateView(generics.ListCreateAPIView):
 
     def get_queryset(self):
         queryset = Section.objects.all()
+        user = self.request.user
+
+        # HOD sees only their department's sections
+        if hasattr(user, 'role') and user.role and user.role.name == 'hod':
+            dept = None
+            if hasattr(user, 'employee_profile') and user.employee_profile:
+                dept = user.employee_profile.department
+            if not dept and hasattr(user, 'headed_department'):
+                dept = user.headed_department
+            if dept:
+                queryset = queryset.filter(course_year__program__department=dept)
+            else:
+                queryset = queryset.none()
 
         # Handle academic_year_id parameter for filtering
         academic_year_id = self.request.query_params.get('academic_year_id')
@@ -447,14 +523,27 @@ class SubjectMasterDetailView(generics.RetrieveUpdateDestroyAPIView):
 
 
 class CourseSubjectListCreateView(generics.ListCreateAPIView):
-    queryset = CourseSubject.objects.all()
     serializer_class = CourseSubjectSerializer
     permission_classes = [permissions.IsAuthenticated]
     filter_backends = [DjangoFilterBackend]
     filterset_fields = ['course_year']
-    
+
     def get_queryset(self):
         queryset = CourseSubject.objects.all()
+        user = self.request.user
+
+        # HOD sees only their department's course subjects
+        if hasattr(user, 'role') and user.role and user.role.name == 'hod':
+            dept = None
+            if hasattr(user, 'employee_profile') and user.employee_profile:
+                dept = user.employee_profile.department
+            if not dept and hasattr(user, 'headed_department'):
+                dept = user.headed_department
+            if dept:
+                queryset = queryset.filter(course_year__program__department=dept)
+            else:
+                queryset = queryset.none()
+
         subject_type = self.request.query_params.get('subject_type')
         if subject_type:
             queryset = queryset.filter(subject__subject_type=subject_type)

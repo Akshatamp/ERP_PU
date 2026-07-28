@@ -110,7 +110,7 @@ def admissions_statistics(request):
     for cycle in AdmissionCycle.objects.select_related('academic_year', 'program').all():
         cycle_apps = AdmissionApplication.objects.filter(admission_cycle=cycle)
         cycle_stats.append({
-            'name': f"{cycle.name} ({cycle.program_short_name})",
+            'name': f"{cycle.name} ({cycle.program.short_name})",
             'year': cycle.academic_year.year if cycle.academic_year else '-',
             'total': cycle_apps.count(),
             'applied': cycle_apps.filter(status='applied').count(),
