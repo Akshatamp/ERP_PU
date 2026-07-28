@@ -816,14 +816,24 @@ class AdminDashboardView(APIView):
     permission_classes = [IsSuperAdminOrAdminStaff]
 
     def get(self, request):
+        from datetime import datetime
+        current_month = datetime.now().month
+        current_year = datetime.now().year
+
+        # Calculate new admissions this month
+        new_admissions_this_month = Student.objects.filter(
+            created_at__month=current_month,
+            created_at__year=current_year
+        ).count()
+
         return Response({
-            "new_admissions_this_month": 12,
-            "total_students": Student.objects.count(),
-            "total_programs": Program.objects.count(),
-            "program_count": Program.objects.count(),
+            "new_admissions_this_month": new_admissions_this_month,
+            "total_students": Student.objects.filter(is_active=True).count(),
+            "total_programs": Program.objects.filter(is_active=True).count(),
+            "program_count": Program.objects.filter(is_active=True).count(),
             "academic_setup_status": {
-                "departments": Department.objects.count(),
-                "programs": Program.objects.count()
+                "departments": Department.objects.filter(is_active=True).count(),
+                "programs": Program.objects.filter(is_active=True).count()
             }
         })
 
