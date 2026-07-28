@@ -593,7 +593,7 @@ const FacultyAllocations = {
 
         if (!data || data.length === 0) {
 
-            tbody.innerHTML = '<tr><td colspan="6" class="text-center text-secondary">No faculty allocations found</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="7" class="text-center text-secondary">No faculty allocations found</td></tr>';
 
             return;
 
@@ -611,6 +611,7 @@ const FacultyAllocations = {
             const subCode = item.course_subject_code || '-';
             const subName = item.course_subject_name || '-';
             const secName = item.section_name ? 'Section ' + item.section_name : 'All Sections';
+            const yearName = item.year_name || '-';
             return `
             <tr>
                 <td>
@@ -627,6 +628,7 @@ const FacultyAllocations = {
                     <div class="text-secondary" style="font-size: 12px;">${Utils.escapeHtml(subName)}</div>
                 </td>
                 <td>${secName}</td>
+                <td>${Utils.escapeHtml(yearName)}</td>
                 <td>${Utils.escapeHtml(item.academic_year_year || '-')}</td>
                 <td>${Utils.getStatusBadge(item.is_active ? 'active' : 'inactive')}</td>
                 <td>

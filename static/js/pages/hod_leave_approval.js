@@ -5,7 +5,7 @@ const HODLeaveApproval = {
         currentApplication: null,
         filters: {
             leaveType: '',
-            status: '',
+            status: [],
             fromDate: '',
             toDate: ''
         },

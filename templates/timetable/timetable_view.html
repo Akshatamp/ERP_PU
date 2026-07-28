@@ -6,40 +6,62 @@
 {% block extra_css %}
 <style>
     @media print {
-
         /* Hide non-printable elements */
         .page-header,
         .timetable-controls,
-        .card:not(.timetable-grid-wrapper):not(:last-child),
         .btn,
         #printBtn,
         .sidebar,
-        .navbar {
+        .navbar,
+        .header,
+        .hamburger,
+        .notification-btn,
+        .user-dropdown,
+        .modal,
+        .modal-overlay {
             display: none !important;
         }
 
-        /* Hide base template elements */
-        body>*:not(.timetable-grid-wrapper):not(.card:last-child) {
-            display: none !important;
+        /* Ensure main content is visible */
+        body {
+            background: white !important;
         }
 
-        /* Show only the timetable grid and legend */
+        .main-content {
+            margin: 0 !important;
+            padding: 10px !important;
+            width: 100% !important;
+            display: block !important;
+        }
+
+        /* Show all cards for printing */
+        .card {
+            display: block !important;
+            border: 1px solid #000 !important;
+            margin-bottom: 10px !important;
+            padding: 10px !important;
+            page-break-inside: avoid;
+        }
+
+        /* Timetable grid styling */
         .timetable-grid-wrapper {
-            margin: 0;
-            padding: 20px;
-            width: 100%;
+            margin: 0 !important;
+            padding: 10px !important;
+            width: 100% !important;
+            page-break-inside: avoid;
         }
 
         .timetable-grid {
-            width: 100%;
-            border-collapse: collapse;
+            width: 100% !important;
+            border-collapse: collapse !important;
+            font-size: 9px !important;
         }
 
         .timetable-grid th,
         .timetable-grid td {
-            border: 1px solid #000;
-            padding: 8px;
-            font-size: 12px;
+            border: 1px solid #000 !important;
+            padding: 3px !important;
+            font-size: 9px !important;
         }
 
         .timetable-grid th {
@@ -48,15 +70,7 @@
             print-color-adjust: exact;
         }
 
-        /* Print legend */
-        .card:last-child {
-            display: block !important;
-            border: 1px solid #000;
-            margin-top: 20px;
-            padding: 10px;
-        }
-
-        /* Ensure grid body is visible */
+        /* Hide filters */
         #sectionFilters,
         #facultyFilters {
             display: none !important;
@@ -66,10 +80,21 @@
         .timetable-grid-wrapper::before {
             content: "Timetable";
             display: block;
-            font-size: 18px;
+            font-size: 14px;
             font-weight: bold;
             margin-bottom: 10px;
             text-align: center;
+        }
+
+        /* Ensure content fits on page */
+        @page {
+            size: landscape;
+            margin: 0.3cm;
+        }
+
+        body {
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
         }
     }
 </style>
@@ -158,6 +183,7 @@
             </div>
         </div>
 
+        <!-- Fetch Button -->
         <div class="form-group" style="flex: 0; min-width: auto;">
             <button class="btn btn-primary" id="fetchBtn">
                 <i class="fas fa-search"></i>

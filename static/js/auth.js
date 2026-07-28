@@ -20,7 +20,7 @@ const Auth = {
             // Ignore logout API errors
         }
         Api.clearTokens();
-        window.location.href = '/login/';
+        window.location.href = '/';
     },
 
     async changePassword(oldPassword, newPassword) {

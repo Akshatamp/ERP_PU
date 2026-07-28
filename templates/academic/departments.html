@@ -17,11 +17,10 @@
 <!-- Filter Bar -->
 <div class="filter-bar">
     <input type="text" id="searchInput" placeholder="Search by name or code...">
-    <select id="activeFilter">
-        <option value="">All Status</option>
-        <option value="true">Active</option>
-        <option value="false">Inactive</option>
-    </select>
+    <div class="cb-filter" id="activeFilter" data-param="is_active" data-label="Status">
+        <div class="cb-filter-trigger"><span class="cb-filter-label">Status</span><span class="cb-filter-selected">All</span><i class="fas fa-chevron-down cb-filter-chevron"></i></div>
+        <div class="cb-filter-dropdown"><div class="cb-filter-dropdown__header"><label><input type="checkbox" class="cb-select-all" checked> Select All</label><button class="cb-filter-clear" type="button">Clear</button></div><div class="cb-filter-dropdown__options"><label class="cb-filter-option"><input type="checkbox" value="true" checked> <span>Active</span></label><label class="cb-filter-option"><input type="checkbox" value="false" checked> <span>Inactive</span></label></div></div>
+    </div>
     <button class="btn btn-secondary" id="resetFilters">
         <i class="fas fa-redo"></i>
         Reset

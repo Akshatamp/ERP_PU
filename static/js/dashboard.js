@@ -156,6 +156,9 @@ const Dashboard = {
         if (this.chartInstances[canvasId]) this.chartInstances[canvasId].destroy();
         const ctx = document.getElementById(canvasId)?.getContext('2d');
         if (!ctx) return;
+
+        const isMobile = window.innerWidth < 768;
+
         this.chartInstances[canvasId] = new Chart(ctx, {
             type: 'doughnut',
             data: { labels, datasets: [{ data, backgroundColor: colors, borderWidth: 0 }] },
@@ -163,7 +166,22 @@ const Dashboard = {
                 responsive: true,
                 maintainAspectRatio: false,
                 plugins: {
-                    legend: { position: 'bottom', labels: { padding: 20, usePointStyle: true } }
+                    legend: {
+                        position: 'bottom',
+                        labels: {
+                            padding: isMobile ? 10 : 20,
+                            usePointStyle: true,
+                            font: {
+                                size: isMobile ? 10 : 12
+                            },
+                            boxWidth: isMobile ? 10 : 12
+                        }
+                    },
+                    tooltip: {
+                        titleFont: { size: isMobile ? 12 : 14 },
+                        bodyFont: { size: isMobile ? 11 : 13 },
+                        padding: isMobile ? 8 : 12
+                    }
                 },
                 cutout: '65%'
             }
@@ -187,6 +205,8 @@ const Dashboard = {
             this.chartInstances[canvasId].destroy();
         }
 
+        const isMobile = window.innerWidth < 768;
+
         try {
             requestAnimationFrame(() => {
                 this.chartInstances[canvasId] = new Chart(ctx, {
@@ -203,7 +223,44 @@ const Dashboard = {
                     },
                     options: {
                         responsive: true,
-                        maintainAspectRatio: false
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: {
+                                display: false
+                            },
+                            tooltip: {
+                                enabled: true,
+                                titleFont: { size: isMobile ? 12 : 14 },
+                                bodyFont: { size: isMobile ? 11 : 13 },
+                                padding: isMobile ? 8 : 12
+                            }
+                        },
+                        scales: {
+                            x: {
+                                grid: {
+                                    display: false
+                                },
+                                ticks: {
+                                    font: {
+                                        size: isMobile ? 10 : 12
+                                    },
+                                    maxRotation: isMobile ? 45 : 0,
+                                    minRotation: isMobile ? 45 : 0,
+                                    autoSkip: isMobile
+                                }
+                            },
+                            y: {
+                                beginAtZero: true,
+                                grid: {
+                                    color: '#f0f0f0'
+                                },
+                                ticks: {
+                                    font: {
+                                        size: isMobile ? 10 : 12
+                                    }
+                                }
+                            }
+                        }
                     }
                 });
             });
@@ -216,6 +273,9 @@ const Dashboard = {
         if (this.chartInstances[canvasId]) this.chartInstances[canvasId].destroy();
         const ctx = document.getElementById(canvasId)?.getContext('2d');
         if (!ctx) return;
+
+        const isMobile = window.innerWidth < 768;
+
         this.chartInstances[canvasId] = new Chart(ctx, {
             type: 'line',
             data: {
@@ -227,8 +287,8 @@ const Dashboard = {
                     backgroundColor: color + '20',
                     fill: true,
                     tension: 0.4,
-                    borderWidth: 2,
-                    pointRadius: 4,
+                    borderWidth: isMobile ? 1.5 : 2,
+                    pointRadius: isMobile ? 2 : 4,
                     pointBackgroundColor: color
                 }]
             },
@@ -236,11 +296,34 @@ const Dashboard = {
                 responsive: true,
                 maintainAspectRatio: false,
                 scales: {
-                    y: { beginAtZero: true, grid: { color: '#f0f0f0' } },
-                    x: { grid: { display: false } }
+                    y: {
+                        beginAtZero: true,
+                        grid: { color: '#f0f0f0' },
+                        ticks: {
+                            font: {
+                                size: isMobile ? 10 : 12
+                            }
+                        }
+                    },
+                    x: {
+                        grid: { display: false },
+                        ticks: {
+                            font: {
+                                size: isMobile ? 10 : 12
+                            },
+                            maxRotation: isMobile ? 45 : 0,
+                            minRotation: isMobile ? 45 : 0,
+                            autoSkip: isMobile
+                        }
+                    }
                 },
                 plugins: {
-                    legend: { display: false }
+                    legend: { display: false },
+                    tooltip: {
+                        titleFont: { size: isMobile ? 12 : 14 },
+                        bodyFont: { size: isMobile ? 11 : 13 },
+                        padding: isMobile ? 8 : 12
+                    }
                 }
             }
         });

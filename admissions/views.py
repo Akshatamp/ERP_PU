@@ -236,6 +236,14 @@ class AdmissionApplicationViewSet(viewsets.ModelViewSet):
         # For public applications, created_by can be None
         serializer.save(created_by=self.request.user if self.request.user.is_authenticated else None)
 
+    def get_permissions(self):
+        """Allow anonymous access to list action for email validation."""
+        if self.action == 'list':
+            permission_classes = [AllowAny]
+        else:
+            permission_classes = [IsAuthenticated]
+        return [perm() for perm in permission_classes]
+
     @action(detail=False, methods=['post'], url_path='update-status')
     def update_status(self, request):
         """Bulk update application status with state machine validation."""

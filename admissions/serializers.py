@@ -142,7 +142,7 @@ class AdmissionApplicationCreateSerializer(serializers.ModelSerializer):
         return value
 
     def validate_email(self, value):
-        if AdmissionApplication.objects.filter(email=value, status__in=['applied', 'shortlisted', 'offered']).exists():
+        if AdmissionApplication.objects.filter(email__iexact=value, status__in=['applied', 'shortlisted', 'offered']).exists():
             raise serializers.ValidationError("An application with this email already exists.")
         return value
 
