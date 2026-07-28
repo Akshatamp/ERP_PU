@@ -249,9 +249,8 @@ const MarkAttendance = {
 
         try {
 
-            // Load all sections with related course year and program info
-
-            const response = await Api.get('/academic/sections/');
+            // Load only sections allocated to the faculty (or all sections for admins)
+            const response = await Api.get(`/academic/faculty-allocated-sections/?academic_year=${academicYearId}`);
 
             const allSections = response.results || response;
 
@@ -315,7 +314,19 @@ const MarkAttendance = {
 
             if (this.state.sections.length === 0) {
 
-                select.innerHTML = '<option value="">-- No sections found --</option>';
+                const userRole = Auth.getRole();
+
+                if (userRole === 'faculty') {
+
+                    select.innerHTML = '<option value="">-- No sections allocated to you --</option>';
+
+                    console.warn('Faculty has no allocated sections');
+
+                } else {
+
+                    select.innerHTML = '<option value="">-- No sections found --</option>';
+
+                }
 
             }
 
