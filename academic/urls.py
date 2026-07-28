@@ -8,6 +8,7 @@ from .views import (
     SubjectMasterListCreateView, SubjectMasterDetailView,
     CourseSubjectListCreateView, CourseSubjectDetailView,
     FacultySubjectAllocationListCreateView, FacultySubjectAllocationDetailView,
+    FacultyAllocatedSectionsView,
     StudyMaterialListCreateView, StudyMaterialDetailView, StudyMaterialViewOnlyView
 )
 
@@ -31,6 +32,7 @@ urlpatterns = [
     path('course-subjects/<int:pk>/', CourseSubjectDetailView.as_view(), name='course-subject-detail'),
     path('faculty-subject-allocations/', FacultySubjectAllocationListCreateView.as_view(), name='faculty-allocation-list-create'),
     path('faculty-subject-allocations/<int:pk>/', FacultySubjectAllocationDetailView.as_view(), name='faculty-allocation-detail'),
+    path('faculty-allocated-sections/', FacultyAllocatedSectionsView.as_view(), name='faculty-allocated-sections'),
     path('study-materials/', StudyMaterialListCreateView.as_view(), name='study-materials'),
     path('study-materials/<int:pk>/', StudyMaterialDetailView.as_view(), name='study-material-detail'),
     path('study-materials/view/', StudyMaterialViewOnlyView.as_view(), name='study-materials-view'),

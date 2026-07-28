@@ -1,5 +1,6 @@
-from rest_framework import generics, status, permissions
+from rest_framework import generics, status, permissions, views
 from rest_framework.response import Response
+from rest_framework.views import APIView
 from django_filters.rest_framework import DjangoFilterBackend
 from django.db.models import Q
 from config.pagination import CustomPageNumberPagination
@@ -715,6 +716,84 @@ class FacultySubjectAllocationDetailView(generics.RetrieveUpdateDestroyAPIView):
             request=self.request
         )
         return Response({'message': 'Allocation deactivated successfully'}, status=status.HTTP_200_OK)
+
+
+class FacultyAllocatedSectionsView(APIView):
+    """
+    API endpoint for faculty to get their allocated sections.
+    Returns only sections where the logged-in faculty has active subject allocations.
+    Super admin and admin staff can see all sections.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        user = request.user
+        academic_year_id = request.query_params.get('academic_year')
+
+        # Get sections based on user role
+        if user.role.name in ['super_admin', 'admin_staff', 'principal']:
+            # Admins can see all sections
+            sections_query = Section.objects.filter(is_active=True)
+            if academic_year_id:
+                sections_query = sections_query.filter(course_year__academic_year_id=academic_year_id)
+        elif user.role.name == 'hod':
+            # HOD can see sections in their department
+            dept = None
+            if hasattr(user, 'employee_profile') and user.employee_profile:
+                dept = user.employee_profile.department
+            if not dept and hasattr(user, 'headed_department'):
+                dept = user.headed_department
+
+            if dept:
+                sections_query = Section.objects.filter(
+                    is_active=True,
+                    course_year__program__department=dept
+                )
+                if academic_year_id:
+                    sections_query = sections_query.filter(course_year__academic_year_id=academic_year_id)
+            else:
+                sections_query = Section.objects.none()
+        elif user.role.name == 'faculty':
+            # Faculty can only see sections they are allocated to
+            allocated_sections = FacultySubjectAllocation.objects.filter(
+                faculty=user,
+                is_active=True
+            ).values_list('section_id', flat=True).distinct()
+
+            sections_query = Section.objects.filter(
+                id__in=allocated_sections,
+                is_active=True
+            )
+            if academic_year_id:
+                sections_query = sections_query.filter(course_year__academic_year_id=academic_year_id)
+        else:
+            sections_query = Section.objects.none()
+
+        # Select related data and order
+        sections = sections_query.select_related(
+            'course_year__program'
+        ).order_by('course_year__program__name', 'course_year__year_number', 'name')
+
+        # Build response
+        results = []
+        for section in sections:
+            results.append({
+                'id': section.id,
+                'name': section.name,
+                'capacity': section.capacity,
+                'is_active': section.is_active,
+                'course_year_id': section.course_year.id,
+                'course_year_name': section.course_year.name,
+                'course_year_year_number': section.course_year.year_number,
+                'course_year_program': section.course_year.program.short_name or section.course_year.program.name,
+                'program_name': section.course_year.program.name,
+                'year_name': f"Year {section.course_year.year_number or ''}",
+            })
+
+        return Response({
+            'results': results,
+            'count': len(results)
+        })
 
 
 class StudyMaterialListCreateView(generics.ListCreateAPIView):
