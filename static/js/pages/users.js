@@ -224,7 +224,7 @@ const Users = {
 
                     const option = document.createElement('option');
 
-                    option.value = role.id;
+                    option.value = role.name;  // Use role name instead of ID for backend filtering
 
                     option.textContent = Utils.escapeHtml(role.display_name || role.name);
 

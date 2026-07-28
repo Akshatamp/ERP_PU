@@ -106,12 +106,13 @@
                             <th>School</th>
                             <th>Percentage</th>
                             <th>Course</th>
+                            <th>Status</th>
                             <th>Actions</th>
                         </tr>
                     </thead>
                     <tbody id="enquiryTableBody">
                         <tr>
-                            <td colspan="9" class="text-center text-secondary">Loading enquiries...</td>
+                            <td colspan="10" class="text-center text-secondary">Loading enquiries...</td>
                         </tr>
                     </tbody>
                 </table>
@@ -168,6 +169,15 @@
                             <option value="arts">Arts</option>
                         </select>
                     </div>
+                    <div class="form-group">
+                        <label for="editStatus">Status *</label>
+                        <select id="editStatus" name="status" required>
+                            <option value="pending">Pending</option>
+                            <option value="accepted">Accepted</option>
+                            <option value="rejected">Rejected</option>
+                            <option value="converted">Converted</option>
+                        </select>
+                    </div>
                     <div class="form-group" style="grid-column: span 2;">
                         <label for="editRemarks">Remarks</label>
                         <textarea id="editRemarks" name="remarks" rows="3"></textarea>
@@ -179,6 +189,91 @@
                         <span>Update Enquiry</span>
                     </button>
                     <button type="button" class="btn btn-secondary" id="cancelEdit">Cancel</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Convert to Application Modal -->
+<div id="convertModal" class="modal" style="display: none;">
+    <div class="modal-content" style="max-width: 600px;">
+        <div class="modal-header">
+            <h3>Convert Enquiry to Admission Application</h3>
+            <button class="modal-close" id="closeConvertModal">&times;</button>
+        </div>
+        <div class="modal-body">
+            <form id="convertForm">
+                <input type="hidden" id="convertEnquiryId">
+                <div class="form-grid">
+                    <div class="form-group" style="grid-column: span 2;">
+                        <h4 style="margin: 10px 0; color: var(--primary);">Enquiry Details</h4>
+                        <p id="convertEnquiryDetails" style="margin-bottom: 15px; color: var(--text-secondary);"></p>
+                    </div>
+                    <div class="form-group">
+                        <label for="convertAdmissionCycle">Admission Cycle *</label>
+                        <select id="convertAdmissionCycle" name="admission_cycle" required>
+                            <option value="">-- Select Admission Cycle --</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="convertProgram1">Program Preference 1 *</label>
+                        <select id="convertProgram1" name="program_preference_1" required>
+                            <option value="">-- Select Program --</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="convertProgram2">Program Preference 2</label>
+                        <select id="convertProgram2" name="program_preference_2">
+                            <option value="">-- Select Program --</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="convertDob">Date of Birth *</label>
+                        <input type="date" id="convertDob" name="date_of_birth" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="convertGender">Gender *</label>
+                        <select id="convertGender" name="gender" required>
+                            <option value="">-- Select Gender --</option>
+                            <option value="male">Male</option>
+                            <option value="female">Female</option>
+                            <option value="other">Other</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="convertCategory">Category *</label>
+                        <select id="convertCategory" name="category" required>
+                            <option value="">-- Select Category --</option>
+                            <option value="general">General</option>
+                            <option value="obc">OBC</option>
+                            <option value="sc">SC</option>
+                            <option value="st">ST</option>
+                            <option value="ews">EWS</option>
+                            <option value="other">Other</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="convertBoard">Previous Board</label>
+                        <select id="convertBoard" name="previous_board">
+                            <option value="">-- Select Board --</option>
+                            <option value="state">State Board</option>
+                            <option value="cbse">CBSE</option>
+                            <option value="icse">ICSE</option>
+                            <option value="other">Other</option>
+                        </select>
+                    </div>
+                    <div class="form-group" style="grid-column: span 2;">
+                        <label for="convertQualification">Previous Qualification</label>
+                        <input type="text" id="convertQualification" name="previous_qualification" placeholder="e.g., 10th, SSLC">
+                    </div>
+                </div>
+                <div class="form-actions">
+                    <button type="submit" class="btn btn-success">
+                        <i class="fas fa-exchange-alt"></i>
+                        <span>Convert to Application</span>
+                    </button>
+                    <button type="button" class="btn btn-secondary" id="cancelConvert">Cancel</button>
                 </div>
             </form>
         </div>

@@ -49,7 +49,7 @@ class FeeComponentDetailView(generics.RetrieveUpdateDestroyAPIView):
         return [permissions.IsAuthenticated()]
 
 class FeeStructureListCreateView(generics.ListCreateAPIView):
-    queryset = FeeStructure.objects.all()
+    queryset = FeeStructure.objects.all().order_by('-created_at')
     serializer_class = FeeStructureSerializer
     filter_backends = [DjangoFilterBackend]
     filterset_fields = ['academic_year', 'program', 'year_number', 'fee_component', 'is_active']

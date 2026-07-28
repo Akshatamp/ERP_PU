@@ -9,6 +9,13 @@ class Enquiry(models.Model):
         ('arts', 'Arts'),
     ]
 
+    STATUS_CHOICES = [
+        ('pending', 'Pending'),
+        ('accepted', 'Accepted'),
+        ('rejected', 'Rejected'),
+        ('converted', 'Converted'),
+    ]
+
     enquiry_no = models.CharField(max_length=50, unique=True, editable=False)
     date = models.DateField(auto_now_add=True)
     student_name = models.CharField(max_length=200)
@@ -19,6 +26,7 @@ class Enquiry(models.Model):
     school_name = models.CharField(max_length=200)
     percentage = models.DecimalField(max_digits=5, decimal_places=2)
     puc_course = models.CharField(max_length=20, choices=COURSE_CHOICES)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending')
     remarks = models.TextField(blank=True, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

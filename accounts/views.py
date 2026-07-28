@@ -223,10 +223,11 @@ class UserListCreateView(generics.ListCreateAPIView):
         role = self.request.query_params.get("role")
         role__in = self.request.query_params.get("role__in")
         is_active = self.request.query_params.get("is_active")
+        search = self.request.query_params.get("search")
 
         if role:
             queryset = queryset.filter(role__name=role)
-        
+
         if role__in:
             role_names = role__in.split(',')
             queryset = queryset.filter(role__name__in=role_names)
@@ -234,6 +235,14 @@ class UserListCreateView(generics.ListCreateAPIView):
         if is_active is not None:
             queryset = queryset.filter(
                 is_active=is_active.lower() == "true"
+            )
+
+        if search:
+            queryset = queryset.filter(
+                Q(first_name__icontains=search) |
+                Q(last_name__icontains=search) |
+                Q(email__icontains=search) |
+                Q(username__icontains=search)
             )
 
         # -------- Permissions --------
