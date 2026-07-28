@@ -13,19 +13,29 @@
 <!-- Overview Statistics -->
 <div class="stats-grid">
     <div class="stat-card">
-        <div class="stat-value">{{ total_students }}</div>
-        <div class="stat-label">Total Students</div>
+        <div class="stat-icon primary">
+            <i class="fas fa-file-alt"></i>
+        </div>
+        <div class="stat-content">
+            <div class="stat-label">Total Applications</div>
+            <div class="stat-value">{{ total_applications }}</div>
+        </div>
     </div>
     <div class="stat-card">
-        <div class="stat-value">{{ active_students }}</div>
-        <div class="stat-label">Active Students</div>
+        <div class="stat-icon success">
+            <i class="fas fa-calendar-check"></i>
+        </div>
+        <div class="stat-content">
+            <div class="stat-label">Current Year ({{ current_year }})</div>
+            <div class="stat-value">{{ current_year_apps }}</div>
+        </div>
     </div>
 </div>
 
 <!-- Status Breakdown -->
 <div class="card" style="margin-top: 20px;">
     <div class="card-header">
-        <h3>Status Breakdown</h3>
+        <h3>Application Status Breakdown</h3>
     </div>
     <div class="card-body">
         <table class="table">
@@ -33,52 +43,57 @@
                 <tr>
                     <th>Status</th>
                     <th>Count</th>
+                    <th>Percentage</th>
                 </tr>
             </thead>
             <tbody>
                 {% for status in status_breakdown %}
                 <tr>
-                    <td>{{ status.status|title }}</td>
+                    <td><span class="badge badge-info">{{ status.status|title }}</span></td>
                     <td>{{ status.count }}</td>
+                    <td>{% widthratio status.count total_applications 100 %}%</td>
                 </tr>
                 {% empty %}
                 <tr>
-                    <td colspan="2" class="text-center">No data available</td>
+                    <td colspan="3" class="text-center">No data available</td>
                 </tr>
                 {% endfor %}
             </tbody>
+            <tfoot>
+                <tr>
+                    <th>Total</th>
+                    <th>{{ total_applications }}</th>
+                    <th>100%</th>
+                </tr>
+            </tfoot>
         </table>
     </div>
 </div>
 
-<!-- Department-wise Statistics -->
+<!-- Category Breakdown -->
 <div class="card" style="margin-top: 20px;">
     <div class="card-header">
-        <h3>Department-wise Statistics</h3>
+        <h3>Category-wise Distribution</h3>
     </div>
     <div class="card-body">
         <table class="table">
             <thead>
                 <tr>
-                    <th>Department</th>
-                    <th>Total</th>
-                    <th>Admitted</th>
-                    <th>Enrolled</th>
-                    <th>Active</th>
+                    <th>Category</th>
+                    <th>Count</th>
+                    <th>Percentage</th>
                 </tr>
             </thead>
             <tbody>
-                {% for dept in department_stats %}
+                {% for category in category_breakdown %}
                 <tr>
-                    <td>{{ dept.name }}</td>
-                    <td>{{ dept.total }}</td>
-                    <td>{{ dept.admitted }}</td>
-                    <td>{{ dept.enrolled }}</td>
-                    <td>{{ dept.active }}</td>
+                    <td><span class="badge badge-secondary">{{ category.category|title }}</span></td>
+                    <td>{{ category.count }}</td>
+                    <td>{% widthratio category.count total_applications 100 %}%</td>
                 </tr>
                 {% empty %}
                 <tr>
-                    <td colspan="5" class="text-center">No data available</td>
+                    <td colspan="3" class="text-center">No data available</td>
                 </tr>
                 {% endfor %}
             </tbody>
@@ -97,23 +112,99 @@
                 <tr>
                     <th>Program</th>
                     <th>Total</th>
-                    <th>Admitted</th>
+                    <th>Applied</th>
+                    <th>Shortlisted</th>
+                    <th>Offered</th>
+                    <th>Accepted</th>
                     <th>Enrolled</th>
-                    <th>Active</th>
                 </tr>
             </thead>
             <tbody>
                 {% for prog in program_stats %}
                 <tr>
-                    <td>{{ prog.name }}</td>
+                    <td><strong>{{ prog.name }}</strong></td>
                     <td>{{ prog.total }}</td>
-                    <td>{{ prog.admitted }}</td>
-                    <td>{{ prog.enrolled }}</td>
-                    <td>{{ prog.active }}</td>
+                    <td><span class="badge badge-warning">{{ prog.applied }}</span></td>
+                    <td><span class="badge badge-info">{{ prog.shortlisted }}</span></td>
+                    <td><span class="badge badge-primary">{{ prog.offered }}</span></td>
+                    <td><span class="badge badge-success">{{ prog.accepted }}</span></td>
+                    <td><span class="badge badge-dark">{{ prog.enrolled }}</span></td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="7" class="text-center">No data available</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Admission Cycle Statistics -->
+<div class="card" style="margin-top: 20px;">
+    <div class="card-header">
+        <h3>Admission Cycle Statistics</h3>
+    </div>
+    <div class="card-body">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Cycle</th>
+                    <th>Year</th>
+                    <th>Total</th>
+                    <th>Applied</th>
+                    <th>Enrolled</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for cycle in cycle_stats %}
+                <tr>
+                    <td>{{ cycle.name }}</td>
+                    <td>{{ cycle.year }}</td>
+                    <td>{{ cycle.total }}</td>
+                    <td><span class="badge badge-warning">{{ cycle.applied }}</span></td>
+                    <td><span class="badge badge-success">{{ cycle.enrolled }}</span></td>
                 </tr>
                 {% empty %}
                 <tr>
                     <td colspan="5" class="text-center">No data available</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Recent Applications -->
+<div class="card" style="margin-top: 20px;">
+    <div class="card-header">
+        <h3>Recent Applications (Last 30 Days)</h3>
+    </div>
+    <div class="card-body">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Application No.</th>
+                    <th>Applicant Name</th>
+                    <th>Cycle</th>
+                    <th>Program</th>
+                    <th>Status</th>
+                    <th>Created Date</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for app in recent_applications %}
+                <tr>
+                    <td><span class="badge badge-info">{{ app.application_number }}</span></td>
+                    <td>{{ app.first_name }} {{ app.last_name }}</td>
+                    <td>{{ app.admission_cycle.name }}</td>
+                    <td>{{ app.program_preference_1.short_name|default:app.program_preference_1.name }}</td>
+                    <td><span class="badge badge-{{ app.status }}">{{ app.status|title }}</span></td>
+                    <td>{{ app.created_at|date:"Y-m-d" }}</td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="6" class="text-center">No recent applications</td>
                 </tr>
                 {% endfor %}
             </tbody>

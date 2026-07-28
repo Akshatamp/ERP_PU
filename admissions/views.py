@@ -70,48 +70,71 @@ def admissions_dashboard(request):
 def admissions_statistics(request):
     """Detailed admission statistics view."""
     from django.db.models import Count, Sum, Case, When, IntegerField
-    from student.models import Student
     from academic.models import Department, Program
 
-    # Student statistics
-    total_students = Student.objects.count()
-    active_students = Student.objects.filter(is_active=True).count()
+    # Admission Application statistics
+    total_applications = AdmissionApplication.objects.count()
+    current_year = timezone.now().year
+    current_year_apps = AdmissionApplication.objects.filter(
+        created_at__year=current_year
+    ).count()
 
-    # Status breakdown
-    status_breakdown = Student.objects.values('status').annotate(
+    # Status breakdown for applications
+    status_breakdown = AdmissionApplication.objects.values('status').annotate(
         count=Count('id')
     ).order_by('-count')
 
-    # Department-wise statistics
-    department_stats = []
-    for dept in Department.objects.all():
-        dept_students = Student.objects.filter(department=dept)
-        department_stats.append({
-            'name': dept.name,
-            'total': dept_students.count(),
-            'admitted': dept_students.filter(status='admitted').count(),
-            'enrolled': dept_students.filter(status='enrolled').count(),
-            'active': dept_students.filter(is_active=True).count(),
-        })
+    # Category breakdown
+    category_breakdown = AdmissionApplication.objects.values('category').annotate(
+        count=Count('id')
+    ).order_by('-count')
 
-    # Program-wise statistics
+    # Program-wise statistics (based on applications)
     program_stats = []
     for prog in Program.objects.all():
-        prog_students = Student.objects.filter(program=prog)
+        prog_apps = AdmissionApplication.objects.filter(
+            Q(program_preference_1=prog) | Q(program_preference_2=prog)
+        )
         program_stats.append({
             'name': prog.short_name or prog.name,
-            'total': prog_students.count(),
-            'admitted': prog_students.filter(status='admitted').count(),
-            'enrolled': prog_students.filter(status='enrolled').count(),
-            'active': prog_students.filter(is_active=True).count(),
+            'total': prog_apps.count(),
+            'applied': prog_apps.filter(status='applied').count(),
+            'shortlisted': prog_apps.filter(status='shortlisted').count(),
+            'offered': prog_apps.filter(status='offered').count(),
+            'accepted': prog_apps.filter(status='accepted').count(),
+            'enrolled': prog_apps.filter(status='enrolled').count(),
         })
 
+    # Admission cycle statistics
+    cycle_stats = []
+    for cycle in AdmissionCycle.objects.select_related('academic_year', 'program').all():
+        cycle_apps = AdmissionApplication.objects.filter(admission_cycle=cycle)
+        cycle_stats.append({
+            'name': f"{cycle.name} ({cycle.program_short_name})",
+            'year': cycle.academic_year.year if cycle.academic_year else '-',
+            'total': cycle_apps.count(),
+            'applied': cycle_apps.filter(status='applied').count(),
+            'enrolled': cycle_apps.filter(status='enrolled').count(),
+        })
+
+    # Recent applications (last 30 days)
+    from datetime import timedelta
+    thirty_days_ago = timezone.now() - timedelta(days=30)
+    recent_applications = AdmissionApplication.objects.select_related(
+        'admission_cycle', 'admission_cycle__program'
+    ).filter(
+        created_at__gte=thirty_days_ago
+    ).order_by('-created_at')[:10]
+
     context = {
-        'total_students': total_students,
-        'active_students': active_students,
+        'total_applications': total_applications,
+        'current_year_apps': current_year_apps,
+        'current_year': current_year,
         'status_breakdown': status_breakdown,
-        'department_stats': department_stats,
+        'category_breakdown': category_breakdown,
         'program_stats': program_stats,
+        'cycle_stats': cycle_stats,
+        'recent_applications': recent_applications,
     }
 
     return render(request, 'admissions/statistics.html', context)

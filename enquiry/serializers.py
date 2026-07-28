@@ -1,25 +1,31 @@
 from rest_framework import serializers
 from .models import Enquiry
+from admissions.models import AdmissionApplication
+from academic.models import Program
 
 
 class EnquiryListSerializer(serializers.ModelSerializer):
+    status_display = serializers.CharField(source='get_status_display', read_only=True)
+
     class Meta:
         model = Enquiry
         fields = [
             'id', 'enquiry_no', 'date', 'student_name', 'parent_name',
             'contact_no_1', 'contact_no_2', 'email_id', 'school_name',
-            'percentage', 'puc_course', 'remarks', 'created_at', 'updated_at'
+            'percentage', 'puc_course', 'status', 'status_display', 'remarks', 'created_at', 'updated_at'
         ]
         read_only_fields = ['enquiry_no', 'date', 'created_at', 'updated_at']
 
 
 class EnquiryDetailSerializer(serializers.ModelSerializer):
+    status_display = serializers.CharField(source='get_status_display', read_only=True)
+
     class Meta:
         model = Enquiry
         fields = [
             'id', 'enquiry_no', 'date', 'student_name', 'parent_name',
             'contact_no_1', 'contact_no_2', 'email_id', 'school_name',
-            'percentage', 'puc_course', 'remarks', 'created_at', 'updated_at'
+            'percentage', 'puc_course', 'status', 'status_display', 'remarks', 'created_at', 'updated_at'
         ]
         read_only_fields = ['enquiry_no', 'date', 'created_at', 'updated_at']
 
@@ -29,7 +35,7 @@ class EnquiryCreateSerializer(serializers.ModelSerializer):
         model = Enquiry
         fields = [
             'student_name', 'parent_name', 'contact_no_1', 'contact_no_2',
-            'email_id', 'school_name', 'percentage', 'puc_course', 'remarks'
+            'email_id', 'school_name', 'percentage', 'puc_course', 'status', 'remarks'
         ]
 
     def validate_email_id(self, value):
@@ -50,10 +56,38 @@ class EnquiryUpdateSerializer(serializers.ModelSerializer):
         model = Enquiry
         fields = [
             'student_name', 'parent_name', 'contact_no_1', 'contact_no_2',
-            'email_id', 'school_name', 'percentage', 'puc_course', 'remarks'
+            'email_id', 'school_name', 'percentage', 'puc_course', 'status', 'remarks'
         ]
 
     def validate_percentage(self, value):
         if value < 0 or value > 100:
             raise serializers.ValidationError("Percentage must be between 0 and 100.")
+        return value
+
+
+class ConvertEnquiryToApplicationSerializer(serializers.Serializer):
+    """Serializer for converting an enquiry to an admission application"""
+    admission_cycle = serializers.IntegerField()
+    program_preference_1 = serializers.IntegerField()
+    program_preference_2 = serializers.IntegerField(required=False, allow_null=True)
+    date_of_birth = serializers.DateField()
+    gender = serializers.ChoiceField(choices=AdmissionApplication.GENDER_CHOICES)
+    category = serializers.ChoiceField(choices=AdmissionApplication.CATEGORY_CHOICES)
+    previous_board = serializers.ChoiceField(choices=AdmissionApplication.BOARD_CHOICES, required=False, allow_blank=True)
+    previous_qualification = serializers.CharField(required=False, allow_blank=True)
+
+    def validate_admission_cycle(self, value):
+        from admissions.models import AdmissionCycle
+        if not AdmissionCycle.objects.filter(id=value).exists():
+            raise serializers.ValidationError("Admission cycle not found.")
+        return value
+
+    def validate_program_preference_1(self, value):
+        if not Program.objects.filter(id=value).exists():
+            raise serializers.ValidationError("Program not found.")
+        return value
+
+    def validate_program_preference_2(self, value):
+        if value and not Program.objects.filter(id=value).exists():
+            raise serializers.ValidationError("Program not found.")
         return value

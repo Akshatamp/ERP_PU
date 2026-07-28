@@ -21,10 +21,12 @@
         <option value="">All Programs</option>
         <option value="" disabled>Loading...</option>
     </select>
-    <div class="cb-filter" id="statusFilter" data-param="status" data-label="Status">
-        <div class="cb-filter-trigger"><span class="cb-filter-label">Status</span><span class="cb-filter-selected">All</span><i class="fas fa-chevron-down cb-filter-chevron"></i></div>
-        <div class="cb-filter-dropdown"><div class="cb-filter-dropdown__header"><label><input type="checkbox" class="cb-select-all" checked> Select All</label><button class="cb-filter-clear" type="button">Clear</button></div><div class="cb-filter-dropdown__options"><label class="cb-filter-option"><input type="checkbox" value="upcoming" checked> <span>Upcoming</span></label><label class="cb-filter-option"><input type="checkbox" value="active" checked> <span>Active</span></label><label class="cb-filter-option"><input type="checkbox" value="completed" checked> <span>Completed</span></label></div></div>
-    </div>
+    <select id="statusFilter">
+        <option value="">All Status</option>
+        <option value="upcoming">Upcoming</option>
+        <option value="active">Active</option>
+        <option value="completed">Completed</option>
+    </select>
     <button class="btn btn-secondary" id="resetFilters">
         <i class="fas fa-redo"></i>
         Reset

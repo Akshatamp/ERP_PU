@@ -71,16 +71,6 @@ const Applications = {
             this.loadData();
         });
 
-        // Add button
-        document.getElementById('addBtn').addEventListener('click', () => {
-            this.openModal();
-        });
-
-        // Generate merit list
-        document.getElementById('generateMeritBtn').addEventListener('click', () => {
-            this.openMeritModal();
-        });
-
         // Select all checkbox
         document.getElementById('selectAllCheckbox').addEventListener('change', (e) => {
             this.selectedIds = e.target.checked ?

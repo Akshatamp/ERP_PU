@@ -23,20 +23,25 @@ const EnquiryForm = {
     bindEvents() {
         // Form submission
         document.getElementById('enquiryForm').addEventListener('submit', (e) => this.handleSubmit(e));
-        
+
         // Reset button
         document.getElementById('resetBtn').addEventListener('click', () => this.resetForm());
-        
+
         // Search functionality
         document.getElementById('searchEnquiry').addEventListener('input', (e) => this.handleSearch(e));
-        
+
         // Email validation on blur
         document.getElementById('emailId').addEventListener('blur', (e) => this.validateEmail(e.target.value));
-        
+
         // Edit modal
         document.getElementById('closeModal').addEventListener('click', () => this.closeModal());
         document.getElementById('cancelEdit').addEventListener('click', () => this.closeModal());
         document.getElementById('editEnquiryForm').addEventListener('submit', (e) => this.handleEditSubmit(e));
+
+        // Convert modal
+        document.getElementById('closeConvertModal').addEventListener('click', () => this.closeConvertModal());
+        document.getElementById('cancelConvert').addEventListener('click', () => this.closeConvertModal());
+        document.getElementById('convertForm').addEventListener('submit', (e) => this.handleConvertSubmit(e));
     },
 
     setDefaultDate() {
@@ -59,7 +64,7 @@ const EnquiryForm = {
         const tbody = document.getElementById('enquiryTableBody');
         
         if (enquiries.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="9" class="text-center text-secondary">No enquiries found</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="10" class="text-center text-secondary">No enquiries found</td></tr>';
             return;
         }
 
@@ -73,10 +78,16 @@ const EnquiryForm = {
                 <td>${Utils.escapeHtml(enquiry.school_name)}</td>
                 <td>${Utils.escapeHtml(enquiry.percentage)}%</td>
                 <td><span class="badge badge-primary">${Utils.escapeHtml(enquiry.puc_course)}</span></td>
+                <td><span class="badge ${this.getStatusBadgeClass(enquiry.status)}">${Utils.escapeHtml(enquiry.status_display || enquiry.status)}</span></td>
                 <td>
                     <button class="btn btn-sm btn-primary" onclick="EnquiryForm.editEnquiry(${enquiry.id})">
                         <i class="fas fa-edit"></i>
                     </button>
+                    ${enquiry.status !== 'converted' ? `
+                    <button class="btn btn-sm btn-success" onclick="EnquiryForm.showConvertModal(${enquiry.id})" title="Convert to Application">
+                        <i class="fas fa-exchange-alt"></i>
+                    </button>
+                    ` : ''}
                     <button class="btn btn-sm btn-danger" onclick="EnquiryForm.deleteEnquiry(${enquiry.id})">
                         <i class="fas fa-trash"></i>
                     </button>
@@ -153,6 +164,7 @@ const EnquiryForm = {
         document.getElementById('editSchoolName').value = enquiry.school_name;
         document.getElementById('editPercentage').value = enquiry.percentage;
         document.getElementById('editPucCourse').value = enquiry.puc_course;
+        document.getElementById('editStatus').value = enquiry.status || 'pending';
         document.getElementById('editRemarks').value = enquiry.remarks || '';
 
         const modal = document.getElementById('editModal');
@@ -173,6 +185,7 @@ const EnquiryForm = {
             school_name: document.getElementById('editSchoolName').value,
             percentage: parseFloat(document.getElementById('editPercentage').value),
             puc_course: document.getElementById('editPucCourse').value,
+            status: document.getElementById('editStatus').value,
             remarks: document.getElementById('editRemarks').value
         };
 
@@ -345,6 +358,114 @@ const EnquiryForm = {
             }
         } catch (error) {
             console.error('Email validation error:', error);
+        }
+    },
+
+    getStatusBadgeClass(status) {
+        const statusClasses = {
+            'pending': 'badge-warning',
+            'accepted': 'badge-success',
+            'rejected': 'badge-danger',
+            'converted': 'badge-info'
+        };
+        return statusClasses[status] || 'badge-secondary';
+    },
+
+    async showConvertModal(id) {
+        const enquiry = this.state.enquiries.find(e => e.id === id);
+        if (!enquiry) return;
+
+        document.getElementById('convertEnquiryId').value = enquiry.id;
+        document.getElementById('convertEnquiryDetails').textContent =
+            `Enquiry: ${enquiry.enquiry_no} | Student: ${enquiry.student_name} | Course: ${enquiry.puc_course}`;
+
+        // Load admission cycles and programs
+        await this.loadAdmissionCyclesAndPrograms();
+
+        const modal = document.getElementById('convertModal');
+        modal.style.display = 'flex';
+        modal.classList.add('active');
+    },
+
+    async loadAdmissionCyclesAndPrograms() {
+        try {
+            // Load admission cycles
+            const cyclesResponse = await Api.get('/admissions/cycles/');
+            const cycles = cyclesResponse.results || cyclesResponse;
+
+            const cycleSelect = document.getElementById('convertAdmissionCycle');
+            cycleSelect.innerHTML = '<option value="">-- Select Admission Cycle --</option>';
+            cycles.forEach(cycle => {
+                cycleSelect.innerHTML += `<option value="${cycle.id}">${cycle.name} - ${cycle.program_short_name}</option>`;
+            });
+
+            // Load programs
+            const programsResponse = await Api.get('/academic/programs/');
+            const programs = programsResponse.results || programsResponse;
+
+            const programSelects = [document.getElementById('convertProgram1'), document.getElementById('convertProgram2')];
+            programSelects.forEach(select => {
+                select.innerHTML = '<option value="">-- Select Program --</option>';
+                programs.forEach(program => {
+                    select.innerHTML += `<option value="${program.id}">${program.name} (${program.short_name})</option>`;
+                });
+            });
+        } catch (error) {
+            console.error('Failed to load admission cycles and programs:', error);
+            this.showAlert('Failed to load admission data. Please try again.', 'danger');
+        }
+    },
+
+    closeConvertModal() {
+        const modal = document.getElementById('convertModal');
+        modal.style.display = 'none';
+        modal.classList.remove('active');
+        document.getElementById('convertForm').reset();
+    },
+
+    async handleConvertSubmit(e) {
+        e.preventDefault();
+
+        const id = document.getElementById('convertEnquiryId').value;
+        const formData = {
+            admission_cycle: parseInt(document.getElementById('convertAdmissionCycle').value),
+            program_preference_1: parseInt(document.getElementById('convertProgram1').value),
+            program_preference_2: document.getElementById('convertProgram2').value ? parseInt(document.getElementById('convertProgram2').value) : null,
+            date_of_birth: document.getElementById('convertDob').value,
+            gender: document.getElementById('convertGender').value,
+            category: document.getElementById('convertCategory').value,
+            previous_board: document.getElementById('convertBoard').value,
+            previous_qualification: document.getElementById('convertQualification').value
+        };
+
+        try {
+            const response = await Api.post(`/enquiry/${id}/convert-to-application/`, formData);
+            this.showSuccessAlert(`Enquiry converted successfully! Application Number: ${response.application_number}`);
+            this.closeConvertModal();
+            this.loadEnquiries();
+        } catch (error) {
+            console.error('Convert error:', error);
+            let errorMsg = 'Failed to convert enquiry. ';
+            if (error.data) {
+                if (typeof error.data === 'string') {
+                    errorMsg += error.data;
+                } else if (error.data.detail) {
+                    errorMsg += error.data.detail;
+                } else {
+                    const errors = [];
+                    for (const [key, value] of Object.entries(error.data)) {
+                        if (Array.isArray(value)) {
+                            errors.push(`${key}: ${value.join(', ')}`);
+                        } else {
+                            errors.push(`${key}: ${value}`);
+                        }
+                    }
+                    errorMsg += errors.join('; ');
+                }
+            } else {
+                errorMsg += error.message || 'Please try again.';
+            }
+            this.showAlert(errorMsg, 'danger');
         }
     }
 };

@@ -6,16 +6,6 @@
 {% block content %}
 <div class="page-header">
     <h1>Admission Applications</h1>
-    <div class="page-actions">
-        <button class="btn btn-success js-admin-only" id="generateMeritBtn" style="display: none;">
-            <i class="fas fa-list-ol"></i>
-            <span>Generate Merit List</span>
-        </button>
-        <button class="btn btn-primary js-admin-only" id="addBtn" style="display: none;">
-            <i class="fas fa-plus"></i>
-            <span>New Application</span>
-        </button>
-    </div>
 </div>
 
 {% include "print_export_buttons.html" %}
@@ -58,11 +48,14 @@
     <div class="bulk-actions-buttons">
         <select id="bulkStatusSelect" class="form-control">
             <option value="">Change Status To...</option>
+            <option value="applied">Applied</option>
             <option value="shortlisted">Shortlisted</option>
             <option value="waitlisted">Waitlisted</option>
             <option value="offered">Offered</option>
             <option value="accepted">Accepted</option>
+            <option value="enrolled">Enrolled</option>
             <option value="rejected">Rejected</option>
+            <option value="cancelled">Cancelled</option>
         </select>
         <button class="btn btn-primary" id="applyStatusBtn">Apply</button>
     </div>
