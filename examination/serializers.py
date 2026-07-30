@@ -18,11 +18,12 @@ class ExamScheduleListSerializer(serializers.ModelSerializer):
     subject_code = serializers.CharField(source='course_subject.subject.code', read_only=True)
     section_name = serializers.CharField(source='section.name', read_only=True)
     classroom_number = serializers.CharField(source='classroom.room_number', read_only=True)
+    program_name = serializers.CharField(source='course_year.program.name', read_only=True)
 
     class Meta:
         model = ExamSchedule
         fields = [
-            'id', 'exam_type', 'exam_type_code', 'exam_type_name', 'course_year', 'subject_name', 'subject_code',
+            'id', 'exam_type', 'exam_type_code', 'exam_type_name', 'course_year', 'program_name', 'subject_name', 'subject_code',
             'section', 'section_name', 'academic_year', 'exam_date', 'start_time', 'end_time',
             'classroom', 'classroom_number', 'status'
         ]

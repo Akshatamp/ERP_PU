@@ -784,7 +784,7 @@ const ExamSchedule = {
 
         const tbody = document.getElementById('tableBody');
 
-        tbody.innerHTML = '<tr><td colspan="8" class="text-center text-secondary">Loading...</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="9" class="text-center text-secondary">Loading...</td></tr>';
 
 
 
@@ -816,7 +816,7 @@ const ExamSchedule = {
 
         } catch (error) {
 
-            tbody.innerHTML = '<tr><td colspan="8" class="text-center text-danger">Failed to load exam schedules</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="9" class="text-center text-danger">Failed to load exam schedules</td></tr>';
 
             console.error('Failed to load data:', error);
 
@@ -834,7 +834,7 @@ const ExamSchedule = {
 
         if (data.length === 0) {
 
-            tbody.innerHTML = '<tr><td colspan="8" class="text-center text-secondary">No exam schedules found</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="9" class="text-center text-secondary">No exam schedules found</td></tr>';
 
             return;
 
@@ -862,6 +862,8 @@ const ExamSchedule = {
             return `
 
                 <tr>
+
+                    <td>${Utils.escapeHtml(item.program_name || '-')}</td>
 
                     <td>${this.getExamTypeBadge(item.exam_type_code)}</td>
 

@@ -11,8 +11,32 @@ from .serializers import (
     NotificationListSerializer, NotificationDetailSerializer,
     NotificationCreateSerializer, NotificationMarkReadSerializer
 )
-from accounts.permissions import IsSuperAdmin, IsAdminStaff, IsHOD
+from accounts.permissions import IsSuperAdmin, IsAdminStaff, IsHOD, IsPrincipal
 from audit.utils import create_audit_log
+
+
+# Custom permission class that combines IsSuperAdmin, IsAdminStaff, and IsHOD
+class IsSuperAdminOrAdminStaffOrHOD(permissions.BasePermission):
+    """
+    Permission class that allows access to SuperAdmin, AdminStaff, and HOD users.
+    """
+    def has_permission(self, request, view):
+        return request.user and request.user.is_authenticated and (
+            request.user.role.name in ['super_admin', 'admin_staff', 'hod']
+            if hasattr(request.user, 'role') and request.user.role else False
+        )
+
+
+# Custom permission class for notification delete operations
+class IsSuperAdminOrPrincipalOrAdminStaff(permissions.BasePermission):
+    """
+    Permission class that allows SuperAdmin, Principal, and AdminStaff to delete notifications.
+    """
+    def has_permission(self, request, view):
+        return request.user and request.user.is_authenticated and (
+            request.user.role.name in ['super_admin', 'principal', 'admin_staff']
+            if hasattr(request.user, 'role') and request.user.role else False
+        )
 
 
 def get_reachable_notification_ids(user):
@@ -109,7 +133,7 @@ class NotificationListCreateView(generics.ListCreateAPIView):
 
     def get_permissions(self):
         if self.request.method == 'POST':
-            return [permissions.IsAuthenticated(), IsSuperAdmin() | IsAdminStaff() | IsHOD()]
+            return [permissions.IsAuthenticated(), IsSuperAdminOrAdminStaffOrHOD()]
         return [permissions.IsAuthenticated()]
 
     def perform_create(self, serializer):
@@ -124,7 +148,7 @@ class NotificationListCreateView(generics.ListCreateAPIView):
         serializer.save(sent_by=user, sent_at=sent_at)
         create_audit_log(user=user, action='CREATE', module='notification', description=f"Created notification: {serializer.validated_data['title']}", request=self.request)
 
-class NotificationDetailView(generics.RetrieveAPIView):
+class NotificationDetailView(generics.RetrieveUpdateDestroyAPIView):
     queryset = Notification.objects.all()
     serializer_class = NotificationDetailSerializer
     permission_classes = [permissions.IsAuthenticated]
@@ -137,15 +161,31 @@ class NotificationDetailView(generics.RetrieveAPIView):
     def get_object(self):
         obj = super().get_object()
         user = self.request.user
-        # Audience check
-        if not obj.is_global and str(user.id) not in obj.target_users and user.role.name not in obj.target_roles:
-             # Basic check, omit deep dept/section for now to avoid complexity unless user matches
-             pass 
+        # Audience check - allow access for read operations if user is in audience
+        if self.request.method == 'GET':
+            if obj.is_global:
+                return obj
+            if str(user.id) in (obj.target_users or []):
+                return obj
+            if user.role and user.role.name in (obj.target_roles or []):
+                return obj
+            # Department check
+            dept_id = getattr(user, "department_id", None)
+            if dept_id and dept_id in (obj.target_departments or []):
+                return obj
         return obj
 
-        # If no match, raise permission denied
-        from rest_framework.exceptions import PermissionDenied
-        raise PermissionDenied("You do not have permission to access this notification.")
+    def destroy(self, request, *args, **kwargs):
+        """Override destroy to add audit logging"""
+        obj = self.get_object()
+        create_audit_log(
+            user=request.user,
+            action='DELETE',
+            module='notification',
+            description=f"Deleted notification: {obj.title}",
+            request=request
+        )
+        return super().destroy(request, *args, **kwargs)
 
 
 class NotificationMarkReadView(APIView):

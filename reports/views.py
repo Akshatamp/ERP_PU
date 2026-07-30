@@ -26,6 +26,7 @@ class SuperAdminDashboardView(APIView):
         
         ay = AcademicYear.objects.filter(is_current=True).first()
         today = timezone.now().date()
+        today_datetime = timezone.now()  # Use for datetime comparisons
         current_month = datetime.now().month
         current_year = datetime.now().year
         
@@ -78,7 +79,7 @@ class SuperAdminDashboardView(APIView):
         
         # Assignments pending
         from assignment.models import Assignment
-        pending_assignments = Assignment.objects.filter(due_date__gte=today, status='pending').count()
+        pending_assignments = Assignment.objects.filter(due_date__gte=today_datetime, status='pending').count()
         
         # SECTION 2 - Student Analytics
         # Students by department

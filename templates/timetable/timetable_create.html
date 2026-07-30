@@ -9,10 +9,16 @@
         <h1 id="formTitle">Add Timetable Entry</h1>
         <p class="text-secondary">Fill in the timetable entry details below</p>
     </div>
-    <button class="btn btn-secondary" id="backToListBtn">
-        <i class="fas fa-arrow-left"></i>
-        <span>Back to List</span>
-    </button>
+    <div style="display: flex; gap: 12px;">
+        <button class="btn btn-outline-secondary" onclick="PrintExport.print()">
+            <i class="fas fa-print"></i>
+            <span>Print</span>
+        </button>
+        <button class="btn btn-secondary" id="backToListBtn">
+            <i class="fas fa-arrow-left"></i>
+            <span>Back to List</span>
+        </button>
+    </div>
 </div>
 
 <div class="card" id="formContainer">

@@ -742,6 +742,40 @@ const Promotions = {
 
 
 
+        // Validate students have results/percentage before promotion
+
+        const studentsWithoutResults = [];
+
+        selectedCheckboxes.forEach(cb => {
+
+            const studentId = cb.dataset.studentId;
+
+            const student = this.state.students.find(s => String(s.id) === String(studentId));
+
+            const currentPct = student?.current_percentage;
+
+            const currentPctValue = currentPct === null || currentPct === undefined || currentPct === '' ? null : Number(currentPct);
+
+            if (!Number.isFinite(currentPctValue) || currentPctValue === null) {
+
+                studentsWithoutResults.push(student?.first_name || '' + ' ' + student?.last_name || '' || studentId);
+
+            }
+
+        });
+
+
+
+        if (studentsWithoutResults.length > 0) {
+
+            Utils.showToast('Cannot promote students without results/percentage: ' + studentsWithoutResults.slice(0, 3).join(', ') + (studentsWithoutResults.length > 3 ? '...' : ''), 'danger');
+
+            return;
+
+        }
+
+
+
         const promotions = [];
 
         selectedCheckboxes.forEach(cb => {
