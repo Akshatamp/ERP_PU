@@ -3,9 +3,10 @@ from django.core.exceptions import ValidationError
 from django.utils import timezone
 from academic.models import AcademicYear, Program
 from accounts.models import CustomUser
+from institution.models import InstitutionAwareModel
 
 
-class AdmissionCycle(models.Model):
+class AdmissionCycle(InstitutionAwareModel):
     STATUS_CHOICES = [
         ('upcoming', 'Upcoming'),
         ('active', 'Active'),
@@ -61,7 +62,7 @@ class AdmissionCycle(models.Model):
         super().save(*args, **kwargs)
 
 
-class AdmissionApplication(models.Model):
+class AdmissionApplication(InstitutionAwareModel):
     STATUS_CHOICES = [
         ('applied', 'Applied'),
         ('shortlisted', 'Shortlisted'),
@@ -174,7 +175,7 @@ class AdmissionApplication(models.Model):
         return self.get_full_name()
 
 
-class AdmissionDocument(models.Model):
+class AdmissionDocument(InstitutionAwareModel):
     DOCUMENT_TYPE_CHOICES = [
         ('photo', 'Recent Photograph'),
         ('signature', 'Signature'),
@@ -219,7 +220,7 @@ class AdmissionDocument(models.Model):
         return f"{self.get_document_type_display()} - {self.application.application_number}"
 
 
-class MeritList(models.Model):
+class MeritList(InstitutionAwareModel):
     admission_cycle = models.ForeignKey(
         AdmissionCycle,
         on_delete=models.CASCADE,

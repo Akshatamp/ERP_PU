@@ -106,6 +106,8 @@ const Auth = {
         const roleMap = {
             'head_of_department': 'hod',
             'head of department': 'hod',
+            'platform_admin': 'platform_admin',
+            'platform admin': 'platform_admin',
             'super_admin': 'super_admin',
             'super admin': 'super_admin',
             'principal': 'principal',

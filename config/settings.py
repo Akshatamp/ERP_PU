@@ -64,6 +64,7 @@ INSTALLED_APPS = [
     "enrollment",
     "admissions",
     "enquiry",
+    "institution",
 ]
 
 STATICFILES_STORAGE = "whitenoise.storage.CompressedManifestStaticFilesStorage"

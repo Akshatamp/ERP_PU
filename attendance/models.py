@@ -3,8 +3,9 @@ from accounts.models import CustomUser
 from academic.models import CourseSubject, Section, AcademicYear
 from student.models import Student
 from timetable.models import TimeSlot
+from institution.models import InstitutionAwareModel
 
-class Attendance(models.Model):
+class Attendance(InstitutionAwareModel):
     STATUS_CHOICES = [
         ('draft', 'Draft'),
         ('submitted', 'Submitted'),
@@ -33,7 +34,7 @@ class Attendance(models.Model):
     def __str__(self):
         return f"{self.date} - {self.section.name} - Daily Attendance"
 
-class AttendanceRecord(models.Model):
+class AttendanceRecord(InstitutionAwareModel):
     ATTENDANCE_STATUS_CHOICES = [
         ('present', 'Present'),
         ('absent', 'Absent'),
@@ -55,7 +56,7 @@ class AttendanceRecord(models.Model):
         return f"{self.student.student_id} - {self.status}"
 
 
-class FacultyDailyAttendance(models.Model):
+class FacultyDailyAttendance(InstitutionAwareModel):
     STATUS_CHOICES = [
         ('present', 'Present'),
         ('absent', 'Absent'),

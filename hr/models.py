@@ -2,8 +2,9 @@ from django.db import models
 from django.core.exceptions import ValidationError
 from accounts.models import CustomUser
 from academic.models import Department, AcademicYear
+from institution.models import InstitutionAwareModel
 
-class Designation(models.Model):
+class Designation(InstitutionAwareModel):
     title = models.CharField(max_length=200)
     code = models.CharField(max_length=30, unique=True)
     department = models.ForeignKey(Department, on_delete=models.SET_NULL, null=True, blank=True, related_name='designations')
@@ -16,7 +17,7 @@ class Designation(models.Model):
     def __str__(self):
         return self.title
 
-class Employee(models.Model):
+class Employee(InstitutionAwareModel):
     TYPE_CHOICES = [
         ('permanent', 'Permanent'),
         ('contract', 'Contract'),
@@ -71,7 +72,7 @@ class Employee(models.Model):
     class Meta:
         ordering = ['-created_at']
 
-class Recruitment(models.Model):
+class Recruitment(InstitutionAwareModel):
     STATUS_CHOICES = [('open', 'Open'), ('closed', 'Closed'), ('on_hold', 'On Hold'), ('filled', 'Filled')]
     position = models.CharField(max_length=200)
     department = models.ForeignKey(Department, on_delete=models.PROTECT, related_name='recruitments')
@@ -91,7 +92,7 @@ class Recruitment(models.Model):
     def __str__(self):
         return f"{self.position} - {self.department.name}"
 
-class LeaveType(models.Model):
+class LeaveType(InstitutionAwareModel):
     APP_CHOICES = [('all', 'All'), ('faculty', 'Faculty'), ('non_faculty', 'Non-Faculty')]
     name = models.CharField(max_length=100)
     code = models.CharField(max_length=20, unique=True)
@@ -108,7 +109,7 @@ class LeaveType(models.Model):
     def __str__(self):
         return f"{self.code} - {self.name}"
 
-class LeaveBalance(models.Model):
+class LeaveBalance(InstitutionAwareModel):
     employee = models.ForeignKey(Employee, on_delete=models.CASCADE, related_name='leave_balances')
     leave_type = models.ForeignKey(LeaveType, on_delete=models.PROTECT, related_name='balances')
     academic_year = models.ForeignKey(AcademicYear, on_delete=models.PROTECT, related_name='leave_balances')
@@ -128,7 +129,7 @@ class LeaveBalance(models.Model):
     def __str__(self):
         return f"{self.employee.employee_id} - {self.leave_type.code} - Balance: {self.balance_days}"
 
-class LeaveApplication(models.Model):
+class LeaveApplication(InstitutionAwareModel):
     STATUS_CHOICES = [('pending', 'Pending'), ('approved', 'Approved'), ('rejected', 'Rejected'), ('cancelled', 'Cancelled')]
     employee = models.ForeignKey(Employee, on_delete=models.PROTECT, related_name='leave_applications')
     leave_type = models.ForeignKey(LeaveType, on_delete=models.PROTECT, related_name='applications')
@@ -151,7 +152,7 @@ class LeaveApplication(models.Model):
     def __str__(self):
         return f"{self.employee.employee_id} - {self.leave_type.code} - {self.from_date} to {self.to_date}"
 
-class SalaryComponent(models.Model):
+class SalaryComponent(InstitutionAwareModel):
     TYPE_CHOICES = [('earning', 'Earning'), ('deduction', 'Deduction')]
     CALC_CHOICES = [('fixed', 'Fixed'), ('percentage_of_basic', '% of Basic'), ('percentage_of_gross', '% of Gross')]
     name = models.CharField(max_length=100)
@@ -167,7 +168,7 @@ class SalaryComponent(models.Model):
     def __str__(self):
         return f"{self.code} - {self.name}"
 
-class SalaryStructure(models.Model):
+class SalaryStructure(InstitutionAwareModel):
     designation = models.ForeignKey(Designation, on_delete=models.PROTECT, related_name='salary_structures')
     academic_year = models.ForeignKey(AcademicYear, on_delete=models.PROTECT, related_name='salary_structures')
     basic_pay = models.DecimalField(max_digits=12, decimal_places=2)
@@ -185,7 +186,7 @@ class SalaryStructure(models.Model):
     def __str__(self):
         return f"{self.designation.title} - {self.academic_year} - Net: {self.net_salary}"
 
-class Payroll(models.Model):
+class Payroll(InstitutionAwareModel):
     STATUS_CHOICES = [('draft', 'Draft'), ('processed', 'Processed'), ('paid', 'Paid'), ('cancelled', 'Cancelled')]
     MODE_CHOICES = [('bank_transfer', 'Bank Transfer'), ('cheque', 'Cheque'), ('cash', 'Cash')]
     employee = models.ForeignKey(Employee, on_delete=models.PROTECT, related_name='payrolls')
@@ -216,7 +217,7 @@ class Payroll(models.Model):
     def __str__(self):
         return f"{self.employee.employee_id} - {self.month}/{self.year} - {self.net_salary}"
 
-class Payslip(models.Model):
+class Payslip(InstitutionAwareModel):
     payroll = models.OneToOneField(Payroll, on_delete=models.CASCADE, related_name='payslip')
     payslip_number = models.CharField(max_length=50, unique=True)
     generated_at = models.DateTimeField(auto_now_add=True)
@@ -225,7 +226,7 @@ class Payslip(models.Model):
         return self.payslip_number
 
 # Phase 2: Multi-Level Leave Approval
-class LeaveApprovalChain(models.Model):
+class LeaveApprovalChain(InstitutionAwareModel):
     STATUS_CHOICES = [('pending', 'Pending'), ('approved', 'Approved'), ('rejected', 'Rejected'), ('skipped', 'Skipped')]
     LEVEL_CHOICES = [(1, 'HOD'), (2, 'Principal'), (3, 'Vice Principal')]
 
@@ -245,7 +246,7 @@ class LeaveApprovalChain(models.Model):
         return f"{self.leave_application} - Level {self.level} - {self.status}"
 
 # Phase 3: Employee Document Management
-class EmployeeDocument(models.Model):
+class EmployeeDocument(InstitutionAwareModel):
     DOC_TYPE_CHOICES = [
         ('educational', 'Educational Certificate'),
         ('experience', 'Experience Certificate'),
@@ -272,7 +273,7 @@ class EmployeeDocument(models.Model):
         return f"{self.employee.employee_id} - {self.document_type}"
 
 # Phase 4: Employee Exit & F&F Settlement
-class EmployeeResignation(models.Model):
+class EmployeeResignation(InstitutionAwareModel):
     STATUS_CHOICES = [('pending', 'Pending'), ('approved', 'Approved'), ('rejected', 'Rejected'), ('withdrawn', 'Withdrawn')]
 
     employee = models.ForeignKey(Employee, on_delete=models.CASCADE, related_name='resignations')
@@ -289,7 +290,7 @@ class EmployeeResignation(models.Model):
     def __str__(self):
         return f"{self.employee.employee_id} - Resignation - {self.resignation_date}"
 
-class ClearanceCertificate(models.Model):
+class ClearanceCertificate(InstitutionAwareModel):
     RESOLUTION_CHOICES = [('cleared', 'Cleared'), ('pending', 'Pending'), ('hold', 'Hold')]
     DEPT_CHOICES = [('library', 'Library'), ('it', 'IT'), ('admin', 'Administration'), ('dept', 'Department'), ('accounts', 'Accounts'), ('hostel', 'Hostel')]
 
@@ -304,7 +305,7 @@ class ClearanceCertificate(models.Model):
     def __str__(self):
         return f"{self.employee.employee_id} - {self.department} - {self.status}"
 
-class FinalSettlement(models.Model):
+class FinalSettlement(InstitutionAwareModel):
     MODE_CHOICES = [('bank_transfer', 'Bank Transfer'), ('cheque', 'Cheque'), ('cash', 'Cash')]
     STATUS_CHOICES = [('pending', 'Pending'), ('processed', 'Processed'), ('paid', 'Paid')]
 
@@ -326,7 +327,7 @@ class FinalSettlement(models.Model):
         return f"{self.employee.employee_id} - Settlement - {self.net_amount}"
 
 # Phase 5: Performance Management
-class PerformanceCycle(models.Model):
+class PerformanceCycle(InstitutionAwareModel):
     name = models.CharField(max_length=100)
     academic_year = models.ForeignKey(AcademicYear, on_delete=models.PROTECT, related_name='performance_cycles')
     start_date = models.DateField()
@@ -337,7 +338,7 @@ class PerformanceCycle(models.Model):
     def __str__(self):
         return f"{self.name} - {self.academic_year}"
 
-class PerformanceReview(models.Model):
+class PerformanceReview(InstitutionAwareModel):
     RATING_CHOICES = [(1, 'Poor'), (2, 'Below Average'), (3, 'Average'), (4, 'Good'), (5, 'Excellent')]
     STATUS_CHOICES = [('draft', 'Draft'), ('submitted', 'Submitted'), ('reviewed', 'Reviewed')]
 

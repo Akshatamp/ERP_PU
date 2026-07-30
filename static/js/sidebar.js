@@ -84,6 +84,23 @@ const MENU_CONFIG = {
             { label: 'Reports', icon: 'fas fa-chart-bar', url: '/reports/' },
         ]},
     ],
+    platform_admin: [
+        { group: 'Main', items: [
+            { label: 'Dashboard', icon: 'fas fa-tachometer-alt', url: '/dashboard/' },
+        ]},
+        { group: 'Institutions', items: [
+            { label: 'All Institutions', icon: 'fas fa-university', url: '/institutions/' },
+        ]},
+        { group: 'Access Control', items: [
+            { label: 'User Management', icon: 'fas fa-users-cog', url: '/users/' },
+            { label: 'Roles', icon: 'fas fa-user-shield', url: '/roles/' },
+            { label: 'Permissions', icon: 'fas fa-lock', url: '/permissions/' },
+        ]},
+        { group: 'System', items: [
+            { label: 'Audit Logs', icon: 'fas fa-history', url: '/audit-logs/' },
+            { label: 'Reports', icon: 'fas fa-chart-bar', url: '/reports/' },
+        ]},
+    ],
     principal: [
         { group: 'Main', items: [
             { label: 'Dashboard', icon: 'fas fa-tachometer-alt', url: '/dashboard/' },

@@ -4,9 +4,10 @@ from django.db.models import Count
 from academic.models import AcademicYear, Program, CourseYear, CourseSubject
 from student.models import Student
 from accounts.models import CustomUser
+from institution.models import InstitutionAwareModel
 
 
-class EnrollmentSession(models.Model):
+class EnrollmentSession(InstitutionAwareModel):
     STATUS_CHOICES = [
         ('upcoming', 'Upcoming'),
         ('active', 'Active'),
@@ -50,7 +51,7 @@ class EnrollmentSession(models.Model):
         return self.course_year.name
 
 
-class CourseEnrollment(models.Model):
+class CourseEnrollment(InstitutionAwareModel):
     STATUS_CHOICES = [
         ('enrolled', 'Enrolled'),
         ('dropped', 'Dropped'),
@@ -100,7 +101,7 @@ class CourseEnrollment(models.Model):
         return dict(self.STATUS_CHOICES).get(self.status, self.status)
 
 
-class ElectiveSelection(models.Model):
+class ElectiveSelection(InstitutionAwareModel):
     student = models.ForeignKey(Student, on_delete=models.CASCADE, related_name='elective_selections')
     course_year = models.ForeignKey(CourseYear, on_delete=models.PROTECT, related_name='elective_selections')
     chosen_elective_subject = models.ForeignKey(CourseSubject, on_delete=models.PROTECT, related_name='elective_selections')
@@ -118,7 +119,7 @@ class ElectiveSelection(models.Model):
         return f"{self.student.student_id} - {self.chosen_elective_subject.subject.name}"
 
 
-class EnrollmentFeePayment(models.Model):
+class EnrollmentFeePayment(InstitutionAwareModel):
     PAYMENT_STATUS_CHOICES = [
         ('pending', 'Pending'),
         ('partial', 'Partial'),
@@ -141,7 +142,7 @@ class EnrollmentFeePayment(models.Model):
         return f"{self.enrollment.student.student_id} - {self.receipt_number}"
 
 
-class EnrollmentDocument(models.Model):
+class EnrollmentDocument(InstitutionAwareModel):
     DOCUMENT_TYPE_CHOICES = [
         ('sslc_marksheet', 'SSLC / 10th Marksheet'),
         ('transfer_certificate', 'Transfer Certificate'),

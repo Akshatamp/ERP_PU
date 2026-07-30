@@ -6,7 +6,10 @@
 {% block content %}
 <div class="page-header">
     <h1>Roles</h1>
-    <p class="text-secondary">Roles are managed via database seeds. Contact administrator for changes.</p>
+    <button class="btn btn-primary" id="addBtn" style="display: none;">
+        <i class="fas fa-plus"></i>
+        <span>Add Role</span>
+    </button>
 </div>
 
 {% include "print_export_buttons.html" %}
@@ -21,11 +24,12 @@
                     <th>Code</th>
                     <th>Hierarchy Level</th>
                     <th>Description</th>
+                    <th>Actions</th>
                 </tr>
             </thead>
             <tbody id="table-body">
                 <tr>
-                    <td colspan="4" class="text-center text-secondary">Loading...</td>
+                    <td colspan="5" class="text-center text-secondary">Loading...</td>
                 </tr>
             </tbody>
         </table>
@@ -35,7 +39,48 @@
 <!-- Pagination -->
 <div id="pagination-container"></div>
 
-<script src="{% static 'js/pages/roles.js' %}"></script>
+<!-- Modal -->
+<div class="modal-overlay" id="modal">
+    <div class="modal-box">
+        <div class="modal-header">
+            <h3 id="modal-title">Add Role</h3>
+            <button class="modal-close" id="modalClose">&times;</button>
+        </div>
+        <form id="modalForm" novalidate>
+            <div class="modal-body">
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label for="name">Code *</label>
+                        <input type="text" id="name" name="name" required placeholder="e.g., librarian">
+                        <span class="error-text" id="name-error"></span>
+                    </div>
+                    <div class="form-group">
+                        <label for="display_name">Display Name *</label>
+                        <input type="text" id="display_name" name="display_name" required placeholder="e.g., Librarian">
+                        <span class="error-text" id="display_name-error"></span>
+                    </div>
+                    <div class="form-group">
+                        <label for="hierarchy_level">Hierarchy Level *</label>
+                        <input type="number" id="hierarchy_level" name="hierarchy_level" required min="1" placeholder="e.g., 9">
+                        <span class="error-text" id="hierarchy_level-error"></span>
+                    </div>
+                    <div class="form-group full-width">
+                        <label for="description">Description</label>
+                        <textarea id="description" name="description" rows="3" placeholder="Role description..."></textarea>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" id="cancelBtn">Cancel</button>
+                <button type="submit" class="btn btn-primary">
+                    <span class="btn-text">Save</span>
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/roles.js' %}?v=2"></script>
 <script>
     document.addEventListener('DOMContentLoaded', () => Roles.init());
 </script>

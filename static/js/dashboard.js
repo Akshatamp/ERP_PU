@@ -31,6 +31,7 @@ const Dashboard = {
 
         try {
             const endpoints = {
+                platform_admin: '/reports/dashboard/platform-admin/',
                 super_admin: '/reports/dashboard/super-admin/',
                 principal: '/reports/dashboard/principal/',
                 hod: '/reports/dashboard/hod/',
@@ -55,6 +56,7 @@ const Dashboard = {
 
             // Route to specific renderer
             switch (this.currentRole) {
+                case 'platform_admin': this.renderPlatformAdmin(data); break;
                 case 'super_admin': this.renderSuperAdmin(data); break;
                 case 'principal': this.renderPrincipal(data); break;
                 case 'hod': this.renderHod(data); break;
@@ -1052,6 +1054,28 @@ const Dashboard = {
                     <span class="custom-list-item-sub">${j.designation || j.designation_name || ''} | ${Utils.formatDate(j.joining_date || j.date_of_joining)}</span>
                 </div>
                 <div class="custom-list-item-right">${Utils.getStatusBadge('active')}</div>
+            </li>
+        `);
+    },
+
+    renderPlatformAdmin(d) {
+        document.getElementById('stats-container').innerHTML = `
+            ${this.createStatCard('Total Institutions', d.total_institutions || 0, 'fas fa-university', 'primary', '', '/institutions/')}
+            ${this.createStatCard('Total Users', Utils.formatNumber(d.total_users || 0), 'fas fa-users', 'info', '', '/users/')}
+            ${this.createStatCard('Total Students', Utils.formatNumber(d.total_students || 0), 'fas fa-user-graduate', 'success', '', '/students/')}
+            ${this.createStatCard('Total Faculty', Utils.formatNumber(d.total_faculty || 0), 'fas fa-chalkboard-teacher', 'warning', '', '/hr/employees/?user_role=faculty')}
+        `;
+        document.getElementById('charts-container').innerHTML = '';
+        document.getElementById('lists-container').innerHTML = `
+            ${this.createListCard('list-institutions', 'Institutions')}
+        `;
+        this.renderList('list-institutions', d.institutions || [], inst => `
+            <li class="custom-list-item">
+                <div class="custom-list-item-left">
+                    <span class="custom-list-item-title">${Utils.escapeHtml(inst.name)}</span>
+                    <span class="custom-list-item-sub">${Utils.escapeHtml(inst.short_name)} | ${inst.email || 'N/A'}</span>
+                </div>
+                <div class="custom-list-item-right">${Utils.getStatusBadge(inst.is_active ? 'active' : 'inactive')}</div>
             </li>
         `);
     },
