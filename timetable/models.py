@@ -2,8 +2,9 @@ from django.db import models
 from django.core.exceptions import ValidationError
 from accounts.models import CustomUser
 from academic.models import CourseYear, Section, CourseSubject, AcademicYear, FacultySubjectAllocation
+from institution.models import InstitutionAwareModel
 
-class Classroom(models.Model):
+class Classroom(InstitutionAwareModel):
     ROOM_TYPE_CHOICES = [
         ('lecture', 'Lecture Hall'),
         ('seminar', 'Seminar Hall'),
@@ -28,7 +29,7 @@ class Classroom(models.Model):
     def __str__(self):
         return f"{self.building} - {self.room_number}" if self.building else self.room_number
 
-class Laboratory(models.Model):
+class Laboratory(InstitutionAwareModel):
     lab_code = models.CharField(max_length=30, unique=True)
     name = models.CharField(max_length=200)
     building = models.CharField(max_length=100, blank=True)
@@ -46,7 +47,7 @@ class Laboratory(models.Model):
     def __str__(self):
         return f"{self.lab_code} - {self.name}"
 
-class TimeSlot(models.Model):
+class TimeSlot(InstitutionAwareModel):
     BREAK_TYPE_CHOICES = [
         ('none', 'None'),
         ('short_break', 'Short Break'),
@@ -66,7 +67,7 @@ class TimeSlot(models.Model):
     def __str__(self):
         return f"Slot {self.slot_number}: {self.start_time.strftime('%H:%M')} - {self.end_time.strftime('%H:%M')}"
 
-class TimetableEntry(models.Model):
+class TimetableEntry(InstitutionAwareModel):
     DAY_CHOICES = [
         ('monday', 'Monday'),
         ('tuesday', 'Tuesday'),

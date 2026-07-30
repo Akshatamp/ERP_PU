@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Institutions - Haegl CampusOS{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Institutions</h1>
+    <button class="btn btn-primary" id="addBtn" style="display: none;">
+        <i class="fas fa-plus"></i>
+        <span>Add Institution</span>
+    </button>
+</div>
+
+{% include "print_export_buttons.html" %}
+
+<!-- Filter Bar -->
+<div class="filter-bar">
+    <input type="text" id="searchInput" placeholder="Search by name or short name...">
+    <select id="activeFilter">
+        <option value="">All Status</option>
+        <option value="true">Active</option>
+        <option value="false">Inactive</option>
+    </select>
+    <button class="btn btn-secondary" id="resetFilters">
+        <i class="fas fa-redo"></i>
+        Reset
+    </button>
+</div>
+
+<!-- Table -->
+<div class="card">
+    <div class="table-container">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Name</th>
+                    <th>Short Name</th>
+                    <th>Email</th>
+                    <th>Address</th>
+                    <th>Status</th>
+                    <th>Created</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody id="table-body">
+                <tr>
+                    <td colspan="7" class="text-center text-secondary">Loading...</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Pagination -->
+<div id="pagination-container"></div>
+
+<!-- Modal -->
+<div class="modal-overlay" id="modal">
+    <div class="modal-box">
+        <div class="modal-header">
+            <h3 id="modal-title">Add Institution</h3>
+            <button class="modal-close" id="modalClose">&times;</button>
+        </div>
+        <form id="modalForm" novalidate>
+            <div class="modal-body">
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label for="name">Name *</label>
+                        <input type="text" id="name" name="name" required placeholder="e.g., Medha College">
+                        <span class="error-text" id="name-error"></span>
+                    </div>
+                    <div class="form-group">
+                        <label for="short_name">Short Name *</label>
+                        <input type="text" id="short_name" name="short_name" required placeholder="e.g., MC">
+                        <span class="error-text" id="short_name-error"></span>
+                    </div>
+                    <div class="form-group">
+                        <label for="email">Email *</label>
+                        <input type="email" id="email" name="email" required placeholder="e.g., admin@medha.edu">
+                        <span class="error-text" id="email-error"></span>
+                    </div>
+                    <div class="form-group full-width">
+                        <label for="address">Address</label>
+                        <textarea id="address" name="address" rows="3" placeholder="Institution address..."></textarea>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-check">
+                            <input type="checkbox" id="is_active" name="is_active" checked>
+                            <span>Active</span>
+                        </label>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" id="cancelBtn">Cancel</button>
+                <button type="submit" class="btn btn-primary">
+                    <span class="btn-text">Save</span>
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/institutions.js' %}"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => Institutions.init());
+</script>
+{% endblock %}

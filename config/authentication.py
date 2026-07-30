@@ -1,0 +1,26 @@
+from rest_framework_simplejwt.authentication import JWTAuthentication
+from institution.models import set_current_institution, set_allow_all
+
+
+class InstitutionAwareJWTAuthentication(JWTAuthentication):
+    """JWT authentication that also sets the current institution context.
+
+    After successful authentication this class calls ``set_current_institution``
+    (or ``set_allow_all`` for platform admins with no institution) so that
+    every ``InstitutionAwareManager`` queryset is automatically scoped.
+
+    This runs inside DRF's ``dispatch()`` → ``initial()`` →
+    ``perform_authentication()`` lifecycle, which is BEFORE the view's
+    ``get_queryset()`` / ``get()`` / ``post()`` methods execute.
+    """
+
+    def authenticate(self, request):
+        result = super().authenticate(request)
+        if result is not None:
+            user, _token = result
+            if hasattr(user, 'institution') and user.institution:
+                set_current_institution(user.institution)
+            else:
+                # Platform admin (institution is NULL) — allow all data
+                set_allow_all(True)
+        return result

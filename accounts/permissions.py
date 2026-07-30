@@ -93,14 +93,13 @@ class HasModulePermission(permissions.BasePermission):
             return False
         
         # Check if the user has the required permission
-        try:
-            module_permission = ModulePermission.objects.get(
-                role=request.user.role,
-                module=module_name
-            )
+        module_permission = ModulePermission.objects.filter(
+            role=request.user.role,
+            module=module_name
+        ).first()
+        if module_permission:
             return getattr(module_permission, permission_type, False)
-        except ModulePermission.DoesNotExist:
-            return False
+        return False
 
 
 class IsOwnerOrSuperAdmin(permissions.BasePermission):

@@ -20,6 +20,9 @@
     <select id="roleFilter">
         <option value="">All Roles</option>
     </select>
+    <select id="institutionFilter" style="display: none;">
+        <option value="">All Institutions</option>
+    </select>
     <select id="activeFilter">
         <option value="">All Status</option>
         <option value="true">Active</option>
@@ -40,6 +43,7 @@
                     <th>User</th>
                     <th>Email</th>
                     <th>Role</th>
+                    <th>Institution</th>
                     <th>Phone</th>
                     <th>Status</th>
                     <th>Actions</th>
@@ -47,7 +51,7 @@
             </thead>
             <tbody id="table-body">
                 <tr>
-                    <td colspan="6" class="text-center text-secondary">Loading...</td>
+                    <td colspan="7" class="text-center text-secondary">Loading...</td>
                 </tr>
             </tbody>
         </table>
@@ -122,7 +126,7 @@
     </div>
 </div>
 
-<script src="{% static 'js/pages/users.js' %}"></script>
+<script src="{% static 'js/pages/users.js' %}?v=2"></script>
 <script>
     document.addEventListener('DOMContentLoaded', () => Users.init());
 </script>
