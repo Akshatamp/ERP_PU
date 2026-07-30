@@ -2,8 +2,9 @@ from django.db import models
 from accounts.models import CustomUser
 from academic.models import CourseSubject, Section, AcademicYear
 from student.models import Student
+from institution.models import InstitutionAwareModel
 
-class Assignment(models.Model):
+class Assignment(InstitutionAwareModel):
     ASSIGNMENT_TYPE_CHOICES = [
         ('homework', 'Homework'),
         ('lab', 'Lab Assignment'),
@@ -41,7 +42,7 @@ class Assignment(models.Model):
     def __str__(self):
         return f"{self.title} - {self.course_subject}"
 
-class AssignmentSubmission(models.Model):
+class AssignmentSubmission(InstitutionAwareModel):
     SUBMISSION_STATUS_CHOICES = [
         ('not_submitted', 'Not Submitted'),
         ('submitted', 'Submitted'),

@@ -381,6 +381,26 @@ class SuperAdminDashboardView(APIView):
             ]
         })
 
+class PlatformAdminDashboardView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        from institution.models import Institution
+
+        institutions = Institution.objects.all()
+        total_institutions = institutions.count()
+        total_users = CustomUser.objects.count()
+        total_students = Student.objects.filter(is_active=True).count()
+        total_faculty = CustomUser.objects.filter(role__name='faculty', is_active=True).count()
+
+        return Response({
+            "total_institutions": total_institutions,
+            "total_users": total_users,
+            "total_students": total_students,
+            "total_faculty": total_faculty,
+            "institutions": list(institutions.values('id', 'name', 'short_name', 'email', 'is_active').order_by('-created_at')[:10])
+        })
+
 class PrincipalDashboardView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 

@@ -2,8 +2,9 @@ from django.db import models
 from accounts.models import CustomUser
 from academic.models import CourseSubject, Section, AcademicYear, CourseYear
 from student.models import Student
+from institution.models import InstitutionAwareModel
 
-class Result(models.Model):
+class Result(InstitutionAwareModel):
     STATUS_CHOICES = [
         ('processed', 'Processed'),
         ('verified', 'Verified'),
@@ -37,7 +38,7 @@ class Result(models.Model):
     def __str__(self):
         return f"{self.student.student_id} - {self.course_subject} - {self.grade}"
 
-class GradeCard(models.Model):
+class GradeCard(InstitutionAwareModel):
     RESULT_STATUS_CHOICES = [
         ('pending', 'Pending'),
         ('pass', 'Pass'),
@@ -65,7 +66,7 @@ class GradeCard(models.Model):
     def __str__(self):
         return f"{self.student.student_id} - {self.course_year} - {self.overall_grade}"
 
-class StudentPromotion(models.Model):
+class StudentPromotion(InstitutionAwareModel):
     PROMOTION_STATUS_CHOICES = [
         ('promoted', 'Promoted'),
         ('detained', 'Detained'),

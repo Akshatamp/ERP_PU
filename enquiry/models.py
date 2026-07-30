@@ -1,8 +1,9 @@
 from django.db import models
 from django.utils import timezone
+from institution.models import InstitutionAwareModel
 
 
-class Enquiry(models.Model):
+class Enquiry(InstitutionAwareModel):
     COURSE_CHOICES = [
         ('science', 'Science'),
         ('commerce', 'Commerce'),

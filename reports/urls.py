@@ -1,6 +1,6 @@
 from django.urls import path
 from .views import (
-    SuperAdminDashboardView, PrincipalDashboardView, HODDashboardView,
+    PlatformAdminDashboardView, SuperAdminDashboardView, PrincipalDashboardView, HODDashboardView,
     FacultyDashboardView, StudentDashboardView, AdminDashboardView,
     AccountantDashboardView, HRDashboardView,
     StudentStatisticsReportView, AttendanceReportView, ResultAnalysisReportView,
@@ -9,6 +9,7 @@ from .views import (
 )
 
 urlpatterns = [
+    path('dashboard/platform-admin/', PlatformAdminDashboardView.as_view(), name='platform-admin-dashboard'),
     path('dashboard/super-admin/', SuperAdminDashboardView.as_view(), name='super-admin-dashboard'),
     path('dashboard/principal/', PrincipalDashboardView.as_view(), name='principal-dashboard'),
     path('dashboard/hod/', HODDashboardView.as_view(), name='hod-dashboard'),

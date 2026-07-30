@@ -10,15 +10,28 @@ class RoleSerializer(serializers.ModelSerializer):
         fields = ['id', 'name', 'display_name', 'description', 'hierarchy_level']
         read_only_fields = ['id']
 
+    def validate_name(self, value):
+        if not value.islower() or ' ' in value:
+            raise serializers.ValidationError("Name must be a lowercase code without spaces (e.g. 'custom_role').")
+        if Role.objects.filter(name=value).exists():
+            raise serializers.ValidationError("A role with this name already exists.")
+        return value
+
+    def validate_hierarchy_level(self, value):
+        if value < 1:
+            raise serializers.ValidationError("Hierarchy level must be a positive integer.")
+        return value
+
 
 class ModulePermissionSerializer(serializers.ModelSerializer):
     role_name = serializers.CharField(source='role.display_name', read_only=True)
+    institution_name = serializers.CharField(source='institution.short_name', read_only=True)
     
     class Meta:
         model = ModulePermission
         fields = [
-            'id', 'role', 'role_name', 'module', 'can_create', 'can_view',
-            'can_update', 'can_delete', 'can_approve', 'can_export'
+            'id', 'role', 'role_name', 'institution', 'institution_name', 'module',
+            'can_create', 'can_view', 'can_update', 'can_delete', 'can_approve', 'can_export'
         ]
         read_only_fields = ['id']
 
@@ -77,13 +90,14 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
 class UserListSerializer(serializers.ModelSerializer):
     role_name = serializers.CharField(source='role.display_name', read_only=True)
     role_hierarchy = serializers.IntegerField(source='role.hierarchy_level', read_only=True)
+    institution_name = serializers.CharField(source='institution.short_name', read_only=True, default=None)
     student_profile = serializers.SerializerMethodField()
 
     class Meta:
         model = CustomUser
         fields = [
             'id', 'email', 'username', 'first_name', 'last_name', 'role_name',
-            'role_hierarchy', 'phone', 'profile_picture', 'is_active', 'is_staff',
+            'role_hierarchy', 'institution_name', 'phone', 'profile_picture', 'is_active', 'is_staff',
             'is_verified', 'created_at', 'updated_at', 'student_profile'
         ]
         read_only_fields = ['id', 'created_at', 'updated_at']

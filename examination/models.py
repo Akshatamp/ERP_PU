@@ -3,8 +3,9 @@ from django.core.exceptions import ValidationError
 from accounts.models import CustomUser
 from academic.models import CourseYear, CourseSubject, Section, AcademicYear
 from student.models import Student
+from institution.models import InstitutionAwareModel
 
-class ExamType(models.Model):
+class ExamType(InstitutionAwareModel):
     name = models.CharField(max_length=100)
     code = models.CharField(max_length=30, unique=True)
     max_marks = models.IntegerField(default=100)
@@ -16,7 +17,7 @@ class ExamType(models.Model):
     def __str__(self):
         return f"{self.code} - {self.name}"
 
-class ExamSchedule(models.Model):
+class ExamSchedule(InstitutionAwareModel):
     STATUS_CHOICES = [
         ('scheduled', 'Scheduled'),
         ('in_progress', 'In Progress'),
@@ -44,7 +45,7 @@ class ExamSchedule(models.Model):
     def __str__(self):
         return f"{self.exam_type.code} - {self.course_subject} - {self.exam_date}"
 
-class HallTicket(models.Model):
+class HallTicket(InstitutionAwareModel):
     student = models.ForeignKey(Student, on_delete=models.PROTECT, related_name='hall_tickets')
     exam_schedule = models.ForeignKey(ExamSchedule, on_delete=models.PROTECT, related_name='hall_tickets')
     hall_ticket_number = models.CharField(max_length=50, unique=True)
@@ -59,7 +60,7 @@ class HallTicket(models.Model):
     def __str__(self):
         return self.hall_ticket_number
 
-class SeatingArrangement(models.Model):
+class SeatingArrangement(InstitutionAwareModel):
     exam_schedule = models.ForeignKey(ExamSchedule, on_delete=models.CASCADE, related_name='seating_arrangements')
     student = models.ForeignKey(Student, on_delete=models.PROTECT, related_name='seating_arrangements')
     classroom = models.ForeignKey('timetable.Classroom', on_delete=models.PROTECT, related_name='seating_arrangements')
@@ -75,7 +76,7 @@ class SeatingArrangement(models.Model):
     def __str__(self):
         return f"{self.student.student_id} - Seat {self.seat_number}"
 
-class InvigilatorAssignment(models.Model):
+class InvigilatorAssignment(InstitutionAwareModel):
     exam_schedule = models.ForeignKey(ExamSchedule, on_delete=models.CASCADE, related_name='invigilators')
     faculty = models.ForeignKey(CustomUser, on_delete=models.PROTECT, related_name='invigilation_duties')
     classroom = models.ForeignKey('timetable.Classroom', on_delete=models.PROTECT, related_name='invigilation_duties')
@@ -86,7 +87,7 @@ class InvigilatorAssignment(models.Model):
     def __str__(self):
         return f"{self.faculty.get_full_name()} - {self.exam_schedule} - {self.classroom.room_number}"
 
-class MarksEntry(models.Model):
+class MarksEntry(InstitutionAwareModel):
     STATUS_CHOICES = [
         ('entered', 'Entered'),
         ('verified', 'Verified'),

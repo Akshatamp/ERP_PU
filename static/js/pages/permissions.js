@@ -32,9 +32,9 @@ const Permissions = {
 
 
 
-        // Only Super Admin should see this page
+        // Only Platform Admin or Super Admin should see this page
 
-        if (!Auth.hasRole('super_admin')) {
+        if (!Auth.hasAnyRole('platform_admin', 'super_admin')) {
 
             document.querySelector('.content').innerHTML = `
 
@@ -138,6 +138,10 @@ const Permissions = {
 
                 this.loadPermissions(roles[0].id);
 
+                const card = document.getElementById('permissionsCard');
+
+                if (card) card.style.display = 'block';
+
             }
 
 
@@ -192,27 +196,15 @@ const Permissions = {
 
 
 
-        if (!permissions || permissions.length === 0) {
-
-            tableBody.innerHTML = '<tr><td colspan="7" class="text-center text-secondary">No permissions found</td></tr>';
-
-            return;
-
-        }
-
-
-
-        // Create a map for quick lookup
+        const permList = permissions || [];
 
         const permMap = {};
 
-        permissions.forEach(p => {
+        permList.forEach(p => {
 
             permMap[p.module] = p;
 
         });
-
-
 
         tableBody.innerHTML = this.state.modules.map(module => {
 

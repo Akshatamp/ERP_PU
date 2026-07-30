@@ -1,8 +1,9 @@
 from django.db import models
 from accounts.models import CustomUser
+from institution.models import InstitutionAwareModel
 
 
-class AcademicYear(models.Model):
+class AcademicYear(InstitutionAwareModel):
     STATUS_CHOICES = [
         ('upcoming', 'Upcoming'),
         ('active', 'Active'),
@@ -32,7 +33,7 @@ class AcademicYear(models.Model):
         super().save(*args, **kwargs)
 
 
-class Department(models.Model):
+class Department(InstitutionAwareModel):
     code = models.CharField(max_length=20, unique=True)
     name = models.CharField(max_length=200)
     short_name = models.CharField(max_length=50)
@@ -54,7 +55,7 @@ class Department(models.Model):
         return f"{self.code} - {self.name}"
 
 
-class Program(models.Model):
+class Program(InstitutionAwareModel):
     department = models.ForeignKey(Department, on_delete=models.PROTECT, related_name='programs')
     code = models.CharField(max_length=30)
     name = models.CharField(max_length=200)
@@ -76,7 +77,7 @@ class Program(models.Model):
         return f"{self.code} - {self.name}"
 
 
-class CourseYear(models.Model):
+class CourseYear(InstitutionAwareModel):
     STATUS_CHOICES = [
         ('upcoming', 'Upcoming'),
         ('active', 'Active'),
@@ -107,7 +108,7 @@ class CourseYear(models.Model):
         return f"{self.program.code} - {self.name}"
 
 
-class Section(models.Model):
+class Section(InstitutionAwareModel):
     course_year = models.ForeignKey(CourseYear, on_delete=models.CASCADE, related_name='sections')
     name = models.CharField(max_length=10)
     capacity = models.IntegerField(default=60)
@@ -125,7 +126,7 @@ class Section(models.Model):
         return f"{self.course_year} - Section {self.name}"
 
 
-class SubjectMaster(models.Model):
+class SubjectMaster(InstitutionAwareModel):
     SUBJECT_TYPE_CHOICES = [
         ('theory', 'Theory'),
         ('practical', 'Practical'),
@@ -149,7 +150,7 @@ class SubjectMaster(models.Model):
         return f"{self.code} - {self.name}"
 
 
-class CourseSubject(models.Model):
+class CourseSubject(InstitutionAwareModel):
     course_year = models.ForeignKey(CourseYear, on_delete=models.CASCADE, related_name='subjects')
     subject = models.ForeignKey(SubjectMaster, on_delete=models.PROTECT, related_name='course_subjects')
     is_elective = models.BooleanField(default=False)
@@ -168,7 +169,7 @@ class CourseSubject(models.Model):
         return f"{self.course_year} - {self.subject.code}"
 
 
-class FacultySubjectAllocation(models.Model):
+class FacultySubjectAllocation(InstitutionAwareModel):
     course_subject = models.ForeignKey(CourseSubject, on_delete=models.CASCADE, related_name='faculty_allocations')
     faculty = models.ForeignKey(CustomUser, on_delete=models.PROTECT, related_name='subject_allocations')
     section = models.ForeignKey(Section, on_delete=models.SET_NULL, null=True, blank=True, related_name='faculty_allocations')
@@ -192,7 +193,7 @@ class FacultySubjectAllocation(models.Model):
             raise ValidationError({'faculty': 'Faculty must have role=faculty'})
 
 
-class StudyMaterial(models.Model):
+class StudyMaterial(InstitutionAwareModel):
     MATERIAL_TYPE_CHOICES = [
         ('lecture_notes', 'Lecture Notes'),
         ('reference', 'Reference Material'),

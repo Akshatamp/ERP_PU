@@ -15,7 +15,7 @@ class Role(models.Model):
         ('hr_manager', 'HR Manager'),
     ]
     
-    name = models.CharField(max_length=50, choices=ROLE_CHOICES, unique=True)
+    name = models.CharField(max_length=50, unique=True)
     display_name = models.CharField(max_length=100)
     description = models.TextField(blank=True)
     hierarchy_level = models.IntegerField()
@@ -29,6 +29,7 @@ class Role(models.Model):
 
 class ModulePermission(models.Model):
     role = models.ForeignKey(Role, on_delete=models.CASCADE, related_name='module_permissions')
+    institution = models.ForeignKey('institution.Institution', on_delete=models.CASCADE)
     module = models.CharField(max_length=100)
     can_create = models.BooleanField(default=False)
     can_view = models.BooleanField(default=False)
@@ -38,7 +39,7 @@ class ModulePermission(models.Model):
     can_export = models.BooleanField(default=False)
     
     class Meta:
-        unique_together = ('role', 'module')
+        unique_together = ('role', 'institution', 'module')
         verbose_name = 'Module Permission'
         verbose_name_plural = 'Module Permissions'
     
@@ -99,6 +100,7 @@ class CustomUser(AbstractBaseUser, PermissionsMixin):
     role = models.ForeignKey(Role, on_delete=models.PROTECT, related_name='users')
     phone = models.CharField(max_length=20, blank=True, validators=[phone_validator])
     profile_picture = models.ImageField(upload_to='profile_pics/', blank=True, null=True)
+    institution = models.ForeignKey('institution.Institution', on_delete=models.CASCADE, null=True, blank=True)
     is_active = models.BooleanField(default=True)
     is_staff = models.BooleanField(default=False)
     is_verified = models.BooleanField(default=False)

@@ -130,17 +130,62 @@ class CurrentUserView(APIView):
         }, status=status.HTTP_200_OK)
 
 
-class RoleListView(generics.ListAPIView):
+class RoleListView(generics.ListCreateAPIView):
     queryset = Role.objects.all()
     serializer_class = RoleSerializer
     permission_classes = [permissions.IsAuthenticated]
 
+    def perform_create(self, serializer):
+        role = serializer.save()
+        if self.request.user.role.name in ('platform_admin', 'super_admin'):
+            self._create_default_module_permissions(role)
 
-class RoleDetailView(generics.RetrieveAPIView):
+    def _create_default_module_permissions(self, role):
+        from institution.models import Institution
+        institution = Institution.objects.first()
+        if not institution:
+            return
+        modules = [
+            'academic_years', 'departments', 'programs', 'semesters', 'sections',
+            'subjects', 'course_subjects', 'faculty_allocations', 'students', 'student_documents',
+            'promotions', 'timetable', 'attendance', 'assignments', 'submissions', 'examinations',
+            'marks_entry', 'results', 'fee_structures', 'fee_collections', 'scholarships',
+            'employees', 'payroll', 'leave_management', 'notifications', 'reports', 'users',
+            'roles', 'permissions', 'audit_logs'
+        ]
+        for module in modules:
+            ModulePermission.objects.get_or_create(
+                role=role,
+                institution=institution,
+                module=module,
+                defaults={'can_create': False, 'can_view': False, 'can_update': False,
+                          'can_delete': False, 'can_approve': False, 'can_export': False}
+            )
+
+    def create(self, request, *args, **kwargs):
+        if request.user.role.name not in ('platform_admin', 'super_admin'):
+            return Response({'error': 'Only platform admin or super admin can create roles'},
+                            status=status.HTTP_403_FORBIDDEN)
+        return super().create(request, *args, **kwargs)
+
+
+class RoleDetailView(generics.RetrieveUpdateDestroyAPIView):
     queryset = Role.objects.all()
     serializer_class = RoleSerializer
     permission_classes = [permissions.IsAuthenticated]
     lookup_field = 'id'
+
+    def update(self, request, *args, **kwargs):
+        if request.user.role.name not in ('platform_admin', 'super_admin'):
+            return Response({'error': 'Only platform admin or super admin can update roles'},
+                            status=status.HTTP_403_FORBIDDEN)
+        return super().update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        if request.user.role.name not in ('platform_admin', 'super_admin'):
+            return Response({'error': 'Only platform admin or super admin can delete roles'},
+                            status=status.HTTP_403_FORBIDDEN)
+        return super().destroy(request, *args, **kwargs)
 
 
 class ModulePermissionListView(generics.ListAPIView):
@@ -152,11 +197,28 @@ class ModulePermissionListView(generics.ListAPIView):
 
 
 class ModulePermissionUpdateView(APIView):
-    permission_classes = [IsSuperAdmin]
+    permission_classes = [permissions.IsAuthenticated]
+    
+    def _check_permission(self, request):
+        if request.user.role.name not in ('platform_admin', 'super_admin'):
+            return Response({'error': 'Only platform admin or super admin can manage permissions'},
+                            status=status.HTTP_403_FORBIDDEN)
+        return None
+    
+    def post(self, request):
+        return self.put(request)
     
     def put(self, request):
+        perm_error = self._check_permission(request)
+        if perm_error:
+            return perm_error
+        
         role_id = request.data.get('role_id')
         permissions = request.data.get('permissions', [])
+        
+        # Support both formats: role_id separate or embedded in first permission
+        if not role_id and permissions and isinstance(permissions, list) and len(permissions) > 0:
+            role_id = permissions[0].get('role')
         
         if not role_id:
             return Response({'error': 'role_id is required'}, status=status.HTTP_400_BAD_REQUEST)
@@ -166,6 +228,15 @@ class ModulePermissionUpdateView(APIView):
         except Role.DoesNotExist:
             return Response({'error': 'Role not found'}, status=status.HTTP_404_NOT_FOUND)
         
+        # Determine institution - use first permission's institution or user's or default
+        institution_id = None
+        if permissions and isinstance(permissions, list) and len(permissions) > 0:
+            institution_id = permissions[0].get('institution')
+        if not institution_id:
+            from institution.models import Institution
+            inst = Institution.objects.first()
+            institution_id = inst.id if inst else 1
+
         # Delete existing permissions for this role
         ModulePermission.objects.filter(role=role).delete()
         
@@ -178,6 +249,7 @@ class ModulePermissionUpdateView(APIView):
             
             module_permission = ModulePermission.objects.create(
                 role=role,
+                institution_id=institution_id,
                 module=module,
                 can_create=perm_data.get('can_create', False),
                 can_view=perm_data.get('can_view', False),
@@ -216,7 +288,7 @@ class UserListCreateView(generics.ListCreateAPIView):
     
     def get_queryset(self):
         user = self.request.user
-        queryset = CustomUser.objects.select_related('role').all()
+        queryset = CustomUser.objects.select_related('role', 'institution').all()
 
         # -------- Filters --------
 
@@ -224,6 +296,7 @@ class UserListCreateView(generics.ListCreateAPIView):
         role__in = self.request.query_params.get("role__in")
         is_active = self.request.query_params.get("is_active")
         search = self.request.query_params.get("search")
+        institution = self.request.query_params.get("institution")
 
         if role:
             queryset = queryset.filter(role__name=role)
@@ -237,6 +310,9 @@ class UserListCreateView(generics.ListCreateAPIView):
                 is_active=is_active.lower() == "true"
             )
 
+        if institution:
+            queryset = queryset.filter(institution__short_name=institution)
+
         if search:
             queryset = queryset.filter(
                 Q(first_name__icontains=search) |
@@ -248,7 +324,7 @@ class UserListCreateView(generics.ListCreateAPIView):
         # -------- Permissions --------
 
         # These roles can see all users
-        if user.role.name in ["super_admin", "admin_staff", "principal"]:
+        if user.role.name in ["platform_admin", "super_admin", "admin_staff", "principal"]:
             return queryset
 
         # HOD can see faculty and students in their department (if filtering by role)
