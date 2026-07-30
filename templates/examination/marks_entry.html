@@ -6,10 +6,16 @@
 {% block content %}
 <div class="page-header">
     <h1>Marks Entry</h1>
-    <button class="btn btn-secondary" id="backBtn" onclick="window.location.href='/exams/'">
-        <i class="fas fa-arrow-left"></i>
-        <span>Back to Exams</span>
-    </button>
+    <div style="display: flex; gap: 12px;">
+        <button class="btn btn-outline-secondary" onclick="PrintExport.print()">
+            <i class="fas fa-print"></i>
+            <span>Print</span>
+        </button>
+        <button class="btn btn-secondary" id="backBtn" onclick="window.location.href='/exams/'">
+            <i class="fas fa-arrow-left"></i>
+            <span>Back to Exams</span>
+        </button>
+    </div>
 </div>
 
 <!-- Loading State -->

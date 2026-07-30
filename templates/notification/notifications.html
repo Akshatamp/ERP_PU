@@ -9,10 +9,16 @@
         <h1>Notifications</h1>
         <p class="text-secondary">Stay updated with announcements and alerts</p>
     </div>
-    <button class="btn btn-primary" id="markAllReadBtn">
-        <i class="fas fa-check-double"></i>
-        <span>Mark All as Read</span>
-    </button>
+    <div class="header-actions">
+        <button class="btn btn-primary" id="createNotificationBtn" style="display: none;">
+            <i class="fas fa-plus"></i>
+            <span>Add Notification</span>
+        </button>
+        <button class="btn btn-primary" id="markAllReadBtn">
+            <i class="fas fa-check-double"></i>
+            <span>Mark All as Read</span>
+        </button>
+    </div>
 </div>
 
 {% include "print_export_buttons.html" %}
@@ -46,6 +52,88 @@
 <div class="card">
     <div id="notificationsList">
         <!-- Notifications will be rendered here -->
+    </div>
+</div>
+
+<!-- Create Notification Modal -->
+<div id="createNotificationModal" class="modal">
+    <div class="modal-content modal-lg">
+        <div class="modal-header">
+            <h3 class="modal-title">Create Notification</h3>
+            <button class="modal-close" onclick="NotificationsPage.closeCreateModal()">
+                <i class="fas fa-times"></i>
+            </button>
+        </div>
+        <form id="createNotificationForm" onsubmit="NotificationsPage.handleCreate(event)">
+            <div class="modal-body">
+                <div class="form-group">
+                    <label for="notifTitle">Title *</label>
+                    <input type="text" class="form-control" id="notifTitle" placeholder="Enter notification title" required>
+                </div>
+                <div class="form-group">
+                    <label for="notifMessage">Message *</label>
+                    <textarea class="form-control" id="notifMessage" rows="4" placeholder="Enter notification message" required></textarea>
+                </div>
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label for="notifType">Type *</label>
+                        <select class="form-control" id="notifType" required>
+                            <option value="">Select type</option>
+                            <option value="announcement">Announcement</option>
+                            <option value="exam">Exam</option>
+                            <option value="fee">Fee</option>
+                            <option value="result">Result</option>
+                            <option value="attendance">Attendance</option>
+                            <option value="timetable">Timetable</option>
+                            <option value="leave">Leave</option>
+                            <option value="assignment">Assignment</option>
+                            <option value="general">General</option>
+                            <option value="emergency">Emergency</option>
+                            <option value="event">Event</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="notifPriority">Priority *</label>
+                        <select class="form-control" id="notifPriority" required>
+                            <option value="low">Low</option>
+                            <option value="medium" selected>Medium</option>
+                            <option value="high">High</option>
+                            <option value="urgent">Urgent</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label>
+                        <input type="checkbox" id="notifGlobal" onchange="NotificationsPage.toggleTargetRoles(this.checked)">
+                        Send to everyone (Global)
+                    </label>
+                </div>
+                <div id="targetRolesGroup" class="form-group" style="display: none;">
+                    <label for="targetRoles">Target Roles *</label>
+                    <select class="form-control" id="targetRoles" multiple>
+                        <option value="super_admin">Super Admin</option>
+                        <option value="principal">Principal</option>
+                        <option value="hod">HOD</option>
+                        <option value="faculty">Faculty</option>
+                        <option value="student">Student</option>
+                        <option value="admin_staff">Admin Staff</option>
+                        <option value="accountant">Accountant</option>
+                        <option value="hr_manager">HR Manager</option>
+                    </select>
+                    <small class="text-secondary">Hold Ctrl/Cmd to select multiple roles</small>
+                </div>
+                <div class="form-group">
+                    <label for="notifAttachment">Attachment (Optional)</label>
+                    <input type="file" class="form-control" id="notifAttachment">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" onclick="NotificationsPage.closeCreateModal()">Cancel</button>
+                <button type="submit" class="btn btn-primary">
+                    <span class="btn-text" id="notifSubmitText">Send Notification</span>
+                </button>
+            </div>
+        </form>
     </div>
 </div>
 

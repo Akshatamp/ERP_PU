@@ -55,6 +55,14 @@ class AssignmentListCreateView(generics.ListCreateAPIView):
         if user.role.name == 'student':
             student_profile = getattr(user, 'student_profile', None)
             if student_profile:
+                # Filter by student's current year (course_year) to ensure they only see assignments for their year
+                student_year = getattr(student_profile, 'current_year', None)
+                if student_year:
+                    return queryset.filter(
+                        course_subject__course_year=student_year,
+                        is_published=True
+                    )
+                # Fallback to section filter if current_year is not set
                 return queryset.filter(
                     section__in=[student_profile.current_section, None],
                     is_published=True
@@ -253,11 +261,20 @@ class StudentAssignmentView(APIView):
         
         student = request.user.student_profile
         status_filter = request.query_params.get('status')
-        
-        assignments = Assignment.objects.filter(
-            section__in=[student.current_section, None],
-            is_published=True
-        )
+
+        # Filter by student's current year (course_year) to ensure they only see assignments for their year
+        student_year = getattr(student, 'current_year', None)
+        if student_year:
+            assignments = Assignment.objects.filter(
+                course_subject__course_year=student_year,
+                is_published=True
+            )
+        else:
+            # Fallback to section filter if current_year is not set
+            assignments = Assignment.objects.filter(
+                section__in=[student.current_section, None],
+                is_published=True
+            )
         
         data = []
         for assignment in assignments:

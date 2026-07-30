@@ -384,7 +384,7 @@ const Students = {
 
         tbody.innerHTML = data.map(item => `
 
-            <tr>
+            <tr class="clickable-row" data-student-id="${item.id}">
 
                 <td><span class="badge badge-info">${Utils.escapeHtml(item.student_id || '-')}</span></td>
 
@@ -416,9 +416,9 @@ const Students = {
 
                 <td>${Utils.getStatusBadge(item.status || 'active')}</td>
 
-                <td>
+                <td class="actions-cell">
 
-                    <button class="btn btn-sm btn-secondary" onclick="Students.viewStudent('${item.id}')">
+                    <button class="btn btn-sm btn-secondary action-btn" onclick="event.stopPropagation(); Students.viewStudent('${item.id}')">
 
                         <i class="fas fa-eye"></i> View
 
@@ -426,7 +426,7 @@ const Students = {
 
                     ${canEdit ? `
 
-                        <button class="btn btn-sm btn-primary" onclick="Students.editStudent('${item.id}')">
+                        <button class="btn btn-sm btn-primary action-btn" onclick="event.stopPropagation(); Students.editStudent('${item.id}')">
 
                             <i class="fas fa-edit"></i> Edit
 
@@ -434,7 +434,7 @@ const Students = {
 
                         ${item.is_active ? `
 
-                            <button class="btn btn-sm btn-warning" onclick="Students.deactivateStudent('${item.id}')">
+                            <button class="btn btn-sm btn-warning action-btn" onclick="event.stopPropagation(); Students.deactivateStudent('${item.id}')">
 
                                 <i class="fas fa-user-slash"></i>
 
@@ -442,7 +442,7 @@ const Students = {
 
                         ` : `
 
-                            <button class="btn btn-sm btn-success" onclick="Students.activateStudent('${item.id}')">
+                            <button class="btn btn-sm btn-success action-btn" onclick="event.stopPropagation(); Students.activateStudent('${item.id}')">
 
                                 <i class="fas fa-user-check"></i>
 
@@ -457,6 +457,16 @@ const Students = {
             </tr>
 
         `).join('');
+
+
+
+        // Add click event listeners to rows for navigation
+        document.querySelectorAll('#table-body .clickable-row').forEach(row => {
+            row.addEventListener('click', function() {
+                const studentId = this.getAttribute('data-student-id');
+                Students.viewStudent(studentId);
+            });
+        });
 
     },
 

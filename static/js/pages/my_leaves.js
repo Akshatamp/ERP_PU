@@ -15,6 +15,17 @@ function setupTabs() {
     const approvalsRoles = ['hod', 'principal', 'super_admin'];  // NOTE: hr_manager removed from approvals
     const allLeavesRoles = ['hr_manager', 'super_admin'];
 
+    // For super_admin, hide leave-balance, apply-leave, and my-leaves tabs
+    if (role === 'super_admin') {
+        const tabsToRemove = ['leave-balance', 'apply-leave', 'my-leaves'];
+        tabsToRemove.forEach(tabName => {
+            const tabBtn = document.querySelector(`.tab-btn[data-tab="${tabName}"]`);
+            if (tabBtn) tabBtn.remove();
+            const tabContent = document.getElementById(tabName);
+            if (tabContent) tabContent.remove();
+        });
+    }
+
     // COMPLETELY REMOVE tabs the user shouldn't see from the DOM
     // This prevents API calls from being triggered
     if (!approvalsRoles.includes(role)) {

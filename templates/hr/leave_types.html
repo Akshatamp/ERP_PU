@@ -399,10 +399,16 @@
             <h1><i class="fas fa-tags" style="color: #4f46e5; margin-right: 12px;"></i>Leave Types</h1>
             <p>Manage leave types, configure policies, and set balance rules</p>
         </div>
-        <button class="btn btn-primary" id="addLeaveTypeBtn">
-            <i class="fas fa-plus" style="margin-right: 8px;"></i>
-            <span>Add Leave Type</span>
-        </button>
+        <div style="display: flex; gap: 12px;">
+            <button class="btn btn-outline-secondary" onclick="PrintExport.print()">
+                <i class="fas fa-print"></i>
+                <span>Print</span>
+            </button>
+            <button class="btn btn-primary" id="addLeaveTypeBtn">
+                <i class="fas fa-plus" style="margin-right: 8px;"></i>
+                <span>Add Leave Type</span>
+            </button>
+        </div>
     </div>
 
     <!-- Statistics Cards -->

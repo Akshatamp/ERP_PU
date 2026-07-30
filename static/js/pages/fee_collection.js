@@ -630,7 +630,7 @@ const FeeCollection = {
 
         tbody.innerHTML = payments.map(payment => `
 
-            <tr>
+            <tr class="clickable-row" data-payment-id="${payment.id}">
 
                 <td><code>${Utils.escapeHtml(payment.receipt_number || '-')}</code></td>
 
@@ -640,9 +640,9 @@ const FeeCollection = {
 
                 <td>${Utils.escapeHtml((payment.payment_mode || '').toUpperCase())}</td>
 
-                <td>
+                <td class="actions-cell">
 
-                    <button class="btn btn-sm btn-light" onclick="FeeCollection.viewReceipt('${payment.id}')">
+                    <button class="btn btn-sm btn-light action-btn" onclick="event.stopPropagation(); FeeCollection.viewReceipt('${payment.id}')">
 
                         <i class="fas fa-receipt"></i>
 
@@ -653,6 +653,16 @@ const FeeCollection = {
             </tr>
 
         `).join('');
+
+
+
+        // Add click event listeners to rows for navigation
+        document.querySelectorAll('#paymentHistoryBody .clickable-row').forEach(row => {
+            row.addEventListener('click', function() {
+                const paymentId = this.getAttribute('data-payment-id');
+                FeeCollection.viewReceipt(paymentId);
+            });
+        });
 
     },
 

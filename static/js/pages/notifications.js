@@ -147,85 +147,56 @@ const NotificationsPage = {
             return;
         }
 
-        this.state.editingId = id;
-        const modal = document.getElementById('notificationModal');
-        const form = document.getElementById('notificationForm');
-        const modalTitle = document.getElementById('modalTitle');
+        // Use the create notification modal for both create and edit
+        const modal = document.getElementById('createNotificationModal');
+        const modalTitle = modal.querySelector('.modal-title');
 
         if (id) {
             // Load notification data for editing
             try {
                 const notification = await Api.get(`/notifications/${id}/`);
-                document.getElementById('title').value = notification.title || '';
-                document.getElementById('message').value = notification.message || '';
-                document.getElementById('notification_type').value = notification.notification_type || 'general';
-                document.getElementById('priority').value = notification.priority || 'medium';
-                document.getElementById('is_global').checked = notification.is_global || false;
-                document.getElementById('scheduled_at').value = notification.scheduled_at || '';
-                document.getElementById('expires_at').value = notification.expires_at || '';
+                this.state.editingId = id;
 
-                // Set target roles checkboxes
-                const targetRoles = notification.target_roles || [];
-                document.querySelectorAll('input[name="target_roles"]').forEach(checkbox => {
-                    checkbox.checked = targetRoles.includes(checkbox.value);
-                });
+                // Populate form with existing data using correct IDs
+                document.getElementById('notifTitle').value = notification.title || '';
+                document.getElementById('notifMessage').value = notification.message || '';
+                document.getElementById('notifType').value = notification.notification_type || 'general';
+                document.getElementById('notifPriority').value = notification.priority || 'medium';
+                document.getElementById('notifGlobal').checked = notification.is_global || false;
+
+                // Handle target roles
+                const targetRolesGroup = document.getElementById('targetRolesGroup');
+                const targetRolesSelect = document.getElementById('targetRoles');
+
+                if (notification.is_global) {
+                    targetRolesGroup.style.display = 'none';
+                } else {
+                    targetRolesGroup.style.display = 'block';
+                    // Clear previous selections
+                    Array.from(targetRolesSelect.options).forEach(opt => opt.selected = false);
+                    // Select roles from notification
+                    const targetRoles = notification.target_roles || [];
+                    targetRoles.forEach(role => {
+                        const option = Array.from(targetRolesSelect.options).find(opt => opt.value === role);
+                        if (option) option.selected = true;
+                    });
+                }
 
                 modalTitle.textContent = 'Edit Notification';
+                document.getElementById('notifSubmitText').textContent = 'Update Notification';
+                modal.classList.add('active');
             } catch (error) {
                 console.error('Failed to load notification:', error);
                 Utils.showToast('Failed to load notification data', 'danger');
                 return;
             }
         } else {
-            form.reset();
+            // Create new notification
+            this.state.editingId = null;
+            this.closeCreateModal(); // Reset form first
             modalTitle.textContent = 'Create Notification';
-        }
-
-        modal.style.display = 'block';
-    },
-
-    closeModal() {
-        document.getElementById('notificationModal').style.display = 'none';
-        this.state.editingId = null;
-    },
-
-    async handleSave() {
-        if (!Auth.hasAnyRole('super_admin', 'admin_staff', 'principal')) {
-            Utils.showToast('You do not have permission to perform this action', 'danger');
-            return;
-        }
-
-        // Get selected target roles
-        const targetRoles = [];
-        document.querySelectorAll('input[name="target_roles"]:checked').forEach(checkbox => {
-            targetRoles.push(checkbox.value);
-        });
-
-        const formData = {
-            title: document.getElementById('title').value,
-            message: document.getElementById('message').value,
-            notification_type: document.getElementById('notification_type').value,
-            priority: document.getElementById('priority').value,
-            target_roles: targetRoles,
-            is_global: document.getElementById('is_global').checked,
-            scheduled_at: document.getElementById('scheduled_at').value || null,
-            expires_at: document.getElementById('expires_at').value || null
-        };
-
-        try {
-            if (this.state.editingId) {
-                await Api.put(`/notifications/${this.state.editingId}/`, formData);
-                Utils.showToast('Notification updated successfully', 'success');
-            } else {
-                await Api.post('/notifications/', formData);
-                Utils.showToast('Notification created successfully', 'success');
-            }
-
-            this.closeModal();
-            this.loadNotifications();
-        } catch (error) {
-            console.error('Failed to save notification:', error);
-            Utils.showToast('Failed to save notification. Please check the form.', 'danger');
+            document.getElementById('notifSubmitText').textContent = 'Send Notification';
+            modal.classList.add('active');
         }
     },
 
@@ -377,6 +348,7 @@ const NotificationsPage = {
         modal.classList.remove('active');
         document.getElementById('createNotificationForm').reset();
         document.getElementById('targetRolesGroup').style.display = 'none';
+        this.state.editingId = null;
     },
 
     toggleTargetRoles(isGlobal) {
@@ -390,6 +362,7 @@ const NotificationsPage = {
         const form = e.target;
         const submitBtn = form.querySelector('button[type="submit"]');
         const btnText = submitBtn.querySelector('.btn-text');
+        const isEditing = !!this.state.editingId;
 
         // Collect form data
         const formData = new FormData();
@@ -438,17 +411,24 @@ const NotificationsPage = {
         }
 
         submitBtn.disabled = true;
-        btnText.textContent = 'Sending...';
+        btnText.textContent = isEditing ? 'Updating...' : 'Sending...';
 
         try {
-            await Api.post('/notifications/', formData);
-            Utils.showToast('Notification created successfully', 'success');
+            if (isEditing) {
+                // Update existing notification
+                await Api.put(`/notifications/${this.state.editingId}/`, formData);
+                Utils.showToast('Notification updated successfully', 'success');
+            } else {
+                // Create new notification
+                await Api.post('/notifications/', formData);
+                Utils.showToast('Notification created successfully', 'success');
+            }
             this.closeCreateModal();
             this.loadNotifications();
         } catch (error) {
-            console.error('Create error:', error);
+            console.error('Save error:', error);
             // Show more detailed error
-            let errorMsg = 'Failed to create notification';
+            let errorMsg = isEditing ? 'Failed to update notification' : 'Failed to create notification';
             if (error.data) {
                 if (typeof error.data === 'string') {
                     errorMsg = error.data;
@@ -463,7 +443,7 @@ const NotificationsPage = {
             Utils.showToast(errorMsg, 'danger');
         } finally {
             submitBtn.disabled = false;
-            btnText.textContent = 'Send Notification';
+            btnText.textContent = isEditing ? 'Update Notification' : 'Send Notification';
         }
     }
 };
