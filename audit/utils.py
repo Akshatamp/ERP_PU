@@ -43,6 +43,7 @@ def create_audit_log(user, action, module, description='', request=None, old_val
     
     audit_log = AuditLog.objects.create(
         user=user,
+        institution=getattr(user, 'institution', None),
         action=action,
         module=module,
         description=description,

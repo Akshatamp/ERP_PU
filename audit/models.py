@@ -15,6 +15,7 @@ class AuditLog(models.Model):
     ]
     
     user = models.ForeignKey(CustomUser, on_delete=models.SET_NULL, null=True, related_name='audit_logs')
+    institution = models.ForeignKey('institution.Institution', on_delete=models.CASCADE, null=True, blank=True)
     action = models.CharField(max_length=50, choices=ACTION_CHOICES)
     module = models.CharField(max_length=100)
     description = models.TextField(blank=True)

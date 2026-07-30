@@ -10,6 +10,8 @@ const Users = {
 
         isActiveFilter: '',
 
+        institutionFilter: '',
+
         editingId: null
 
     },
@@ -36,9 +38,16 @@ const Users = {
 
         this.loadRoles();
 
+        if (Auth.hasAnyRole('platform_admin', 'super_admin')) {
+            this.loadInstitutions();
+        }
+
         this.loadData();
 
     },
+
+
+
 
 
 
@@ -90,6 +99,16 @@ const Users = {
 
 
 
+        // Institution filter
+        const institutionFilter = document.getElementById('institutionFilter');
+        if (institutionFilter) {
+            institutionFilter.addEventListener('change', (e) => {
+                this.state.institutionFilter = e.target.value;
+                this.state.page = 1;
+                this.loadData();
+            });
+        }
+
         // Active filter
 
         const activeFilter = document.getElementById('activeFilter');
@@ -124,11 +143,15 @@ const Users = {
 
                 if (activeFilter) activeFilter.value = '';
 
+                if (institutionFilter) institutionFilter.value = '';
+
                 this.state.search = '';
 
                 this.state.roleFilter = '';
 
                 this.state.isActiveFilter = '';
+
+                this.state.institutionFilter = '';
 
                 this.state.page = 1;
 
@@ -242,6 +265,25 @@ const Users = {
 
     },
 
+    async loadInstitutions() {
+        const select = document.getElementById('institutionFilter');
+        if (!select) return;
+        try {
+            const response = await Api.get('/institutions/');
+            const list = response.results || response;
+            select.innerHTML = '<option value="">All Institutions</option>';
+            list.forEach(inst => {
+                const option = document.createElement('option');
+                option.value = inst.short_name;
+                option.textContent = Utils.escapeHtml(inst.short_name);
+                select.appendChild(option);
+            });
+            select.style.display = 'inline-block';
+        } catch (error) {
+            console.error('Failed to load institutions:', error);
+        }
+    },
+
 
 
     async loadData() {
@@ -263,6 +305,8 @@ const Users = {
             if (this.state.search) params.search = this.state.search;
 
             if (this.state.roleFilter) params.role = this.state.roleFilter;
+
+            if (this.state.institutionFilter) params.institution = this.state.institutionFilter;
 
             if (this.state.isActiveFilter !== '') params.is_active = this.state.isActiveFilter === 'true';
 
@@ -327,6 +371,8 @@ const Users = {
                 <td>${Utils.escapeHtml(item.email)}</td>
 
                 <td><span class="badge badge-info">${Utils.escapeHtml(item.role_display_name || item.role_name || '-')}</span></td>
+
+                <td>${item.institution_name ? Utils.escapeHtml(item.institution_name) : '-'}</td>
 
                 <td>${item.phone ? Utils.escapeHtml(item.phone) : '-'}</td>
 

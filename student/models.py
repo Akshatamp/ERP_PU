@@ -2,8 +2,9 @@ from django.db import models
 from django.core.exceptions import ValidationError
 from accounts.models import CustomUser
 from academic.models import Department, Program, CourseYear, Section, AcademicYear, CourseSubject
+from institution.models import InstitutionAwareModel
 
-class ParentInfo(models.Model):
+class ParentInfo(InstitutionAwareModel):
     father_name = models.CharField(max_length=200, blank=True)
     mother_name = models.CharField(max_length=200, blank=True)
     guardian_name = models.CharField(max_length=200, blank=True)
@@ -25,7 +26,7 @@ class ParentInfo(models.Model):
     def __str__(self):
         return f"Parents of {getattr(self, 'student', 'N/A')}"
 
-class Student(models.Model):
+class Student(InstitutionAwareModel):
     ADMISSION_TYPE_CHOICES = [
         ('regular', 'Regular'),
         ('management', 'Management Quota'),
@@ -95,7 +96,7 @@ class Student(models.Model):
     def __str__(self):
         return self.student_id
 
-class StudentAcademicRecord(models.Model):
+class StudentAcademicRecord(InstitutionAwareModel):
     STATUS_CHOICES = [
         ('in_progress', 'In Progress'),
         ('completed', 'Completed'),
@@ -121,7 +122,7 @@ class StudentAcademicRecord(models.Model):
     def __str__(self):
         return f"{self.student.student_id} - {self.course_year}"
 
-class StudentSubjectRegistration(models.Model):
+class StudentSubjectRegistration(InstitutionAwareModel):
     STATUS_CHOICES = [
         ('registered', 'Registered'),
         ('completed', 'Completed'),
@@ -140,7 +141,7 @@ class StudentSubjectRegistration(models.Model):
     def __str__(self):
         return f"{self.student.student_id} - {self.course_subject}"
 
-class Document(models.Model):
+class Document(InstitutionAwareModel):
     DOC_FOR_CHOICES = [
         ('student', 'Student'),
         ('employee', 'Employee')
@@ -185,7 +186,7 @@ class Document(models.Model):
     def __str__(self):
         return f"{self.doc_for} - {self.document_type}"
 
-class StudentLeave(models.Model):
+class StudentLeave(InstitutionAwareModel):
     LEAVE_TYPE_CHOICES = [
         ('sick', 'Sick Leave'),
         ('personal', 'Personal Leave'),

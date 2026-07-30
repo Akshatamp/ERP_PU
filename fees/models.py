@@ -2,8 +2,9 @@ from django.db import models
 from accounts.models import CustomUser
 from academic.models import AcademicYear, Program
 from student.models import Student
+from institution.models import InstitutionAwareModel
 
-class FeeComponent(models.Model):
+class FeeComponent(InstitutionAwareModel):
     TYPE_CHOICES = [
         ('mandatory', 'Mandatory'),
         ('optional', 'Optional'),
@@ -20,7 +21,7 @@ class FeeComponent(models.Model):
     def __str__(self):
         return f"{self.code} - {self.name}"
 
-class FeeStructure(models.Model):
+class FeeStructure(InstitutionAwareModel):
     academic_year = models.ForeignKey(AcademicYear, on_delete=models.PROTECT, related_name='fee_structures')
     program = models.ForeignKey(Program, on_delete=models.PROTECT, related_name='fee_structures')
     year_number = models.IntegerField()
@@ -51,7 +52,7 @@ class FeeStructure(models.Model):
         }
         return year_labels.get(self.year_number, f'Year {self.year_number}')
 
-class FeeAssignment(models.Model):
+class FeeAssignment(InstitutionAwareModel):
     STATUS_CHOICES = [
         ('pending', 'Pending'),
         ('partially_paid', 'Partially Paid'),
@@ -91,7 +92,7 @@ class FeeAssignment(models.Model):
     def remaining_balance(self):
         return self.amount - self.paid_amount
 
-class FeePayment(models.Model):
+class FeePayment(InstitutionAwareModel):
     MODE_CHOICES = [
         ('cash', 'Cash'),
         ('cheque', 'Cheque'),
@@ -124,7 +125,7 @@ class FeePayment(models.Model):
     def __str__(self):
         return self.receipt_number
 
-class Scholarship(models.Model):
+class Scholarship(InstitutionAwareModel):
     TYPE_CHOICES = [
         ('government', 'Government'),
         ('institutional', 'Institutional'),
@@ -147,7 +148,7 @@ class Scholarship(models.Model):
     def __str__(self):
         return f"{self.code} - {self.name}"
 
-class StudentScholarship(models.Model):
+class StudentScholarship(InstitutionAwareModel):
     STATUS_CHOICES = [
         ('applied', 'Applied'),
         ('approved', 'Approved'),
@@ -171,7 +172,7 @@ class StudentScholarship(models.Model):
     def __str__(self):
         return f"{self.student.student_id} - {self.scholarship.code}"
 
-class FeeRefund(models.Model):
+class FeeRefund(InstitutionAwareModel):
     STATUS_CHOICES = [
         ('requested', 'Requested'),
         ('approved', 'Approved'),
