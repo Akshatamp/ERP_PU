@@ -13,9 +13,11 @@
 
 <div class="tabs-container">
     <div class="tabs-header">
+        {% if user.role.name != 'super_admin' %}
         <button class="tab-btn active" data-tab="leave-balance">Leave Balance</button>
         <button class="tab-btn" data-tab="apply-leave">Apply Leave</button>
         <button class="tab-btn" data-tab="my-leaves">My Leaves</button>
+        {% endif %}
         <button class="tab-btn" id="approvalsTab" data-tab="approvals">Pending Approvals</button>
         <button class="tab-btn" id="allLeavesTab" data-tab="all-leaves">All Leaves</button>
     </div>

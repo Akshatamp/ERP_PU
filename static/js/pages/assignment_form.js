@@ -2,7 +2,9 @@ const AssignmentForm = {
     state: {
         isEditMode: false,
         editId: null,
-        facultyAllocations: []
+        facultyAllocations: [],
+        years: [],
+        selectedYear: null
     },
 
     init() {
@@ -30,6 +32,12 @@ const AssignmentForm = {
         });
 
         document.getElementById('assignmentForm').addEventListener('submit', (e) => this.handleSubmit(e));
+
+        // Year selection change
+        document.getElementById('yearSelect').addEventListener('change', (e) => {
+            this.state.selectedYear = e.target.value;
+            this.loadSubjectsByYear(e.target.value);
+        });
 
         // File upload handling
         const attachmentZone = document.getElementById('attachmentZone');
@@ -78,23 +86,73 @@ const AssignmentForm = {
             const response = await Api.get(url);
             this.state.facultyAllocations = response.results || response;
 
-            const select = document.getElementById('courseSubject');
-            select.innerHTML = '<option value="">-- Select Subject & Section --</option>';
-
+            // Extract unique years from allocations with program info
+            const yearsMap = new Map();
             this.state.facultyAllocations.forEach(alloc => {
-                const option = document.createElement('option');
-                option.value = alloc.id;
-                option.dataset.subjectId = alloc.course_subject;
-                option.dataset.sectionId = alloc.section;
-                option.dataset.sectionName = alloc.section_name || '';
-                option.dataset.academicYear = alloc.academic_year;
-                option.textContent = `${Utils.escapeHtml(alloc.course_subject_code)} - ${Utils.escapeHtml(alloc.course_subject_name)} (Section ${Utils.escapeHtml(alloc.section_name || '')})`;
-                select.appendChild(option);
+                const yearId = alloc.course_year;
+                const yearNumber = alloc.year_number;
+                const yearName = alloc.year_name;
+                const programName = alloc.program_name;
+
+                if (yearId && !yearsMap.has(yearId)) {
+                    yearsMap.set(yearId, {
+                        id: yearId,
+                        number: yearNumber,
+                        name: yearName,
+                        program: programName
+                    });
+                }
             });
+
+            // Populate years dropdown with program info
+            const yearSelect = document.getElementById('yearSelect');
+            yearSelect.innerHTML = '<option value="">-- Select Year --</option>';
+
+            const yearsArray = Array.from(yearsMap.values()).sort((a, b) => a.number - b.number);
+            yearsArray.forEach(year => {
+                const option = document.createElement('option');
+                option.value = year.id;
+                // Display: Year 1 - PCMB (Program name)
+                option.textContent = `Year ${year.number} - ${Utils.escapeHtml(year.program || year.name || '')}`;
+                yearSelect.appendChild(option);
+            });
+
+            this.state.years = yearsArray;
         } catch (error) {
             console.error('Failed to load faculty allocations:', error);
             Utils.showToast('Failed to load subjects', 'danger');
         }
+    },
+
+    loadSubjectsByYear(yearId) {
+        const select = document.getElementById('courseSubject');
+
+        if (!yearId) {
+            select.innerHTML = '<option value="">-- Select Year First --</option>';
+            select.disabled = true;
+            return;
+        }
+
+        // Filter allocations by selected year
+        const filteredAllocations = this.state.facultyAllocations.filter(
+            alloc => alloc.course_year == yearId
+        );
+
+        select.innerHTML = '<option value="">-- Select Subject & Section --</option>';
+        select.disabled = false;
+
+        filteredAllocations.forEach(alloc => {
+            const option = document.createElement('option');
+            option.value = alloc.id;
+            option.dataset.subjectId = alloc.course_subject;
+            option.dataset.sectionId = alloc.section;
+            option.dataset.sectionName = alloc.section_name || '';
+            option.dataset.academicYear = alloc.academic_year;
+            option.dataset.courseYearId = alloc.course_year;
+            // Use year_name from the allocation
+            option.textContent = `${Utils.escapeHtml(alloc.course_subject_code)} - ${Utils.escapeHtml(alloc.course_subject_name)} (Section ${Utils.escapeHtml(alloc.section_name || '')})`;
+            select.appendChild(option);
+        });
     },
 
     handleFileSelection() {
@@ -144,6 +202,10 @@ const AssignmentForm = {
         // Validation
         if (!title) {
             this.showError('title', 'Title is required');
+            return;
+        }
+        if (!this.state.selectedYear) {
+            this.showError('yearSelect', 'Please select a year');
             return;
         }
         if (!courseSubject) {

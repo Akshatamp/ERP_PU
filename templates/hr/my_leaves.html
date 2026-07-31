@@ -17,6 +17,7 @@
 <div class="tabs-container">
     <div class="tabs-nav" id="tabsNav">
         <!-- Tab buttons will be rendered dynamically based on role -->
+        {% if user.role.name != 'super_admin' %}
         <button class="tab-btn active" data-tab="apply-leave" onclick="switchTab('apply-leave')">
             <i class="fas fa-calendar-plus"></i>
             <span>Apply Leave</span>
@@ -25,7 +26,8 @@
             <i class="fas fa-list"></i>
             <span>My Leaves</span>
         </button>
-        <button class="tab-btn" data-tab="pending-approvals" id="pendingApprovalsTab" onclick="switchTab('pending-approvals')">
+        {% endif %}
+        <button class="tab-btn {% if user.role.name == 'super_admin' %}active{% endif %}" data-tab="pending-approvals" id="pendingApprovalsTab" onclick="switchTab('pending-approvals')">
             <i class="fas fa-clock"></i>
             <span>Pending Approvals</span>
         </button>
