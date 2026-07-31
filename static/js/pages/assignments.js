@@ -311,7 +311,7 @@ const Assignments = {
         const tbody = document.getElementById('tableBody');
 
         if (this.state.assignments.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="7" class="text-center text-secondary">No assignments found</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="8" class="text-center text-secondary">No assignments found</td></tr>';
             return;
         }
 
@@ -323,6 +323,9 @@ const Assignments = {
 
             const submissionStatus = this.getSubmissionStatus(assignment, submission);
             const isLateRow = isPastDue && !submission;
+
+            // Determine if submission is still allowed
+            const canSubmit = !submission || (submission.status === 'reverted');
 
             return `
                 <tr class="${isLateRow ? 'late-submission-row' : ''}">
@@ -336,9 +339,24 @@ const Assignments = {
                         ${dueDate ? Utils.formatDateTime(assignment.due_date) : '-'}
                         ${isLate ? '<span class="late-warning-badge" style="margin-left: 8px;">LATE</span>' : ''}
                     </td>
-                    <td>${assignment.total_submissions || 0}</td>
                     <td>${submissionStatus}</td>
                     <td>${submission && submission.marks !== null && submission.marks !== undefined ? `<strong>${submission.marks}</strong>/${assignment.max_marks}` : '-'}</td>
+                    <td class="actions-cell">
+                        <div class="action-buttons">
+                            ${canSubmit ? `
+                                <button class="btn btn-sm btn-primary" onclick="Assignments.openSubmitModal('${assignment.id}')" title="Submit Assignment">
+                                    <i class="fas fa-upload"></i>
+                                    <span>Submit</span>
+                                </button>
+                            ` : ''}
+                            ${submission ? `
+                                <button class="btn btn-sm btn-secondary" onclick="Assignments.viewMySubmission('${assignment.id}')" title="View Submission">
+                                    <i class="fas fa-eye"></i>
+                                    <span>View</span>
+                                </button>
+                            ` : ''}
+                        </div>
+                    </td>
                 </tr>
             `;
         }).join('');

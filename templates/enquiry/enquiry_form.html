@@ -9,6 +9,10 @@
         <h1>Walk-in Enquiry</h1>
         <p class="text-secondary">Manage walk-in student enquiries</p>
     </div>
+    <button class="btn btn-outline-secondary" onclick="PrintExport.print()">
+        <i class="fas fa-print"></i>
+        <span>Print</span>
+    </button>
 </div>
 
 <div class="card">
@@ -30,7 +34,7 @@
                 </div>
 
                 <div class="form-group">
-                    <label for="studentName">Student Name *</label>
+                    <label for="studentName">Full Name (as per SSLC marks card) *</label>
                     <input type="text" id="studentName" name="studentName" required placeholder="Enter student name">
                 </div>
                 <div class="form-group">
@@ -100,7 +104,7 @@
                         <tr>
                             <th>Enquiry No.</th>
                             <th>Date</th>
-                            <th>Student Name</th>
+                            <th>Full Name</th>
                             <th>Parent Name</th>
                             <th>Contact No.</th>
                             <th>School</th>
@@ -133,7 +137,7 @@
                 <input type="hidden" id="editEnquiryId">
                 <div class="form-grid">
                     <div class="form-group">
-                        <label for="editStudentName">Student Name *</label>
+                        <label for="editStudentName">Full Name (as per SSLC marks card) *</label>
                         <input type="text" id="editStudentName" name="studentName" required>
                     </div>
                     <div class="form-group">

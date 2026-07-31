@@ -52,7 +52,14 @@ class ExamScheduleListCreateView(generics.ListCreateAPIView):
 
     def get_queryset(self):
         user = self.request.user
-        queryset = ExamSchedule.objects.all().select_related('exam_type', 'course_subject__subject', 'section', 'classroom')
+        queryset = ExamSchedule.objects.all().select_related(
+            'exam_type',
+            'course_subject__subject',
+            'section',
+            'classroom',
+            'course_year__program',
+            'academic_year'
+        )
 
         if user.role.name in ['super_admin', 'admin_staff', 'principal']:
             return queryset

@@ -9,10 +9,16 @@
         <h1 id="formTitle">Create Assignment</h1>
         <p class="text-secondary">Create a new assignment for students</p>
     </div>
-    <button class="btn btn-secondary" id="backToListBtn">
-        <i class="fas fa-arrow-left"></i>
-        <span>Back to Assignments</span>
-    </button>
+    <div style="display: flex; gap: 12px;">
+        <button class="btn btn-outline-secondary" onclick="PrintExport.print()">
+            <i class="fas fa-print"></i>
+            <span>Print</span>
+        </button>
+        <button class="btn btn-secondary" id="backToListBtn">
+            <i class="fas fa-arrow-left"></i>
+            <span>Back to Assignments</span>
+        </button>
+    </div>
 </div>
 
 <div class="card" id="formContainer">
@@ -32,10 +38,19 @@
             </div>
 
             <div class="form-group">
-                <label for="courseSubject">Subject & Section *</label>
-                <select id="courseSubject" name="courseSubject" required>
-                    <option value="">-- Select --</option>
+                <label for="yearSelect">Year *</label>
+                <select id="yearSelect" name="yearSelect" required>
+                    <option value="">-- Select Year --</option>
                     <option value="" disabled>Loading...</option>
+                </select>
+                <span class="error-text" id="yearSelect-error"></span>
+                <small class="text-secondary">Select the academic year for this assignment</small>
+            </div>
+
+            <div class="form-group">
+                <label for="courseSubject">Subject & Section *</label>
+                <select id="courseSubject" name="courseSubject" required disabled>
+                    <option value="">-- Select Year First --</option>
                 </select>
                 <span class="error-text" id="courseSubject-error"></span>
                 <small class="text-secondary">This will assign the assignment to the specific section</small>

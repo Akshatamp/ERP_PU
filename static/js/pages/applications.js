@@ -16,13 +16,42 @@ const Applications = {
     },
     currentPage: 1,
     pageSize: 10,
+    allData: [], // Store all data for printing
+    isPrintingMode: false,
 
     init() {
         this.setupEventListeners();
+        this.setupPrintListeners();
         this.loadCycles();
         this.loadPrograms();
         this.loadData();
         this.checkPermissions();
+    },
+
+    setupPrintListeners() {
+        // Load all data before printing
+        window.addEventListener('beforeprint', async () => {
+            console.log('Before print - loading all data');
+            await this.loadAllDataForPrint();
+        });
+
+        // Restore normal view after printing
+        window.addEventListener('afterprint', () => {
+            console.log('After print - restoring view');
+            this.restoreAfterPrint();
+        });
+
+        // Fallback: restore view after 30 seconds if afterprint doesn't fire (user cancelled)
+        let restoreTimeout;
+        window.addEventListener('beforeprint', () => {
+            clearTimeout(restoreTimeout);
+            restoreTimeout = setTimeout(() => {
+                if (this.isPrintingMode) {
+                    console.log('Print fallback timeout - restoring view');
+                    this.restoreAfterPrint();
+                }
+            }, 30000);
+        });
     },
 
     checkPermissions() {
@@ -468,5 +497,97 @@ const Applications = {
 
     showAlert(message) {
         console.log(message);
+    },
+
+    /**
+     * Load all data (without pagination) for printing
+     */
+    async loadAllDataForPrint() {
+        try {
+            const params = new URLSearchParams();
+            if (this.filters.search) params.append('search', this.filters.search);
+            if (this.filters.cycle) params.append('admission_cycle', this.filters.cycle);
+            if (this.filters.status) params.append('status', this.filters.status);
+            if (this.filters.category) params.append('category', this.filters.category);
+            // Load all data by setting a very large page_size
+            params.append('page_size', 10000);
+
+            const data = await Api.get(`${this.applicationsUrl}?${params}`);
+
+            // Store current state
+            this.allData = this.data.slice();
+            this.isPrintingMode = true;
+
+            // Render all data without pagination
+            this.data = data.results || data;
+            this.renderAllForPrint();
+        } catch (error) {
+            console.error('Failed to load all data for print:', error);
+            alert('Failed to load all data for printing');
+        }
+    },
+
+    /**
+     * Render table without pagination for printing
+     */
+    renderAllForPrint() {
+        const tbody = document.getElementById('table-body');
+        const paginationContainer = document.getElementById('pagination-container');
+
+        if (this.data.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="9" class="text-center">No applications found</td></tr>';
+            return;
+        }
+
+        // Hide pagination during print
+        if (paginationContainer) {
+            paginationContainer.style.display = 'none';
+        }
+
+        tbody.innerHTML = this.data.map(app => {
+            const statusClass = this.getStatusClass(app.status);
+
+            return `
+                <tr>
+                    <td><!-- Checkbox hidden for print --></td>
+                    <td><strong>${this.escapeHtml(app.application_number)}</strong></td>
+                    <td>${this.escapeHtml(app.full_name || `${app.first_name || ''} ${app.last_name || ''}`)}</td>
+                    <td>${this.escapeHtml(app.cycle_name || '-')}</td>
+                    <td>
+                        <div class="text-sm"><strong>1st:</strong> ${this.escapeHtml(app.program_preference_1_name || '-')}</div>
+                        <div class="text-sm text-secondary"><strong>2nd:</strong> ${this.escapeHtml(app.program_preference_2_name || '-')}</div>
+                    </td>
+                    <td>${app.category_display || app.category || '-'}</td>
+                    <td><span class="badge ${statusClass}">${app.status_display || app.status}</span></td>
+                    <td>
+                        <span class="${app.documents_count > 0 ? 'text-success' : 'text-warning'}">
+                            <i class="fas ${app.documents_count > 0 ? 'fa-check-circle' : 'fa-exclamation-circle'}"></i>
+                            ${app.documents_count || 0} docs
+                        </span>
+                    </td>
+                    <td><!-- Actions hidden for print --></td>
+                </tr>
+            `;
+        }).join('');
+    },
+
+    /**
+     * Restore normal view after printing
+     */
+    restoreAfterPrint() {
+        if (this.isPrintingMode) {
+            this.isPrintingMode = false;
+            this.data = this.allData;
+            this.allData = [];
+            this.currentPage = 1;
+
+            // Show pagination again
+            const paginationContainer = document.getElementById('pagination-container');
+            if (paginationContainer) {
+                paginationContainer.style.display = '';
+            }
+
+            this.loadData();
+        }
     }
 };

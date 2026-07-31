@@ -285,21 +285,45 @@ class StudentPromotionProcessView(APIView):
         from_year_id = request.data.get('from_course_year_id')
         to_year_id = request.data.get('to_course_year_id')
         academic_year_id = request.data.get('academic_year_id')
-        
+
         from_year = get_object_or_404(CourseYear, id=from_year_id)
         to_year = get_object_or_404(CourseYear, id=to_year_id)
-        
+
         students_data = request.data.get('students', [])
-        
+
+        # Validate: Students without results/percentage cannot be promoted
+        students_without_results = []
+        if students_data:
+            for sdata in students_data:
+                student = get_object_or_404(Student, pk=sdata['student_id'])
+                grade_card = GradeCard.objects.filter(
+                    student=student,
+                    course_year=from_year
+                ).first()
+
+                if not grade_card or grade_card.percentage is None or grade_card.result_status == 'pending':
+                    students_without_results.append(f"{student.user.first_name} {student.user.last_name} ({student.student_id})")
+
+        if students_without_results:
+            return Response(
+                {"detail": "The following students cannot be promoted without valid results/percentage: " + ", ".join(students_without_results[:5]) + ("..." if len(students_without_results) > 5 else "")},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
         if not students_data:
-            grade_cards = GradeCard.objects.filter(course_year=from_year, is_published=True)
+            # Skip students without valid percentage/results
+            grade_cards = GradeCard.objects.filter(
+                course_year=from_year,
+                is_published=True
+            ).exclude(percentage__isnull=True).exclude(result_status='pending')
+
             for gc in grade_cards:
                 promotion_status = 'promoted'
                 if gc.result_status == 'fail':
                      promotion_status = 'detained'
                 elif gc.result_status == 'compartment':
                      promotion_status = 'passed'
-                
+
                 StudentPromotion.objects.create(
                     student=gc.student,
                     from_year=from_year,

@@ -485,7 +485,7 @@ const Employees = {
 
             return `
 
-                <tr>
+                <tr class="clickable-row" data-employee-id="${emp.id}">
 
                     <td><img src="${photoUrl}" class="user-avatar" style="width: 36px; height: 36px; object-fit: cover;"></td>
 
@@ -511,15 +511,15 @@ const Employees = {
 
                     <td>${Utils.getStatusBadge(emp.status)}</td>
 
-                    <td>
+                    <td class="actions-cell">
 
-                        <button class="btn btn-sm btn-light" onclick="Employees.viewEmployee('${emp.id}')">
+                        <button class="btn btn-sm btn-light action-btn" onclick="event.stopPropagation(); Employees.viewEmployee('${emp.id}')">
 
                             <i class="fas fa-eye"></i>
 
                         </button>
 
-                        <button class="btn btn-sm btn-primary" onclick="Employees.editEmployee(${emp.id})">
+                        <button class="btn btn-sm btn-primary action-btn" onclick="event.stopPropagation(); Employees.editEmployee(${emp.id})">
 
                             <i class="fas fa-edit"></i>
 
@@ -532,6 +532,16 @@ const Employees = {
             `;
 
         }).join('');
+
+
+
+        // Add click event listeners to rows for navigation
+        document.querySelectorAll('#employeesTableBody .clickable-row').forEach(row => {
+            row.addEventListener('click', function() {
+                const employeeId = this.getAttribute('data-employee-id');
+                Employees.viewEmployee(employeeId);
+            });
+        });
 
     },
 
