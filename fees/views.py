@@ -339,9 +339,9 @@ class StudentFeeSummaryView(APIView):
 
         assignments = FeeAssignment.objects.filter(student=student).select_related(
             'fee_structure__academic_year', 'fee_structure__program', 'fee_structure__fee_component'
-        )
-        total_fee = assignments.aggregate(Sum('amount'))['amount__sum'] or 0
-        total_paid = sum(a.paid_amount for a in assignments)
+        ).prefetch_related('payments__refunds')
+        total_fee = float(assignments.aggregate(Sum('amount'))['amount__sum'] or 0)
+        total_paid = sum(float(a.paid_amount) for a in assignments)
 
         # Get payment history
         payments = FeePayment.objects.filter(student=student).order_by('-payment_date')
@@ -350,15 +350,16 @@ class StudentFeeSummaryView(APIView):
         # Get refund history
         refunds = FeeRefund.objects.filter(student=student).order_by('-created_at')
         refunds_data = FeeRefundSerializer(refunds, many=True).data
-        total_refunded = FeeRefund.objects.filter(
+        total_refunded = float(FeeRefund.objects.filter(
             student=student,
             status__in=['approved', 'processed']
-        ).aggregate(total=Sum('refund_amount'))['total'] or 0
+        ).aggregate(total=Sum('refund_amount'))['total'] or 0)
 
         # Calculate carried-forward breakdown
         current_year = student.current_year
         carried_forward_total = 0  # Unpaid fees from previous years
         current_year_total = 0     # Total assigned fees for current year
+        current_year_unpaid = 0    # Unpaid fees for current year
         breakdown_by_year = []
 
         if current_year:
@@ -404,10 +405,13 @@ class StudentFeeSummaryView(APIView):
                 # If this is a previous year (less than current), add unpaid to carried forward
                 if year_num < current_year.year_number:
                     carried_forward_total += year_data['total_unpaid']
-                # If this is current year, add total assigned
+                # If this is current year, add total assigned and unpaid
                 elif year_num == current_year.year_number:
                     current_year_total += year_data['total_assigned']
+                    current_year_unpaid += year_data['total_unpaid']
 
+        # Total Balance = Previous year unpaid + Current year unpaid (no double subtraction of paid)
+        total_balance = carried_forward_total + current_year_unpaid
         total_payable = carried_forward_total + current_year_total
 
         return Response({
@@ -415,14 +419,17 @@ class StudentFeeSummaryView(APIView):
             "total_paid": total_paid,
             "total_refunded": total_refunded,
             "total_fee": total_fee,
-            "total_pending": total_fee - total_paid,
+            "total_pending": float(total_fee) - float(total_paid),
+            "total_balance": total_balance,
             "fee_assignments": FeeAssignmentSerializer(assignments, many=True).data,
             "payments": payments_data,
             "refunds": refunds_data,
             "fee_breakdown": {
                 "previous_pending": carried_forward_total,
                 "current_year_assigned": current_year_total,
+                "current_year_unpaid": current_year_unpaid,
                 "total_payable": total_payable,
+                "total_balance": total_balance,
                 "breakdown_by_year": breakdown_by_year
             }
         })

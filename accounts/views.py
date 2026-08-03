@@ -360,7 +360,9 @@ class UserListCreateView(generics.ListCreateAPIView):
                 status=status.HTTP_403_FORBIDDEN
             )
 
-        user = serializer.save()
+        # Set institution from authenticated user
+        institution = getattr(self.request.user, 'institution', None)
+        user = serializer.save(institution=institution)
 
         # Auto-create Employee record for roles that are employees (not super_admin or hr_manager)
         roles_that_need_employee = ['faculty', 'hod', 'principal', 'admin_staff', 'accountant']
@@ -446,7 +448,7 @@ class UserDetailView(generics.RetrieveUpdateDestroyAPIView):
     
     def get_queryset(self):
         user = self.request.user
-        if user.role.name == 'super_admin':
+        if user.role.name in ['super_admin', 'platform_admin']:
             return CustomUser.objects.all()
         return CustomUser.objects.filter(id=user.id)
     
@@ -502,7 +504,9 @@ class FacultyHODUserCreateView(generics.CreateAPIView):
     serializer_class = FacultyHODCreateSerializer
 
     def perform_create(self, serializer):
-        user = serializer.save()
+        # Set institution from authenticated user
+        institution = getattr(self.request.user, 'institution', None)
+        user = serializer.save(institution=institution)
 
         # Log audit
         create_audit_log(
@@ -527,7 +531,9 @@ class HRUserCreateView(generics.CreateAPIView):
     serializer_class = HRUserCreateSerializer
 
     def perform_create(self, serializer):
-        user = serializer.save()
+        # Set institution from authenticated user
+        institution = getattr(self.request.user, 'institution', None)
+        user = serializer.save(institution=institution)
 
         # Log audit
         create_audit_log(

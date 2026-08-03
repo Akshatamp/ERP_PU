@@ -1,5 +1,5 @@
 from rest_framework_simplejwt.authentication import JWTAuthentication
-from institution.models import set_current_institution, set_allow_all
+from institution.models import set_current_institution, set_allow_all, clear_institution
 
 
 class InstitutionAwareJWTAuthentication(JWTAuthentication):
@@ -15,12 +15,19 @@ class InstitutionAwareJWTAuthentication(JWTAuthentication):
     """
 
     def authenticate(self, request):
-        result = super().authenticate(request)
-        if result is not None:
-            user, _token = result
-            if hasattr(user, 'institution') and user.institution:
-                set_current_institution(user.institution)
-            else:
-                # Platform admin (institution is NULL) — allow all data
-                set_allow_all(True)
-        return result
+        # Temporarily allow all institutions during user lookup
+        # (JWT needs to fetch user from DB without institution context)
+        set_allow_all(True)
+        try:
+            result = super().authenticate(request)
+            if result is not None:
+                user, _token = result
+                if hasattr(user, 'institution') and user.institution:
+                    # Set the actual institution for this request
+                    set_current_institution(user.institution)
+                # else: keep allow_all=True for platform admins
+            return result
+        except Exception:
+            # Clear context on error
+            clear_institution()
+            raise

@@ -4,32 +4,36 @@ from .models import (
     Section, SubjectMaster, CourseSubject, FacultySubjectAllocation, StudyMaterial
 )
 from accounts.serializers import UserListSerializer
+from institution.models import Institution, set_allow_all
 
 
 class AcademicYearSerializer(serializers.ModelSerializer):
     created_by_name = serializers.CharField(source='created_by.full_name', read_only=True)
-    
+    # Institution is read-only (set programmatically), but included in response
+    institution = serializers.PrimaryKeyRelatedField(read_only=True, allow_null=True)
+
     class Meta:
         model = AcademicYear
         fields = [
             'id', 'year', 'start_date', 'end_date', 'is_current', 'status',
-            'created_by', 'created_by_name', 'created_at', 'updated_at'
+            'created_by', 'created_by_name', 'created_at', 'updated_at', 'institution'
         ]
-        read_only_fields = ['id', 'created_at', 'updated_at']
+        read_only_fields = ['id', 'created_at', 'updated_at', 'institution']
 
 
 class DepartmentSerializer(serializers.ModelSerializer):
     hod_name = serializers.CharField(source='hod.full_name', read_only=True)
     created_by_name = serializers.CharField(source='created_by.full_name', read_only=True)
+    institution = serializers.PrimaryKeyRelatedField(read_only=True, allow_null=True)
 
     class Meta:
         model = Department
         fields = [
             'id', 'code', 'name', 'short_name', 'description', 'hod', 'hod_name',
             'phone', 'email', 'is_active', 'created_by', 'created_by_name',
-            'created_at', 'updated_at'
+            'created_at', 'updated_at', 'institution'
         ]
-        read_only_fields = ['id', 'created_at', 'updated_at', 'created_by', 'created_by_name']
+        read_only_fields = ['id', 'created_at', 'updated_at', 'created_by', 'created_by_name', 'institution']
 
     def validate_hod(self, value):
         import logging
@@ -91,7 +95,7 @@ class ProgramSerializer(serializers.ModelSerializer):
             'duration_years', 'is_active', 'created_by', 'created_by_name',
             'created_at', 'updated_at'
         ]
-        read_only_fields = ['id', 'created_at', 'updated_at']
+        read_only_fields = ['id', 'created_at', 'updated_at', 'institution']
 
 
 class ProgramDetailSerializer(serializers.ModelSerializer):
@@ -105,7 +109,7 @@ class ProgramDetailSerializer(serializers.ModelSerializer):
             'total_semesters', 'duration_years', 'is_active',
             'created_by', 'created_at', 'updated_at'
         ]
-        read_only_fields = ['id', 'created_at', 'updated_at']
+        read_only_fields = ['id', 'created_at', 'updated_at', 'institution']
 
 
 class CourseYearSerializer(serializers.ModelSerializer):
@@ -121,7 +125,7 @@ class CourseYearSerializer(serializers.ModelSerializer):
             'name', 'academic_year', 'academic_year_year', 'is_current',
             'start_date', 'end_date', 'status', 'created_at'
         ]
-        read_only_fields = ['id', 'created_at']
+        read_only_fields = ['id', 'created_at', 'institution']
 
 
 class CourseYearDetailSerializer(serializers.ModelSerializer):
@@ -134,7 +138,7 @@ class CourseYearDetailSerializer(serializers.ModelSerializer):
             'id', 'program', 'year_number', 'name', 'academic_year',
             'is_current', 'start_date', 'end_date', 'status', 'created_at'
         ]
-        read_only_fields = ['id', 'created_at']
+        read_only_fields = ['id', 'created_at', 'institution']
 
 
 class SectionSerializer(serializers.ModelSerializer):
@@ -152,7 +156,7 @@ class SectionSerializer(serializers.ModelSerializer):
             'name', 'capacity', 'class_teacher', 'class_teacher_name',
             'is_active', 'created_at'
         ]
-        read_only_fields = ['id', 'created_at']
+        read_only_fields = ['id', 'created_at', 'institution']
 
     def get_class_teacher_name(self, obj):
         if obj.class_teacher:
@@ -167,7 +171,7 @@ class SubjectMasterSerializer(serializers.ModelSerializer):
             'id', 'code', 'name', 'short_name', 'description', 'credit',
             'subject_type', 'is_active', 'created_at'
         ]
-        read_only_fields = ['id', 'created_at']
+        read_only_fields = ['id', 'created_at', 'institution']
 
 
 class CourseSubjectSerializer(serializers.ModelSerializer):
@@ -186,7 +190,7 @@ class CourseSubjectSerializer(serializers.ModelSerializer):
             'is_elective', 'is_practical', 'lecture_hours_per_week', 'practical_hours_per_week',
             'created_at'
         ]
-        read_only_fields = ['id', 'created_at']
+        read_only_fields = ['id', 'created_at', 'institution']
 
 
 class CourseSubjectDetailSerializer(serializers.ModelSerializer):
@@ -200,7 +204,7 @@ class CourseSubjectDetailSerializer(serializers.ModelSerializer):
             'lecture_hours_per_week', 'practical_hours_per_week',
             'created_at'
         ]
-        read_only_fields = ['id', 'created_at']
+        read_only_fields = ['id', 'created_at', 'institution']
 
 
 class FacultySubjectAllocationSerializer(serializers.ModelSerializer):
@@ -217,6 +221,17 @@ class FacultySubjectAllocationSerializer(serializers.ModelSerializer):
     program_name = serializers.SerializerMethodField()
     academic_year_year = serializers.CharField(source='academic_year.year', read_only=True, allow_null=True, default='')
     allocated_by_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = FacultySubjectAllocation
+        fields = [
+            'id', 'course_subject', 'course_subject_name', 'course_subject_code',
+            'faculty', 'faculty_name', 'faculty_first_name', 'faculty_last_name', 'faculty_email',
+            'section', 'section_name', 'course_year', 'year_name', 'year_number', 'program_name',
+            'academic_year', 'academic_year_year',
+            'is_active', 'allocated_by', 'allocated_by_name', 'allocated_at'
+        ]
+        read_only_fields = ['id', 'allocated_at', 'institution']
 
     def get_faculty_name(self, obj):
         if obj.faculty:
@@ -293,7 +308,7 @@ class FacultySubjectAllocationDetailSerializer(serializers.ModelSerializer):
             'id', 'course_subject', 'faculty', 'section', 'academic_year',
             'is_active', 'allocated_by', 'allocated_at'
         ]
-        read_only_fields = ['id', 'allocated_at']
+        read_only_fields = ['id', 'allocated_at', 'institution']
 
 
 class StudyMaterialSerializer(serializers.ModelSerializer):
@@ -311,7 +326,7 @@ class StudyMaterialSerializer(serializers.ModelSerializer):
             'section', 'section_name', 'academic_year', 'academic_year_year',
             'is_active', 'uploaded_at', 'updated_at'
         ]
-        read_only_fields = ['id', 'uploaded_at', 'updated_at']
+        read_only_fields = ['id', 'uploaded_at', 'updated_at', 'institution']
 
 
 class StudyMaterialUploadSerializer(serializers.ModelSerializer):

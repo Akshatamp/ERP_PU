@@ -66,6 +66,7 @@ class EnrollmentSessionCreateSerializer(serializers.ModelSerializer):
         fields = [
             'academic_year', 'program', 'course_year', 'start_date', 'end_date', 'status'
         ]
+        read_only_fields = ['institution']
 
     def validate(self, data):
         if data['start_date'] > data['end_date']:
@@ -165,6 +166,7 @@ class ElectiveSelectionCreateSerializer(serializers.ModelSerializer):
         fields = [
             'student', 'course_year', 'chosen_elective_subject', 'remarks'
         ]
+        read_only_fields = ['institution']
 
     def validate(self, data):
         student = data['student']
@@ -191,6 +193,7 @@ class ElectiveSelectionUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = ElectiveSelection
         fields = ['is_approved', 'approved_by', 'remarks']
+        read_only_fields = ['institution']
 
 
 class EnrollmentFeePaymentSerializer(serializers.ModelSerializer):
@@ -217,7 +220,7 @@ class EnrollmentDocumentSerializer(serializers.ModelSerializer):
             'is_verified', 'verified_by', 'verified_by_name', 'verified_at', 'remarks',
             'uploaded_at'
         ]
-        read_only_fields = ['is_verified', 'verified_by', 'verified_at']
+        read_only_fields = ['institution', 'is_verified', 'verified_by', 'verified_at']
 
 
 class EnrollmentDocumentUploadSerializer(serializers.ModelSerializer):

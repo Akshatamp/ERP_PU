@@ -62,4 +62,14 @@ class InstitutionAwareModel(models.Model):
             institution = get_current_institution()
             if institution:
                 self.institution = institution
+            else:
+                # Fallback: use the first available institution
+                # This ensures data integrity even when context is not properly set
+                first_institution = Institution.objects.first()
+                if first_institution:
+                    self.institution = first_institution
+                else:
+                    # No institution exists at all - this is a data issue
+                    from django.core.exceptions import ValidationError
+                    raise ValidationError("No institution found in the system. Please create at least one institution first.")
         super().save(*args, **kwargs)

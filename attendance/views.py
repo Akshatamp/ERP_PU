@@ -639,13 +639,23 @@ class FacultyMarkDailyAttendanceView(APIView):
     permission_classes = [permissions.IsAuthenticated, IsFaculty]
 
     def get(self, request):
+        from institution.models import get_current_institution
+        institution = get_current_institution()
         today = timezone.now().date()
         current_year = AcademicYear.objects.filter(is_current=True).first()
 
         existing = FacultyDailyAttendance.objects.filter(
             faculty=request.user,
             date=today
-        ).first()
+        )
+        
+        # Filter by institution - include records with null institution for backward compatibility
+        if institution:
+            existing = existing.filter(
+                Q(institution=institution) | Q(institution__isnull=True)
+            )
+        
+        existing = existing.first()
 
         if existing:
             serializer = FacultyDailyAttendanceSerializer(existing)
@@ -714,9 +724,18 @@ class FacultyDailyAttendanceListView(generics.ListAPIView):
     filterset_fields = ['date', 'academic_year', 'status']
 
     def get_queryset(self):
+        from institution.models import get_current_institution
+        institution = get_current_institution()
+
         queryset = FacultyDailyAttendance.objects.filter(
             faculty=self.request.user
         ).select_related('academic_year', 'marked_by')
+
+        # Filter by institution - include records with null institution for backward compatibility
+        if institution:
+            queryset = queryset.filter(
+                Q(institution=institution) | Q(institution__isnull=True)
+            )
 
         # Date range filtering
         date_from = self.request.query_params.get('date_from')

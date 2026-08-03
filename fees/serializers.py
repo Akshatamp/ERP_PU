@@ -9,6 +9,7 @@ class FeeComponentSerializer(serializers.ModelSerializer):
     class Meta:
         model = FeeComponent
         fields = '__all__'
+        read_only_fields = ['institution']
 
 class FeeStructureSerializer(serializers.ModelSerializer):
     component_name = serializers.CharField(source='fee_component.name', read_only=True)
@@ -22,6 +23,7 @@ class FeeStructureSerializer(serializers.ModelSerializer):
     class Meta:
         model = FeeStructure
         fields = '__all__'
+        read_only_fields = ['institution']
 
 class FeeAssignmentSerializer(serializers.ModelSerializer):
     student_name = serializers.SerializerMethodField(read_only=True)
@@ -43,6 +45,7 @@ class FeeAssignmentSerializer(serializers.ModelSerializer):
             'amount', 'original_amount', 'concession_amount', 'concession_reason',
             'due_date', 'status', 'paid_amount', 'remaining_balance'
         ]
+        read_only_fields = ['institution']
 
     def get_student_name(self, obj):
         """Safely get student full name"""
@@ -111,7 +114,7 @@ class FeePaymentSerializer(serializers.ModelSerializer):
     class Meta:
         model = FeePayment
         fields = '__all__'
-        read_only_fields = ['receipt_number', 'collected_by']
+        read_only_fields = ['institution', 'receipt_number', 'collected_by']
 
     def get_student_year_name(self, obj):
         if obj.student.current_year:
@@ -133,6 +136,7 @@ class ScholarshipSerializer(serializers.ModelSerializer):
     class Meta:
         model = Scholarship
         fields = '__all__'
+        read_only_fields = ['institution']
 
 class StudentScholarshipSerializer(serializers.ModelSerializer):
     student_name = serializers.CharField(source='student.user.full_name', read_only=True)
@@ -141,7 +145,7 @@ class StudentScholarshipSerializer(serializers.ModelSerializer):
     class Meta:
         model = StudentScholarship
         fields = '__all__'
-        read_only_fields = ['approved_by', 'approved_at']
+        read_only_fields = ['institution', 'approved_by', 'approved_at']
 
 class FeeRefundSerializer(serializers.ModelSerializer):
     student_name = serializers.CharField(source='student.user.full_name', read_only=True)
@@ -151,7 +155,7 @@ class FeeRefundSerializer(serializers.ModelSerializer):
     class Meta:
         model = FeeRefund
         fields = '__all__'
-        read_only_fields = ['approved_by', 'approved_at', 'processed_at']
+        read_only_fields = ['institution', 'approved_by', 'approved_at', 'processed_at']
 
     def get_refundable_amount(self, obj):
         """
