@@ -34,132 +34,110 @@ from .serializers import (
 def admissions_dashboard(request):
     """Admissions dashboard view."""
     from django.db.models import Count
-    from institution.models import set_current_institution, set_allow_all, clear_institution
 
-    # Set institution context from logged-in user
-    user_institution = getattr(request.user, 'institution', None)
-    if user_institution:
-        set_current_institution(user_institution)
-    else:
-        # If user has no institution, allow all (for platform admins)
-        set_allow_all(True)
-    try:
-        # Get statistics
-        total_applications = AdmissionApplication.objects.count()
-        current_year_apps = AdmissionApplication.objects.filter(
-            created_at__year=timezone.now().year
-        ).count()
+    # Get statistics
+    total_applications = AdmissionApplication.objects.count()
+    current_year_apps = AdmissionApplication.objects.filter(
+        created_at__year=timezone.now().year
+    ).count()
 
-        # Applications by status
-        status_breakdown = AdmissionApplication.objects.values('status').annotate(
-            count=Count('id')
-        ).order_by('-count')
+    # Applications by status
+    status_breakdown = AdmissionApplication.objects.values('status').annotate(
+        count=Count('id')
+    ).order_by('-count')
 
-        # Applications by category
-        category_breakdown = AdmissionApplication.objects.values('category').annotate(
-            count=Count('id')
-        ).order_by('-count')
+    # Applications by category
+    category_breakdown = AdmissionApplication.objects.values('category').annotate(
+        count=Count('id')
+    ).order_by('-count')
 
-        # Recent applications
-        recent_applications = AdmissionApplication.objects.select_related(
-            'admission_cycle', 'admission_cycle__program'
-        ).order_by('-created_at')[:10]
+    # Recent applications
+    recent_applications = AdmissionApplication.objects.select_related(
+        'admission_cycle', 'admission_cycle__program'
+    ).order_by('-created_at')[:10]
 
-        context = {
-            'total_applications': total_applications,
-            'current_year_apps': current_year_apps,
-            'status_breakdown': status_breakdown,
-            'category_breakdown': category_breakdown,
-            'recent_applications': recent_applications,
-        }
+    context = {
+        'total_applications': total_applications,
+        'current_year_apps': current_year_apps,
+        'status_breakdown': status_breakdown,
+        'category_breakdown': category_breakdown,
+        'recent_applications': recent_applications,
+    }
 
-        return render(request, 'admissions/dashboard.html', context)
-    finally:
-        clear_institution()
+    return render(request, 'admissions/dashboard.html', context)
 
 
 def admissions_statistics(request):
     """Detailed admission statistics view."""
     from django.db.models import Count, Sum, Case, When, IntegerField
     from academic.models import Department, Program
-    from institution.models import set_current_institution, set_allow_all, clear_institution
 
-    # Set institution context from logged-in user
-    user_institution = getattr(request.user, 'institution', None)
-    if user_institution:
-        set_current_institution(user_institution)
-    else:
-        # If user has no institution, allow all (for platform admins)
-        set_allow_all(True)
-    try:
-        # Admission Application statistics
-        total_applications = AdmissionApplication.objects.count()
-        current_year = timezone.now().year
-        current_year_apps = AdmissionApplication.objects.filter(
-            created_at__year=current_year
-        ).count()
+    # Admission Application statistics
+    total_applications = AdmissionApplication.objects.count()
+    current_year = timezone.now().year
+    current_year_apps = AdmissionApplication.objects.filter(
+        created_at__year=current_year
+    ).count()
 
-        # Status breakdown for applications
-        status_breakdown = AdmissionApplication.objects.values('status').annotate(
-            count=Count('id')
-        ).order_by('-count')
+    # Status breakdown for applications
+    status_breakdown = AdmissionApplication.objects.values('status').annotate(
+        count=Count('id')
+    ).order_by('-count')
 
-        # Category breakdown
-        category_breakdown = AdmissionApplication.objects.values('category').annotate(
-            count=Count('id')
-        ).order_by('-count')
+    # Category breakdown
+    category_breakdown = AdmissionApplication.objects.values('category').annotate(
+        count=Count('id')
+    ).order_by('-count')
 
-        # Program-wise statistics (based on applications)
-        program_stats = []
-        for prog in Program.objects.all():
-            prog_apps = AdmissionApplication.objects.filter(
-                Q(program_preference_1=prog) | Q(program_preference_2=prog)
-            )
-            program_stats.append({
-                'name': prog.short_name or prog.name,
-                'total': prog_apps.count(),
-                'applied': prog_apps.filter(status='applied').count(),
-                'shortlisted': prog_apps.filter(status='shortlisted').count(),
-                'offered': prog_apps.filter(status='offered').count(),
-                'accepted': prog_apps.filter(status='accepted').count(),
-                'enrolled': prog_apps.filter(status='enrolled').count(),
-            })
+    # Program-wise statistics (based on applications)
+    program_stats = []
+    for prog in Program.objects.all():
+        prog_apps = AdmissionApplication.objects.filter(
+            Q(program_preference_1=prog) | Q(program_preference_2=prog)
+        )
+        program_stats.append({
+            'name': prog.short_name or prog.name,
+            'total': prog_apps.count(),
+            'applied': prog_apps.filter(status='applied').count(),
+            'shortlisted': prog_apps.filter(status='shortlisted').count(),
+            'offered': prog_apps.filter(status='offered').count(),
+            'accepted': prog_apps.filter(status='accepted').count(),
+            'enrolled': prog_apps.filter(status='enrolled').count(),
+        })
 
-        # Admission cycle statistics
-        cycle_stats = []
-        for cycle in AdmissionCycle.objects.select_related('academic_year', 'program').all():
-            cycle_apps = AdmissionApplication.objects.filter(admission_cycle=cycle)
-            cycle_stats.append({
-                'name': f"{cycle.name} ({cycle.program.short_name})",
-                'year': cycle.academic_year.year if cycle.academic_year else '-',
-                'total': cycle_apps.count(),
-                'applied': cycle_apps.filter(status='applied').count(),
-                'enrolled': cycle_apps.filter(status='enrolled').count(),
-            })
+    # Admission cycle statistics
+    cycle_stats = []
+    for cycle in AdmissionCycle.objects.select_related('academic_year', 'program').all():
+        cycle_apps = AdmissionApplication.objects.filter(admission_cycle=cycle)
+        cycle_stats.append({
+            'name': f"{cycle.name} ({cycle.program.short_name})",
+            'year': cycle.academic_year.year if cycle.academic_year else '-',
+            'total': cycle_apps.count(),
+            'applied': cycle_apps.filter(status='applied').count(),
+            'enrolled': cycle_apps.filter(status='enrolled').count(),
+        })
 
-        # Recent applications (last 30 days)
-        from datetime import timedelta
-        thirty_days_ago = timezone.now() - timedelta(days=30)
-        recent_applications = AdmissionApplication.objects.select_related(
-            'admission_cycle', 'admission_cycle__program'
-        ).filter(
-            created_at__gte=thirty_days_ago
-        ).order_by('-created_at')[:10]
+    # Recent applications (last 30 days)
+    from datetime import timedelta
+    thirty_days_ago = timezone.now() - timedelta(days=30)
+    recent_applications = AdmissionApplication.objects.select_related(
+        'admission_cycle', 'admission_cycle__program'
+    ).filter(
+        created_at__gte=thirty_days_ago
+    ).order_by('-created_at')[:10]
 
-        context = {
-            'total_applications': total_applications,
-            'current_year_apps': current_year_apps,
-            'current_year': current_year,
-            'status_breakdown': status_breakdown,
-            'category_breakdown': category_breakdown,
-            'program_stats': program_stats,
-            'cycle_stats': cycle_stats,
-            'recent_applications': recent_applications,
-        }
+    context = {
+        'total_applications': total_applications,
+        'current_year_apps': current_year_apps,
+        'current_year': current_year,
+        'status_breakdown': status_breakdown,
+        'category_breakdown': category_breakdown,
+        'program_stats': program_stats,
+        'cycle_stats': cycle_stats,
+        'recent_applications': recent_applications,
+    }
 
-        return render(request, 'admissions/statistics.html', context)
-    finally:
-        clear_institution()
+    return render(request, 'admissions/statistics.html', context)
 
 
 # =============================================================================
@@ -205,9 +183,8 @@ class AdmissionCycleViewSet(viewsets.ModelViewSet):
         return AdmissionCycleDetailSerializer
 
     def perform_create(self, serializer):
-        """Set created_by and institution on creation."""
-        institution = getattr(self.request.user, 'institution', None)
-        serializer.save(created_by=self.request.user, institution=institution)
+        """Set created_by on creation."""
+        serializer.save(created_by=self.request.user)
 
     def get_permissions(self):
         """Restrict modifications to admin users only."""
@@ -278,13 +255,9 @@ class AdmissionApplicationViewSet(viewsets.ModelViewSet):
         return AdmissionApplicationDetailSerializer
 
     def perform_create(self, serializer):
-        """Set created_by and institution on creation."""
-        institution = getattr(self.request.user, 'institution', None)
+        """Set created_by on creation."""
         # For public applications, created_by can be None
-        serializer.save(
-            created_by=self.request.user if self.request.user.is_authenticated else None,
-            institution=institution
-        )
+        serializer.save(created_by=self.request.user if self.request.user.is_authenticated else None)
 
     def get_permissions(self):
         """Allow anonymous access to list action for email validation."""
@@ -474,13 +447,6 @@ class AdmissionDocumentViewSet(viewsets.ModelViewSet):
             return AdmissionDocumentUploadSerializer
         return AdmissionDocumentSerializer
 
-    def perform_create(self, serializer):
-        """Set institution from the associated application."""
-        # Get the application from validated data to set institution
-        application = serializer.validated_data.get('application')
-        institution = application.institution if application else getattr(self.request.user, 'institution', None)
-        serializer.save(institution=institution)
-
     @action(detail=True, methods=['post'], url_path='verify')
     def verify_document(self, request, pk=None):
         """Verify a document."""
@@ -559,8 +525,7 @@ class MeritListViewSet(viewsets.ReadOnlyModelViewSet):
                 admission_cycle=cycle,
                 application=app,
                 rank=rank,
-                category_rank=rank,  # Simplified, can be enhanced
-                institution=cycle.institution  # Set institution from admission cycle
+                category_rank=rank  # Simplified, can be enhanced
             )
             merit_entries.append(merit_entry)
 

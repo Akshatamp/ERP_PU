@@ -32,6 +32,7 @@ class AcademicYearListCreateView(generics.ListCreateAPIView):
     permission_classes = [permissions.IsAuthenticated]
     filter_backends = [DjangoFilterBackend]
     filterset_fields = ['is_current', 'status']
+    pagination_class = CustomPageNumberPagination
     
     def get_permissions(self):
         if self.request.method == 'POST':
@@ -39,14 +40,6 @@ class AcademicYearListCreateView(generics.ListCreateAPIView):
         return [permissions.IsAuthenticated()]
     
     def perform_create(self, serializer):
-        # Set institution from authenticated user if not already provided (for platform admins)
-        user_institution = getattr(self.request.user, 'institution', None)
-        validated_data = serializer.validated_data
-
-        # Only set institution from user if not already in validated_data
-        if 'institution' not in validated_data and user_institution:
-            validated_data['institution'] = user_institution
-
         academic_year = serializer.save(created_by=self.request.user)
         create_audit_log(
             user=self.request.user,
@@ -126,9 +119,7 @@ class DepartmentListCreateView(generics.ListCreateAPIView):
             raise
 
     def perform_create(self, serializer):
-        # Set institution from authenticated user
-        institution = getattr(self.request.user, 'institution', None)
-        department = serializer.save(created_by=self.request.user, institution=institution)
+        department = serializer.save(created_by=self.request.user)
         create_audit_log(
             user=self.request.user,
             action='CREATE',

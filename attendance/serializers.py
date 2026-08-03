@@ -61,7 +61,6 @@ class AttendanceCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = Attendance
         fields = ['section', 'date', 'academic_year', 'remarks', 'records']
-        read_only_fields = ['institution']
         extra_kwargs = {
             'course_subject': {'required': False, 'allow_null': True},
             'time_slot': {'required': False, 'allow_null': True}
@@ -207,7 +206,7 @@ class FacultyDailyAttendanceSerializer(serializers.ModelSerializer):
             'academic_year', 'academic_year_year', 'marked_by', 'marked_by_name',
             'marked', 'time_in', 'time_out', 'remarks', 'created_at'
         ]
-        read_only_fields = ['id', 'institution', 'created_at']
+        read_only_fields = ['id', 'created_at']
 
     def get_faculty_id(self, obj):
         if hasattr(obj.faculty, 'employee_profile'):
@@ -219,7 +218,6 @@ class FacultyDailyAttendanceMarkSerializer(serializers.ModelSerializer):
     class Meta:
         model = FacultyDailyAttendance
         fields = ['status', 'time_in', 'time_out', 'remarks']
-        read_only_fields = ['institution']
 
     def validate_status(self, value):
         valid_statuses = [choice[0] for choice in FacultyDailyAttendance.STATUS_CHOICES]

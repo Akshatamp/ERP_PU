@@ -208,6 +208,10 @@ const FacultyDailyAttendance = {
             const formData = new FormData(form);
             const data = {
                 date: formData.get('date'),
+                status: 'present',
+                time_in: formData.get('time_in') || null,
+                time_out: formData.get('time_out') || null,
+                remarks: formData.get('remarks') || ''
             };
 
             await Api.post('/attendance/faculty/daily-mark/', data);
