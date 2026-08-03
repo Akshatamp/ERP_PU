@@ -7,16 +7,19 @@ class ClassroomSerializer(serializers.ModelSerializer):
     class Meta:
         model = Classroom
         fields = '__all__'
+        read_only_fields = ['institution']
 
 class LaboratorySerializer(serializers.ModelSerializer):
     class Meta:
         model = Laboratory
         fields = '__all__'
+        read_only_fields = ['institution']
 
 class TimeSlotSerializer(serializers.ModelSerializer):
     class Meta:
         model = TimeSlot
         fields = '__all__'
+        read_only_fields = ['institution']
 
 class TimetableEntryListSerializer(serializers.ModelSerializer):
     subject_code = serializers.CharField(source='course_subject.subject.code', read_only=True)
@@ -61,13 +64,19 @@ class TimetableEntryCreateUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = TimetableEntry
         fields = '__all__'
-        read_only_fields = ['created_by']
+        read_only_fields = ['institution', 'created_by']
 
     def validate(self, attrs):
         # Get the current user from context (set by the view)
         user = self.context.get('request').user if self.context.get('request') else None
         if user and not attrs.get('created_by'):
             attrs['created_by'] = user
+
+        # Set institution from context if not already set
+        from institution.models import get_current_institution
+        institution = get_current_institution()
+        if institution and not attrs.get('institution'):
+            attrs['institution'] = institution
 
         # Handle faculty_subject_allocation - convert to faculty and course_subject
         faculty_subject_allocation_id = attrs.pop('faculty_subject_allocation', None)

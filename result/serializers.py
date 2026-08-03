@@ -15,11 +15,13 @@ class ResultListSerializer(serializers.ModelSerializer):
             'subject_name', 'internal_marks', 'external_marks', 'total_marks', 'max_marks',
             'grade', 'percentage', 'is_pass', 'status'
         ]
+        read_only_fields = ['institution']
 
 class ResultDetailSerializer(serializers.ModelSerializer):
     class Meta:
         model = Result
         fields = '__all__'
+        read_only_fields = ['institution']
 
 class GradeCardListSerializer(serializers.ModelSerializer):
     student_name = serializers.CharField(source='student.user.full_name', read_only=True)
@@ -39,6 +41,7 @@ class GradeCardListSerializer(serializers.ModelSerializer):
             'percentage', 'overall_grade', 'result_status', 'is_published', 'results',
             'program_name', 'generated_date'
         ]
+        read_only_fields = ['institution']
 
     def get_student_details(self, obj):
         student = obj.student
@@ -66,6 +69,7 @@ class GradeCardDetailSerializer(serializers.ModelSerializer):
     class Meta:
         model = GradeCard
         fields = '__all__'
+        read_only_fields = ['institution']
 
 class StudentPromotionSerializer(serializers.ModelSerializer):
     student_name = serializers.CharField(source='student.user.full_name', read_only=True)
@@ -82,6 +86,7 @@ class StudentPromotionSerializer(serializers.ModelSerializer):
     class Meta:
         model = StudentPromotion
         fields = '__all__'
+        read_only_fields = ['institution']
 
 class StudentPromotionBulkCreateSerializer(serializers.Serializer):
     year_students = serializers.ListField(

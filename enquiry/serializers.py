@@ -37,6 +37,7 @@ class EnquiryCreateSerializer(serializers.ModelSerializer):
             'student_name', 'parent_name', 'contact_no_1', 'contact_no_2',
             'email_id', 'school_name', 'percentage', 'puc_course', 'status', 'remarks'
         ]
+        read_only_fields = ['institution']
 
     def validate_email_id(self, value):
         if value:
@@ -58,6 +59,7 @@ class EnquiryUpdateSerializer(serializers.ModelSerializer):
             'student_name', 'parent_name', 'contact_no_1', 'contact_no_2',
             'email_id', 'school_name', 'percentage', 'puc_course', 'status', 'remarks'
         ]
+        read_only_fields = ['institution']
 
     def validate_percentage(self, value):
         if value < 0 or value > 100:

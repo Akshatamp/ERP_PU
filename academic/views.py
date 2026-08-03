@@ -32,6 +32,7 @@ class AcademicYearListCreateView(generics.ListCreateAPIView):
     permission_classes = [permissions.IsAuthenticated]
     filter_backends = [DjangoFilterBackend]
     filterset_fields = ['is_current', 'status']
+    pagination_class = CustomPageNumberPagination
     
     def get_permissions(self):
         if self.request.method == 'POST':
