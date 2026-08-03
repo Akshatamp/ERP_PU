@@ -25,6 +25,13 @@ class Command(BaseCommand):
             self.stdout.write(self.style.ERROR('No academic year found. Please create one first.'))
             return
 
+        # Get current institution - ensure we have one before proceeding
+        from institution.models import Institution
+        institution = Institution.objects.first()
+        if not institution:
+            self.stdout.write(self.style.ERROR('No institution found. Please create one first.'))
+            return
+
         # Get faculty employees - role is a ForeignKey to Role model
         faculty_employees = Employee.objects.filter(
             user__role__name='faculty',
@@ -113,6 +120,7 @@ class Command(BaseCommand):
                 net_salary = total_earnings - total_deductions
 
                 payroll = Payroll.objects.create(
+                    institution=institution,
                     employee=employee,
                     salary_structure=salary_structure,
                     month=month,
@@ -137,6 +145,7 @@ class Command(BaseCommand):
 
                 # Create payslip
                 Payslip.objects.create(
+                    institution=institution,
                     payroll=payroll,
                     payslip_number=payslip_number
                 )

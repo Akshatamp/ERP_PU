@@ -69,5 +69,18 @@
     </div>
 </div>
 
-<script src="{% static 'js/pages/faculty_daily_attendance.js' %}?v=2"></script>
+<script>
+// Initialize faculty daily attendance after all scripts are loaded
+document.addEventListener('DOMContentLoaded', function() {
+    // Load the faculty daily attendance script dynamically
+    const script = document.createElement('script');
+    script.src = "{% static 'js/pages/faculty_daily_attendance.js' %}?v=4";
+    script.onload = function() {
+        if (typeof FacultyDailyAttendance !== 'undefined' && typeof Auth !== 'undefined') {
+            FacultyDailyAttendance.init();
+        }
+    };
+    document.head.appendChild(script);
+});
+</script>
 {% endblock %}

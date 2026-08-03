@@ -38,7 +38,10 @@ const SeatingArrangement = {
     },
 
     bindEvents() {
-        document.getElementById('createBtn').addEventListener('click', () => this.openModal());
+        const createBtn = document.getElementById('createBtn');
+        if (createBtn) {
+            createBtn.addEventListener('click', () => this.openModal());
+        }
         document.getElementById('resetFilters').addEventListener('click', () => this.resetFilters());
         document.getElementById('modalClose').addEventListener('click', () => this.closeModal());
         document.getElementById('cancelBtn').addEventListener('click', () => this.closeModal());

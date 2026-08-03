@@ -24,9 +24,9 @@ const Users = {
 
 
 
-        // Show Add button only for Super Admin
+        // Show Add button only for Super Admin and Platform Admin
 
-        if (Auth.hasRole('super_admin')) {
+        if (Auth.hasAnyRole('super_admin', 'platform_admin')) {
 
             document.getElementById('addBtn').style.display = 'inline-flex';
 
@@ -56,6 +56,33 @@ const Users = {
         // Add button
 
         document.getElementById('addBtn').addEventListener('click', () => this.openModal());
+
+
+
+        // Table action buttons (event delegation)
+        const tableBody = document.getElementById('table-body');
+        if (tableBody) {
+            tableBody.addEventListener('click', (e) => {
+                console.log('[Users] Table body clicked, target:', e.target);
+                const editBtn = e.target.closest('.btn-edit-user');
+                const toggleBtn = e.target.closest('.btn-toggle-status');
+                
+                console.log('[Users] editBtn:', editBtn, 'toggleBtn:', toggleBtn);
+                
+                if (editBtn) {
+                    const userId = editBtn.dataset.userId;
+                    console.log('[Users] Edit button clicked, userId:', userId);
+                    this.openModal(userId);
+                } else if (toggleBtn) {
+                    const userId = toggleBtn.dataset.userId;
+                    const activate = toggleBtn.dataset.activate === 'true';
+                    console.log('[Users] Toggle button clicked, userId:', userId, 'activate:', activate);
+                    this.toggleStatus(userId, activate);
+                }
+            });
+        } else {
+            console.log('[Users] table-body not found during bindEvents');
+        }
 
 
 
@@ -380,13 +407,13 @@ const Users = {
 
                 <td>
 
-                    <button class="btn btn-sm btn-secondary" onclick="Users.openModal('${item.id}')" ${!Auth.hasRole('super_admin') ? 'disabled' : ''}>
+                    <button class="btn btn-sm btn-secondary btn-edit-user" data-user-id="${item.id}" ${!Auth.hasAnyRole('super_admin', 'platform_admin') ? 'disabled' : ''}>
 
                         <i class="fas fa-edit"></i> Edit
 
                     </button>
 
-                    <button class="btn btn-sm ${item.is_active ? 'btn-warning' : 'btn-success'}" onclick="Users.toggleStatus('${item.id}', ${!item.is_active})" ${!Auth.hasRole('super_admin') ? 'disabled' : ''}>
+                    <button class="btn btn-sm ${item.is_active ? 'btn-warning' : 'btn-success'} btn-toggle-status" data-user-id="${item.id}" data-activate="${!item.is_active}" ${!Auth.hasAnyRole('super_admin', 'platform_admin') ? 'disabled' : ''}>
 
                         <i class="fas fa-${item.is_active ? 'user-slash' : 'user-check'}"></i> ${item.is_active ? 'Deactivate' : 'Activate'}
 
@@ -414,7 +441,7 @@ const Users = {
 
     async openModal(id = null) {
 
-        if (!Auth.hasRole('super_admin')) {
+        if (!Auth.hasAnyRole('super_admin', 'platform_admin')) {
 
             Utils.showToast('You do not have permission to perform this action', 'danger');
 
@@ -760,7 +787,7 @@ const Users = {
 
     async toggleStatus(id, activate) {
 
-        if (!Auth.hasRole('super_admin')) {
+        if (!Auth.hasAnyRole('super_admin', 'platform_admin')) {
 
             Utils.showToast('You do not have permission to perform this action', 'danger');
 

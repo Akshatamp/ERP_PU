@@ -437,28 +437,25 @@ const FeeCollection = {
         // - Total Assigned (This Year) = current year assigned only
         // - Total Paid = total paid (all years)
         // - Total Due (Prev Year Pending) = previous year pending only
-        // - Total Balance = previous year pending + current year assigned - total paid
+        // - Total Balance = previous year unpaid + current year unpaid (from API)
 
         const feeBreakdown = summary.fee_breakdown || {};
-        const currentYearAssigned = feeBreakdown.current_year_assigned || 0;
-        const previousYearPending = feeBreakdown.previous_pending || 0;
-        const totalPaid = summary.total_paid || 0;
+        const currentYearAssigned = parseFloat(feeBreakdown.current_year_assigned) || 0;
+        const previousYearPending = parseFloat(feeBreakdown.previous_pending) || 0;
+        const totalPaid = parseFloat(summary.total_paid) || 0;
 
-        // Total Balance = Previous year pending + Current year assigned - Total paid
-        const totalBalance = previousYearPending + currentYearAssigned - totalPaid;
+        // Balance Amount = Previous year unpaid + Current year unpaid (from API)
+        const balanceAmount = summary.total_balance !== undefined ? parseFloat(summary.total_balance) : previousYearPending + currentYearAssigned;
+        // Total Balance Due = Balance Amount (no further reduction - paid already accounted for in unpaid amounts)
+        const totalBalanceDue = balanceAmount;
 
         const totalAssigned = currentYearAssigned; // This year assigned only
         const totalDue = previousYearPending; // Previous year pending only
 
-
-
         document.getElementById('totalAssigned').textContent = Utils.formatCurrency(totalAssigned);
-
         document.getElementById('totalPaid').textContent = Utils.formatCurrency(totalPaid);
-
         document.getElementById('totalDue').textContent = Utils.formatCurrency(totalDue);
-
-        document.getElementById('totalBalance').textContent = Utils.formatCurrency(totalBalance);
+        document.getElementById('totalBalance').textContent = Utils.formatCurrency(totalBalanceDue);
 
 
 
@@ -572,7 +569,7 @@ const FeeCollection = {
 
                     <span><strong>Total Balance Due</strong></span>
 
-                    <span class="${totalDue > 0 ? 'text-danger' : 'text-success'}"><strong>${Utils.formatCurrency(totalDue)}</strong></span>
+                    <span class="${totalBalanceDue > 0 ? 'text-danger' : 'text-success'}"><strong>${Utils.formatCurrency(totalBalanceDue)}</strong></span>
 
                 </div>
 

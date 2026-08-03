@@ -17,9 +17,9 @@ from .models import (
     Designation, Employee, Recruitment, LeaveType, LeaveBalance,
     LeaveApplication, SalaryComponent, SalaryStructure, Payroll, Payslip,
     PerformanceCycle, PerformanceReview, EmployeeDocument, EmployeeResignation,
-    ClearanceCertificate, FinalSettlement
+    ClearanceCertificate, FinalSettlement,
     # Phase 2: Multi-Level Leave Approval
-    # LeaveApprovalChain,  # TODO: Implement model
+    LeaveApprovalChain,
 )
 from .serializers import (
     DesignationSerializer, EmployeeSerializer, RecruitmentSerializer,
@@ -53,7 +53,9 @@ except ImportError:
 class DesignationListCreateView(generics.ListCreateAPIView):
     queryset = Designation.objects.all().order_by('title')
     serializer_class = DesignationSerializer
-    
+    filter_backends = [DjangoFilterBackend]
+    filterset_fields = ['department', 'is_active']
+
     def get_permissions(self):
         if self.request.method == 'POST':
             return [IsSuperAdminOrHRManager()]
@@ -257,6 +259,8 @@ class EmployeeLeaveBalanceView(APIView):
 class RecruitmentListCreateView(generics.ListCreateAPIView):
     queryset = Recruitment.objects.all()
     serializer_class = RecruitmentSerializer
+    filter_backends = [DjangoFilterBackend]
+    filterset_fields = ['department', 'designation', 'status']
 
     def get_permissions(self):
         if self.request.method == 'POST':
@@ -274,6 +278,21 @@ class RecruitmentDetailView(generics.RetrieveUpdateDestroyAPIView):
 class LeaveTypeListCreateView(generics.ListCreateAPIView):
     queryset = LeaveType.objects.all()
     serializer_class = LeaveTypeSerializer
+
+    def get_queryset(self):
+        from institution.models import get_current_institution
+        institution = get_current_institution()
+        
+        queryset = LeaveType.objects.all()
+        
+        # Filter by institution - include records with null institution for backward compatibility
+        if institution:
+            from django.db.models import Q
+            queryset = queryset.filter(
+                Q(institution=institution) | Q(institution__isnull=True)
+            )
+        
+        return queryset
 
     def get_permissions(self):
         if self.request.method == 'POST':
@@ -387,98 +406,150 @@ class LeaveApplicationListCreateView(generics.ListCreateAPIView):
         return queryset.filter(employee__user=user)
 
     def perform_create(self, serializer):
-        # Check if user has an employee profile (Super Admins don't have one)
-        if not hasattr(self.request.user, 'employee_profile'):
-            raise DRFValidationError("You don't have an employee profile. Only employees can apply for leave.")
+        import logging
+        logger = logging.getLogger(__name__)
 
-        employee = self.request.user.employee_profile
-        leave_type = serializer.validated_data['leave_type']
-        academic_year = AcademicYear.objects.filter(is_current=True).first()
+        try:
+            # Check if user has an employee profile (Super Admins don't have one)
+            if not hasattr(self.request.user, 'employee_profile'):
+                raise DRFValidationError("You don't have an employee profile. Only employees can apply for leave.")
 
-        balance = LeaveBalance.objects.filter(employee=employee, leave_type=leave_type, academic_year=academic_year).first()
-        if not balance or balance.balance_days < serializer.validated_data['total_days']:
-             raise DRFValidationError("Insufficient leave balance.")
+            employee = self.request.user.employee_profile
+            leave_type = serializer.validated_data['leave_type']
+            academic_year = AcademicYear.objects.filter(is_current=True).first()
 
-        # Save the leave application
-        leave_application = serializer.save(employee=employee)
+            if not academic_year:
+                raise DRFValidationError("No current academic year found. Please contact administration.")
 
-        # Create approval chain entries
-        # For HOD: Skip HOD level, send to Principal
-        # For Faculty: HOD -> Principal
-        # For other roles: Based on organizational hierarchy
-        from .models import LeaveApprovalChain
-        from academic.models import Department
+            # Get institution - use fallback if not set
+            from institution.models import get_current_institution, Institution
+            institution = get_current_institution()
+            if not institution:
+                institution = Institution.objects.first()
+                if not institution:
+                    raise DRFValidationError("No institution found in the system. Please contact administration.")
 
-        user = self.request.user
-
-        if user.role.name == 'hod':
-            # HOD leave: Skip level 1 (HOD), send to Principal (level 2)
-            # Find the principal
-            principal = CustomUser.objects.filter(role__name='principal', is_active=True).first()
-
-            LeaveApprovalChain.objects.create(
-                leave_application=leave_application,
-                level=1,
-                status='skipped',
-                remarks='Auto-skipped for HOD leave application'
+            # Check for leave balance
+            balance_query = LeaveBalance.objects.filter(
+                employee=employee,
+                leave_type=leave_type,
+                academic_year=academic_year
             )
-
-            if principal:
-                LeaveApprovalChain.objects.create(
-                    leave_application=leave_application,
-                    level=2,
-                    approver=principal,
-                    status='pending'
+            if institution:
+                balance_query = balance_query.filter(
+                    Q(institution=institution) | Q(institution__isnull=True)
                 )
-            else:
-                # If no principal found, mark as approved or escalate
-                LeaveApprovalChain.objects.create(
-                    leave_application=leave_application,
-                    level=2,
-                    status='skipped',
-                    remarks='No principal found - auto approved'
-                )
-                # Auto-approve if no principal
-                leave_application.status = 'approved'
-                leave_application.approved_by = user
-                leave_application.approved_at = timezone.now()
-                leave_application.save()
 
-        elif user.role.name == 'faculty':
-            # Faculty leave: HOD (level 1) -> Principal (level 2)
-            # Find the HOD for the faculty's department
-            hod = None
-            if employee.department:
-                hod = Department.objects.filter(id=employee.department.id).first()
-                if hod:
-                    hod = hod.hod
+            balance = balance_query.first()
 
-            LeaveApprovalChain.objects.create(
-                leave_application=leave_application,
-                level=1,
-                approver=hod,
-                status='pending' if hod else 'skipped'
-            )
+            if not balance:
+                # Create a default balance if none exists
+                balance_data = {
+                    'employee': employee,
+                    'leave_type': leave_type,
+                    'academic_year': academic_year,
+                    'total_days': leave_type.total_days if leave_type.total_days > 0 else 10,
+                    'used_days': 0,
+                    'institution': institution
+                }
+                balance = LeaveBalance.objects.create(**balance_data)
 
-            # If HOD exists, also create level 2 for Principal (will be processed after HOD approval)
-            if hod:
+            if balance.balance_days < serializer.validated_data['total_days']:
+                raise DRFValidationError("Insufficient leave balance.")
+
+            # Save the leave application with institution
+            leave_application = serializer.save(employee=employee, institution=institution)
+
+            # Create approval chain entries
+            # For HOD: Skip HOD level, send to Principal
+            # For Faculty: HOD -> Principal
+            # For other roles: Based on organizational hierarchy
+            from academic.models import Department
+
+            user = self.request.user
+
+            # Get role name - handle both object and string
+            role_name = user.role.name if hasattr(user.role, 'name') else user.role
+
+            if role_name == 'hod':
+                # HOD leave: Skip level 1 (HOD), send to Principal (level 2)
                 principal = CustomUser.objects.filter(role__name='principal', is_active=True).first()
+
                 LeaveApprovalChain.objects.create(
                     leave_application=leave_application,
-                    level=2,
-                    approver=principal,
-                    status='pending'
+                    level=1,
+                    status='skipped',
+                    remarks='Auto-skipped for HOD leave application',
+                    institution=institution
                 )
-        else:
-            # For other roles, create minimal approval chain
-            LeaveApprovalChain.objects.create(
-                leave_application=leave_application,
-                level=1,
-                approver=None,
-                status='pending'
-            )
 
-        create_audit_log(user=self.request.user, action='CREATE', module='leave_application', description=f"Applied for leave", request=self.request)
+                if principal:
+                    LeaveApprovalChain.objects.create(
+                        leave_application=leave_application,
+                        level=2,
+                        approver=principal,
+                        status='pending',
+                        institution=institution
+                    )
+                else:
+                    # If no principal found, mark as approved or escalate
+                    LeaveApprovalChain.objects.create(
+                        leave_application=leave_application,
+                        level=2,
+                        status='skipped',
+                        remarks='No principal found - auto approved',
+                        institution=institution
+                    )
+                    # Auto-approve if no principal
+                    leave_application.status = 'approved'
+                    leave_application.approved_by = user
+                    leave_application.approved_at = timezone.now()
+                    leave_application.save()
+
+            elif role_name == 'faculty':
+                # Faculty leave: HOD (level 1) -> Principal (level 2)
+                hod = None
+                if employee.department:
+                    dept_obj = Department.objects.filter(id=employee.department.id).first()
+                    if dept_obj:
+                        hod = dept_obj.hod
+
+                LeaveApprovalChain.objects.create(
+                    leave_application=leave_application,
+                    level=1,
+                    approver=hod,
+                    status='pending' if hod else 'skipped',
+                    institution=institution
+                )
+
+                # If HOD exists, also create level 2 for Principal
+                if hod:
+                    principal = CustomUser.objects.filter(role__name='principal', is_active=True).first()
+                    LeaveApprovalChain.objects.create(
+                        leave_application=leave_application,
+                        level=2,
+                        approver=principal,
+                        status='pending',
+                        institution=institution
+                    )
+            else:
+                # For other roles, create minimal approval chain
+                LeaveApprovalChain.objects.create(
+                    leave_application=leave_application,
+                    level=1,
+                    approver=None,
+                    status='pending',
+                    institution=institution
+                )
+
+            create_audit_log(user=self.request.user, action='CREATE', module='leave_application', description=f"Applied for leave", request=self.request)
+
+        except Exception as e:
+            # Log the full error for debugging
+            import traceback
+            logger.error(f"Error creating leave application: {str(e)}\nTraceback: {traceback.format_exc()}")
+            # Re-raise with more context
+            raise DRFValidationError(f"Failed to create leave application: {str(e)}")
 
 class LeaveApplicationDetailView(generics.RetrieveAPIView):
     queryset = LeaveApplication.objects.all()
@@ -743,11 +814,21 @@ class PayrollListCreateView(generics.ListCreateAPIView):
         # Handle swagger schema generation - AnonymousUser doesn't have role attribute
         if getattr(self, 'swagger_fake_view', False):
             return Payroll.objects.none()
+
         user = self.request.user
-        if user.role.name in ['hr_manager', 'super_admin', 'accountant', 'admin_staff']:
-             queryset = Payroll.objects.all()
+        role_name = user.role.name if hasattr(user.role, 'name') else user.role
+
+        # For hr_manager, super_admin, accountant, admin_staff: show all payrolls for their institution
+        if role_name in ['hr_manager', 'super_admin', 'accountant', 'admin_staff']:
+            # Use the super admin's institution for filtering
+            from institution.models import get_current_institution
+            institution = get_current_institution()
+            if institution:
+                queryset = Payroll.objects.filter(institution=institution)
+            else:
+                queryset = Payroll.objects.all()
         else:
-             queryset = Payroll.objects.filter(employee__user=user)
+            queryset = Payroll.objects.filter(employee__user=user)
 
         dept_id = self.request.query_params.get('department')
         if dept_id:
@@ -761,9 +842,22 @@ class PayrollDetailView(generics.RetrieveAPIView):
         # Handle swagger schema generation - AnonymousUser doesn't have role attribute
         if getattr(self, 'swagger_fake_view', False):
             return Payroll.objects.none()
+
         user = self.request.user
-        if user.role.name in ['hr_manager', 'super_admin', 'accountant', 'admin_staff']:
-            return Payroll.objects.all()
+        role_name = user.role.name if hasattr(user.role, 'name') else user.role
+
+        # Get the user's institution explicitly
+        institution = getattr(user, 'institution', None)
+        if not institution:
+            from institution.models import get_current_institution
+            institution = get_current_institution()
+
+        # Build queryset with institution filter
+        if role_name in ['hr_manager', 'super_admin', 'accountant', 'admin_staff']:
+            if institution:
+                return Payroll.objects.filter(institution=institution)
+            else:
+                return Payroll.objects.all()
         return Payroll.objects.filter(employee__user=user)
 
 class PayrollBulkGenerateView(APIView):
@@ -776,35 +870,50 @@ class PayrollBulkGenerateView(APIView):
         ay_id = request.data.get('academic_year_id') or request.data.get('academic_year')
         dept_id = request.data.get('department_id') or request.data.get('department')
 
+        # Get institution - simplified to avoid errors
+        from institution.models import get_current_institution
+        institution = get_current_institution()
+
         if not ay_id:
             current_ay = AcademicYear.objects.filter(is_current=True).first()
             if current_ay:
                 ay_id = current_ay.id
-        
-        employees = Employee.objects.filter(status='active', is_active=True)
+
+        # Use the super admin's institution for filtering
+        employees = Employee.objects.filter(status='active')
+        if institution:
+            employees = employees.filter(institution=institution)
         if dept_id:
             employees = employees.filter(department_id=dept_id)
-            
+
+        # Debug logging
+        print(f"[Payroll] Institution: {institution}, AY ID: {ay_id}, Dept ID: {dept_id}")
+        print(f"[Payroll] Found {employees.count()} employees")
+        for emp in employees:
+            print(f"[Payroll] Employee: {emp.employee_id}, Inst: {emp.institution_id}, Designation: {emp.designation_id}, Dept: {emp.department_id}")
+
         count = 0
         for emp in employees:
             salary_struct = SalaryStructure.objects.filter(designation=emp.designation, academic_year_id=ay_id, is_active=True).first()
             if not salary_struct:
-                 continue
-                 
+                print(f"[Payroll] No salary structure for {emp.employee_id} (designation: {emp.designation_id})")
+                continue
+            print(f"[Payroll] Processing {emp.employee_id} with salary structure")
+
             # Calculate LOP (Loss of Pay)
             unpaid_leaves = LeaveApplication.objects.filter(
                 employee=emp, status='approved', leave_type__is_paid=False,
                 from_date__month=month, from_date__year=year
             ).aggregate(total=Sum('total_days'))['total'] or 0
-            
+
             # Simple LOP Calculation: (Gross Salary / 30) * unpaid_days
             lop_deduction = (salary_struct.total_earnings / 30) * Decimal(unpaid_leaves)
-            
+
             # Calculate actual components for this month
             # (In a real system, we'd store the actual cash values)
             earnings_map = {}
             deductions_map = {}
-            
+
             basic = salary_struct.basic_pay
             for code, data in salary_struct.components.items():
                  val = Decimal(data.get('value', 0))
@@ -815,10 +924,11 @@ class PayrollBulkGenerateView(APIView):
                       earnings_map[code] = float(amt)
                  else:
                       deductions_map[code] = float(amt)
-            
-            Payroll.objects.update_or_create(
+
+            payroll, created = Payroll.objects.update_or_create(
                 employee=emp, month=month, year=year,
                 defaults={
+                    'institution': institution,
                     'salary_structure': salary_struct,
                     'basic_pay': basic,
                     'earnings': earnings_map,
@@ -833,7 +943,7 @@ class PayrollBulkGenerateView(APIView):
                 }
             )
             count += 1
-            
+
         return Response({"message": f"Generated payroll for {count} employees."})
 
 class PayrollProcessView(APIView):
@@ -868,6 +978,17 @@ class PayslipGenerateView(APIView):
         if not payrolls.exists():
             return Response({"detail": "No processed or paid payroll entries found for the provided IDs."}, status=status.HTTP_400_BAD_REQUEST)
 
+        # Get current institution - ensure we have one before proceeding
+        from institution.models import get_current_institution, Institution
+        institution = get_current_institution()
+        if not institution:
+            institution = Institution.objects.first()
+            if not institution:
+                return Response(
+                    {"detail": "No institution found in the system. Please create at least one institution first."},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
         count = 0
         skipped = 0
         for payroll in payrolls:
@@ -876,7 +997,7 @@ class PayslipGenerateView(APIView):
                 skipped += 1
                 continue
             ps_num = f"PAY-{payroll.year}{payroll.month:02d}-{random.randint(1000, 9999)}"
-            Payslip.objects.create(payroll=payroll, payslip_number=ps_num)
+            Payslip.objects.create(payroll=payroll, payslip_number=ps_num, institution=institution)
             count += 1
 
         message = f"Generated {count} payslips."
@@ -892,13 +1013,42 @@ class PayslipListView(generics.ListAPIView):
         # Handle swagger schema generation - AnonymousUser doesn't have role attribute
         if getattr(self, 'swagger_fake_view', False):
             return Payslip.objects.none()
-        qs = Payslip.objects.select_related(
-            'payroll__employee__user', 'payroll__employee__department', 'payroll__employee__designation'
-        )
-        user = self.request.user
-        if user.role.name not in ['hr_manager', 'super_admin', 'accountant', 'admin_staff']:
-             qs = qs.filter(payroll__employee__user=user)
 
+        user = self.request.user
+        role_name = user.role.name if hasattr(user.role, 'name') else user.role
+
+        # Use the requesting user's institution (super admin's institution)
+        institution = getattr(user, 'institution', None)
+        if not institution:
+            # Fallback to current institution if user doesn't have one
+            from institution.models import get_current_institution
+            institution = get_current_institution()
+
+        # Build base queryset with institution filter and select_related
+        if role_name in ['hr_manager', 'super_admin', 'accountant', 'admin_staff']:
+            if institution:
+                from django.db.models import Q
+                qs = Payslip.objects.filter(
+                    Q(institution=institution) | Q(institution__isnull=True)
+                ).select_related(
+                    'payroll__employee__user', 'payroll__employee__department', 'payroll__employee__designation'
+                )
+            else:
+                # No institution - show all (fallback for admin without institution)
+                qs = Payslip.objects.select_related(
+                    'payroll__employee__user', 'payroll__employee__department', 'payroll__employee__designation'
+                )
+        else:
+            if institution:
+                qs = Payslip.objects.filter(institution=institution, payroll__employee__user=user).select_related(
+                    'payroll__employee__user', 'payroll__employee__department', 'payroll__employee__designation'
+                )
+            else:
+                qs = Payslip.objects.filter(payroll__employee__user=user).select_related(
+                    'payroll__employee__user', 'payroll__employee__department', 'payroll__employee__designation'
+                )
+
+        # Apply filters
         month = self.request.query_params.get('month')
         year = self.request.query_params.get('year')
         employee = self.request.query_params.get('employee')
@@ -1250,6 +1400,9 @@ class MyLeaveBalanceView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request):
+        from institution.models import get_current_institution
+        institution = get_current_institution()
+        
         employee = get_employee_for_user(request.user)
         if not employee:
             # Return empty array instead of 404 - user has no employee record
@@ -1261,6 +1414,50 @@ class MyLeaveBalanceView(APIView):
             return Response([])
 
         balances = LeaveBalance.objects.filter(employee=employee, academic_year=academic_year).select_related('leave_type')
+
+        # Ensure we have an institution
+        if not institution:
+            from institution.models import Institution
+            institution = Institution.objects.first()
+            if not institution:
+                return Response([])  # No institution available
+
+        balances = balances.filter(
+            Q(institution=institution) | Q(institution__isnull=True)
+        )
+
+        # If no balances exist, create them for all active leave types
+        if not balances.exists():
+            from .models import LeaveType
+            leave_types = LeaveType.objects.filter(is_active=True)
+
+            # Filter leave types by institution
+            leave_types = leave_types.filter(
+                Q(institution=institution) | Q(institution__isnull=True)
+            )
+
+            # Create balance records for each leave type
+            balance_records = []
+            for lt in leave_types:
+                balance = LeaveBalance(
+                    employee=employee,
+                    leave_type=lt,
+                    academic_year=academic_year,
+                    total_days=lt.total_days if lt.total_days > 0 else 10,
+                    used_days=0,
+                    institution=institution
+                )
+                balance_records.append(balance)
+
+            if balance_records:
+                LeaveBalance.objects.bulk_create(balance_records)
+                balances = LeaveBalance.objects.filter(employee=employee, academic_year=academic_year).select_related('leave_type')
+                
+                # Filter by institution again after creation
+                if institution:
+                    balances = balances.filter(
+                        Q(institution=institution) | Q(institution__isnull=True)
+                    )
 
         balance_list = []
         for balance in balances:
