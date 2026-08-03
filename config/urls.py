@@ -5,8 +5,6 @@ from drf_yasg.views import get_schema_view
 from drf_yasg import openapi
 from django.views.generic import TemplateView
 from django.views.generic import RedirectView
-from django.views.static import serve
-from django.conf import settings
 
 schema_view = get_schema_view(
     openapi.Info(
@@ -22,12 +20,9 @@ schema_view = get_schema_view(
 )
 
 urlpatterns = [
-    # Favicon
-    path('favicon.ico', serve, {'path': 'favicon.ico', 'document_root': settings.STATICFILES_DIRS[0]}, name='favicon'),
-    
     # Template view routes - serve HTML pages
     path("", TemplateView.as_view(template_name='landing.html'), name='landing'),
-    # path("login/", TemplateView.as_view(template_name='login.html'), name='login'),
+    path("login/", TemplateView.as_view(template_name='login.html'), name='login'),
     path("logout/", RedirectView.as_view(url='/', permanent=False), name='logout'),
     path("dashboard/", TemplateView.as_view(template_name='dashboard.html'), name='dashboard'),
     path("users/", TemplateView.as_view(template_name='user_management/users.html'), name='users'),

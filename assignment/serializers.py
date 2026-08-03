@@ -32,7 +32,7 @@ class AssignmentCreateUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = Assignment
         fields = '__all__'
-        read_only_fields = ['institution', 'faculty', 'submission_date']
+        read_only_fields = ['faculty', 'submission_date']
 
     def validate(self, attrs):
         user = self.context['request'].user

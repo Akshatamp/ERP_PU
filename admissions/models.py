@@ -162,47 +162,13 @@ class AdmissionApplication(InstitutionAwareModel):
         super().save(*args, **kwargs)
 
     def generate_application_number(self):
-        from institution.models import set_allow_all, get_current_institution, _context
-        from django.db import connection
-
         academic_year = self.admission_cycle.academic_year.year
         year_suffix = str(academic_year)[-4:]
-
-        # Temporarily bypass institution filter to get global count
-        original_institution = get_current_institution()
-        original_allow_all = getattr(_context, 'allow_all', False)
-        _context.allow_all = True
-        try:
-            # Get the highest sequence number for this year across all institutions
-            # Use raw SQL to bypass any ORM filtering
-            with connection.cursor() as cursor:
-                cursor.execute('''
-                    SELECT application_number
-                    FROM admissions_admissionapplication
-                    WHERE id IN (
-                        SELECT aa.id
-                        FROM admissions_admissionapplication aa
-                        JOIN admissions_admissioncycle ac ON aa.admission_cycle_id = ac.id
-                        JOIN academic_academicyear ay ON ac.academic_year_id = ay.id
-                        WHERE ay.year = %s
-                        ORDER BY aa.id DESC
-                        LIMIT 1
-                    )
-                ''', [academic_year])
-                result = cursor.fetchone()
-
-            if result and result[0]:
-                # Extract sequence from existing application number
-                # Format: APP2027000001 -> sequence is 000001
-                existing_sequence = int(result[0][-6:])
-                sequence = existing_sequence + 1
-            else:
-                sequence = 1
-
-            return f"APP{year_suffix}{sequence:06d}"
-        finally:
-            # Restore institution context and reset allow_all
-            _context.allow_all = original_allow_all
+        count = AdmissionApplication.objects.filter(
+            admission_cycle__academic_year__year=academic_year
+        ).count()
+        sequence = count + 1
+        return f"APP{year_suffix}{sequence:06d}"
 
     @property
     def full_name(self):

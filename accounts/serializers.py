@@ -40,14 +40,14 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
     password = serializers.CharField(write_only=True, required=True, style={'input_type': 'password'})
     password_confirm = serializers.CharField(write_only=True, required=False, allow_blank=True, style={'input_type': 'password'})
     role_id = serializers.IntegerField(write_only=True)
-
+    
     class Meta:
         model = CustomUser
         fields = [
             'email', 'username', 'first_name', 'last_name', 'role_id',
             'phone', 'password', 'password_confirm'
         ]
-
+    
     def validate_password(self, value):
         if len(value) < 8:
             raise serializers.ValidationError("Password must be at least 8 characters long.")
@@ -57,51 +57,24 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Password must contain at least one number.")
         validate_password(value)
         return value
-
+    
     def validate(self, attrs):
-        from institution.models import set_allow_all
-
         password = attrs.get('password')
         password_confirm = attrs.get('password_confirm')
         if password and password_confirm and password != password_confirm:
             raise serializers.ValidationError({"password_confirm": "Password fields didn't match."})
-
-        # Check if email already exists
-        email = attrs.get('email')
-        if email:
-            set_allow_all(True)
-            if CustomUser.objects.filter(email__iexact=email).exists():
-                raise serializers.ValidationError({"email": "A user with this email already exists."})
-
-        # Check if username already exists
-        username = attrs.get('username')
-        if username:
-            set_allow_all(True)
-            if CustomUser.objects.filter(username__iexact=username).exists():
-                raise serializers.ValidationError({"username": "A user with this username already exists."})
-
         return attrs
-
+    
     def validate_role_id(self, value):
         if not Role.objects.filter(id=value).exists():
             raise serializers.ValidationError("Invalid role ID.")
         return value
-
-    def save(self, **kwargs):
-        # Extract institution from kwargs before DRF processes them
-        institution = kwargs.pop('institution', None)
-        # Store it for create() to use
-        self._institution = institution
-        return super().save(**kwargs)
-
-    def create(self, validated_data, **kwargs):
+    
+    def create(self, validated_data):
         validated_data.pop('password_confirm', None)
         role_id = validated_data.pop('role_id')
         role = Role.objects.get(id=role_id)
-
-        # Use institution from self._institution (set in save())
-        institution = getattr(self, '_institution', None)
-
+        
         user = CustomUser.objects.create_user(
             email=validated_data['email'],
             username=validated_data['username'],
@@ -109,8 +82,7 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
             last_name=validated_data['last_name'],
             role=role,
             password=validated_data['password'],
-            phone=validated_data.get('phone', ''),
-            institution=institution
+            phone=validated_data.get('phone', '')
         )
         return user
 
@@ -175,7 +147,7 @@ class UserDetailSerializer(serializers.ModelSerializer):
 class UserUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = CustomUser
-        fields = ['first_name', 'last_name', 'phone', 'profile_picture', 'is_active']
+        fields = ['first_name', 'last_name', 'phone', 'profile_picture']
 
     def validate_phone(self, value):
         """Allow empty phone or validate format, with clear error message"""
@@ -251,25 +223,8 @@ class FacultyHODCreateSerializer(serializers.ModelSerializer):
         return value
 
     def validate(self, attrs):
-        from institution.models import set_allow_all
-
         if attrs['password'] != attrs['password_confirm']:
             raise serializers.ValidationError({"password_confirm": "Password fields didn't match."})
-
-        # Check if email already exists
-        email = attrs.get('email')
-        if email:
-            set_allow_all(True)
-            if CustomUser.objects.filter(email__iexact=email).exists():
-                raise serializers.ValidationError({"email": "A user with this email already exists."})
-
-        # Check if username already exists
-        username = attrs.get('username')
-        if username:
-            set_allow_all(True)
-            if CustomUser.objects.filter(username__iexact=username).exists():
-                raise serializers.ValidationError({"username": "A user with this username already exists."})
-
         return attrs
 
     def validate_role_id(self, value):
@@ -288,20 +243,10 @@ class FacultyHODCreateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Invalid role ID.")
         return value
 
-    def save(self, **kwargs):
-        # Extract institution from kwargs before DRF processes them
-        institution = kwargs.pop('institution', None)
-        # Store it for create() to use
-        self._institution = institution
-        return super().save(**kwargs)
-
-    def create(self, validated_data, **kwargs):
+    def create(self, validated_data):
         validated_data.pop('password_confirm')
         role_id = validated_data.pop('role_id')
         role = Role.objects.get(id=role_id)
-
-        # Use institution from self._institution (set in save())
-        institution = getattr(self, '_institution', None)
 
         user = CustomUser.objects.create_user(
             email=validated_data['email'],
@@ -310,8 +255,7 @@ class FacultyHODCreateSerializer(serializers.ModelSerializer):
             last_name=validated_data['last_name'],
             role=role,
             password=validated_data['password'],
-            phone=validated_data.get('phone', ''),
-            institution=institution
+            phone=validated_data.get('phone', '')
         )
         return user
 
@@ -343,25 +287,8 @@ class HRUserCreateSerializer(serializers.ModelSerializer):
         return value
 
     def validate(self, attrs):
-        from institution.models import set_allow_all
-
         if attrs['password'] != attrs['password_confirm']:
             raise serializers.ValidationError({"password_confirm": "Password fields didn't match."})
-
-        # Check if email already exists
-        email = attrs.get('email')
-        if email:
-            set_allow_all(True)
-            if CustomUser.objects.filter(email__iexact=email).exists():
-                raise serializers.ValidationError({"email": "A user with this email already exists."})
-
-        # Check if username already exists
-        username = attrs.get('username')
-        if username:
-            set_allow_all(True)
-            if CustomUser.objects.filter(username__iexact=username).exists():
-                raise serializers.ValidationError({"username": "A user with this username already exists."})
-
         return attrs
 
     def validate_role_id(self, value):
@@ -380,20 +307,10 @@ class HRUserCreateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Invalid role ID.")
         return value
 
-    def save(self, **kwargs):
-        # Extract institution from kwargs before DRF processes them
-        institution = kwargs.pop('institution', None)
-        # Store it for create() to use
-        self._institution = institution
-        return super().save(**kwargs)
-
-    def create(self, validated_data, **kwargs):
+    def create(self, validated_data):
         validated_data.pop('password_confirm')
         role_id = validated_data.pop('role_id')
         role = Role.objects.get(id=role_id)
-
-        # Use institution from self._institution (set in save())
-        institution = getattr(self, '_institution', None)
 
         user = CustomUser.objects.create_user(
             email=validated_data['email'],
@@ -402,8 +319,7 @@ class HRUserCreateSerializer(serializers.ModelSerializer):
             last_name=validated_data['last_name'],
             role=role,
             password=validated_data['password'],
-            phone=validated_data.get('phone', ''),
-            institution=institution
+            phone=validated_data.get('phone', '')
         )
         return user
 
@@ -411,34 +327,26 @@ class HRUserCreateSerializer(serializers.ModelSerializer):
 class LoginSerializer(serializers.Serializer):
     email = serializers.EmailField(required=True)
     password = serializers.CharField(required=True, style={'input_type': 'password'})
-
+    
     def validate(self, attrs):
         email = attrs.get('email')
         password = attrs.get('password')
-
+        
         if email and password:
             from accounts.models import CustomUser
-            from institution.models import set_allow_all, clear_institution
-
-            # Temporarily bypass institution filter for login
-            set_allow_all(True)
             try:
-                try:
-                    user = CustomUser.objects.get(email=email)
-                except CustomUser.DoesNotExist:
-                    raise serializers.ValidationError("Invalid email or password.")
-
-                if not user.check_password(password):
-                    raise serializers.ValidationError("Invalid email or password.")
-
-                if not user.is_active:
-                    raise serializers.ValidationError("User account is disabled.")
-
-                attrs['user'] = user
-            finally:
-                # Reset the institution context
-                clear_institution()
+                user = CustomUser.objects.get(email=email)
+            except CustomUser.DoesNotExist:
+                raise serializers.ValidationError("Invalid email or password.")
+            
+            if not user.check_password(password):
+                raise serializers.ValidationError("Invalid email or password.")
+            
+            if not user.is_active:
+                raise serializers.ValidationError("User account is disabled.")
+            
+            attrs['user'] = user
         else:
             raise serializers.ValidationError("Must include email and password.")
-
+        
         return attrs

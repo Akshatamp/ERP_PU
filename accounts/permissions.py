@@ -104,11 +104,11 @@ class HasModulePermission(permissions.BasePermission):
 
 class IsOwnerOrSuperAdmin(permissions.BasePermission):
     """
-    Allows access only if the user is the owner of the object or is a super admin or platform admin.
+    Allows access only if the user is the owner of the object or is a super admin.
     """
     def has_object_permission(self, request, view, obj):
-        # Super admin and platform admin can access any object
-        if request.user.role.name in ['super_admin', 'platform_admin']:
+        # Super admin can access any object
+        if request.user.role.name == 'super_admin':
             return True
         
         # Check if the user is the owner
@@ -139,7 +139,7 @@ class IsSuperAdminOrHRManager(permissions.BasePermission):
 
 class IsSuperAdminOrPrincipal(permissions.BasePermission):
     """
-    Allows access to Super Admin OR Platform Admin OR Principal.
+    Allows access to Super Admin OR Principal.
     """
 
     def has_permission(self, request, view):
@@ -151,7 +151,6 @@ class IsSuperAdminOrPrincipal(permissions.BasePermission):
 
         return request.user.role.name in [
             "super_admin",
-            "platform_admin",
             "principal"
         ]
 
