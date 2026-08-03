@@ -10,7 +10,7 @@ class AcademicYear(InstitutionAwareModel):
         ('completed', 'Completed'),
     ]
 
-    year = models.CharField(max_length=20, unique=True)
+    year = models.CharField(max_length=20)
     start_date = models.DateField()
     end_date = models.DateField()
     is_current = models.BooleanField(default=False)
@@ -23,18 +23,20 @@ class AcademicYear(InstitutionAwareModel):
         ordering = ['-is_current', '-start_date']
         verbose_name = 'Academic Year'
         verbose_name_plural = 'Academic Years'
+        unique_together = ['institution', 'year']
 
     def __str__(self):
         return self.year
 
     def save(self, *args, **kwargs):
         if self.is_current:
-            AcademicYear.objects.filter(is_current=True).update(is_current=False)
+            # Only clear is_current for same institution
+            AcademicYear.objects.filter(institution=self.institution, is_current=True).update(is_current=False)
         super().save(*args, **kwargs)
 
 
 class Department(InstitutionAwareModel):
-    code = models.CharField(max_length=20, unique=True)
+    code = models.CharField(max_length=20)
     name = models.CharField(max_length=200)
     short_name = models.CharField(max_length=50)
     description = models.TextField(blank=True)
@@ -50,6 +52,7 @@ class Department(InstitutionAwareModel):
         ordering = ['code']
         verbose_name = 'Stream'
         verbose_name_plural = 'Streams'
+        unique_together = ['institution', 'code']
 
     def __str__(self):
         return f"{self.code} - {self.name}"

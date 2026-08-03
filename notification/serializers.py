@@ -33,7 +33,7 @@ class NotificationCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = Notification
         exclude = ['sent_at']
-        read_only_fields = ['sent_by', 'is_active']
+        read_only_fields = ['institution', 'sent_by', 'is_active']
 
     def to_internal_value(self, data):
         # Handle JSON strings from FormData

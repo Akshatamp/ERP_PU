@@ -101,6 +101,18 @@ async function loadLeaveTypes() {
         const data = await Api.get('/hr/leave-types/');
         leaveTypes = data.results || data || [];
         console.log('[MyLeaves] Loaded leave types:', leaveTypes);
+        
+        // If API returns empty, use fallback
+        if (!leaveTypes || leaveTypes.length === 0) {
+            console.warn('[MyLeaves] No leave types returned from API, using fallback');
+            leaveTypes = [
+                { id: 1, code: 'CL', name: 'Casual Leave' },
+                { id: 2, code: 'SL', name: 'Sick Leave' },
+                { id: 3, code: 'EL', name: 'Earned Leave' },
+                { id: 4, code: 'ML', name: 'Medical Leave' }
+            ];
+        }
+        
         populateLeaveTypesDropdown();
     } catch (error) {
         console.warn('[MyLeaves] Failed to load leave types from API, using fallback:', error);
@@ -741,7 +753,7 @@ function setupAllLeavesFilters() {
 // Populate department dropdown
 async function populateDepartmentDropdown() {
     try {
-        const data = await Api.get('/hr/departments/');
+        const data = await Api.get('/academic/departments/');
         const deptFilter = document.getElementById('allLeavesDeptFilter');
         const pendingDeptFilter = document.getElementById('pendingDeptFilter');
         

@@ -48,9 +48,9 @@ const Recruitments = {
 
         document.getElementById('recruitmentSubmitBtn').addEventListener('click', () => this.saveRecruitment());
 
-        document.getElementById('statusFilter').addEventListener('change', () => this.renderRecruitments());
+        document.getElementById('statusFilter').addEventListener('change', () => this.loadRecruitments());
 
-        document.getElementById('deptFilter').addEventListener('change', () => this.renderRecruitments());
+        document.getElementById('deptFilter').addEventListener('change', () => this.loadRecruitments());
 
         document.getElementById('recruitmentDept').addEventListener('change', () => this.loadDesignations());
 
@@ -194,7 +194,17 @@ const Recruitments = {
 
         try {
 
-            const response = await Api.get('/hr/recruitments/', { ordering: '-created_at' });
+            const params = { ordering: '-created_at' };
+
+            const statusFilter = document.getElementById('statusFilter').value;
+
+            const deptFilter = document.getElementById('deptFilter').value;
+
+            if (statusFilter) params.status = statusFilter;
+
+            if (deptFilter) params.department = deptFilter;
+
+            const response = await Api.get('/hr/recruitments/', params);
 
             this.state.recruitments = response.results || response;
 
@@ -214,21 +224,7 @@ const Recruitments = {
 
         const tbody = document.getElementById('recruitmentsTableBody');
 
-        const statusFilter = document.getElementById('statusFilter').value;
-
-        const deptFilter = document.getElementById('deptFilter').value;
-
-
-
-        let filtered = this.state.recruitments;
-
-        if (statusFilter) filtered = filtered.filter(r => r.status === statusFilter);
-
-        if (deptFilter) filtered = filtered.filter(r => r.department === deptFilter);
-
-
-
-        if (!filtered || filtered.length === 0) {
+        if (!this.state.recruitments || this.state.recruitments.length === 0) {
 
             tbody.innerHTML = '<tr><td colspan="8" class="text-center text-secondary">No recruitment records found</td></tr>';
 
@@ -236,9 +232,7 @@ const Recruitments = {
 
         }
 
-
-
-        tbody.innerHTML = filtered.map(rec => {
+        tbody.innerHTML = this.state.recruitments.map(rec => {
 
             const salaryRange = (rec.salary_range_min || rec.salary_range_max)
 

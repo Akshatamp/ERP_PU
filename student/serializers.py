@@ -9,6 +9,7 @@ class ParentInfoSerializer(serializers.ModelSerializer):
     class Meta:
         model = ParentInfo
         fields = '__all__'
+        read_only_fields = ['institution']
 
 class UserMiniSerializer(serializers.ModelSerializer):
     class Meta:
@@ -241,6 +242,7 @@ class StudentAcademicRecordSerializer(serializers.ModelSerializer):
     class Meta:
         model = StudentAcademicRecord
         fields = '__all__'
+        read_only_fields = ['institution']
 
 class StudentSubjectRegistrationSerializer(serializers.ModelSerializer):
     subject_code = serializers.CharField(source='course_subject.subject.code', read_only=True)
@@ -249,6 +251,7 @@ class StudentSubjectRegistrationSerializer(serializers.ModelSerializer):
     class Meta:
         model = StudentSubjectRegistration
         fields = '__all__'
+        read_only_fields = ['institution']
 
 class DocumentSerializer(serializers.ModelSerializer):
     uploaded_by_name = serializers.CharField(source='verified_by.full_name', read_only=True)
@@ -258,7 +261,7 @@ class DocumentSerializer(serializers.ModelSerializer):
     class Meta:
         model = Document
         fields = '__all__'
-        read_only_fields = ['file_size', 'is_verified', 'verified_by', 'verified_at']
+        read_only_fields = ['institution', 'file_size', 'is_verified', 'verified_by', 'verified_at']
 
     def get_entity_name(self, obj):
         if obj.student:
@@ -306,7 +309,7 @@ class StudentLeaveSerializer(serializers.ModelSerializer):
     class Meta:
         model = StudentLeave
         fields = '__all__'
-        read_only_fields = ['student', 'total_days', 'status', 'approved_by', 'approved_at', 'applied_at', 'updated_at']
+        read_only_fields = ['institution', 'student', 'total_days', 'status', 'approved_by', 'approved_at', 'applied_at', 'updated_at']
 
     def validate(self, data):
         if data['from_date'] > data['to_date']:

@@ -60,17 +60,63 @@ class EnrollmentService:
             department = program.department
             academic_year = application.admission_cycle.academic_year
 
-            # 2. Generate student_id
+            # 2. Check if user with this email already exists (bypass institution filter using raw SQL)
+            from institution.models import get_current_institution
+            from django.db import connection
+            current_institution = get_current_institution()
+
+            with connection.cursor() as cursor:
+                cursor.execute('''
+                    SELECT id, email, username, institution_id
+                    FROM accounts_customuser
+                    WHERE email = %s
+                ''', [application.email])
+                user_result = cursor.fetchone()
+
+            if user_result:
+                user_id, user_email, user_username, user_institution_id = user_result
+                # Get the institution name for error message
+                with connection.cursor() as cursor2:
+                    cursor2.execute('SELECT short_name FROM institution_institution WHERE id = %s', [user_institution_id])
+                    inst_result = cursor2.fetchone()
+                    inst_name = inst_result[0] if inst_result else 'without institution'
+
+                # User exists - check if they already have a student record in current institution
+                with connection.cursor() as cursor3:
+                    cursor3.execute('''
+                        SELECT s.student_id, s.department_id
+                        FROM student_student s
+                        JOIN academic_department d ON s.department_id = d.id
+                        WHERE s.user_id = %s AND d.institution_id = %s
+                    ''', [user_id, current_institution.id if current_institution else None])
+                    student_result = cursor3.fetchone()
+
+                if student_result:
+                    student_id, dept_id = student_result
+                    raise ValidationError(
+                        f"A student record already exists for {user_email} "
+                        f"in this institution. Student ID: {student_id}"
+                    )
+                else:
+                    # User exists but from different institution or not a student
+                    from django.core.exceptions import ValidationError as DjangoValidationError
+                    raise DjangoValidationError(
+                        f"A user with email {user_email} already exists "
+                        f"in institution {inst_name}. "
+                        f"Please use a different email or contact support."
+                    )
+
+            # 3. Generate student_id
             student_id = self.generate_student_id(program, academic_year)
 
-            # 3. Generate username and password
+            # 4. Generate username and password
             username = self.generate_username(application)
             password = self.generate_password(application.date_of_birth)
 
-            # 4. Get or create student role
+            # 5. Get or create student role
             student_role = Role.objects.get(name='student')
 
-            # 5. Create User account
+            # 6. Create User account
             user = CustomUser.objects.create_user(
                 email=application.email,
                 username=username,
@@ -80,7 +126,8 @@ class EnrollmentService:
                 phone=application.phone,
                 password=password,
                 is_active=True,
-                is_verified=True
+                is_verified=True,
+                institution=current_institution
             )
 
             # 6. Get the first semester of the program
@@ -171,17 +218,24 @@ class EnrollmentService:
         Returns:
             str: Generated student_id
         """
+        from django.db import connection
+
         year_suffix = str(academic_year.year)[-2:]
         program_code = program.short_name[:3].upper().strip()
         prefix = f"{program_code}{year_suffix}"
 
-        # Simple approach: check all existing student_ids with this prefix
+        # Use raw SQL to get all existing student_ids with this prefix across all institutions
         existing_sequences = []
-        existing_students = Student.objects.filter(
-            student_id__startswith=prefix
-        ).values_list('student_id', flat=True)
+        with connection.cursor() as cursor:
+            cursor.execute('''
+                SELECT student_id
+                FROM student_student
+                WHERE student_id LIKE %s
+            ''', [f'{prefix}%'])
+            results = cursor.fetchall()
 
-        for student_id in existing_students:
+        for result in results:
+            student_id = result[0]
             # Extract the sequence number (last 4 digits)
             try:
                 sequence = int(student_id[-4:])
@@ -238,12 +292,20 @@ class EnrollmentService:
         Format: DDMMYYYY
 
         Args:
-            date_of_birth: datetime.date instance
+            date_of_birth: datetime.date instance or string in YYYY-MM-DD format
 
         Returns:
             str: Generated password in DDMMYYYY format
         """
-        return date_of_birth.strftime('%d%m%Y')
+        from datetime import datetime
+
+        if isinstance(date_of_birth, str):
+            # Parse string date (format: YYYY-MM-DD)
+            date_obj = datetime.strptime(date_of_birth, '%Y-%m-%d').date()
+        else:
+            date_obj = date_of_birth
+
+        return date_obj.strftime('%d%m%Y')
 
 
 class StudentDataService:

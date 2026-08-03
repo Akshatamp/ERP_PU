@@ -1,6 +1,7 @@
 from rest_framework import serializers
 from django.db import transaction
 from django.utils import timezone
+from django.shortcuts import get_object_or_404
 from .models import ExamType, ExamSchedule, HallTicket, SeatingArrangement, InvigilatorAssignment, MarksEntry
 from academic.models import CourseSubject, Section
 from student.models import Student
@@ -10,6 +11,7 @@ class ExamTypeSerializer(serializers.ModelSerializer):
     class Meta:
         model = ExamType
         fields = '__all__'
+        read_only_fields = ['institution']
 
 class ExamScheduleListSerializer(serializers.ModelSerializer):
     exam_type_code = serializers.CharField(source='exam_type.code', read_only=True)
@@ -71,6 +73,7 @@ class ExamScheduleCreateUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = ExamSchedule
         fields = '__all__'
+        read_only_fields = ['institution']
 
     def validate(self, attrs):
         if all(key in attrs for key in ['exam_type', 'course_subject', 'academic_year']):
@@ -158,16 +161,46 @@ class MarksEntryCreateSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         return attrs
 
+    def create(self, validated_data):
+        from institution.models import get_current_institution, Institution
+        from student.models import Student
+
+        # Get institution - use fallback if not set
+        institution = get_current_institution()
+        if not institution:
+            institution = Institution.objects.first()
+            if not institution:
+                raise serializers.ValidationError("No institution found in the system. Please contact administration.")
+
+        # Get student from student_id_val
+        student = get_object_or_404(Student, student_id=validated_data.pop('student_id_val'))
+
+        # Create marks entry with institution
+        marks_entry = MarksEntry.objects.create(
+            student=student,
+            institution=institution,
+            **validated_data
+        )
+        return marks_entry
+
 class MarksEntryBulkCreateSerializer(serializers.Serializer):
     exam_schedule_id = serializers.IntegerField()
     marks_list = MarksEntryCreateSerializer(many=True)
 
     @transaction.atomic
     def create(self, validated_data):
+        from institution.models import get_current_institution, Institution
         schedule = get_object_or_404(ExamSchedule, id=validated_data['exam_schedule_id'])
         user = self.context['request'].user
         results = []
-        
+
+        # Get institution - use fallback if not set
+        institution = get_current_institution()
+        if not institution:
+            institution = Institution.objects.first()
+            if not institution:
+                raise serializers.ValidationError("No institution found in the system. Please contact administration.")
+
         for entry_data in validated_data['marks_list']:
             student = get_object_or_404(Student, student_id=entry_data['student_id_val'])
             marks_entry, created = MarksEntry.objects.update_or_create(
@@ -178,7 +211,8 @@ class MarksEntryBulkCreateSerializer(serializers.Serializer):
                     'is_absent': entry_data['is_absent'],
                     'remarks': entry_data.get('remarks', ''),
                     'entered_by': user,
-                    'status': 'entered'
+                    'status': 'entered',
+                    'institution': institution
                 }
             )
             results.append(marks_entry)
@@ -194,5 +228,3 @@ class MarksEntryVerifySerializer(serializers.Serializer):
 class MarksEntryApproveSerializer(serializers.Serializer):
     marks_entry_ids = serializers.ListField(child=serializers.IntegerField(), required=False)
     exam_schedule_id = serializers.IntegerField(required=False)
-
-from django.shortcuts import get_object_or_404

@@ -444,41 +444,31 @@ const FeeSummary = {
         // - Total Refunded = total refunded (no change)
 
         const feeBreakdown = summary.fee_breakdown || {};
-        const currentYearAssigned = feeBreakdown.current_year_assigned || 0;
-        const previousYearPending = feeBreakdown.previous_pending || 0;
-        const totalPaid = summary.total_paid || 0;
-        const totalRefunded = summary.total_refunded || 0;
+        const currentYearAssigned = parseFloat(feeBreakdown.current_year_assigned) || 0;
+        const previousYearPending = parseFloat(feeBreakdown.previous_pending) || 0;
+        const totalPaid = parseFloat(summary.total_paid) || 0;
+        const totalRefunded = parseFloat(summary.total_refunded) || 0;
 
-        // Total Balance = Previous year pending + Current year assigned - Total paid
-        const totalBalance = previousYearPending + currentYearAssigned - totalPaid;
+        // Total Balance = Previous year unpaid + Current year unpaid (from API)
+        const totalBalance = summary.total_balance !== undefined ? parseFloat(summary.total_balance) : previousYearPending + currentYearAssigned;
+        // Balance Amount = Total unpaid (same as total_balance)
+        const balanceAmount = totalBalance;
+        // Total Balance Due = Balance Amount (no further reduction - paid already accounted for in unpaid amounts)
+        const totalBalanceDue = balanceAmount;
 
         const totalAssigned = currentYearAssigned; // This year assigned only
         const totalDue = previousYearPending; // Previous year pending only
 
         const balanceId = assignedId.replace('Assigned', 'Balance');
 
-
-
         document.getElementById(assignedId).textContent = Utils.formatCurrency(totalAssigned);
-
         document.getElementById(paidId).textContent = Utils.formatCurrency(totalPaid);
-
         document.getElementById(dueId).textContent = Utils.formatCurrency(totalDue);
-
-        document.getElementById(balanceId).textContent = Utils.formatCurrency(totalBalance);
-
+        document.getElementById(balanceId).textContent = Utils.formatCurrency(totalBalanceDue);
         document.getElementById(refundedId).textContent = Utils.formatCurrency(totalRefunded);
-
-
 
         // Render fee breakdown (carried forward fees)
-        this.renderFeeBreakdown(summary, componentsId === 'feeComponentsList' ? '' : 'view');
-
-        document.getElementById(paidId).textContent = Utils.formatCurrency(totalPaid);
-
-        document.getElementById(dueId).textContent = Utils.formatCurrency(totalDue);
-
-        document.getElementById(refundedId).textContent = Utils.formatCurrency(totalRefunded);
+        this.renderFeeBreakdown(summary, componentsId === 'feeComponentsList' ? '' : 'view', balanceAmount);
 
 
 
@@ -590,7 +580,7 @@ const FeeSummary = {
 
                     <span><strong>Total Balance Due</strong></span>
 
-                    <span class="${totalDue > 0 ? 'text-danger' : 'text-success'}"><strong>${Utils.formatCurrency(totalDue)}</strong></span>
+                    <span class="${totalBalance > 0 ? 'text-danger' : 'text-success'}"><strong>${Utils.formatCurrency(totalBalance)}</strong></span>
 
                 </div>
 
@@ -836,7 +826,7 @@ const FeeSummary = {
 
 
 
-    renderFeeBreakdown(summary, prefix = '') {
+    renderFeeBreakdown(summary, prefix = '', balanceAmount = null) {
         console.log('[FeeBreakdown] breakdown data:', summary.fee_breakdown);
         const breakdown = summary.fee_breakdown;
 
@@ -855,11 +845,16 @@ const FeeSummary = {
 
         const previousPending = breakdown?.previous_pending || 0;
         const currentYearAssigned = breakdown?.current_year_assigned || 0;
-        const totalPayable = breakdown?.total_payable || 0;
+        const totalPaid = summary?.total_paid || 0;
+        
+        // Balance Amount = Previous Year Pending + Current Year Assigned (total unpaid before payments)
+        const calculatedBalanceAmount = balanceAmount !== null ? balanceAmount : (previousPending + currentYearAssigned);
+        // Total Payable = Balance Amount - Total Paid (net due after payments)
+        const totalPayable = calculatedBalanceAmount - totalPaid;
 
         document.getElementById(previousPendingId).textContent = Utils.formatCurrency(previousPending);
         document.getElementById(currentYearAssignedId).textContent = Utils.formatCurrency(currentYearAssigned);
-        document.getElementById(totalPayableId).textContent = Utils.formatCurrency(totalPayable);
+        document.getElementById(totalPayableId).textContent = Utils.formatCurrency(calculatedBalanceAmount);
 
         console.log('[FeeBreakdown] values:', { previousPending, currentYearAssigned, totalPayable });
 

@@ -1,6 +1,7 @@
 from django.db import models
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, PermissionsMixin
 from django.core.validators import RegexValidator
+from institution.models import InstitutionAwareManager
 
 
 class Role(models.Model):
@@ -47,7 +48,9 @@ class ModulePermission(models.Model):
         return f"{self.role.display_name} - {self.module}"
 
 
-class CustomUserManager(BaseUserManager):
+class InstitutionAwareUserManager(InstitutionAwareManager, BaseUserManager):
+    """Manager that combines institution filtering with user creation methods."""
+
     def create_user(self, email, username, first_name, last_name, role, password=None, **extra_fields):
         if not email:
             raise ValueError('The Email field must be set')
@@ -59,7 +62,7 @@ class CustomUserManager(BaseUserManager):
             raise ValueError('The Last Name field must be set')
         if not role:
             raise ValueError('The Role field must be set')
-        
+
         email = self.normalize_email(email)
         user = self.model(
             email=email,
@@ -72,19 +75,25 @@ class CustomUserManager(BaseUserManager):
         user.set_password(password)
         user.save(using=self._db)
         return user
-    
+
     def create_superuser(self, email, username, first_name, last_name, role, password=None, **extra_fields):
         extra_fields.setdefault('is_staff', True)
         extra_fields.setdefault('is_superuser', True)
         extra_fields.setdefault('is_active', True)
         extra_fields.setdefault('is_verified', True)
-        
+
         if extra_fields.get('is_staff') is not True:
             raise ValueError('Superuser must have is_staff=True.')
         if extra_fields.get('is_superuser') is not True:
             raise ValueError('Superuser must have is_superuser=True.')
-        
+
         return self.create_user(email, username, first_name, last_name, role, password, **extra_fields)
+
+    def get_queryset(self):
+        """Override to use global querysets for user creation operations."""
+        # For user creation, we need access to all users
+        # Use the parent InstitutionAwareManager's get_queryset
+        return super().get_queryset()
 
 
 class CustomUser(AbstractBaseUser, PermissionsMixin):
@@ -110,7 +119,7 @@ class CustomUser(AbstractBaseUser, PermissionsMixin):
     USERNAME_FIELD = 'email'
     REQUIRED_FIELDS = ['username', 'first_name', 'last_name', 'role']
     
-    objects = CustomUserManager()
+    objects = InstitutionAwareUserManager()
     
     class Meta:
         ordering = ['-created_at']

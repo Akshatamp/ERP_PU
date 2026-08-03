@@ -98,6 +98,25 @@ const Payroll = {
 
 
 
+            // Load academic years
+
+            const ayResponse = await Api.get('/academic/academic-years/');
+
+            this.state.academicYears = ayResponse.results || ayResponse;
+
+            const aySelect = document.getElementById('payrollAcademicYear');
+            if (aySelect) {
+                this.state.academicYears.forEach(ay => {
+                    const option = document.createElement('option');
+                    option.value = ay.id;
+                    option.textContent = Utils.escapeHtml(ay.year);
+                    if (ay.is_current) option.selected = true;
+                    aySelect.appendChild(option);
+                });
+            }
+
+
+
             // Load departments
 
             const deptResponse = await Api.get('/academic/departments/');
@@ -281,6 +300,7 @@ const Payroll = {
         const year = parseInt(document.getElementById('payrollYear').value);
 
         const department = document.getElementById('payrollDepartment').value;
+        const academicYear = document.getElementById('payrollAcademicYear')?.value;
 
         const monthName = new Date(year, month - 1).toLocaleString('default', { month: 'long' });
 
@@ -308,6 +328,7 @@ const Payroll = {
 
                 year,
 
+                academic_year_id: academicYear || null,
                 department: department || null
 
             });

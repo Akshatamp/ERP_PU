@@ -44,12 +44,15 @@ class AdmissionCycleDetailSerializer(serializers.ModelSerializer):
 
 
 class AdmissionCycleCreateSerializer(serializers.ModelSerializer):
+    institution = serializers.PrimaryKeyRelatedField(read_only=True, allow_null=True)
+
     class Meta:
         model = AdmissionCycle
         fields = [
             'name', 'academic_year', 'program', 'start_date', 'end_date',
-            'status', 'total_seats', 'reserved_seats'
+            'status', 'total_seats', 'reserved_seats', 'institution'
         ]
+        read_only_fields = ['institution']
 
     def validate(self, data):
         if data['start_date'] > data['end_date']:
@@ -59,7 +62,11 @@ class AdmissionCycleCreateSerializer(serializers.ModelSerializer):
         return data
 
     def create(self, validated_data):
-        validated_data['created_by'] = self.context['request'].user
+        request = self.context['request']
+        validated_data['created_by'] = request.user
+        # Set institution from authenticated user
+        if hasattr(request.user, 'institution') and request.user.institution:
+            validated_data['institution'] = request.user.institution
         return super().create(validated_data)
 
 
@@ -135,6 +142,7 @@ class AdmissionApplicationCreateSerializer(serializers.ModelSerializer):
             'program_preference_2', 'previous_school', 'previous_board',
             'previous_qualification', 'previous_percentage', 'remarks'
         ]
+        read_only_fields = ['institution']
 
     def validate_admission_cycle(self, value):
         if value.status not in ['upcoming', 'active']:

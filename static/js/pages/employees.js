@@ -177,7 +177,25 @@ const Employees = {
             this.loadEmployees();
         });
 
-        document.getElementById('departmentFilter').addEventListener('change', () => this.loadDesignations());
+        document.getElementById('departmentFilter').addEventListener('change', () => {
+            this.state.page = 1;
+            this.loadEmployees();
+        });
+
+        document.getElementById('designationFilter').addEventListener('change', () => {
+            this.state.page = 1;
+            this.loadEmployees();
+        });
+
+        document.getElementById('typeFilter').addEventListener('change', () => {
+            this.state.page = 1;
+            this.loadEmployees();
+        });
+
+        document.getElementById('statusFilter').addEventListener('change', () => {
+            this.state.page = 1;
+            this.loadEmployees();
+        });
 
 
 

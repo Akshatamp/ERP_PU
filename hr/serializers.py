@@ -10,11 +10,12 @@ from accounts.models import CustomUser
 from accounts.serializers import UserListSerializer
 
 class DesignationSerializer(serializers.ModelSerializer):
-    department_name = serializers.CharField(source='department.name', read_only=True)
+    department_name = serializers.CharField(source='department.name', read_only=True, allow_null=True)
 
     class Meta:
         model = Designation
         fields = '__all__'
+        read_only_fields = ['institution']
 
 class EmployeeSerializer(serializers.ModelSerializer):
     user_details = UserListSerializer(source="user", read_only=True)
@@ -23,7 +24,8 @@ class EmployeeSerializer(serializers.ModelSerializer):
     email = serializers.EmailField(source="user.email", read_only=True)
     first_name = serializers.CharField(write_only=True, required=False)
     last_name = serializers.CharField(write_only=True, required=False)
-    user = serializers.PrimaryKeyRelatedField(queryset=CustomUser.objects.all(), required=False, allow_null=True)
+    user = serializers.IntegerField(required=False, allow_null=True, write_only=True)
+    user_id = serializers.IntegerField(source='user.id', read_only=True)
     employee_id = serializers.CharField(required=False)
 
     department_name = serializers.CharField(source="department.name", read_only=True, default='General')
@@ -35,12 +37,44 @@ class EmployeeSerializer(serializers.ModelSerializer):
     class Meta:
         model = Employee
         fields = "__all__"
+        read_only_fields = ['institution']
 
     def create(self, validated_data):
         # Remove fields that don't belong to Employee model
         validated_data.pop('first_name', None)
         validated_data.pop('last_name', None)
         return super().create(validated_data)
+
+class PayrollEmployeeSerializer(serializers.ModelSerializer):
+    """Lightweight serializer for employee details in payroll - no complex filtering"""
+    employee_id = serializers.CharField(read_only=True)
+    user_details = serializers.SerializerMethodField()
+    department_name = serializers.CharField(source='department.name', read_only=True, allow_null=True)
+    designation_name = serializers.CharField(source='designation.title', read_only=True, allow_null=True)
+    pan_number = serializers.CharField(read_only=True, allow_null=True)
+    bank_account = serializers.CharField(read_only=True, allow_null=True)
+
+    class Meta:
+        model = Employee
+        fields = ['id', 'employee_id', 'user_details', 'department_name', 'designation_name', 'pan_number', 'bank_account']
+
+    def get_user_details(self, obj):
+        try:
+            if obj.user:
+                return {
+                    'first_name': obj.user.first_name or '',
+                    'last_name': obj.user.last_name or '',
+                    'full_name': obj.user.get_full_name() or '',
+                    'email': obj.user.email or ''
+                }
+        except Exception:
+            pass
+        return {
+            'first_name': '',
+            'last_name': '',
+            'full_name': '',
+            'email': ''
+        }
 
 class RecruitmentSerializer(serializers.ModelSerializer):
     designation_title = serializers.CharField(source='designation.title', read_only=True)
@@ -49,12 +83,13 @@ class RecruitmentSerializer(serializers.ModelSerializer):
     class Meta:
         model = Recruitment
         fields = '__all__'
-        read_only_fields = ['created_by', 'created_at', 'updated_at']
+        read_only_fields = ['institution', 'created_by', 'created_at', 'updated_at']
 
 class LeaveTypeSerializer(serializers.ModelSerializer):
     class Meta:
         model = LeaveType
         fields = '__all__'
+        read_only_fields = ['institution']
 
 class LeaveBalanceSerializer(serializers.ModelSerializer):
     leave_type_name = serializers.CharField(source='leave_type.name', read_only=True)
@@ -63,7 +98,7 @@ class LeaveBalanceSerializer(serializers.ModelSerializer):
     class Meta:
         model = LeaveBalance
         fields = '__all__'
-        read_only_fields = ['balance_days']
+        read_only_fields = ['institution', 'balance_days']
 
 class LeaveApplicationSerializer(serializers.ModelSerializer):
     employee_name = serializers.CharField(source='employee.user.full_name', read_only=True)
@@ -75,7 +110,7 @@ class LeaveApplicationSerializer(serializers.ModelSerializer):
     class Meta:
         model = LeaveApplication
         fields = '__all__'
-        read_only_fields = ['employee', 'approved_by', 'approved_at', 'status', 'applied_at']
+        read_only_fields = ['institution', 'employee', 'approved_by', 'approved_at', 'status', 'applied_at']
 
     def get_employee_details(self, obj):
         if obj.employee:
@@ -100,6 +135,7 @@ class SalaryComponentSerializer(serializers.ModelSerializer):
     class Meta:
         model = SalaryComponent
         fields = '__all__'
+        read_only_fields = ['institution']
 
 class SalaryStructureSerializer(serializers.ModelSerializer):
     designation_name = serializers.CharField(source='designation.title', read_only=True)
@@ -108,17 +144,17 @@ class SalaryStructureSerializer(serializers.ModelSerializer):
     class Meta:
         model = SalaryStructure
         fields = '__all__'
-        read_only_fields = ['total_earnings', 'total_deductions', 'net_salary']
+        read_only_fields = ['institution', 'total_earnings', 'total_deductions', 'net_salary']
 
 class PayrollSerializer(serializers.ModelSerializer):
     employee_name = serializers.CharField(source='employee.user.full_name', read_only=True)
     employee_id_val = serializers.CharField(source='employee.employee_id', read_only=True)
-    employee_details = EmployeeSerializer(source='employee', read_only=True)
+    employee_details = PayrollEmployeeSerializer(source='employee', read_only=True)
 
     class Meta:
         model = Payroll
         fields = '__all__'
-        read_only_fields = ['processed_by', 'processed_at']
+        read_only_fields = ['institution', 'processed_by', 'processed_at']
 
 class PayslipSerializer(serializers.ModelSerializer):
     employee_details = serializers.SerializerMethodField()
@@ -133,7 +169,7 @@ class PayslipSerializer(serializers.ModelSerializer):
     class Meta:
         model = Payslip
         fields = '__all__'
-        read_only_fields = ['payslip_number', 'generated_at']
+        read_only_fields = ['institution', 'payslip_number', 'generated_at']
 
     def get_employee_details(self, obj):
         if obj.payroll and obj.payroll.employee:
@@ -180,7 +216,7 @@ class PerformanceCycleSerializer(serializers.ModelSerializer):
     class Meta:
         model = PerformanceCycle
         fields = ['id', 'name', 'academic_year', 'academic_year_name', 'start_date', 'end_date', 'is_active', 'created_at']
-        read_only_fields = ['created_at']
+        read_only_fields = ['institution', 'created_at']
 
 class PerformanceReviewSerializer(serializers.ModelSerializer):
     employee_name = serializers.CharField(source='employee.user.get_full_name', read_only=True)
@@ -193,7 +229,7 @@ class PerformanceReviewSerializer(serializers.ModelSerializer):
         fields = ['id', 'employee', 'employee_name', 'employee_id', 'cycle', 'cycle_name',
                   'reviewer', 'reviewer_name', 'rating', 'strengths', 'areas_for_improvement',
                   'comments', 'goals_for_next_period', 'status', 'created_at', 'updated_at']
-        read_only_fields = ['created_at', 'updated_at']
+        read_only_fields = ['institution', 'created_at', 'updated_at']
 
 class EmployeeDocumentSerializer(serializers.ModelSerializer):
     employee_name = serializers.CharField(source='employee.user.get_full_name', read_only=True)
@@ -205,7 +241,7 @@ class EmployeeDocumentSerializer(serializers.ModelSerializer):
         fields = ['id', 'employee', 'employee_name', 'employee_id', 'document_type',
                   'file', 'file_name', 'file_size', 'is_verified', 'verified_by',
                   'verified_by_name', 'verified_at', 'remarks', 'uploaded_at']
-        read_only_fields = ['uploaded_at', 'verified_at']
+        read_only_fields = ['institution', 'uploaded_at', 'verified_at']
 
 
 class EmployeeResignationSerializer(serializers.ModelSerializer):
@@ -218,7 +254,7 @@ class EmployeeResignationSerializer(serializers.ModelSerializer):
         fields = ['id', 'employee', 'employee_name', 'employee_id', 'notice_date',
                   'resignation_date', 'reason', 'status', 'approved_by',
                   'approved_by_name', 'approved_at', 'rejection_reason', 'created_at', 'updated_at']
-        read_only_fields = ['created_at', 'updated_at', 'approved_at']
+        read_only_fields = ['institution', 'created_at', 'updated_at', 'approved_at']
 
 
 class ClearanceCertificateSerializer(serializers.ModelSerializer):
@@ -231,7 +267,7 @@ class ClearanceCertificateSerializer(serializers.ModelSerializer):
         fields = ['id', 'employee', 'employee_name', 'employee_id', 'department',
                   'status', 'remarks', 'cleared_by', 'cleared_by_name',
                   'cleared_at', 'created_at']
-        read_only_fields = ['created_at', 'cleared_at']
+        read_only_fields = ['institution', 'created_at', 'cleared_at']
 
 
 class FinalSettlementSerializer(serializers.ModelSerializer):
@@ -245,4 +281,4 @@ class FinalSettlementSerializer(serializers.ModelSerializer):
                   'total_payable', 'deductions', 'net_amount', 'payment_mode',
                   'payment_reference', 'status', 'processed_by',
                   'processed_by_name', 'created_at']
-        read_only_fields = ['created_at']
+        read_only_fields = ['institution', 'created_at']

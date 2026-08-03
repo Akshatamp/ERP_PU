@@ -22,7 +22,14 @@ const FacultyDailyAttendance = {
 
     setDefaultDate() {
         const today = new Date();
-        const dateStr = today.toISOString().split('T')[0];
+        // Format date as YYYY-MM-DD using local timezone (not UTC)
+        const formatDateLocal = (date) => {
+            const year = date.getFullYear();
+            const month = String(date.getMonth() + 1).padStart(2, '0');
+            const day = String(date.getDate()).padStart(2, '0');
+            return `${year}-${month}-${day}`;
+        };
+        const dateStr = formatDateLocal(today);
         const dateInput = document.getElementById('attendanceDate');
         if (dateInput) {
             dateInput.value = dateStr;
@@ -110,14 +117,28 @@ const FacultyDailyAttendance = {
         tbody.innerHTML = '<tr><td colspan="3" class="text-center text-secondary">Loading...</td></tr>';
 
         try {
-            // Get current month start and end
+            // Get current month start and end using local timezone
             const now = new Date();
-            const firstDay = new Date(now.getFullYear(), now.getMonth(), 1);
-            const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+            const year = now.getFullYear();
+            const month = now.getMonth();
+
+            // First day of current month (local time)
+            const firstDay = new Date(year, month, 1);
+
+            // Last day of current month (local time)
+            const lastDay = new Date(year, month + 1, 0);
+
+            // Format dates as YYYY-MM-DD using local timezone (not UTC)
+            const formatDateLocal = (date) => {
+                const year = date.getFullYear();
+                const month = String(date.getMonth() + 1).padStart(2, '0');
+                const day = String(date.getDate()).padStart(2, '0');
+                return `${year}-${month}-${day}`;
+            };
 
             const response = await Api.get('/attendance/faculty/daily-attendance/', {
-                date_from: firstDay.toISOString().split('T')[0],
-                date_to: lastDay.toISOString().split('T')[0]
+                date_from: formatDateLocal(firstDay),
+                date_to: formatDateLocal(lastDay)
             });
 
             this.state.attendanceHistory = response.results || response;
@@ -207,18 +228,3 @@ const FacultyDailyAttendance = {
         Utils.showToast('Editing past attendance is not supported', 'warning');
     }
 };
-
-// Initialize when DOM is ready
-if (typeof document.addEventListener !== 'undefined') {
-    document.addEventListener('DOMContentLoaded', () => {
-        // Check if we're on the faculty daily attendance page
-        if (document.getElementById('todayAttendanceCard')) {
-            FacultyDailyAttendance.init();
-        }
-    });
-}
-
-// Fallback: Initialize immediately if DOM is already loaded
-if (document.getElementById('todayAttendanceCard') && typeof FacultyDailyAttendance !== 'undefined') {
-    FacultyDailyAttendance.init();
-}
