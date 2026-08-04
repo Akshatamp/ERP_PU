@@ -16,6 +16,20 @@ class DesignationSerializer(serializers.ModelSerializer):
         model = Designation
         fields = '__all__'
         read_only_fields = ['institution']
+        validators = []  # Remove default validators to use custom validation
+
+    def validate(self, attrs):
+        # Handle code uniqueness manually for better control
+        code = attrs.get('code')
+        instance = self.instance
+
+        if code:
+            queryset = Designation.objects.filter(code=code)
+            if instance:
+                queryset = queryset.exclude(id=instance.id)
+            if queryset.exists():
+                raise serializers.ValidationError({'code': ['A designation with this code already exists.']})
+        return attrs
 
 class EmployeeSerializer(serializers.ModelSerializer):
     user_details = UserListSerializer(source="user", read_only=True)
@@ -38,6 +52,20 @@ class EmployeeSerializer(serializers.ModelSerializer):
         model = Employee
         fields = "__all__"
         read_only_fields = ['institution']
+        validators = []  # Remove default validators to use custom validation
+
+    def validate(self, attrs):
+        # Handle employee_id uniqueness manually for better control
+        employee_id = attrs.get('employee_id')
+        instance = self.instance
+
+        if employee_id:
+            queryset = Employee.objects.filter(employee_id=employee_id)
+            if instance:
+                queryset = queryset.exclude(id=instance.id)
+            if queryset.exists():
+                raise serializers.ValidationError({'employee_id': ['An employee with this ID already exists.']})
+        return attrs
 
     def create(self, validated_data):
         # Remove fields that don't belong to Employee model
@@ -90,6 +118,18 @@ class LeaveTypeSerializer(serializers.ModelSerializer):
         model = LeaveType
         fields = '__all__'
         read_only_fields = ['institution']
+        validators = []  # Remove default validators to use custom validation
+
+    def validate(self, attrs):
+        code = attrs.get('code')
+        instance = self.instance
+        if code:
+            queryset = LeaveType.objects.filter(code=code)
+            if instance:
+                queryset = queryset.exclude(id=instance.id)
+            if queryset.exists():
+                raise serializers.ValidationError({'code': ['A leave type with this code already exists.']})
+        return attrs
 
 class LeaveBalanceSerializer(serializers.ModelSerializer):
     leave_type_name = serializers.CharField(source='leave_type.name', read_only=True)
@@ -136,6 +176,18 @@ class SalaryComponentSerializer(serializers.ModelSerializer):
         model = SalaryComponent
         fields = '__all__'
         read_only_fields = ['institution']
+        validators = []  # Remove default validators to use custom validation
+
+    def validate(self, attrs):
+        code = attrs.get('code')
+        instance = self.instance
+        if code:
+            queryset = SalaryComponent.objects.filter(code=code)
+            if instance:
+                queryset = queryset.exclude(id=instance.id)
+            if queryset.exists():
+                raise serializers.ValidationError({'code': ['A salary component with this code already exists.']})
+        return attrs
 
 class SalaryStructureSerializer(serializers.ModelSerializer):
     designation_name = serializers.CharField(source='designation.title', read_only=True)

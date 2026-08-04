@@ -264,15 +264,60 @@ const Institutions = {
             return;
         }
 
-        const confirmed = await Utils.confirm('Are you sure you want to delete this institution?');
-        if (!confirmed) return;
+        // Show custom delete options dialog
+        const overlay = document.createElement('div');
+        overlay.className = 'confirm-overlay';
+        overlay.innerHTML = `
+            <div class="confirm-box" style="max-width: 480px;">
+                <h3 style="margin-bottom: 16px; color: var(--primary);">Delete Institution</h3>
+                <p style="margin-bottom: 20px;">Choose delete option:</p>
+                <div style="display: flex; flex-direction: column; gap: 12px; margin-bottom: 20px;">
+                    <button class="btn btn-warning" id="temp-delete" style="width: 100%;">
+                        <i class="fas fa-pause"></i> Temporary Delete (Deactivate)
+                    </button>
+                    <p style="font-size: 12px; color: var(--text-secondary); margin: 0;">Sets institution to inactive. Can be reactivated later.</p>
+                    ${Auth.hasRole('platform_admin') ? `
+                    <button class="btn btn-danger" id="perm-delete" style="width: 100%;">
+                        <i class="fas fa-trash"></i> Permanent Delete
+                    </button>
+                    <p style="font-size: 12px; color: var(--text-secondary); margin: 0;">Completely removes institution and all data. Cannot be undone.</p>
+                    ` : ''}
+                </div>
+                <div class="confirm-actions">
+                    <button class="btn btn-secondary" id="cancel-delete">Cancel</button>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(overlay);
 
-        try {
-            await Api.delete('/institutions/' + id + '/');
-            Utils.showToast('Institution deleted successfully', 'success');
-            this.loadData();
-        } catch (error) {
-            Utils.showToast('Failed to delete institution', 'danger');
+        overlay.querySelector('#cancel-delete').onclick = () => overlay.remove();
+        overlay.onclick = (e) => { if (e.target === overlay) overlay.remove(); };
+
+        overlay.querySelector('#temp-delete').onclick = async () => {
+            overlay.remove();
+            try {
+                await Api.delete('/institutions/' + id + '/');
+                Utils.showToast('Institution deactivated successfully', 'success');
+                this.loadData();
+            } catch (error) {
+                Utils.showToast('Failed to deactivate institution', 'danger');
+            }
+        };
+
+        if (Auth.hasRole('platform_admin')) {
+            overlay.querySelector('#perm-delete').onclick = async () => {
+                overlay.remove();
+                const confirmed = await Utils.confirm('Are you absolutely sure? This will permanently delete the institution and ALL associated data. This action cannot be undone!');
+                if (!confirmed) return;
+
+                try {
+                    await Api.delete('/institutions/' + id + '/?permanent=true');
+                    Utils.showToast('Institution permanently deleted successfully', 'success');
+                    this.loadData();
+                } catch (error) {
+                    Utils.showToast(error.data?.error || 'Failed to permanently delete institution', 'danger');
+                }
+            };
         }
     }
 

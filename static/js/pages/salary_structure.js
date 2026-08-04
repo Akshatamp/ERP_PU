@@ -147,6 +147,8 @@ const SalaryStructure = {
 
             this.state.components = response.results || response;
 
+            console.log('[loadComponents] Loaded components:', this.state.components);
+
             this.renderComponents();
 
         } catch (error) {
@@ -242,8 +244,7 @@ const SalaryStructure = {
             code: document.getElementById('componentCode').value.trim().toUpperCase(),
             component_type: document.getElementById('componentType').value,
             calculation_type: document.getElementById('componentCalcType').value,
-            calculation_value: parseFloat(document.getElementById('componentValue').value),
-            description: document.getElementById('componentDescription').value.trim()
+            calculation_value: parseFloat(document.getElementById('componentValue').value)
         };
 
 
@@ -354,7 +355,7 @@ const SalaryStructure = {
         const canEdit = Auth.hasAnyRole('super_admin', 'hr_manager');
 
         if (!this.state.structures || this.state.structures.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="7" class="text-center text-secondary">No structures found</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="8" class="text-center text-secondary">No structures found</td></tr>';
             return;
         }
 
@@ -362,18 +363,22 @@ const SalaryStructure = {
 
         tbody.innerHTML = this.state.structures.map(struct => `
 
-            <tr>
+            <tr class="${struct.is_active === false ? 'table-muted' : ''}">
                 <td>${Utils.escapeHtml(struct.designation_name || '-')}</td>
                 <td>${Utils.escapeHtml(struct.academic_year_name || '-')}</td>
                 <td>${Utils.formatCurrency(struct.basic_pay)}</td>
                 <td class="text-success">${Utils.formatCurrency(struct.total_earnings || 0)}</td>
                 <td class="text-danger">${Utils.formatCurrency(struct.total_deductions || 0)}</td>
                 <td class="font-weight-bold">${Utils.formatCurrency(struct.net_salary || 0)}</td>
+                <td>${struct.is_active === false ? '<span class="badge badge-secondary">Inactive</span>' : '<span class="badge badge-success">Active</span>'}</td>
                 <td>
-                    <button class="btn btn-sm btn-primary" onclick="SalaryStructure.editStructure('${struct.id}')" ${!canEdit ? 'disabled' : ''}>
+                    <button class="btn btn-sm btn-primary" onclick="SalaryStructure.editStructure('${struct.id}')" ${!canEdit ? 'disabled' : ''} title="Edit">
                         <i class="fas fa-edit"></i>
                     </button>
-                    <button class="btn btn-sm btn-danger" onclick="SalaryStructure.deleteStructure('${struct.id}')" ${!canEdit ? 'disabled' : ''}>
+                    <button class="btn btn-sm ${struct.is_active === false ? 'btn-success' : 'btn-warning'}" onclick="SalaryStructure.toggleStructureStatus('${struct.id}', ${struct.is_active === false ? 'true' : 'false'})" ${!canEdit ? 'disabled' : ''} title="${struct.is_active === false ? 'Activate' : 'Deactivate'}">
+                        <i class="fas ${struct.is_active === false ? 'fa-check' : 'fa-ban'}"></i>
+                    </button>
+                    <button class="btn btn-sm btn-danger" onclick="SalaryStructure.deleteStructure('${struct.id}')" ${!canEdit ? 'disabled' : ''} title="Delete">
                         <i class="fas fa-trash"></i>
                     </button>
                 </td>
@@ -444,9 +449,16 @@ const SalaryStructure = {
 
 
 
-        // Build component values
+        // Prepare existing values for editing (empty for new structure)
+        let existingValues = {};
+        if (structure) {
+            // Backend returns components as a dictionary
+            // Format: { 'BASIC': {'type': 'fixed', 'value': 10000}, 'HRA': {...} }
+            existingValues = structure.components || {};
+        }
 
-        this.buildComponentValuesContainer();
+        // Build component values with existing or default values
+        this.buildComponentValuesContainer(existingValues);
 
 
 
@@ -461,21 +473,6 @@ const SalaryStructure = {
             document.getElementById('structureYear').value = structure.academic_year || '';
 
             document.getElementById('structureBasic').value = structure.basic_pay || '';
-
-
-
-            // Load existing component values - backend returns components as a dictionary
-            // Format: { 'BASIC': {'type': 'fixed', 'value': 10000}, 'HRA': {...} }
-            const componentsDict = structure.components || {};
-
-            // Set values in the form by matching component codes
-            this.state.components.forEach(comp => {
-                const compData = componentsDict[comp.code];
-                if (compData && compData.value !== undefined) {
-                    const input = document.getElementById(`comp_val_${comp.id}`);
-                    if (input) input.value = compData.value;
-                }
-            });
 
         } else {
 
@@ -505,7 +502,7 @@ const SalaryStructure = {
 
 
 
-    buildComponentValuesContainer() {
+    buildComponentValuesContainer(existingValues = {}) {
 
         const container = document.getElementById('componentValuesContainer');
 
@@ -523,35 +520,62 @@ const SalaryStructure = {
 
 
 
-        this.state.components.forEach(comp => {
+        // Separate earnings and deductions
+        const earnings = this.state.components.filter(c => c.component_type === 'earning');
+        const deductions = this.state.components.filter(c => c.component_type === 'deduction');
 
+
+
+        // Helper to create component row
+        const createComponentRow = (comp) => {
             const div = document.createElement('div');
-
             div.className = 'component-row';
+            // Use existing value if provided, otherwise use default calculation_value from component
+            const defaultValue = existingValues[comp.code]?.value || comp.calculation_value || 0;
+
+            console.log('[buildComponentValuesContainer] Component:', comp.name, 'calculation_value:', comp.calculation_value, 'defaultValue:', defaultValue);
 
             div.innerHTML = `
-
                 <div>
-
                     <label style="font-size: 13px; font-weight: 500;">${Utils.escapeHtml(comp.name)}</label>
-
                     <span class="text-secondary" style="font-size: 12px;">(${comp.calculation_type === 'fixed' ? 'Fixed' : '% of Basic'})</span>
-
                 </div>
-
                 <input type="number" id="comp_val_${comp.id}" class="form-control" step="0.01" min="0"
-
                     placeholder="${comp.calculation_type === 'fixed' ? 'Amount' : '%'}"
-
+                    value="${defaultValue}"
                     data-comp-id="${comp.id}" data-comp-type="${comp.component_type}" data-calc-type="${comp.calculation_type}"
-
                     oninput="SalaryStructure.calculateSalaryPreview()">
-
             `;
+            return div;
+        };
 
-            container.appendChild(div);
 
-        });
+
+        // Add earnings section
+        if (earnings.length > 0) {
+            const earningsHeader = document.createElement('div');
+            earningsHeader.className = 'component-section-header';
+            earningsHeader.innerHTML = '<h4 style="color: var(--success); font-size: 14px; margin: 10px 0;">Earnings</h4>';
+            container.appendChild(earningsHeader);
+
+            earnings.forEach(comp => {
+                container.appendChild(createComponentRow(comp));
+            });
+        }
+
+
+
+        // Add deductions section
+        if (deductions.length > 0) {
+            const deductionsHeader = document.createElement('div');
+            deductionsHeader.className = 'component-section-header';
+            deductionsHeader.innerHTML = '<h4 style="color: var(--danger); font-size: 14px; margin: 15px 0 10px;">Deductions</h4>';
+            container.appendChild(deductionsHeader);
+
+            deductions.forEach(comp => {
+                container.appendChild(createComponentRow(comp));
+            });
+        }
 
     },
 
@@ -564,6 +588,8 @@ const SalaryStructure = {
         let totalEarnings = basicPay;
 
         let totalDeductions = 0;
+
+        let actualBasicPay = basicPay; // This will be used for percentage calculations
 
 
 
@@ -581,25 +607,55 @@ const SalaryStructure = {
 
 
 
+            // Check if this is a basic salary component (by code name)
+            const isBasicSalaryComponent = comp.code && (comp.code.toUpperCase().includes('BASIC') || comp.code.toLowerCase().includes('basic'));
+
+
+
             if (comp.calculation_type === 'fixed') {
 
                 calculatedValue = value;
 
+
+
+                // If this is a basic salary component and has a value, use it as the base
+                if (isBasicSalaryComponent && value > 0) {
+
+                    // Replace the basic_pay in total earnings with this component's value
+
+                    // Subtract the original basic_pay and add this component's value
+
+                    totalEarnings = totalEarnings - basicPay + value;
+
+                    // Use this as the base for percentage calculations
+
+                    actualBasicPay = value;
+
+                }
+
             } else {
 
-                calculatedValue = (basicPay * value) / 100;
+                // For percentage components, use the actual basic pay (which might be from a basic salary component)
+
+                calculatedValue = (actualBasicPay * value) / 100;
 
             }
 
 
 
-            if (comp.component_type === 'earning') {
+            // Only add to total if it's NOT a basic salary component (already handled above)
 
-                totalEarnings += calculatedValue;
+            if (!isBasicSalaryComponent) {
 
-            } else {
+                if (comp.component_type === 'earning') {
 
-                totalDeductions += calculatedValue;
+                    totalEarnings += calculatedValue;
+
+                } else {
+
+                    totalDeductions += calculatedValue;
+
+                }
 
             }
 
@@ -716,7 +772,13 @@ const SalaryStructure = {
 
     async deleteStructure(id) {
 
-        const confirmed = await Utils.confirm('Are you sure you want to delete this salary structure?');
+        const struct = this.state.structures.find(s => String(s.id) === String(id));
+
+        const confirmMsg = struct && struct.payroll_count && struct.payroll_count > 0
+            ? `This salary structure has ${struct.payroll_count} payroll record(s). Deleting it will also delete those records. Continue?`
+            : 'Are you sure you want to delete this salary structure?';
+
+        const confirmed = await Utils.confirm(confirmMsg);
 
         if (!confirmed) return;
 
@@ -732,7 +794,49 @@ const SalaryStructure = {
 
         } catch (error) {
 
-            Utils.showToast('Failed to delete structure', 'danger');
+            // Check if it's a payroll constraint error
+            if (error.data?.detail?.includes('payroll record')) {
+
+                // Offer to deactivate instead
+                const deactivate = await Utils.confirm(
+
+                    'Cannot delete structure with existing payroll records.\n\n' +
+
+                    'Would you like to deactivate it instead? It will no longer be available for new payrolls.'
+
+                );
+
+                if (deactivate) {
+
+                    await this.toggleStructureStatus(id, false);
+
+                }
+
+            } else {
+
+                Utils.showToast(error.data?.detail || 'Failed to delete structure', 'danger');
+
+            }
+
+        }
+
+    },
+
+
+
+    async toggleStructureStatus(id, isActive) {
+
+        try {
+
+            await Api.patch(`/hr/salary-structures/${id}/`, { is_active: isActive });
+
+            Utils.showToast(isActive ? 'Salary structure activated' : 'Salary structure deactivated', 'success');
+
+            await this.loadStructures();
+
+        } catch (error) {
+
+            Utils.showToast('Failed to update structure status', 'danger');
 
         }
 

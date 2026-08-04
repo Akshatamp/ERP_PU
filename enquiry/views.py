@@ -120,6 +120,7 @@ def convert_enquiry_to_application(request, pk):
 
     # Create admission application
     application = AdmissionApplication.objects.create(
+        institution=request.user.institution,
         admission_cycle=admission_cycle,
         first_name=first_name,
         last_name=last_name,

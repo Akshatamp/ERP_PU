@@ -160,7 +160,7 @@ const Departments = {
 
         if (!data || data.length === 0) {
 
-            tbody.innerHTML = '<tr><td colspan="7" class="text-center text-secondary">No departments found</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="6" class="text-center text-secondary">No departments found</td></tr>';
 
             return;
 
@@ -179,8 +179,6 @@ const Departments = {
                 <td>${Utils.escapeHtml(item.short_name)}</td>
 
                 <td>${item.hod_name ? Utils.escapeHtml(item.hod_name) : '<span class="text-secondary">Not Assigned</span>'}</td>
-
-                <td>${item.phone ? Utils.escapeHtml(item.phone) : '-'}</td>
 
                 <td>${Utils.getStatusBadge(item.is_active ? 'active' : 'inactive')}</td>
 
@@ -338,8 +336,6 @@ const Departments = {
                     document.getElementById('code').value = data.code || '';
                     document.getElementById('name').value = data.name || '';
                     document.getElementById('short_name').value = data.short_name || '';
-                    document.getElementById('phone').value = data.phone || '';
-                    document.getElementById('email').value = data.email || '';
                     document.getElementById('description').value = data.description || '';
                     document.getElementById('is_active').checked = data.is_active !== false;
                 }
@@ -450,8 +446,6 @@ const Departments = {
             formData.code = document.getElementById('code').value.trim();
             formData.name = document.getElementById('name').value.trim();
             formData.short_name = document.getElementById('short_name').value.trim();
-            formData.phone = document.getElementById('phone').value.trim();
-            formData.email = document.getElementById('email').value.trim();
             formData.description = document.getElementById('description').value.trim();
             formData.is_active = document.getElementById('is_active').checked;
 
@@ -466,14 +460,6 @@ const Departments = {
             }
             if (!formData.short_name) {
                 this.showError('short_name', 'Short name is required');
-                return;
-            }
-            if (formData.phone && !/^[+]?[0-9\s\-\(\)]{7,20}$/.test(formData.phone)) {
-                this.showError('phone', 'Invalid phone number format');
-                return;
-            }
-            if (formData.email && !/\S+@\S+\.\S+/.test(formData.email)) {
-                this.showError('email', 'Invalid email format');
                 return;
             }
         }
@@ -590,8 +576,6 @@ const Departments = {
                         <div><strong>Name:</strong> ${Utils.escapeHtml(data.name || '-')}</div>
                         <div><strong>Short Name:</strong> ${Utils.escapeHtml(data.short_name || '-')}</div>
                         <div><strong>HOD:</strong> ${Utils.escapeHtml(data.hod_name || '-')}</div>
-                        <div><strong>Phone:</strong> ${Utils.escapeHtml(data.phone || '-')}</div>
-                        <div><strong>Email:</strong> ${Utils.escapeHtml(data.email || '-')}</div>
                         <div style="grid-column: 1 / -1;"><strong>Status:</strong> ${Utils.getStatusBadge(data.is_active ? 'active' : 'inactive')}</div>
                         <div style="grid-column: 1 / -1;"><strong>Description:</strong> ${Utils.escapeHtml(data.description || '-')}</div>
                     </div>

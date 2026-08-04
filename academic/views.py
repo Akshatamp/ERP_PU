@@ -98,7 +98,7 @@ class DepartmentListCreateView(generics.ListCreateAPIView):
 
     def get_permissions(self):
         if self.request.method == 'POST':
-            return [IsSuperAdminOrPrincipalOrAdminStaff()]
+            return [IsSuperAdminOrPrincipal()]
         return [permissions.IsAuthenticated()]
 
     def create(self, request, *args, **kwargs):
@@ -138,7 +138,7 @@ class DepartmentDetailView(generics.RetrieveUpdateDestroyAPIView):
 
     def get_permissions(self):
         if self.request.method in ['PUT', 'PATCH', 'DELETE']:
-            return [IsSuperAdminOrPrincipalOrAdminStaff()]
+            return [IsSuperAdminOrPrincipal()]
         return [permissions.IsAuthenticated()]
     
     def perform_update(self, serializer):

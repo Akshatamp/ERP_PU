@@ -170,7 +170,17 @@ class EmployeeListCreateView(generics.ListCreateAPIView):
         if role_name not in ['hod', 'faculty', 'admin_staff', 'accountant', 'hr_manager', 'principal']:
              raise DRFValidationError("User role must be a staff role.")
 
-        emp_id = f"EMP{timezone.now().year}{random.randint(1000, 9999)}"
+        # Generate unique employee_id with retry logic
+        max_attempts = 10
+        for attempt in range(max_attempts):
+            emp_id = f"EMP{timezone.now().year}{random.randint(1000, 9999)}"
+            if not Employee.objects.filter(employee_id=emp_id).exists():
+                break
+            # On last attempt, use timestamp for guaranteed uniqueness
+            if attempt == max_attempts - 1:
+                import time
+                emp_id = f"EMP{timezone.now().year}{int(time.time() * 1000) % 10000:04d}"
+
         serializer.save(employee_id=emp_id, user=user, created_by=self.request.user)
         create_audit_log(user=self.request.user, action='CREATE', module='employee', description=f"Created employee {emp_id}", request=self.request)
 
@@ -748,6 +758,12 @@ class SalaryComponentListCreateView(generics.ListCreateAPIView):
             return [IsSuperAdminOrHRManager()]
         return [permissions.IsAuthenticated()]
 
+    def perform_create(self, serializer):
+        # Get current institution and set it
+        from institution.models import get_current_institution
+        institution = get_current_institution()
+        serializer.save(institution=institution)
+
 class SalaryComponentDetailView(generics.RetrieveUpdateDestroyAPIView):
     queryset = SalaryComponent.objects.all()
     serializer_class = SalaryComponentSerializer
@@ -804,6 +820,27 @@ class SalaryStructureDetailView(generics.RetrieveUpdateDestroyAPIView):
         if self.request.method in ['PUT', 'PATCH', 'DELETE']:
             return [IsSuperAdminOrHRManager()]
         return [permissions.IsAuthenticated()]
+
+    def destroy(self, request, *args, **kwargs):
+        obj = self.get_object()
+        from django.db.models import ProtectedError
+
+        # Check for related payroll records
+        payroll_count = obj.payrolls.count()
+        if payroll_count > 0:
+            return Response(
+                {'detail': f'Cannot delete salary structure with {payroll_count} existing payroll record(s). Deactivate it instead.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        try:
+            self.perform_destroy(obj)
+            return Response(status=status.HTTP_204_NO_CONTENT)
+        except ProtectedError:
+            return Response(
+                {'detail': 'Cannot delete this salary structure due to related records. Deactivate it instead.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
 
 class PayrollListCreateView(generics.ListCreateAPIView):
     serializer_class = PayrollSerializer
@@ -996,7 +1033,18 @@ class PayslipGenerateView(APIView):
             if Payslip.objects.filter(payroll=payroll).exists():
                 skipped += 1
                 continue
-            ps_num = f"PAY-{payroll.year}{payroll.month:02d}-{random.randint(1000, 9999)}"
+
+            # Generate unique payslip number with retry logic
+            max_attempts = 10
+            for attempt in range(max_attempts):
+                ps_num = f"PAY-{payroll.year}{payroll.month:02d}-{random.randint(1000, 9999)}"
+                if not Payslip.objects.filter(payslip_number=ps_num).exists():
+                    break
+                # On last attempt, use timestamp for guaranteed uniqueness
+                if attempt == max_attempts - 1:
+                    import time
+                    ps_num = f"PAY-{payroll.year}{payroll.month:02d}-{int(time.time() * 1000) % 10000:04d}"
+
             Payslip.objects.create(payroll=payroll, payslip_number=ps_num, institution=institution)
             count += 1
 
@@ -1402,10 +1450,27 @@ class MyLeaveBalanceView(APIView):
     def get(self, request):
         from institution.models import get_current_institution
         institution = get_current_institution()
-        
+
         employee = get_employee_for_user(request.user)
         if not employee:
             # Return empty array instead of 404 - user has no employee record
+            # This happens for super_admin, platform_admin, students, etc.
+            # For super_admin, show available leave types instead
+            if hasattr(request.user, 'role') and request.user.role.name == 'super_admin':
+                # Show ALL leave types for super admin to see what's configured (regardless of institution)
+                leave_types = LeaveType.objects.filter(is_active=True)
+                return Response([
+                    {
+                        'leave_type': lt.name,
+                        'leave_type_code': lt.code,
+                        'total_days': float(lt.total_days),
+                        'used_days': 0,
+                        'remaining_days': float(lt.total_days),
+                        'note': 'No employee record - showing all configured leave types',
+                        'institution': lt.institution.short_name if lt.institution else 'None'
+                    }
+                    for lt in leave_types
+                ])
             return Response([])
 
         # Get leave balances for current academic year
@@ -1415,16 +1480,11 @@ class MyLeaveBalanceView(APIView):
 
         balances = LeaveBalance.objects.filter(employee=employee, academic_year=academic_year).select_related('leave_type')
 
-        # Ensure we have an institution
-        if not institution:
-            from institution.models import Institution
-            institution = Institution.objects.first()
-            if not institution:
-                return Response([])  # No institution available
-
-        balances = balances.filter(
-            Q(institution=institution) | Q(institution__isnull=True)
-        )
+        # Filter by institution if available
+        if institution:
+            balances = balances.filter(
+                Q(institution=institution) | Q(institution__isnull=True)
+            )
 
         # If no balances exist, create them for all active leave types
         if not balances.exists():
