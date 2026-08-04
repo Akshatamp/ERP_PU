@@ -31,98 +31,99 @@ class SuperAdminDashboardView(APIView):
         current_year = datetime.now().year
         
         # SECTION 1 - KPI Cards
-        active_students = Student.objects.filter(is_active=True).count()
-        active_faculty = CustomUser.objects.filter(role__name='faculty', is_active=True).count()
-        total_employees = Employee.objects.filter(is_active=True).count()
-        total_hods = CustomUser.objects.filter(role__name='hod', is_active=True).count()
-        total_admin_staff = CustomUser.objects.filter(role__name='admin_staff', is_active=True).count()
-        total_accountants = CustomUser.objects.filter(role__name='accountant', is_active=True).count()
-        total_hr_managers = CustomUser.objects.filter(role__name='hr_manager', is_active=True).count()
+        user_institution = request.user.institution
+        active_students = Student.objects.filter(is_active=True, institution=user_institution).count()
+        active_faculty = CustomUser.objects.filter(role__name='faculty', is_active=True, institution=user_institution).count()
+        total_employees = Employee.objects.filter(is_active=True, institution=user_institution).count()
+        total_hods = CustomUser.objects.filter(role__name='hod', is_active=True, institution=user_institution).count()
+        total_admin_staff = CustomUser.objects.filter(role__name='admin_staff', is_active=True, institution=user_institution).count()
+        total_accountants = CustomUser.objects.filter(role__name='accountant', is_active=True, institution=user_institution).count()
+        total_hr_managers = CustomUser.objects.filter(role__name='hr_manager', is_active=True, institution=user_institution).count()
         
-        revenue = FeePayment.objects.filter(status='successful', created_at__year=timezone.now().year).aggregate(Sum('amount_paid'))['amount_paid__sum'] or 0
-        pending_fees = FeeAssignment.objects.filter(status__in=['pending', 'partially_paid']).aggregate(Sum('amount'))['amount__sum'] or 0
-        
-        total_subjects = SubjectMaster.objects.count()
-        total_sections = Section.objects.count()
+        revenue = FeePayment.objects.filter(status='successful', created_at__year=timezone.now().year, institution=user_institution).aggregate(Sum('amount_paid'))['amount_paid__sum'] or 0
+        pending_fees = FeeAssignment.objects.filter(status__in=['pending', 'partially_paid'], institution=user_institution).aggregate(Sum('amount'))['amount__sum'] or 0
+
+        total_subjects = SubjectMaster.objects.filter(institution=user_institution).count()
+        total_sections = Section.objects.filter(institution=user_institution).count()
         
         # Today's attendance
-        today_attendance_records = AttendanceRecord.objects.filter(attendance__date=today)
+        today_attendance_records = AttendanceRecord.objects.filter(attendance__date=today, attendance__institution=user_institution)
         total_present = today_attendance_records.filter(status='present').count()
         total_absent = today_attendance_records.filter(status='absent').count()
         total_attendance = today_attendance_records.count()
         today_attendance_pct = (total_present / total_attendance * 100) if total_attendance > 0 else 0
-        
+
         # Upcoming exams
-        upcoming_exams = ExamSchedule.objects.filter(exam_date__gte=today).count()
-        
+        upcoming_exams = ExamSchedule.objects.filter(exam_date__gte=today, institution=user_institution).count()
+
         # Pending leave requests
-        pending_leaves = LeaveApplication.objects.filter(status='pending').count()
-        
+        pending_leaves = LeaveApplication.objects.filter(status='pending', institution=user_institution).count()
+
         # Pending document verifications
         from student.models import Document
-        pending_verifications = Document.objects.filter(is_verified=False).count()
-        
+        pending_verifications = Document.objects.filter(is_verified=False, institution=user_institution).count()
+
         # Pending fee collections
-        pending_fee_collections = FeeAssignment.objects.filter(status__in=['pending', 'partially_paid']).count()
-        
+        pending_fee_collections = FeeAssignment.objects.filter(status__in=['pending', 'partially_paid'], institution=user_institution).count()
+
         # Total notifications
-        total_notifications = Notification.objects.count()
-        
+        total_notifications = Notification.objects.filter(institution=user_institution).count()
+
         # Active sections
-        active_sections = Section.objects.filter(is_active=True).count()
-        
+        active_sections = Section.objects.filter(is_active=True, institution=user_institution).count()
+
         # Running recruitments
-        running_recruitments = Recruitment.objects.filter(status='open').count()
-        
+        running_recruitments = Recruitment.objects.filter(status='open', institution=user_institution).count()
+
         # Payroll processed this month
-        payroll_processed = Payroll.objects.filter(month=current_month, year=current_year, status='processed').count()
-        
+        payroll_processed = Payroll.objects.filter(month=current_month, year=current_year, status='processed', institution=user_institution).count()
+
         # Assignments pending
         from assignment.models import Assignment
-        pending_assignments = Assignment.objects.filter(due_date__gte=today_datetime, status='pending').count()
+        pending_assignments = Assignment.objects.filter(due_date__gte=today_datetime, status='pending', institution=user_institution).count()
         
         # SECTION 2 - Student Analytics
         # Students by department
         students_by_dept = []
-        for dept in Department.objects.all():
+        for dept in Department.objects.filter(institution=user_institution):
             students_by_dept.append({
                 "department_name": dept.name,
                 "department": dept.name,
-                "student_count": Student.objects.filter(program__department=dept, is_active=True).count(),
-                "students": Student.objects.filter(program__department=dept, is_active=True).count()
+                "student_count": Student.objects.filter(program__department=dept, is_active=True, institution=user_institution).count(),
+                "students": Student.objects.filter(program__department=dept, is_active=True, institution=user_institution).count()
             })
-        
+
         # Students by program
         students_by_program = []
-        for program in Program.objects.all():
+        for program in Program.objects.filter(institution=user_institution):
             students_by_program.append({
                 "program": program.name,
-                "count": Student.objects.filter(program=program, is_active=True).count()
+                "count": Student.objects.filter(program=program, is_active=True, institution=user_institution).count()
             })
-        
+
         # Gender distribution
-        gender_dist = list(Student.objects.values('gender').annotate(count=Count('id')))
-        
+        gender_dist = list(Student.objects.filter(institution=user_institution).values('gender').annotate(count=Count('id')))
+
         # Category distribution
-        category_dist = list(Student.objects.values('category').annotate(count=Count('id')))
-        
+        category_dist = list(Student.objects.filter(institution=user_institution).values('category').annotate(count=Count('id')))
+
         # Admission type distribution
-        admission_type_dist = list(Student.objects.values('admission_type').annotate(count=Count('id')))
+        admission_type_dist = list(Student.objects.filter(institution=user_institution).values('admission_type').annotate(count=Count('id')))
         
         # Admissions trend (last 6 months)
         admissions_trend = []
         for i in range(6):
             month = (current_month - i - 1) % 12 + 1
             year = current_year if (current_month - i) > 0 else current_year - 1
-            count = Student.objects.filter(created_at__month=month, created_at__year=year).count()
+            count = Student.objects.filter(created_at__month=month, created_at__year=year, institution=user_institution).count()
             admissions_trend.append(count)
         admissions_trend.reverse()
-        
+
         # SECTION 3 - Attendance Analytics
         # Department attendance today
         dept_attendance = []
-        for dept in Department.objects.all():
-            dept_students = Student.objects.filter(program__department=dept, is_active=True)
+        for dept in Department.objects.filter(institution=user_institution):
+            dept_students = Student.objects.filter(program__department=dept, is_active=True, institution=user_institution)
             dept_present = AttendanceRecord.objects.filter(
                 attendance__date=today,
                 student__in=dept_students,
@@ -138,7 +139,7 @@ class SuperAdminDashboardView(APIView):
                 "absent": dept_total - dept_present,
                 "percentage": (dept_present / dept_total * 100) if dept_total > 0 else 0
             })
-        
+
         # Monthly attendance trend
         monthly_attendance = []
         for i in range(6):
@@ -146,18 +147,19 @@ class SuperAdminDashboardView(APIView):
             year = current_year if (current_month - i) > 0 else current_year - 1
             month_records = AttendanceRecord.objects.filter(
                 attendance__date__month=month,
-                attendance__date__year=year
+                attendance__date__year=year,
+                attendance__institution=user_institution
             )
             present = month_records.filter(status='present').count()
             total = month_records.count()
             pct = (present / total * 100) if total > 0 else 0
             monthly_attendance.append(pct)
         monthly_attendance.reverse()
-        
+
         # Attendance defaulters (below 75%)
         defaulters = []
-        for student in Student.objects.filter(is_active=True):
-            records = AttendanceRecord.objects.filter(student=student)
+        for student in Student.objects.filter(is_active=True, institution=user_institution):
+            records = AttendanceRecord.objects.filter(student=student, attendance__institution=user_institution)
             present = records.filter(status='present').count()
             total = records.count()
             if total > 0:
@@ -178,31 +180,33 @@ class SuperAdminDashboardView(APIView):
             month_revenue = FeePayment.objects.filter(
                 status='successful',
                 created_at__month=month,
-                created_at__year=year
+                created_at__year=year,
+                institution=user_institution
             ).aggregate(Sum('amount_paid'))['amount_paid__sum'] or 0
             revenue_by_month.append(float(month_revenue))
         revenue_by_month.reverse()
-        
+
         # Fee collection vs pending
-        total_collected = FeePayment.objects.filter(status='successful').aggregate(Sum('amount_paid'))['amount_paid__sum'] or 0
-        total_outstanding = FeeAssignment.objects.filter(status__in=['pending', 'partially_paid']).aggregate(Sum('amount'))['amount__sum'] or 0
-        
+        total_collected = FeePayment.objects.filter(status='successful', institution=user_institution).aggregate(Sum('amount_paid'))['amount_paid__sum'] or 0
+        total_outstanding = FeeAssignment.objects.filter(status__in=['pending', 'partially_paid'], institution=user_institution).aggregate(Sum('amount'))['amount__sum'] or 0
+
         # Outstanding fees by department
         outstanding_by_dept = []
-        for dept in Department.objects.all():
-            dept_students = Student.objects.filter(program__department=dept, is_active=True)
+        for dept in Department.objects.filter(institution=user_institution):
+            dept_students = Student.objects.filter(program__department=dept, is_active=True, institution=user_institution)
             dept_outstanding = FeeAssignment.objects.filter(
                 student__in=dept_students,
-                status__in=['pending', 'partially_paid']
+                status__in=['pending', 'partially_paid'],
+                institution=user_institution
             ).aggregate(Sum('amount'))['amount__sum'] or 0
             outstanding_by_dept.append({
                 "department": dept.name,
                 "outstanding": float(dept_outstanding)
             })
-        
+
         # Top pending students
         pending_students = []
-        for assignment in FeeAssignment.objects.filter(status__in=['pending', 'partially_paid']).order_by('-amount')[:10]:
+        for assignment in FeeAssignment.objects.filter(status__in=['pending', 'partially_paid'], institution=user_institution).order_by('-amount')[:10]:
             pending_students.append({
                 "student": assignment.student.user.get_full_name(),
                 "amount": float(assignment.amount),
@@ -210,18 +214,18 @@ class SuperAdminDashboardView(APIView):
             })
         
         # SECTION 5 - Academic Analytics
-        total_departments = Department.objects.count()
-        total_programs_count = Program.objects.count()
-        total_subjects_count = SubjectMaster.objects.count()
-        total_sections_count = Section.objects.count()
-        
+        total_departments = Department.objects.filter(institution=user_institution).count()
+        total_programs_count = Program.objects.filter(institution=user_institution).count()
+        total_subjects_count = SubjectMaster.objects.filter(institution=user_institution).count()
+        total_sections_count = Section.objects.filter(institution=user_institution).count()
+
         # Faculty allocation status
-        allocated_subjects = FacultySubjectAllocation.objects.filter(is_active=True).count()
-        total_subjects_for_allocation = SubjectMaster.objects.count()
+        allocated_subjects = FacultySubjectAllocation.objects.filter(is_active=True, institution=user_institution).count()
+        total_subjects_for_allocation = SubjectMaster.objects.filter(institution=user_institution).count()
         
         # SECTION 6 - Examination
         upcoming_exams_list = []
-        for exam in ExamSchedule.objects.filter(exam_date__gte=today).select_related(
+        for exam in ExamSchedule.objects.filter(exam_date__gte=today, institution=user_institution).select_related(
             'course_subject__subject',
             'section__course_year__program__department',
             'course_year__program__department'
@@ -241,47 +245,47 @@ class SuperAdminDashboardView(APIView):
                 "time": exam.start_time.strftime('%H:%M'),
                 "department": department_name
             })
-        
-        exams_scheduled = ExamSchedule.objects.filter(exam_date__gte=today).count()
+
+        exams_scheduled = ExamSchedule.objects.filter(exam_date__gte=today, institution=user_institution).count()
         hall_tickets_generated = 0  # Placeholder - need to check actual hall_tickets logic
-        pending_marks_entry = Result.objects.count()  # Total results as placeholder
+        pending_marks_entry = Result.objects.filter(exam_schedule__institution=user_institution).count()
         
         # SECTION 7 - Result Analytics
-        all_results = Result.objects.all()
+        all_results = Result.objects.filter(exam_schedule__institution=user_institution)
         pass_count = all_results.filter(grade__in=['O','A+','A','B+','B','C','P']).count()
         total_results = all_results.count() or 1
         pass_percentage = (pass_count / total_results * 100)
-        
+
         grade_distribution = list(all_results.values('grade').annotate(count=Count('id')))
-        
+
         # SECTION 8 - HR Analytics
         employees_by_dept_hr = []
-        for dept in Department.objects.all():
+        for dept in Department.objects.filter(institution=user_institution):
             employees_by_dept_hr.append({
                 "department": dept.name,
-                "count": Employee.objects.filter(department=dept, is_active=True).count()
+                "count": Employee.objects.filter(department=dept, is_active=True, institution=user_institution).count()
             })
-        
-        leave_status = list(LeaveApplication.objects.values('status').annotate(count=Count('id')))
+
+        leave_status = list(LeaveApplication.objects.filter(institution=user_institution).values('status').annotate(count=Count('id')))
         
         # SECTION 9 - Notifications
-        recent_notifications = list(Notification.objects.order_by('-created_at')[:5].values(
+        recent_notifications = list(Notification.objects.filter(institution=user_institution).order_by('-created_at')[:5].values(
             'title', 'message', 'created_at'
         ))
-        
-        recent_audit_logs = list(AuditLog.objects.order_by('-timestamp')[:5].values(
+
+        recent_audit_logs = list(AuditLog.objects.filter(institution=user_institution).order_by('-timestamp')[:5].values(
             'action', 'user__email', 'timestamp'
         ))
-        
-        recent_admissions = list(Student.objects.order_by('-created_at')[:5].values(
+
+        recent_admissions = list(Student.objects.filter(institution=user_institution).order_by('-created_at')[:5].values(
             'user__first_name', 'user__last_name', 'program__name', 'created_at'
         ))
-        
-        recent_payments = list(FeePayment.objects.filter(status='successful').order_by('-created_at')[:5].values(
+
+        recent_payments = list(FeePayment.objects.filter(status='successful', institution=user_institution).order_by('-created_at')[:5].values(
             'student__user__first_name', 'student__user__last_name', 'amount_paid', 'created_at'
         ))
-        
-        recent_employees = list(Employee.objects.order_by('-created_at')[:5].values(
+
+        recent_employees = list(Employee.objects.filter(institution=user_institution).order_by('-created_at')[:5].values(
             'user__first_name', 'user__last_name', 'department__name', 'designation__title', 'created_at'
         ))
         

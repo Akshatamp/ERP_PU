@@ -32,7 +32,7 @@ class AssignmentCreateUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = Assignment
         fields = '__all__'
-        read_only_fields = ['faculty', 'submission_date']
+        read_only_fields = ['faculty', 'submission_date', 'institution']
 
     def validate(self, attrs):
         user = self.context['request'].user
@@ -65,7 +65,8 @@ class AssignmentSubmissionListSerializer(serializers.ModelSerializer):
 class AssignmentSubmissionCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = AssignmentSubmission
-        fields = ['assignment', 'submission_text', 'attachment']
+        fields = ['assignment', 'submission_text', 'attachment', 'institution']
+        read_only_fields = ['institution']
 
     def validate_attachment(self, value):
         if value:
@@ -105,7 +106,8 @@ class AssignmentSubmissionCreateSerializer(serializers.ModelSerializer):
 class AssignmentSubmissionEvaluateSerializer(serializers.ModelSerializer):
     class Meta:
         model = AssignmentSubmission
-        fields = ['marks', 'feedback']
+        fields = ['marks', 'feedback', 'institution']
+        read_only_fields = ['institution']
 
     def validate_marks(self, value):
         assignment = self.instance.assignment

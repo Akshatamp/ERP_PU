@@ -26,7 +26,7 @@ class DepartmentSerializer(serializers.ModelSerializer):
         model = Department
         fields = [
             'id', 'code', 'name', 'short_name', 'description', 'hod', 'hod_name',
-            'phone', 'email', 'is_active', 'created_by', 'created_by_name',
+            'is_active', 'created_by', 'created_by_name',
             'created_at', 'updated_at'
         ]
         read_only_fields = ['id', 'created_at', 'updated_at', 'created_by', 'created_by_name']
@@ -82,13 +82,12 @@ class ProgramSerializer(serializers.ModelSerializer):
     department_name = serializers.CharField(source='department.name', read_only=True)
     department_code = serializers.CharField(source='department.code', read_only=True)
     created_by_name = serializers.CharField(source='created_by.full_name', read_only=True)
-    
+
     class Meta:
         model = Program
         fields = [
             'id', 'department', 'department_name', 'department_code',
-            'code', 'name', 'short_name', 'total_semesters',
-            'duration_years', 'is_active', 'created_by', 'created_by_name',
+            'code', 'name', 'short_name', 'is_active', 'created_by', 'created_by_name',
             'created_at', 'updated_at'
         ]
         read_only_fields = ['id', 'created_at', 'updated_at']
@@ -97,13 +96,12 @@ class ProgramSerializer(serializers.ModelSerializer):
 class ProgramDetailSerializer(serializers.ModelSerializer):
     department = DepartmentSerializer(read_only=True)
     created_by = UserListSerializer(read_only=True)
-    
+
     class Meta:
         model = Program
         fields = [
             'id', 'department', 'code', 'name', 'short_name',
-            'total_semesters', 'duration_years', 'is_active',
-            'created_by', 'created_at', 'updated_at'
+            'is_active', 'created_by', 'created_at', 'updated_at'
         ]
         read_only_fields = ['id', 'created_at', 'updated_at']
 
