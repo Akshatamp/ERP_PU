@@ -158,17 +158,71 @@ class AdmissionApplication(InstitutionAwareModel):
 
     def save(self, *args, **kwargs):
         if not self.application_number:
-            self.application_number = self.generate_application_number()
+            from django.db import IntegrityError, transaction
+            import time
+
+            # Ensure institution is set first
+            if not self.institution_id:
+                from institution.models import get_current_institution, Institution
+                institution = get_current_institution()
+                if institution:
+                    self.institution = institution
+                else:
+                    first_institution = Institution.objects.first()
+                    if first_institution:
+                        self.institution = first_institution
+
+            # Get institution short code or ID
+            inst_code = getattr(self.institution, 'short_code', None) or f"INST{self.institution_id or 'X'}"
+
+            max_attempts = 10
+            for attempt in range(max_attempts):
+                try:
+                    self.application_number = self.generate_application_number(inst_code)
+                    with transaction.atomic():
+                        super().save(*args, **kwargs)
+                        return  # Success
+                except IntegrityError:
+                    # Collision occurred, retry
+                    continue
+                except Exception as e:
+                    # Any other error, re-raise
+                    raise
+
+            # Fallback: use timestamp-based number
+            academic_year = self.admission_cycle.academic_year.year
+            year_suffix = str(academic_year)[-4:]
+            timestamp_suffix = int(time.time() * 1000) % 1000000
+            self.application_number = f"APP-{inst_code}-{year_suffix}-{timestamp_suffix:06d}"
+
+            # Try with timestamp-based number
+            try:
+                super().save(*args, **kwargs)
+            except IntegrityError:
+                raise IntegrityError("Failed to generate unique application_number. Please try again.")
+
         super().save(*args, **kwargs)
 
-    def generate_application_number(self):
+    def generate_application_number(self, inst_code=None):
         academic_year = self.admission_cycle.academic_year.year
         year_suffix = str(academic_year)[-4:]
-        count = AdmissionApplication.objects.filter(
-            admission_cycle__academic_year__year=academic_year
-        ).count()
-        sequence = count + 1
-        return f"APP{year_suffix}{sequence:06d}"
+
+        if inst_code:
+            # New format with institution code: APP-INST-YYYY-XXXX
+            prefix = f"APP-{inst_code}-{year_suffix}"
+            count = AdmissionApplication.objects.filter(
+                application_number__startswith=prefix,
+                institution=self.institution
+            ).count()
+            sequence = count + 1
+            return f"{prefix}-{sequence:04d}"
+        else:
+            # Legacy format (for backwards compatibility): APPYYYYXXXXXX
+            count = AdmissionApplication.objects.filter(
+                admission_cycle__academic_year__year=academic_year
+            ).count()
+            sequence = count + 1
+            return f"APP{year_suffix}{sequence:06d}"
 
     @property
     def full_name(self):
