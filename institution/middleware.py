@@ -12,8 +12,24 @@ class InstitutionMiddleware:
             if institution:
                 set_current_institution(institution)
             else:
-                # Platform admin with no institution — allow all
-                set_allow_all(True)
+                # Check if user has a role and is not platform admin
+                if hasattr(request.user, 'role') and request.user.role:
+                    if request.user.role.name == 'platform_admin':
+                        # Platform admin with no institution — allow all
+                        set_allow_all(True)
+                    else:
+                        # Other roles (super_admin, etc.) should have an institution
+                        # If they don't, use the first available institution as fallback
+                        from .models import Institution
+                        first_institution = Institution.objects.first()
+                        if first_institution:
+                            set_current_institution(first_institution)
+                        else:
+                            # No institution exists at all - allow all
+                            set_allow_all(True)
+                else:
+                    # User without role - allow all
+                    set_allow_all(True)
         # NOTE: JWT-authenticated API users are handled by
         # InstitutionAwareJWTAuthentication which runs inside DRF's
         # dispatch() lifecycle, after this middleware has passed.

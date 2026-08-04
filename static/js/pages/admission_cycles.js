@@ -301,6 +301,10 @@ const AdmissionCycles = {
         }
     },
 
+    editItem(id) {
+        this.openModal(id);
+    },
+
     async deleteItem(id) {
         if (!confirm('Are you sure you want to delete this admission cycle?')) return;
 

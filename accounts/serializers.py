@@ -40,12 +40,13 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
     password = serializers.CharField(write_only=True, required=True, style={'input_type': 'password'})
     password_confirm = serializers.CharField(write_only=True, required=False, allow_blank=True, style={'input_type': 'password'})
     role_id = serializers.IntegerField(write_only=True)
-    
+    institution = serializers.IntegerField(write_only=True, required=False, allow_null=True)
+
     class Meta:
         model = CustomUser
         fields = [
             'email', 'username', 'first_name', 'last_name', 'role_id',
-            'phone', 'password', 'password_confirm'
+            'phone', 'password', 'password_confirm', 'institution'
         ]
     
     def validate_password(self, value):
@@ -73,17 +74,25 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         validated_data.pop('password_confirm', None)
         role_id = validated_data.pop('role_id')
+        institution_id = validated_data.pop('institution', None)
         role = Role.objects.get(id=role_id)
-        
-        user = CustomUser.objects.create_user(
-            email=validated_data['email'],
-            username=validated_data['username'],
-            first_name=validated_data['first_name'],
-            last_name=validated_data['last_name'],
-            role=role,
-            password=validated_data['password'],
-            phone=validated_data.get('phone', '')
-        )
+
+        user_data = {
+            'email': validated_data['email'],
+            'username': validated_data['username'],
+            'first_name': validated_data['first_name'],
+            'last_name': validated_data['last_name'],
+            'role': role,
+            'password': validated_data['password'],
+            'phone': validated_data.get('phone', '')
+        }
+
+        if institution_id:
+            from institution.models import Institution
+            institution = Institution.objects.get(id=institution_id)
+            user_data['institution'] = institution
+
+        user = CustomUser.objects.create_user(**user_data)
         return user
 
 

@@ -323,8 +323,14 @@ class UserListCreateView(generics.ListCreateAPIView):
 
         # -------- Permissions --------
 
-        # These roles can see all users
-        if user.role.name in ["platform_admin", "super_admin", "admin_staff", "principal"]:
+        # Platform admin can see all users
+        if user.role.name == "platform_admin":
+            return queryset
+
+        # Super admin, admin_staff, principal can only see users from their institution
+        if user.role.name in ["super_admin", "admin_staff", "principal"]:
+            if user.institution:
+                return queryset.filter(institution=user.institution)
             return queryset
 
         # HOD can see faculty and students in their department (if filtering by role)
@@ -359,6 +365,18 @@ class UserListCreateView(generics.ListCreateAPIView):
                 {'error': 'Only super admin can create users'},
                 status=status.HTTP_403_FORBIDDEN
             )
+
+        # Set institution from super admin if creating a user with institution field
+        user_data = serializer.validated_data
+        if 'institution' not in user_data:
+            if hasattr(self.request.user, 'institution') and self.request.user.institution:
+                serializer.validated_data['institution'] = self.request.user.institution.id
+            else:
+                # Super admin without institution - use first available institution
+                from institution.models import Institution
+                first_institution = Institution.objects.first()
+                if first_institution:
+                    serializer.validated_data['institution'] = first_institution.id
 
         user = serializer.save()
 
