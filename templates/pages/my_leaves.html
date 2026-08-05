@@ -109,6 +109,7 @@
                     <table class="data-table">
                         <thead>
                             <tr>
+                                <th>ID</th>
                                 <th>From Date</th>
                                 <th>To Date</th>
                                 <th>Days</th>
@@ -120,7 +121,7 @@
                         </thead>
                         <tbody id="my-leaves-table-body">
                             <tr>
-                                <td colspan="7" class="loading">Loading leave applications...</td>
+                                <td colspan="8" class="loading">Loading leave applications...</td>
                             </tr>
                         </tbody>
                     </table>
@@ -141,6 +142,7 @@
                     <table class="data-table">
                         <thead>
                             <tr>
+                                <th>ID</th>
                                 <th>Employee</th>
                                 <th>From Date</th>
                                 <th>To Date</th>
@@ -153,7 +155,7 @@
                         </thead>
                         <tbody id="approvals-table-body">
                             <tr>
-                                <td colspan="8" class="loading">Loading pending approvals...</td>
+                                <td colspan="9" class="loading">Loading pending approvals...</td>
                             </tr>
                         </tbody>
                     </table>
@@ -218,6 +220,7 @@
                     <table class="data-table">
                         <thead>
                             <tr>
+                                <th>ID</th>
                                 <th>Employee</th>
                                 <th>From Date</th>
                                 <th>To Date</th>
@@ -231,7 +234,7 @@
                         </thead>
                         <tbody id="all-leaves-table-body">
                             <tr>
-                                <td colspan="9" class="loading">Loading leave records...</td>
+                                <td colspan="10" class="loading">Loading leave records...</td>
                             </tr>
                         </tbody>
                     </table>
@@ -266,7 +269,7 @@
 </div>
 
 <!-- Page Script -->
-<script src="{% static 'js/pages/my_leaves.js' %}?v=2"></script>
+<script src="{% static 'js/pages/my_leaves.js' %}?v=4"></script>
 {% endblock %}
 
 {% block extra_css %}

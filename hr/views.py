@@ -439,33 +439,37 @@ class LeaveApplicationListCreateView(generics.ListCreateAPIView):
                 if not institution:
                     raise DRFValidationError("No institution found in the system. Please contact administration.")
 
-            # Check for leave balance
-            balance_query = LeaveBalance.objects.filter(
+            # Check for leave balance (unique per employee + leave_type + academic_year)
+            balance, _ = LeaveBalance.objects.get_or_create(
                 employee=employee,
                 leave_type=leave_type,
-                academic_year=academic_year
-            )
-            if institution:
-                balance_query = balance_query.filter(
-                    Q(institution=institution) | Q(institution__isnull=True)
-                )
-
-            balance = balance_query.first()
-
-            if not balance:
-                # Create a default balance if none exists
-                balance_data = {
-                    'employee': employee,
-                    'leave_type': leave_type,
-                    'academic_year': academic_year,
+                academic_year=academic_year,
+                defaults={
                     'total_days': leave_type.total_days if leave_type.total_days > 0 else 10,
                     'used_days': 0,
-                    'institution': institution
+                    'institution': institution,
                 }
-                balance = LeaveBalance.objects.create(**balance_data)
+            )
+            # Ensure the balance carries an institution even if it pre-dates institution support
+            if not balance.institution and institution:
+                balance.institution = institution
+                balance.save(update_fields=['institution'])
 
             if balance.balance_days < serializer.validated_data['total_days']:
                 raise DRFValidationError("Insufficient leave balance.")
+
+            # Duplicate guard: block overlapping applications that are still active (pending/approved)
+            overlapping = LeaveApplication.objects.filter(
+                employee=employee,
+                leave_type=leave_type,
+                from_date__lte=serializer.validated_data['to_date'],
+                to_date__gte=serializer.validated_data['from_date'],
+            ).exclude(status__in=['rejected', 'cancelled'])
+            if overlapping.exists():
+                raise DRFValidationError(
+                    "You already have an active leave application overlapping these dates. "
+                    "Please wait for its decision before applying again."
+                )
 
             # Save the leave application with institution
             leave_application = serializer.save(employee=employee, institution=institution)
@@ -517,12 +521,23 @@ class LeaveApplicationListCreateView(generics.ListCreateAPIView):
                     leave_application.save()
 
             elif role_name == 'faculty':
-                # Faculty leave: HOD (level 1) -> Principal (level 2)
+                # Faculty leave: HOD (level 1) is the FINAL approval (1-step)
                 hod = None
                 if employee.department:
                     dept_obj = Department.objects.filter(id=employee.department.id).first()
                     if dept_obj:
                         hod = dept_obj.hod
+
+                if not hod:
+                    # Fallback: any active HOD whose employee profile is in this department
+                    from .models import Employee as EmpModel
+                    hod_emp = EmpModel.objects.filter(
+                        department=employee.department,
+                        user__role__name='hod',
+                        user__is_active=True
+                    ).select_related('user').first()
+                    if hod_emp:
+                        hod = hod_emp.user
 
                 LeaveApprovalChain.objects.create(
                     leave_application=leave_application,
@@ -531,17 +546,6 @@ class LeaveApplicationListCreateView(generics.ListCreateAPIView):
                     status='pending' if hod else 'skipped',
                     institution=institution
                 )
-
-                # If HOD exists, also create level 2 for Principal
-                if hod:
-                    principal = CustomUser.objects.filter(role__name='principal', is_active=True).first()
-                    LeaveApprovalChain.objects.create(
-                        leave_application=leave_application,
-                        level=2,
-                        approver=principal,
-                        status='pending',
-                        institution=institution
-                    )
             else:
                 # For other roles, create minimal approval chain
                 LeaveApprovalChain.objects.create(
@@ -568,6 +572,20 @@ class LeaveApplicationDetailView(generics.RetrieveAPIView):
 class LeaveApproveView(APIView):
     permission_classes = [IsHOD | IsSuperAdmin | IsHRManager | IsPrincipal]
 
+    def _is_department_hod(self, user, employee):
+        if not user or not employee or not employee.department:
+            return False
+        dept_obj = Department.objects.filter(id=employee.department.id, is_active=True).first()
+        if dept_obj and dept_obj.hod and dept_obj.hod == user:
+            return True
+        from .models import Employee as EmpModel
+        return EmpModel.objects.filter(
+            department=employee.department,
+            user=user,
+            user__role__name='hod',
+            user__is_active=True
+        ).exists()
+
     @transaction.atomic
     def post(self, request, pk):
         from .models import LeaveApprovalChain
@@ -579,16 +597,60 @@ class LeaveApproveView(APIView):
         # Check if there's an approval chain
         approval_chain = application.approval_chain.all().order_by('level')
 
+        def _finalize(approver):
+            # Safe balance update: never 500 when the balance row is missing
+            academic_year = AcademicYear.objects.filter(is_current=True).first()
+            if academic_year:
+                balance, _ = LeaveBalance.objects.get_or_create(
+                    employee=application.employee,
+                    leave_type=application.leave_type,
+                    academic_year=academic_year,
+                    defaults={
+                        'total_days': application.leave_type.total_days if application.leave_type.total_days > 0 else 10,
+                        'used_days': 0,
+                        'institution': application.institution,
+                    }
+                )
+                if not balance.institution and application.institution:
+                    balance.institution = application.institution
+                    balance.save(update_fields=['institution'])
+                balance.used_days += application.total_days
+                balance.save()
+
+            application.status = 'approved'
+            application.approved_by = approver
+            application.approved_at = timezone.now()
+            application.save()
+
+            create_audit_log(
+                user=approver,
+                action='UPDATE',
+                module='leave_application',
+                description=f"Final approval for leave of {application.employee}",
+                request=request
+            )
+            return Response({"message": "Leave application fully approved."})
+
+        is_faculty = bool(
+            application.employee and application.employee.user
+            and application.employee.user.role.name == 'faculty'
+        )
+
         if approval_chain.exists():
             # Find the current pending approval for this user
             current_level = approval_chain.filter(status='pending').first()
 
             if not current_level:
+                # No pending level (e.g. old chain where HOD level was skipped):
+                # allow the current department HOD / principal / super_admin to finalize directly
+                if request.user.role.name in ['super_admin', 'principal'] or self._is_department_hod(request.user, application.employee):
+                    return _finalize(request.user)
                 return Response({"error": "No pending approval found for this application"}, status=status.HTTP_400_BAD_REQUEST)
 
-            # Verify the approver
+            # Verify the approver - also allow the current department HOD even if the
+            # stored chain approver is stale/missing
             if current_level.approver and current_level.approver != request.user:
-                if request.user.role.name not in ['super_admin', 'principal']:
+                if request.user.role.name not in ['super_admin', 'principal'] and not self._is_department_hod(request.user, application.employee):
                     return Response({"error": "You are not authorized to approve at this level"}, status=status.HTTP_403_FORBIDDEN)
 
             # Approve the current level
@@ -597,34 +659,17 @@ class LeaveApproveView(APIView):
             current_level.remarks = request.data.get('remarks', '')
             current_level.save()
 
+            # For faculty leaves, HOD approval is FINAL (1-step): never forward to a next level
+            if is_faculty:
+                approval_chain.filter(level__gt=current_level.level).update(status='skipped')
+                return _finalize(request.user)
+
             # Check if there's a next level to approve
             next_level = approval_chain.filter(level__gt=current_level.level, status='pending').first()
 
             if not next_level:
                 # All levels approved, finalize the leave application
-                academic_year = AcademicYear.objects.filter(is_current=True).first()
-                balance = LeaveBalance.objects.get(
-                    employee=application.employee,
-                    leave_type=application.leave_type,
-                    academic_year=academic_year
-                )
-
-                balance.used_days += application.total_days
-                balance.save()
-
-                application.status = 'approved'
-                application.approved_by = request.user
-                application.approved_at = timezone.now()
-                application.save()
-
-                create_audit_log(
-                    user=request.user,
-                    action='UPDATE',
-                    module='leave_application',
-                    description=f"Final approval for leave of {application.employee}",
-                    request=request
-                )
-                return Response({"message": "Leave application fully approved."})
+                return _finalize(request.user)
             else:
                 create_audit_log(
                     user=request.user,
@@ -641,23 +686,24 @@ class LeaveApproveView(APIView):
             # Fallback to old approval logic for applications without approval chain
             if application.status != 'pending':
                 return Response({"error": "Only pending applications can be approved"}, status=status.HTTP_400_BAD_REQUEST)
-
-            academic_year = AcademicYear.objects.filter(is_current=True).first()
-            balance = LeaveBalance.objects.get(employee=application.employee, leave_type=application.leave_type, academic_year=academic_year)
-
-            balance.used_days += application.total_days
-            balance.save()
-
-            application.status = 'approved'
-            application.approved_by = request.user
-            application.approved_at = timezone.now()
-            application.save()
-
-            create_audit_log(user=request.user, action='UPDATE', module='leave_application', description=f"Approved leave for {application.employee}", request=request)
-            return Response({"message": "Leave approved."})
+            return _finalize(request.user)
 
 class LeaveRejectView(APIView):
     permission_classes = [IsHOD | IsSuperAdmin | IsHRManager | IsPrincipal]
+
+    def _is_department_hod(self, user, employee):
+        if not user or not employee or not employee.department:
+            return False
+        dept_obj = Department.objects.filter(id=employee.department.id, is_active=True).first()
+        if dept_obj and dept_obj.hod and dept_obj.hod == user:
+            return True
+        from .models import Employee as EmpModel
+        return EmpModel.objects.filter(
+            department=employee.department,
+            user=user,
+            user__role__name='hod',
+            user__is_active=True
+        ).exists()
 
     @transaction.atomic
     def post(self, request, pk):
@@ -677,21 +723,28 @@ class LeaveRejectView(APIView):
             current_level = approval_chain.filter(status='pending').first()
 
             if not current_level:
-                return Response({"error": "No pending approval found for this application"}, status=status.HTTP_400_BAD_REQUEST)
+                # No pending level (e.g. old chain where HOD level was skipped):
+                # allow the current department HOD / principal / super_admin to reject directly
+                if request.user.role.name in ['super_admin', 'principal'] or self._is_department_hod(request.user, application.employee):
+                    current_level = None
+                else:
+                    return Response({"error": "No pending approval found for this application"}, status=status.HTTP_400_BAD_REQUEST)
 
-            # Verify the approver
-            if current_level.approver and current_level.approver != request.user:
-                if request.user.role.name not in ['super_admin', 'principal']:
-                    return Response({"error": "You are not authorized to reject at this level"}, status=status.HTTP_403_FORBIDDEN)
+            if current_level is not None:
+                # Verify the approver - also allow the current department HOD even if the
+                # stored chain approver is stale/missing
+                if current_level.approver and current_level.approver != request.user:
+                    if request.user.role.name not in ['super_admin', 'principal'] and not self._is_department_hod(request.user, application.employee):
+                        return Response({"error": "You are not authorized to reject at this level"}, status=status.HTTP_403_FORBIDDEN)
 
-            # Reject the current level
-            current_level.status = 'rejected'
-            current_level.approved_at = timezone.now()
-            current_level.remarks = rejection_reason
-            current_level.save()
+                # Reject the current level
+                current_level.status = 'rejected'
+                current_level.approved_at = timezone.now()
+                current_level.remarks = rejection_reason
+                current_level.save()
 
-            # Reject all subsequent levels
-            approval_chain.filter(level__gt=current_level.level).update(status='skipped')
+                # Reject all subsequent levels
+                approval_chain.filter(level__gt=current_level.level).update(status='skipped')
 
         # Mark the application as rejected
         application.status = 'rejected'
@@ -930,9 +983,13 @@ class PayrollBulkGenerateView(APIView):
             print(f"[Payroll] Employee: {emp.employee_id}, Inst: {emp.institution_id}, Designation: {emp.designation_id}, Dept: {emp.department_id}")
 
         count = 0
+        employees_found = 0
+        skipped_no_structure = []
         for emp in employees:
+            employees_found += 1
             salary_struct = SalaryStructure.objects.filter(designation=emp.designation, academic_year_id=ay_id, is_active=True).first()
             if not salary_struct:
+                skipped_no_structure.append(emp.employee_id)
                 print(f"[Payroll] No salary structure for {emp.employee_id} (designation: {emp.designation_id})")
                 continue
             print(f"[Payroll] Processing {emp.employee_id} with salary structure")
@@ -981,7 +1038,21 @@ class PayrollBulkGenerateView(APIView):
             )
             count += 1
 
-        return Response({"message": f"Generated payroll for {count} employees."})
+        if count == 0:
+            reason = f"No payroll generated. Found {employees_found} active employee(s)"
+            if skipped_no_structure:
+                reason += (f"; {len(skipped_no_structure)} had no active salary structure "
+                           f"for the selected academic year (ids: {', '.join(skipped_no_structure)})")
+            if dept_id:
+                reason += f" in department {dept_id}"
+            return Response({"detail": reason + "."}, status=status.HTTP_400_BAD_REQUEST)
+
+        return Response({
+            "message": f"Generated payroll for {count} employees.",
+            "generated": count,
+            "employees_found": employees_found,
+            "skipped_no_salary_structure": skipped_no_structure,
+        })
 
 class PayrollProcessView(APIView):
     def post(self, request):
@@ -1584,11 +1655,14 @@ class LeaveApplicationPendingApprovalsView(generics.ListAPIView):
             ).select_related('employee__user', 'employee__department', 'leave_type').order_by('-applied_at')
 
         elif role == 'principal':
-            # Principal: Only see pending HOD leaves
+            # Principal: HOD leaves at any pending level, plus any leave awaiting their level-2 approval
+            # (e.g. faculty leaves forwarded by the HOD)
             return LeaveApplication.objects.filter(
-                status='pending',
-                employee__user__role__name='hod'
-            ).select_related('employee__user', 'employee__department', 'leave_type').order_by('-applied_at')
+                status='pending'
+            ).filter(
+                Q(employee__user__role__name='hod') |
+                Q(approval_chain__level=2, approval_chain__status='pending', approval_chain__approver=user)
+            ).select_related('employee__user', 'employee__department', 'leave_type').distinct().order_by('-applied_at')
 
         elif role == 'super_admin':
             # Super Admin: Only see pending leaves from principal, hr_manager, admin_staff, accountant
@@ -1658,8 +1732,8 @@ class HREmployeeReportView(APIView):
             queryset = queryset.filter(department_id=department_id)
         
         total = queryset.count()
-        active = queryset.filter(is_active=True).count()
-        inactive = queryset.filter(is_active=False).count()
+        active = queryset.filter(status='active').count()
+        inactive = queryset.exclude(status='active').count()
         
         # New hires and resigned this month
         from datetime import datetime
@@ -1667,12 +1741,19 @@ class HREmployeeReportView(APIView):
         current_year = datetime.now().year
         
         new_hires = queryset.filter(
-            created_at__month=current_month,
-            created_at__year=current_year
+            date_of_joining__month=current_month,
+            date_of_joining__year=current_year
         ).count()
         
-        # For resigned, we'd need a resignation model - using 0 for now
-        resigned = 0
+        # Resigned this month (approved resignations whose last working day falls this month)
+        resigned_qs = EmployeeResignation.objects.filter(
+            status='approved',
+            resignation_date__month=current_month,
+            resignation_date__year=current_year
+        )
+        if department_id:
+            resigned_qs = resigned_qs.filter(employee__department_id=department_id)
+        resigned = resigned_qs.count()
         
         by_department = queryset.values('department__name').annotate(
             count=Count('id')
@@ -1682,7 +1763,7 @@ class HREmployeeReportView(APIView):
         by_department_list = []
         for dept in by_department:
             by_department_list.append({
-                'department_name': dept['department__name'] or 'Unknown',
+                'department_name': dept['department__name'] or 'General',
                 'count': dept['count']
             })
         
@@ -1732,7 +1813,8 @@ class HRLeaveReportView(APIView):
             queryset = queryset.filter(from_date__year=year)
         
         total = queryset.count()
-        total_days = queryset.aggregate(total=Sum('total_days'))['total'] or 0
+        approved_qs = queryset.filter(status='approved')
+        total_days = approved_qs.aggregate(total=Sum('total_days'))['total'] or 0
         
         by_status = queryset.values('status').annotate(
             count=Count('id')
@@ -1745,7 +1827,7 @@ class HRLeaveReportView(APIView):
         
         by_department = queryset.values('employee__department__name').annotate(
             count=Count('id'),
-            total_days=Sum('total_days'),
+            total_days=Sum('total_days', filter=Q(status='approved')),
             department_name=F('employee__department__name')
         ).order_by('-count')
         
@@ -1776,17 +1858,19 @@ class HRPayrollReportView(APIView):
             queryset = queryset.filter(year=year)
         
         total = queryset.count()
-        total_net_salary = queryset.aggregate(total=Sum('net_salary'))['total'] or 0
-        total_earnings = queryset.aggregate(total=Sum('total_earnings'))['total'] or 0
-        total_deductions = queryset.aggregate(total=Sum('total_deductions'))['total'] or 0
-        total_leave_deduction = queryset.aggregate(total=Sum('leave_deduction'))['total'] or 0
+        # Money totals only count processed/paid payrolls (draft + cancelled excluded)
+        finalized = queryset.filter(status__in=['processed', 'paid'])
+        total_net_salary = finalized.aggregate(total=Sum('net_salary'))['total'] or 0
+        total_earnings = finalized.aggregate(total=Sum('total_earnings'))['total'] or 0
+        total_deductions = finalized.aggregate(total=Sum('total_deductions'))['total'] or 0
+        total_leave_deduction = finalized.aggregate(total=Sum('leave_deduction'))['total'] or 0
         
         by_status = queryset.values('status').annotate(
             count=Count('id'),
             total_amount=Sum('net_salary')
         ).order_by('-count')
         
-        by_department = queryset.values('employee__department__name').annotate(
+        by_department = finalized.values('employee__department__name').annotate(
             count=Count('id'),
             total_amount=Sum('net_salary'),
             total_deductions=Sum('total_deductions')
