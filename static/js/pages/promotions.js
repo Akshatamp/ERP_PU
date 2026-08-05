@@ -627,7 +627,7 @@ const Promotions = {
 
                         <option value="promoted" class="promo-select-promoted">Promoted</option>
 
-                        <option value="atkt" class="promo-select-atkt">ATKT</option>
+                        <option value="passed" class="promo-select-atkt">ATKT</option>
 
                         <option value="detained" class="promo-select-detained">Detained</option>
 
@@ -860,6 +860,10 @@ const Promotions = {
 
 
             Utils.showToast('Promotions submitted successfully', 'success');
+
+            // Move to the Approval Queue so the next step is obvious
+            const approvalTabBtn = document.querySelector('.tab-btn[data-tab="approvalTab"]');
+            if (approvalTabBtn) approvalTabBtn.click();
 
             document.getElementById('studentsCard').style.display = 'none';
 
