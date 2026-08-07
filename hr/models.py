@@ -69,6 +69,11 @@ class Employee(InstitutionAwareModel):
     def __str__(self):
         return self.employee_id
 
+    def save(self, *args, **kwargs):
+        # Keep is_active in sync with status to prevent data drift
+        self.is_active = (self.status == 'active')
+        super().save(*args, **kwargs)
+
     class Meta:
         ordering = ['-created_at']
 
@@ -182,6 +187,57 @@ class SalaryStructure(InstitutionAwareModel):
 
     class Meta:
         unique_together = ('designation', 'academic_year')
+
+    def calculate_totals(self):
+        """Calculate total earnings, deductions, and net salary based on components"""
+        from .models import SalaryComponent
+
+        total_earnings = float(self.basic_pay)
+        total_deductions = 0
+        actual_basic_pay = float(self.basic_pay)
+
+        # Check if there's a basic salary component that should replace the basic_pay
+        for code, comp_data in self.components.items():
+            if code and ('BASIC' in code.upper() or 'basic' in code.lower()):
+                if comp_data.get('value'):
+                    actual_basic_pay = float(comp_data['value'])
+                    total_earnings = actual_basic_pay
+                    break
+
+        # Calculate all components
+        for code, comp_data in self.components.items():
+            # Skip basic salary components (already handled)
+            if code and ('BASIC' in code.upper() or 'basic' in code.lower()):
+                continue
+
+            value = comp_data.get('value', 0)
+            calc_type = comp_data.get('type', 'fixed')
+
+            if calc_type == 'fixed':
+                calculated_value = float(value)
+            else:  # percentage_of_basic
+                calculated_value = (actual_basic_pay * float(value)) / 100
+
+            # Need to determine if this is earning or deduction
+            # Look up the component to get its type
+            try:
+                component = SalaryComponent.objects.get(code=code)
+                if component.component_type == 'earning':
+                    total_earnings += calculated_value
+                else:
+                    total_deductions += calculated_value
+            except SalaryComponent.DoesNotExist:
+                # If component not found, default to earning
+                total_earnings += calculated_value
+
+        self.total_earnings = total_earnings
+        self.total_deductions = total_deductions
+        self.net_salary = total_earnings - total_deductions
+
+    def save(self, *args, **kwargs):
+        # Calculate totals before saving
+        self.calculate_totals()
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return f"{self.designation.title} - {self.academic_year} - Net: {self.net_salary}"

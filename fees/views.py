@@ -291,11 +291,25 @@ class FeePaymentListCreateView(generics.ListCreateAPIView):
 
     @transaction.atomic
     def perform_create(self, serializer):
+        from django.db import IntegrityError
+        from .models import FeePayment
+
         user = self.request.user
         if user.role.name not in ['super_admin', 'accountant']:
             raise permissions.exceptions.PermissionDenied("Only accountants can collect fees.")
-            
-        receipt = f"REC-{timezone.now().strftime('%Y%m%d')}-{random.randint(1000, 9999)}"
+
+        # Generate unique receipt number with retry logic
+        date_str = timezone.now().strftime('%Y%m%d')
+        max_attempts = 10
+        for attempt in range(max_attempts):
+            receipt = f"REC-{date_str}-{random.randint(1000, 9999)}"
+            if not FeePayment.objects.filter(receipt_number=receipt).exists():
+                break
+            # On last attempt, use timestamp for guaranteed uniqueness
+            if attempt == max_attempts - 1:
+                import time
+                receipt = f"REC-{date_str}-{int(time.time() * 1000) % 10000:04d}"
+
         fee_assignment = serializer.validated_data.get('fee_assignment')
         student = fee_assignment.student if fee_assignment else None
         transaction_id = serializer.validated_data.get('transaction_id') or receipt

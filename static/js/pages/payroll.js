@@ -322,7 +322,7 @@ const Payroll = {
 
         try {
 
-            await Api.post('/hr/payrolls/bulk-generate/', {
+            const result = await Api.post('/hr/payrolls/bulk-generate/', {
 
                 month,
 
@@ -335,7 +335,15 @@ const Payroll = {
 
 
 
-            Utils.showToast('Payroll generated successfully', 'success');
+            if (result?.generated === 0) {
+
+                Utils.showToast('No payroll generated. ' + (result?.message || ''), 'warning');
+
+            } else {
+
+                Utils.showToast(result?.message || 'Payroll generated successfully', 'success');
+
+            }
 
             await this.loadPayrolls();
 

@@ -183,8 +183,10 @@ class AdmissionCycleViewSet(viewsets.ModelViewSet):
         return AdmissionCycleDetailSerializer
 
     def perform_create(self, serializer):
-        """Set created_by on creation."""
-        serializer.save(created_by=self.request.user)
+        """Set created_by and institution on creation."""
+        from institution.models import get_current_institution
+        institution = get_current_institution()
+        serializer.save(created_by=self.request.user, institution=institution)
 
     def get_permissions(self):
         """Restrict modifications to admin users only."""

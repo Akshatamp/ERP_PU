@@ -182,7 +182,7 @@ const Programs = {
 
         if (!data || data.length === 0) {
 
-            tbody.innerHTML = '<tr><td colspan="8" class="text-center text-secondary">No programs found</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="5" class="text-center text-secondary">No programs found</td></tr>';
 
             return;
 
@@ -199,10 +199,6 @@ const Programs = {
                 <td>${Utils.escapeHtml(item.name || '-')}</td>
 
                 <td>${Utils.escapeHtml(item.department_name || '-')}</td>
-
-                <td>${item.duration_years || '-'}</td>
-
-                <td>${item.total_semesters || '-'}</td>
 
                 <td>${Utils.getStatusBadge(item.is_active ? 'active' : 'inactive')}</td>
 
@@ -276,12 +272,6 @@ const Programs = {
                 document.getElementById('name').value = data.name || '';
 
                 document.getElementById('short_name').value = data.short_name || '';
-
-                document.getElementById('total_semesters').value = data.total_semesters || '';
-
-                document.getElementById('total_credits').value = data.total_credits || '';
-
-                document.getElementById('duration_years').value = data.duration_years || '';
 
                 document.getElementById('is_active').checked = data.is_active !== false;
 
@@ -394,12 +384,6 @@ const Programs = {
             name: document.getElementById('name').value.trim(),
 
             short_name: document.getElementById('short_name').value.trim(),
-
-            total_semesters: parseInt(document.getElementById('total_semesters').value) || null,
-
-            total_credits: parseInt(document.getElementById('total_credits').value) || null,
-
-            duration_years: parseFloat(document.getElementById('duration_years').value) || null,
 
             is_active: document.getElementById('is_active').checked
 
