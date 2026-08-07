@@ -34,7 +34,7 @@ class SuperAdminDashboardView(APIView):
         user_institution = request.user.institution
         active_students = Student.objects.filter(is_active=True, institution=user_institution).count()
         active_faculty = CustomUser.objects.filter(role__name='faculty', is_active=True, institution=user_institution).count()
-        total_employees = Employee.objects.filter(is_active=True, institution=user_institution).count()
+        total_employees = Employee.objects.filter(status='active', institution=user_institution).count()
         total_hods = CustomUser.objects.filter(role__name='hod', is_active=True, institution=user_institution).count()
         total_admin_staff = CustomUser.objects.filter(role__name='admin_staff', is_active=True, institution=user_institution).count()
         total_accountants = CustomUser.objects.filter(role__name='accountant', is_active=True, institution=user_institution).count()
@@ -263,7 +263,7 @@ class SuperAdminDashboardView(APIView):
         for dept in Department.objects.filter(institution=user_institution):
             employees_by_dept_hr.append({
                 "department": dept.name,
-                "count": Employee.objects.filter(department=dept, is_active=True, institution=user_institution).count()
+                "count": Employee.objects.filter(department=dept, status='active', institution=user_institution).count()
             })
 
         leave_status = list(LeaveApplication.objects.filter(institution=user_institution).values('status').annotate(count=Count('id')))
@@ -919,7 +919,7 @@ class HRDashboardView(APIView):
         current_year = datetime.now().year
 
         # Stats cards
-        total_employees = Employee.objects.filter(is_active=True).count()
+        total_employees = Employee.objects.filter(status='active').count()
         active_recruitments = Recruitment.objects.filter(status='open').count()
         pending_leaves = LeaveApplication.objects.filter(status='pending').count()
 
@@ -937,7 +937,7 @@ class HRDashboardView(APIView):
                 'department_name': dept.name,
                 'department': dept.name,
                 'name': dept.name,
-                'count': Employee.objects.filter(department=dept, is_active=True).count()
+                'count': Employee.objects.filter(department=dept, status='active').count()
             })
 
         # Employees by designation
@@ -947,7 +947,7 @@ class HRDashboardView(APIView):
                 'designation_name': desig.title,
                 'designation': desig.title,
                 'name': desig.title,
-                'count': Employee.objects.filter(designation=desig, is_active=True).count()
+                'count': Employee.objects.filter(designation=desig, status='active').count()
             })
 
         # Pending leave requests
@@ -967,7 +967,7 @@ class HRDashboardView(APIView):
 
         # Recent joinings
         recent_joinings = []
-        for emp in Employee.objects.filter(is_active=True).order_by('-date_of_joining')[:10]:
+        for emp in Employee.objects.filter(status='active').order_by('-date_of_joining')[:10]:
             recent_joinings.append({
                 'employee_name': emp.user.get_full_name() if emp.user else 'Unknown',
                 'name': emp.user.get_full_name() if emp.user else 'Unknown',

@@ -332,14 +332,24 @@ class StudentPromotionProcessView(APIView):
                     promotion_status=promotion_status
                 )
         else:
+            valid_statuses = {choice[0] for choice in StudentPromotion.PROMOTION_STATUS_CHOICES}
             for sdata in students_data:
                 student = get_object_or_404(Student, pk=sdata['student_id'])
+                promotion_status = sdata.get('promotion_status', 'promoted')
+                # Normalize legacy/UI 'atkt' value to backend 'passed' (ATKT = promoted with backlogs)
+                if promotion_status == 'atkt':
+                    promotion_status = 'passed'
+                if promotion_status not in valid_statuses:
+                    return Response(
+                        {"detail": f"Invalid promotion status '{sdata.get('promotion_status')}' for student {student.student_id}."},
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
                 StudentPromotion.objects.create(
                     student=student,
                     from_year=from_year,
                     to_year=to_year,
                     academic_year_id=academic_year_id,
-                    promotion_status=sdata['promotion_status'],
+                    promotion_status=promotion_status,
                     failed_subjects=json.dumps(sdata.get('failed_subjects', [])),
                     remarks=sdata.get('remarks', '')
                 )
@@ -372,7 +382,8 @@ class StudentPromotionApproveView(APIView):
                 student = promo.student
                 from_year = promo.from_year
                 to_year = promo.to_year
-                is_graduating = to_year.year_number >= to_year.program.duration_years
+                max_year_number = to_year.program.course_years.order_by('-year_number').values_list('year_number', flat=True).first()
+                is_graduating = max_year_number is not None and to_year.year_number >= max_year_number
 
                 # Update student's current year
                 student.current_year = to_year

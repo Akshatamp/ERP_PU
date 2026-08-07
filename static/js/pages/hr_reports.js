@@ -51,8 +51,12 @@ const HRReports = {
     },
 
     toggleFilters(reportType) {
+        const deptFilter = document.getElementById('departmentFilter').parentElement;
         const monthFilter = document.getElementById('monthFilter').parentElement;
         const yearFilter = document.getElementById('yearFilter').parentElement;
+
+        // Department filter is available for all report types
+        deptFilter.style.display = 'block';
 
         // Show month/year filters for leave and payroll reports
         if (reportType === 'leave' || reportType === 'payroll') {
@@ -176,7 +180,7 @@ const HRReports = {
                     <tbody>
                         ${(data.by_department || []).map(dept => `
                             <tr>
-                                <td>${Utils.escapeHtml(dept.department_name || 'Unknown')}</td>
+                                <td>${Utils.escapeHtml(dept.department_name || 'General')}</td>
                                 <td>${dept.count || 0}</td>
                                 <td>${data.total_employees ? ((dept.count / data.total_employees) * 100).toFixed(1) : 0}%</td>
                             </tr>
@@ -300,7 +304,7 @@ const HRReports = {
                     <tbody>
                         ${(data.by_department || []).map(dept => `
                             <tr>
-                                <td>${Utils.escapeHtml(dept.department_name || dept.employee__department__name || 'Unknown')}</td>
+                                <td>${Utils.escapeHtml(dept.department_name || dept.employee__department__name || 'General')}</td>
                                 <td>${dept.count || 0}</td>
                                 <td>${dept.total_days || 0}</td>
                             </tr>
@@ -377,7 +381,7 @@ const HRReports = {
                     <tbody>
                         ${(data.by_department || []).map(dept => `
                             <tr>
-                                <td>${Utils.escapeHtml(dept.employee__department__name)}</td>
+                                <td>${Utils.escapeHtml(dept.employee__department__name || 'General')}</td>
                                 <td>${dept.count || 0}</td>
                                 <td>${Utils.formatCurrency(dept.total_amount || 0)}</td>
                                 <td>${Utils.formatCurrency(dept.total_deductions || 0)}</td>
