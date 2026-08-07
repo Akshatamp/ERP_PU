@@ -6,6 +6,9 @@
 // Global state for leave types
 let leaveTypes = [];
 
+// Prevents duplicate submissions from double-clicks / repeated submits
+let submitLeaveInFlight = false;
+
 // Tab management
 function setupTabs() {
     const role = Auth.getRole();
@@ -196,7 +199,15 @@ function renderLeaveBalance(balances) {
 async function submitLeave(event) {
     event.preventDefault();
 
+    if (submitLeaveInFlight) return;
+    submitLeaveInFlight = true;
+
     const form = event.target;
+    const submitBtn = form.querySelector('button[type="submit"]');
+    if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Submitting...';
+    }
     const formData = new FormData(form);
 
     const startDate = formData.get('start_date');
@@ -260,6 +271,12 @@ async function submitLeave(event) {
         }
 
         showErrorMessage(errorMsg);
+    } finally {
+        submitLeaveInFlight = false;
+        if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.innerHTML = '<i class="fas fa-paper-plane"></i> Submit Application';
+        }
     }
 }
 
@@ -299,12 +316,13 @@ function renderMyLeavesTable(leaves) {
     if (!tbody) return;
 
     if (!leaves || leaves.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="7" class="no-data">No leave applications found.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="8" class="no-data">No leave applications found.</td></tr>';
         return;
     }
 
     tbody.innerHTML = leaves.map(leave => `
         <tr class="${getStatusClass(leave.status)}">
+            <td>#${leave.id}</td>
             <td>${formatDate(leave.from_date)}</td>
             <td>${formatDate(leave.to_date)}</td>
             <td>${leave.total_days || '-'}</td>
@@ -336,7 +354,7 @@ function renderApprovalsTable(applications) {
     if (!tbody) return;
 
     if (!applications || applications.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="8" class="no-data">No pending approvals found.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="9" class="no-data">No pending approvals found.</td></tr>';
         return;
     }
 
@@ -349,6 +367,7 @@ function renderApprovalsTable(applications) {
 
         return `
             <tr>
+                <td>#${app.id}</td>
                 <td>${empName}</td>
                 <td>${formatDate(app.from_date)}</td>
                 <td>${formatDate(app.to_date)}</td>
@@ -376,12 +395,12 @@ async function approveLeave(id) {
     }
 
     try {
-        await Api.post(`/hr/leave-applications/${id}/approve/`, {});
-        showSuccessMessage('Leave application approved successfully!');
+        const result = await Api.post(`/hr/leave-applications/${id}/approve/`, {});
+        showSuccessMessage(result?.message || 'Leave application approved successfully!');
         loadApprovals(); // Refresh the list
     } catch (error) {
         console.error('Error approving leave:', error);
-        showErrorMessage(error.data?.detail || 'Failed to approve leave. Please try again.');
+        showErrorMessage(error.data?.error || error.data?.detail || 'Failed to approve leave. Please try again.');
     }
 }
 
@@ -435,13 +454,13 @@ async function rejectLeave(event) {
     }
 
     try {
-        await Api.post(`/hr/leave-applications/${leaveId}/reject/`, { rejection_reason: reason });
-        showSuccessMessage('Leave application rejected successfully!');
+        const result = await Api.post(`/hr/leave-applications/${leaveId}/reject/`, { rejection_reason: reason });
+        showSuccessMessage(result?.message || 'Leave application rejected successfully!');
         hideRejectModal();
         loadApprovals(); // Refresh the list
     } catch (error) {
         console.error('Error rejecting leave:', error);
-        showErrorMessage(error.data?.detail || 'Failed to reject leave. Please try again.');
+        showErrorMessage(error.data?.error || error.data?.detail || 'Failed to reject leave. Please try again.');
     }
 }
 
@@ -512,7 +531,7 @@ function renderAllLeavesTable(leaves) {
     if (!tbody) return;
 
     if (!leaves || leaves.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="9" class="no-data">No leave records found.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="10" class="no-data">No leave records found.</td></tr>';
         return;
     }
 
@@ -530,6 +549,7 @@ function renderAllLeavesTable(leaves) {
 
         return `
             <tr class="${getStatusClass(leave.status)}">
+                <td>#${leave.id}</td>
                 <td>${empName}</td>
                 <td>${formatDate(leave.from_date)}</td>
                 <td>${formatDate(leave.to_date)}</td>

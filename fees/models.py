@@ -81,7 +81,9 @@ class FeeAssignment(InstitutionAwareModel):
     @property
     def paid_amount(self):
         total_paid = self.payments.filter(status='successful').aggregate(total=models.Sum('amount_paid'))['total'] or 0
-        from .models import FeeRefund
+        # Use get_model to avoid circular import issues
+        from django.apps import apps
+        FeeRefund = apps.get_model('fees', 'FeeRefund')
         total_refunded = FeeRefund.objects.filter(
             fee_payment__fee_assignment=self,
             status__in=['approved', 'processed']

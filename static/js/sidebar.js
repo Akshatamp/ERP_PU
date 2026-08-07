@@ -63,6 +63,7 @@ const MENU_CONFIG = {
             { label: 'Fee Reports', icon: 'fas fa-chart-line', url: '/fees/reports/' },
         ]},
         { group: 'Human Resources', items: [
+            { label: 'HOD Allocation', icon: 'fas fa-user-tie', url: '/departments/' },
             { label: 'My Leaves', icon: 'fas fa-calendar-minus', url: '/my-leaves/' },
             { label: 'Leave Types', icon: 'fas fa-tags', url: '/hr/leave-types/' },
             { label: 'Designations', icon: 'fas fa-user-tag', url: '/hr/designations/' },
