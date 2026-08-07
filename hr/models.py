@@ -69,6 +69,11 @@ class Employee(InstitutionAwareModel):
     def __str__(self):
         return self.employee_id
 
+    def save(self, *args, **kwargs):
+        # Keep is_active in sync with status to prevent data drift
+        self.is_active = (self.status == 'active')
+        super().save(*args, **kwargs)
+
     class Meta:
         ordering = ['-created_at']
 

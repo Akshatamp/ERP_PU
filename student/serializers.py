@@ -68,13 +68,8 @@ class StudentListSerializer(serializers.ModelSerializer):
     def get_is_final_year(self, obj):
         """Check if student is in their final year"""
         if obj.current_year and obj.program:
-            # Check if program has duration_years attribute, otherwise use a default logic
-            if hasattr(obj.program, 'duration_years'):
-                return obj.current_year.year_number >= obj.program.duration_years
-            else:
-                # If no duration_years field, assume year_number >= 4 is final year
-                # This is a reasonable default for most degree programs
-                return obj.current_year.year_number >= 4
+            max_year_number = obj.program.course_years.order_by('-year_number').values_list('year_number', flat=True).first()
+            return max_year_number is not None and obj.current_year.year_number >= max_year_number
         return False
 
     def get_detained_status(self, obj):
