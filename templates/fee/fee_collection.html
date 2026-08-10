@@ -169,46 +169,59 @@
 
 <!-- Collect Payment Modal -->
 <div class="modal no-print" id="collectPaymentModal">
-    <div class="modal-content">
+    <div class="modal-content modal-lg">
         <div class="modal-header">
             <h2>Collect Fee Payment</h2>
             <button class="modal-close" id="collectModalClose">&times;</button>
         </div>
         <div class="modal-body">
-            <form id="paymentForm" class="form-grid">
-                <div class="form-group full-width">
-                    <label>Fee Assignment *</label>
-                    <select id="paymentAssignment" class="form-control" required>
-                        <option value="">Select Fee Component</option>
-                    </select>
+            <form id="paymentForm">
+                <!-- Fee Components List -->
+                <div class="alert alert-info">
+                    <i class="fas fa-info-circle"></i>
+                    Select the fee components to pay. You can also set individual payment amounts for each component.
                 </div>
                 <div class="form-group">
-                    <label>Amount Due (₹)</label>
-                    <input type="text" id="paymentAmountDue" class="form-control" readonly>
+                    <label>
+                        <input type="checkbox" id="selectAllFees" checked>
+                        <strong>Select All Due Fees</strong>
+                    </label>
                 </div>
-                <div class="form-group">
-                    <label>Amount Paying (₹) *</label>
-                    <input type="number" id="paymentAmount" class="form-control" min="1" required>
-                    <small class="text-danger" id="amountError" style="display: none;">Amount cannot exceed due amount</small>
+                <div class="fee-components-list" id="paymentFeeComponentsList">
+                    <!-- Fee components will be rendered here -->
                 </div>
-                <div class="form-group">
-                    <label>Payment Mode *</label>
-                    <select id="paymentMode" class="form-control" required>
-                        <option value="">Select Mode</option>
-                        <option value="cash">Cash</option>
-                        <option value="online">Online</option>
-                        <option value="upi">UPI</option>
-                        <option value="cheque">Cheque</option>
-                        <option value="dd">Demand Draft</option>
-                    </select>
+                <div class="bulk-assign-summary mt-3">
+                    <div class="summary-row">
+                        <span>Total Due Amount:</span>
+                        <span id="totalDueAmount">₹0</span>
+                    </div>
+                    <div class="summary-row">
+                        <span>Total Paying Amount:</span>
+                        <strong id="totalPayingAmount">₹0</strong>
+                    </div>
                 </div>
-                <div class="form-group">
-                    <label>Transaction ID / Reference</label>
-                    <input type="text" id="paymentTransactionId" class="form-control" placeholder="Optional">
-                </div>
-                <div class="form-group full-width">
-                    <label>Remarks</label>
-                    <textarea id="paymentRemarks" class="form-control" rows="2" placeholder="Optional remarks"></textarea>
+
+                <!-- Payment Details -->
+                <div class="form-grid mt-4">
+                    <div class="form-group">
+                        <label>Payment Mode *</label>
+                        <select id="paymentMode" class="form-control" required>
+                            <option value="">Select Mode</option>
+                            <option value="cash">Cash</option>
+                            <option value="online">Online</option>
+                            <option value="upi">UPI</option>
+                            <option value="cheque">Cheque</option>
+                            <option value="dd">Demand Draft</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Transaction ID / Reference</label>
+                        <input type="text" id="paymentTransactionId" class="form-control" placeholder="Optional">
+                    </div>
+                    <div class="form-group full-width">
+                        <label>Remarks</label>
+                        <textarea id="paymentRemarks" class="form-control" rows="2" placeholder="Optional remarks"></textarea>
+                    </div>
                 </div>
             </form>
         </div>

@@ -11,7 +11,8 @@ const FacultyAttendanceSummary = {
         isSuperAdmin: false,
         isHOD: false,
         isPrincipal: false,
-        userDepartmentId: null
+        userDepartmentId: null,
+        scienceDepartmentId: null
     },
 
     init() {
@@ -168,6 +169,12 @@ const FacultyAttendanceSummary = {
             const response = await Api.get('/academic/departments/');
             this.state.departments = response.results || response;
 
+            // Find Science department
+            const scienceDept = this.state.departments.find(dept => dept.code === 'SCI');
+            if (scienceDept) {
+                this.state.scienceDepartmentId = scienceDept.id;
+            }
+
             const options = [{value: '', text: 'All Departments'}];
             this.state.departments.forEach(dept => {
                 options.push({value: dept.id, text: `${dept.code} - ${dept.name}`});
@@ -175,6 +182,12 @@ const FacultyAttendanceSummary = {
 
             this.populateSelect('departmentFilter', options);
             this.populateSelect('departmentFilterMonth', options);
+
+            // Set Science as default
+            if (scienceDept) {
+                document.getElementById('departmentFilter').value = scienceDept.id;
+                document.getElementById('departmentFilterMonth').value = scienceDept.id;
+            }
         } catch (error) {
             console.error('Failed to load departments:', error);
         }

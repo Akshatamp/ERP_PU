@@ -28,7 +28,9 @@ const Promotions = {
 
         userRole: null,
 
-        page: 1
+        page: 1,
+
+        scienceDepartmentId: null
 
     },
 
@@ -360,6 +362,13 @@ const Promotions = {
 
             this.state.departments = deptResponse.results || deptResponse;
 
+            // Find Science department
+            const scienceDept = this.state.departments.find(dept => dept.code === 'SCI');
+            if (scienceDept) {
+                this.state.scienceDepartmentId = scienceDept.id;
+                this.state.selectedDepartment = scienceDept.id;
+            }
+
 
 
             // Populate department filters for all tabs
@@ -383,6 +392,11 @@ const Promotions = {
                         select.appendChild(option);
 
                     });
+
+                    // Set Science as default for main department filter
+                    if (id === 'departmentFilter' && scienceDept) {
+                        select.value = scienceDept.id;
+                    }
 
                 }
 
@@ -742,37 +756,21 @@ const Promotions = {
 
 
 
-        // Validate students have results/percentage before promotion
-
-        const studentsWithoutResults = [];
-
-        selectedCheckboxes.forEach(cb => {
-
-            const studentId = cb.dataset.studentId;
-
-            const student = this.state.students.find(s => String(s.id) === String(studentId));
-
-            const currentPct = student?.current_percentage;
-
-            const currentPctValue = currentPct === null || currentPct === undefined || currentPct === '' ? null : Number(currentPct);
-
-            if (!Number.isFinite(currentPctValue) || currentPctValue === null) {
-
-                studentsWithoutResults.push(student?.first_name || '' + ' ' + student?.last_name || '' || studentId);
-
-            }
-
-        });
-
-
-
-        if (studentsWithoutResults.length > 0) {
-
-            Utils.showToast('Cannot promote students without results/percentage: ' + studentsWithoutResults.slice(0, 3).join(', ') + (studentsWithoutResults.length > 3 ? '...' : ''), 'danger');
-
-            return;
-
-        }
+        // Validation removed - students can be promoted without results/percentage
+        // const studentsWithoutResults = [];
+        // selectedCheckboxes.forEach(cb => {
+        //     const studentId = cb.dataset.studentId;
+        //     const student = this.state.students.find(s => String(s.id) === String(studentId));
+        //     const currentPct = student?.current_percentage;
+        //     const currentPctValue = currentPct === null || currentPct === undefined || currentPct === '' ? null : Number(currentPct);
+        //     if (!Number.isFinite(currentPctValue) || currentPctValue === null) {
+        //         studentsWithoutResults.push(student?.first_name || '' + ' ' + student?.last_name || '' || studentId);
+        //     }
+        // });
+        // if (studentsWithoutResults.length > 0) {
+        //     Utils.showToast('Cannot promote students without results/percentage: ' + studentsWithoutResults.slice(0, 3).join(', ') + (studentsWithoutResults.length > 3 ? '...' : ''), 'danger');
+        //     return;
+        // }
 
 
 

@@ -127,6 +127,8 @@ class AdmissionApplicationDetailSerializer(serializers.ModelSerializer):
 
 
 class AdmissionApplicationCreateSerializer(serializers.ModelSerializer):
+    category = serializers.CharField(max_length=50, required=True)
+    
     class Meta:
         model = AdmissionApplication
         fields = [

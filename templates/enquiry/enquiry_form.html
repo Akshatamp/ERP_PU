@@ -43,11 +43,11 @@
                 </div>
                 <div class="form-group">
                     <label for="contactNo1">Contact No. 1 *</label>
-                    <input type="tel" id="contactNo1" name="contactNo1" required placeholder="Enter primary contact number">
+                    <input type="tel" id="contactNo1" name="contactNo1" required placeholder="Enter primary contact number" pattern="[6-9]\d{9}" maxlength="10" title="Please enter a valid 10-digit phone number starting with 6, 7, 8, or 9">
                 </div>
                 <div class="form-group">
                     <label for="contactNo2">Contact No. 2</label>
-                    <input type="tel" id="contactNo2" name="contactNo2" placeholder="Enter secondary contact number">
+                    <input type="tel" id="contactNo2" name="contactNo2" placeholder="Enter secondary contact number" pattern="[6-9]\d{9}" maxlength="10" title="Please enter a valid 10-digit phone number starting with 6, 7, 8, or 9">
                 </div>
                 <div class="form-group">
                     <label for="emailId">Email ID</label>
@@ -146,11 +146,11 @@
                     </div>
                     <div class="form-group">
                         <label for="editContactNo1">Contact No. 1 *</label>
-                        <input type="tel" id="editContactNo1" name="contactNo1" required>
+                        <input type="tel" id="editContactNo1" name="contactNo1" required pattern="[6-9]\d{9}" maxlength="10" title="Please enter a valid 10-digit phone number starting with 6, 7, 8, or 9">
                     </div>
                     <div class="form-group">
                         <label for="editContactNo2">Contact No. 2</label>
-                        <input type="tel" id="editContactNo2" name="contactNo2">
+                        <input type="tel" id="editContactNo2" name="contactNo2" pattern="[6-9]\d{9}" maxlength="10" title="Please enter a valid 10-digit phone number starting with 6, 7, 8, or 9">
                     </div>
                     <div class="form-group">
                         <label for="editEmailId">Email ID</label>
@@ -201,7 +201,7 @@
 
 <!-- Convert to Application Modal -->
 <div id="convertModal" class="modal" style="display: none;">
-    <div class="modal-content" style="max-width: 600px;">
+    <div class="modal-content" style="max-width: 1100px;">
         <div class="modal-header">
             <h3>Convert Enquiry to Admission Application</h3>
             <button class="modal-close" id="closeConvertModal">&times;</button>
@@ -223,12 +223,6 @@
                     <div class="form-group">
                         <label for="convertProgram1">Program Preference 1 *</label>
                         <select id="convertProgram1" name="program_preference_1" required>
-                            <option value="">-- Select Program --</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label for="convertProgram2">Program Preference 2</label>
-                        <select id="convertProgram2" name="program_preference_2">
                             <option value="">-- Select Program --</option>
                         </select>
                     </div>
@@ -256,6 +250,10 @@
                             <option value="ews">EWS</option>
                             <option value="other">Other</option>
                         </select>
+                    </div>
+                    <div class="form-group" id="otherCategoryGroup" style="display: none;">
+                        <label for="other_category">Specify Category *</label>
+                        <input type="text" id="other_category" name="other_category" placeholder="Enter category name">
                     </div>
                     <div class="form-group">
                         <label for="convertBoard">Previous Board</label>

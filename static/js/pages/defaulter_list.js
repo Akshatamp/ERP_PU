@@ -108,7 +108,7 @@ const DefaultersList = {
 
             if (e.target.value) {
 
-                this.loadYears(e.target.value);
+                this.loadSemesters(e.target.value);
 
             }
 

@@ -1037,6 +1037,13 @@ const ExamSchedule = {
 
             document.getElementById('modalForm').reset();
 
+            // Set exam date min to today
+            const today = new Date().toISOString().split('T')[0];
+            const examDateInput = document.getElementById('exam_date');
+            if (examDateInput) {
+                examDateInput.min = today;
+            }
+
         }
 
 
@@ -1154,11 +1161,13 @@ const ExamSchedule = {
             this.state.currentScheduleId = id;
             this.state.currentStatus = data.status || 'scheduled';
 
-            // Show status change section for Principal and HOD
+            // Show status change section for Super Admin, Admin Staff, Principal and HOD
             const statusChangeSection = document.getElementById('statusChangeSection');
             const updateStatusBtn = document.getElementById('updateStatusBtn');
             const statusChangeSelect = document.getElementById('statusChangeSelect');
 
+            console.log('[viewSchedule] Auth.hasRole("super_admin"):', Auth.hasRole('super_admin'));
+            console.log('[viewSchedule] Auth.hasRole("admin_staff"):', Auth.hasRole('admin_staff'));
             console.log('[viewSchedule] Auth.hasRole("principal"):', Auth.hasRole('principal'));
             console.log('[viewSchedule] Auth.hasRole("hod"):', Auth.hasRole('hod'));
             console.log('[viewSchedule] statusChangeSection:', statusChangeSection);
@@ -1167,15 +1176,19 @@ const ExamSchedule = {
             console.log('[viewSchedule] User role:', Auth.getRole());
             console.log('[viewSchedule] User object:', Api.getUser());
 
-            // Allow both Principal and HOD to change status
-            if ((Auth.hasRole('principal') || Auth.hasRole('hod')) && statusChangeSection && updateStatusBtn && statusChangeSelect) {
+            // Allow Super Admin, Admin Staff, Principal and HOD to change status
+            // Also check using hasAnyRole for more flexible matching
+            const canChangeStatus = Auth.hasAnyRole('super_admin', 'admin_staff', 'principal', 'hod');
+            console.log('[viewSchedule] canChangeStatus (hasAnyRole):', canChangeStatus);
+
+            if (canChangeStatus && statusChangeSection && updateStatusBtn && statusChangeSelect) {
                 console.log('[viewSchedule] Showing status change section');
                 statusChangeSection.style.display = 'block';
                 updateStatusBtn.style.display = 'inline-flex';
                 updateStatusBtn.disabled = true;
                 statusChangeSelect.value = ''; // Reset selection
             } else if (statusChangeSection && updateStatusBtn) {
-                console.log('[viewSchedule] Hiding status change section');
+                console.log('[viewSchedule] Hiding status change section - canChangeStatus:', canChangeStatus);
                 statusChangeSection.style.display = 'none';
                 updateStatusBtn.style.display = 'none';
             }
@@ -1546,14 +1559,17 @@ const ExamSchedule = {
 
     async updateStatus() {
         console.log('[updateStatus] Called');
+        console.log('[updateStatus] Auth.hasRole("super_admin"):', Auth.hasRole('super_admin'));
+        console.log('[updateStatus] Auth.hasRole("admin_staff"):', Auth.hasRole('admin_staff'));
         console.log('[updateStatus] Auth.hasRole("principal"):', Auth.hasRole('principal'));
         console.log('[updateStatus] Auth.hasRole("hod"):', Auth.hasRole('hod'));
         console.log('[updateStatus] User role:', Auth.getRole());
 
-        // Allow both Principal and HOD to change status
-        if (!Auth.hasRole('principal') && !Auth.hasRole('hod')) {
-            console.log('[updateStatus] User is not principal or hod, denying access');
-            Utils.showToast('Only Principal and HOD can change exam schedule status', 'danger');
+        // Allow Super Admin, Admin Staff, Principal and HOD to change status
+        const canChangeStatus = Auth.hasAnyRole('super_admin', 'admin_staff', 'principal', 'hod');
+        if (!canChangeStatus) {
+            console.log('[updateStatus] User does not have permission to change status');
+            Utils.showToast('Only Super Admin, Admin Staff, Principal and HOD can change exam schedule status', 'danger');
             return;
         }
 

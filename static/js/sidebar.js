@@ -46,6 +46,7 @@ const MENU_CONFIG = {
         { group: 'Examinations', items: [
             { label: 'Exam Types', icon: 'fas fa-list-ol', url: '/exams/types/' },
             { label: 'Exam Schedule', icon: 'fas fa-calendar-check', url: '/exams/' },
+            { label: 'Marks Verification', icon: 'fas fa-clipboard-check', url: '/exams/marks-verification/' },
             { label: 'Hall Tickets', icon: 'fas fa-ticket-alt', url: '/exams/hall-tickets/' },
             { label: 'Seating', icon: 'fas fa-chair', url: '/exams/seating/' },
         ]},
@@ -289,6 +290,10 @@ const MENU_CONFIG = {
             { label: 'Time Slots', icon: 'fas fa-hourglass-half', url: '/timetable/time-slots/' },
             { label: 'Classrooms', icon: 'fas fa-door-open', url: '/timetable/classrooms/' },
             { label: 'Laboratories', icon: 'fas fa-flask', url: '/timetable/laboratories/' },
+        ]},
+        { group: 'Examinations', items: [
+            { label: 'Exam Schedule', icon: 'fas fa-calendar-check', url: '/exams/' },
+            { label: 'Marks Verification', icon: 'fas fa-clipboard-check', url: '/exams/marks-verification/' },
         ]},
         { group: 'Communication', items: [
             { label: 'Notifications', icon: 'fas fa-bell', url: '/notifications/', badge: 'unread_count' },

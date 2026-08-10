@@ -11,8 +11,9 @@ const MarksEntryPage = {
     init() {
         if (!Auth.requireAuth()) return;
 
-        if (!Auth.hasRole('faculty')) {
-            Utils.showToast('Only faculty can enter marks', 'danger');
+        // Allow Super Admin, Admin Staff, Principal, HOD, and Faculty to enter marks
+        if (!Auth.hasAnyRole('super_admin', 'admin_staff', 'principal', 'hod', 'faculty')) {
+            Utils.showToast('Only Super Admin, Admin Staff, Principal, HOD, and Faculty can enter marks', 'danger');
             return;
         }
 

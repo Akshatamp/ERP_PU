@@ -135,7 +135,7 @@ def convert_enquiry_to_application(request, pk):
         previous_board=serializer.validated_data.get('previous_board', ''),
         previous_qualification=serializer.validated_data.get('previous_qualification', ''),
         previous_percentage=enquiry.percentage,
-        status='applied',
+        status='enrolled',
         created_by=request.user
     )
 
@@ -143,17 +143,27 @@ def convert_enquiry_to_application(request, pk):
     enquiry.status = 'converted'
     enquiry.save()
 
+    # Create student record since status is 'enrolled'
+    from student.services import EnrollmentService
+    enrollment_service = EnrollmentService()
+    student = enrollment_service.convert_application_to_student(application, admission_cycle=admission_cycle)
+    
+    # Link student to the application
+    application.student = student
+    application.save()
+
     create_audit_log(
         user=request.user,
         action='CONVERT',
         module='enquiry',
-        description=f"Converted enquiry {enquiry.enquiry_no} to application {application.application_number}",
+        description=f"Converted enquiry {enquiry.enquiry_no} to application {application.application_number} and enrolled student {student.student_id}",
         request=request
     )
 
     return Response({
         'success': True,
-        'message': 'Enquiry converted to admission application successfully',
+        'message': 'Enquiry converted to admission application and student enrolled successfully',
         'application_number': application.application_number,
-        'application_id': application.id
+        'application_id': application.id,
+        'student_id': student.student_id
     }, status=status.HTTP_201_CREATED)

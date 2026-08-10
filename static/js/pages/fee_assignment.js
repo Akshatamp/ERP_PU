@@ -24,7 +24,9 @@ const FeeAssignment = {
 
         allStudents: [],
 
-        searchQuery: ''
+        searchQuery: '',
+
+        scienceDepartmentId: null
 
     },
 
@@ -337,6 +339,13 @@ const FeeAssignment = {
 
             this.state.departments = deptResponse.results || deptResponse;
 
+            // Find Science department
+            const scienceDept = this.state.departments.find(dept => dept.code === 'SCI');
+            if (scienceDept) {
+                this.state.scienceDepartmentId = scienceDept.id;
+                this.state.selectedDepartment = scienceDept.id;
+            }
+
             const deptSelect = document.getElementById('departmentFilter');
 
             deptSelect.innerHTML = '<option value="">Department</option>';
@@ -350,6 +359,14 @@ const FeeAssignment = {
                 option.textContent = Utils.escapeHtml(dept.name);
 
                 deptSelect.appendChild(option);
+
+            
+            // Set Science as default
+            if (scienceDept) {
+                deptSelect.value = scienceDept.id;
+                // Load programs for Science department
+                this.loadPrograms(scienceDept.id);
+            }
 
             });
 

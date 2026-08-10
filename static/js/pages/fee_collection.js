@@ -110,65 +110,37 @@ const FeeCollection = {
 
 
 
-        // Payment form validation
-
-        document.getElementById('paymentAmount').addEventListener('input', (e) => {
-
-            const amount = parseFloat(e.target.value) || 0;
-
-            const maxAmount = this.state.maxPaymentAmount || 0;
-
-            const error = document.getElementById('amountError');
-
-            const submitBtn = document.getElementById('paymentSubmitBtn');
-
-
-
-            if (amount > maxAmount) {
-
-                error.style.display = 'block';
-
-                error.textContent = `Maximum payable amount is ${Utils.formatCurrency(maxAmount)}`;
-
-                submitBtn.disabled = true;
-
-            } else {
-
-                error.style.display = 'none';
-
-                submitBtn.disabled = false;
-
-            }
-
-        });
+        // Payment form validation - removed as new implementation uses multiple fee components
+        // document.getElementById('paymentAmount').addEventListener('input', (e) => {
+        //     const amount = parseFloat(e.target.value) || 0;
+        //     const maxAmount = this.state.maxPaymentAmount || 0;
+        //     const error = document.getElementById('amountError');
+        //     const submitBtn = document.getElementById('paymentSubmitBtn');
+        //     if (amount > maxAmount) {
+        //         error.style.display = 'block';
+        //         error.textContent = `Maximum payable amount is ${Utils.formatCurrency(maxAmount)}`;
+        //         submitBtn.disabled = true;
+        //     } else {
+        //         error.style.display = 'none';
+        //         submitBtn.disabled = false;
+        //     }
+        // });
 
 
 
-        // Payment assignment change
-
-        document.getElementById('paymentAssignment').addEventListener('change', (e) => {
-
-            const assignment = this.state.feeAssignments.find(a => String(a.id) === String(e.target.value));
-
-            if (assignment) {
-
-                const finalAmount = parseFloat(assignment.amount) || 0;
-
-                const paidAmount = parseFloat(assignment.paid_amount) || 0;
-
-                const dueAmount = finalAmount - paidAmount;
-
-                document.getElementById('paymentAmountDue').value = Utils.formatCurrency(dueAmount);
-
-                document.getElementById('paymentAmount').max = dueAmount;
-
-                document.getElementById('paymentAmount').value = dueAmount;
-
-                this.state.maxPaymentAmount = dueAmount;
-
-            }
-
-        });
+        // Payment assignment change - removed as new implementation uses multiple fee components
+        // document.getElementById('paymentAssignment').addEventListener('change', (e) => {
+        //     const assignment = this.state.feeAssignments.find(a => String(a.id) === String(e.target.value));
+        //     if (assignment) {
+        //         const finalAmount = parseFloat(assignment.amount) || 0;
+        //         const paidAmount = parseFloat(assignment.paid_amount) || 0;
+        //         const dueAmount = finalAmount - paidAmount;
+        //         document.getElementById('paymentAmountDue').value = Utils.formatCurrency(dueAmount);
+        //         document.getElementById('paymentAmount').max = dueAmount;
+        //         document.getElementById('paymentAmount').value = dueAmount;
+        //         this.state.maxPaymentAmount = dueAmount;
+        //     }
+        // });
 
 
 
@@ -311,6 +283,8 @@ const FeeCollection = {
 
     selectStudent(student) {
         console.log('FeeCollection - selectStudent called with:', student);
+        console.log('Student ID:', student.id);
+        console.log('Student keys:', Object.keys(student));
         this.state.currentStudent = student;
         this.loadStudentSummary();
     },
@@ -666,181 +640,226 @@ const FeeCollection = {
 
 
     openCollectPaymentModal() {
-
-        // Populate fee assignment dropdown
-
-        const select = document.getElementById('paymentAssignment');
-
-        select.innerHTML = '<option value="">Select Fee Component</option>';
-
-
-
+        console.log('openCollectPaymentModal called');
+        console.log('Fee assignments:', this.state.feeAssignments);
+        
+        // Get pending fee assignments
         const pendingAssignments = this.state.feeAssignments.filter(a => {
-
             const finalAmount = parseFloat(a.amount) || 0;
-
             const paidAmount = parseFloat(a.paid_amount) || 0;
-
             return finalAmount > paidAmount;
-
         });
 
-
-
-        pendingAssignments.forEach(assignment => {
-
-                const finalAmount = parseFloat(assignment.amount) || 0;
-
-                const paidAmount = parseFloat(assignment.paid_amount) || 0;
-
-            const balance = finalAmount - paidAmount;
-
-
-
-            const option = document.createElement('option');
-
-            option.value = assignment.id;
-
-            option.textContent = `${Utils.escapeHtml(assignment.component_name || 'Fee')} - Due: ${Utils.formatCurrency(balance)}`;
-
-            select.appendChild(option);
-
-        });
-
-
+        console.log('Pending assignments:', pendingAssignments);
 
         if (pendingAssignments.length === 0) {
-
             Utils.showToast('No pending fees to collect', 'warning');
-
             return;
-
         }
 
+        // Render all fee components with checkboxes and payment inputs
+        const componentsList = document.getElementById('paymentFeeComponentsList');
+        componentsList.innerHTML = pendingAssignments.map(assignment => {
+            const finalAmount = parseFloat(assignment.amount) || 0;
+            const paidAmount = parseFloat(assignment.paid_amount) || 0;
+            const balance = finalAmount - paidAmount;
 
+            return `
+                <div class="fee-component-item" data-assignment-id="${assignment.id}" data-balance="${balance}">
+                    <div class="fee-component-header">
+                        <label class="checkbox-label">
+                            <input type="checkbox" class="fee-checkbox" checked data-amount="${balance}">
+                            <strong>${Utils.escapeHtml(assignment.component_name || 'Fee')}</strong>
+                        </label>
+                    </div>
+                    <div class="fee-component-details">
+                        <div class="fee-detail-row">
+                            <span>Original Amount:</span>
+                            <span>${Utils.formatCurrency(finalAmount)}</span>
+                        </div>
+                        <div class="fee-detail-row">
+                            <span>Paid Amount:</span>
+                            <span>${Utils.formatCurrency(paidAmount)}</span>
+                        </div>
+                        <div class="fee-detail-row">
+                            <span class="text-danger">Due Amount:</span>
+                            <span class="text-danger font-weight-bold">${Utils.formatCurrency(balance)}</span>
+                        </div>
+                        <div class="fee-detail-row">
+                            <label>Paying Amount (₹):</label>
+                            <input type="number" class="form-control paying-amount-input" 
+                                   value="${balance}" min="0" max="${balance}" 
+                                   data-balance="${balance}" style="width: 120px;">
+                        </div>
+                    </div>
+                </div>
+            `;
+        }).join('');
 
-        // Reset form
+        // Add event listeners for checkboxes and amount inputs
+        this.setupPaymentComponentListeners();
 
-        document.getElementById('paymentForm').reset();
+        // Calculate initial totals
+        this.calculatePaymentTotals();
 
-        document.getElementById('paymentAmountDue').value = '';
-
-        document.getElementById('amountError').style.display = 'none';
-
-        this.state.maxPaymentAmount = null;
-
-
-
-        document.getElementById('collectPaymentModal').classList.add('active');
-
+        // Show modal
+        const modal = document.getElementById('collectPaymentModal');
+        console.log('Modal element:', modal);
+        if (modal) {
+            modal.classList.add('active');
+            console.log('Modal active class added');
+        } else {
+            console.error('Modal element not found!');
+        }
     },
 
 
 
     closeCollectPaymentModal() {
+        const modal = document.getElementById('collectPaymentModal');
+        if (modal) {
+            modal.classList.remove('active');
+        }
+    },
 
-        document.getElementById('collectPaymentModal').classList.remove('active');
+    setupPaymentComponentListeners() {
+        // Select all checkbox
+        document.getElementById('selectAllFees').addEventListener('change', (e) => {
+            const checkboxes = document.querySelectorAll('.fee-checkbox');
+            checkboxes.forEach(cb => {
+                cb.checked = e.target.checked;
+                const payingInput = cb.closest('.fee-component-item').querySelector('.paying-amount-input');
+                if (payingInput) {
+                    payingInput.value = e.target.checked ? payingInput.dataset.balance : 0;
+                }
+            });
+            this.calculatePaymentTotals();
+        });
 
+        // Individual checkboxes
+        document.querySelectorAll('.fee-checkbox').forEach(checkbox => {
+            checkbox.addEventListener('change', (e) => {
+                const payingInput = e.target.closest('.fee-component-item').querySelector('.paying-amount-input');
+                if (payingInput) {
+                    payingInput.value = e.target.checked ? payingInput.dataset.balance : 0;
+                }
+                this.calculatePaymentTotals();
+            });
+        });
+
+        // Amount inputs
+        document.querySelectorAll('.paying-amount-input').forEach(input => {
+            input.addEventListener('input', (e) => {
+                const balance = parseFloat(e.target.dataset.balance) || 0;
+                const value = parseFloat(e.target.value) || 0;
+                if (value > balance) {
+                    e.target.value = balance;
+                }
+                this.calculatePaymentTotals();
+            });
+        });
+    },
+
+    calculatePaymentTotals() {
+        let totalDue = 0;
+        let totalPaying = 0;
+
+        document.querySelectorAll('.fee-component-item').forEach(item => {
+            const checkbox = item.querySelector('.fee-checkbox');
+            const payingInput = item.querySelector('.paying-amount-input');
+            const balance = parseFloat(item.dataset.balance) || 0;
+            const paying = parseFloat(payingInput?.value) || 0;
+
+            if (checkbox?.checked) {
+                totalDue += balance;
+                totalPaying += paying;
+            }
+        });
+
+        document.getElementById('totalDueAmount').textContent = Utils.formatCurrency(totalDue);
+        document.getElementById('totalPayingAmount').textContent = Utils.formatCurrency(totalPaying);
     },
 
 
 
     async submitPayment() {
-
         const form = document.getElementById('paymentForm');
-
-        if (!form.checkValidity()) {
-
-            form.reportValidity();
-
+        const paymentMode = document.getElementById('paymentMode').value;
+        
+        if (!paymentMode) {
+            Utils.showToast('Please select payment mode', 'danger');
             return;
-
         }
 
+        // Collect all selected fee components
+        const selectedComponents = [];
+        let totalPaying = 0;
 
+        document.querySelectorAll('.fee-component-item').forEach(item => {
+            const checkbox = item.querySelector('.fee-checkbox');
+            const payingInput = item.querySelector('.paying-amount-input');
+            
+            if (checkbox?.checked) {
+                const assignmentId = item.dataset.assignmentId;
+                const payingAmount = parseFloat(payingInput?.value) || 0;
+                
+                if (payingAmount > 0) {
+                    selectedComponents.push({
+                        fee_assignment: assignmentId,
+                        amount_paid: payingAmount
+                    });
+                    totalPaying += payingAmount;
+                }
+            }
+        });
 
-        const amount = parseFloat(document.getElementById('paymentAmount').value) || 0;
-
-        const maxAmount = this.state.maxPaymentAmount || 0;
-
-
-
-        if (amount > maxAmount) {
-
-            Utils.showToast(`Amount cannot exceed ${Utils.formatCurrency(maxAmount)}`, 'danger');
-
+        if (selectedComponents.length === 0) {
+            Utils.showToast('Please select at least one fee component to pay', 'danger');
             return;
-
         }
 
-
+        if (totalPaying <= 0) {
+            Utils.showToast('Please enter a valid payment amount', 'danger');
+            return;
+        }
 
         const data = {
-
             student: this.state.currentStudent.id,
-
-            fee_assignment: document.getElementById('paymentAssignment').value,
-
-            amount_paid: amount,
-
-            payment_mode: document.getElementById('paymentMode').value,
-
+            payment_mode: paymentMode,
             transaction_id: document.getElementById('paymentTransactionId').value.trim(),
-
-            remarks: document.getElementById('paymentRemarks').value.trim()
-
+            remarks: document.getElementById('paymentRemarks').value.trim(),
+            payment_components: selectedComponents
         };
 
-
+        console.log('Current student:', this.state.currentStudent);
+        console.log('Student ID being sent:', this.state.currentStudent.id);
 
         const btn = document.getElementById('paymentSubmitBtn');
-
         btn.disabled = true;
-
         btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Processing...';
 
-
-
         try {
-
+            console.log('Submitting payment data:', data);
             const response = await Api.post('/fees/fee-payments/', data);
-
-
+            console.log('Payment response:', response);
 
             Utils.showToast('Payment collected successfully', 'success');
-
             this.closeCollectPaymentModal();
 
-
-
             // Store latest payment for receipt
-
             this.state.latestPayment = response;
 
-
-
             // Reload summary
-
             await this.loadStudentSummary();
 
-
-
             // Show view receipt button
-
             document.getElementById('viewReceiptSection').style.display = 'flex';
-
         } catch (error) {
-
             Utils.showToast('Failed to process payment. ' + (error.data?.detail || ''), 'danger');
-
         } finally {
-
             btn.disabled = false;
-
             btn.innerHTML = '<i class="fas fa-check"></i> <span>Confirm Payment</span>';
-
         }
-
     },
 
 

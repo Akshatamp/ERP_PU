@@ -26,7 +26,9 @@ const GradeCards = {
 
         studentResults: [],
 
-        performanceData: null
+        performanceData: null,
+
+        scienceDepartmentId: null
 
     },
 
@@ -572,6 +574,13 @@ const GradeCards = {
 
             this.state.departments = deptResponse.results || deptResponse;
 
+            // Find Science department
+            let scienceDept = this.state.departments.find(dept => dept.code === 'SCI');
+            if (scienceDept) {
+                this.state.scienceDepartmentId = scienceDept.id;
+                this.state.selectedDepartment = scienceDept.id;
+            }
+
             const deptSelect = document.getElementById('departmentFilter');
 
             deptSelect.innerHTML = '<option value="">Department</option>';
@@ -591,14 +600,13 @@ const GradeCards = {
             document.getElementById('managementView').style.display = 'block';
 
             if (this.state.selectedAcademicYear && this.state.departments.length > 0) {
+                // Use Science department as default, or first department if Science not found
+                const defaultDept = scienceDept || this.state.departments[0];
+                document.getElementById('departmentFilter').value = defaultDept.id;
 
-                const firstDept = this.state.departments[0];
+                this.state.selectedDepartment = defaultDept.id;
 
-                document.getElementById('departmentFilter').value = firstDept.id;
-
-                this.state.selectedDepartment = firstDept.id;
-
-                await this.loadPrograms(firstDept.id);
+                await this.loadPrograms(defaultDept.id);
 
             }
 

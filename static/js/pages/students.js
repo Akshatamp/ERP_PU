@@ -18,7 +18,9 @@ const Students = {
 
         programs: [],
 
-        years: []
+        years: [],
+
+        scienceDepartmentId: null
 
     },
 
@@ -172,8 +174,6 @@ const Students = {
 
             document.getElementById('searchInput').value = '';
 
-            document.getElementById('departmentFilter').value = '';
-
             document.getElementById('programFilter').innerHTML = '<option value="">All Programs</option>';
 
             document.getElementById('yearFilter').innerHTML = '<option value="">All Years</option>';
@@ -184,7 +184,15 @@ const Students = {
 
             this.state.search = '';
 
-            this.state.departmentFilter = '';
+            // Reset to Science department instead of empty
+            if (this.state.scienceDepartmentId) {
+                this.state.departmentFilter = this.state.scienceDepartmentId;
+                document.getElementById('departmentFilter').value = this.state.scienceDepartmentId;
+                this.loadPrograms(this.state.scienceDepartmentId);
+            } else {
+                this.state.departmentFilter = '';
+                document.getElementById('departmentFilter').value = '';
+            }
 
             this.state.programFilter = '';
 
@@ -218,6 +226,13 @@ const Students = {
 
             deptSelect.innerHTML = '<option value="">All Departments</option>';
 
+            // Find Science department and set as default
+            const scienceDept = this.state.departments.find(dept => dept.code === 'SCI');
+            if (scienceDept) {
+                this.state.scienceDepartmentId = scienceDept.id;
+                this.state.departmentFilter = scienceDept.id;
+            }
+
             this.state.departments.forEach(dept => {
 
                 const option = document.createElement('option');
@@ -229,6 +244,13 @@ const Students = {
                 deptSelect.appendChild(option);
 
             });
+
+            // Set the Science department as selected in the dropdown
+            if (scienceDept) {
+                deptSelect.value = scienceDept.id;
+                // Load programs for Science department
+                this.loadPrograms(scienceDept.id);
+            }
 
         } catch (error) {
 
@@ -386,7 +408,7 @@ const Students = {
 
             <tr class="clickable-row" data-student-id="${item.id}">
 
-                <td><span class="badge badge-info">${Utils.escapeHtml(item.student_id || '-')}</span></td>
+                <td><span class="badge badge-info">${Utils.escapeHtml((item.student_id || '-').toUpperCase())}</span></td>
 
                 <td>
 

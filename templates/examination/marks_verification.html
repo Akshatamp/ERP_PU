@@ -10,6 +10,10 @@
         <p class="text-secondary">Verify and approve marks from exams and assignments</p>
     </div>
     <div class="header-actions">
+        <button class="btn btn-info" id="verifySelectedBtn" disabled>
+            <i class="fas fa-clipboard-check"></i>
+            <span>Verify Selected</span>
+        </button>
         <button class="btn btn-success" id="approveSelectedBtn" disabled>
             <i class="fas fa-check"></i>
             <span>Approve Selected</span>
@@ -71,7 +75,7 @@
     </div>
     <div class="stat-card">
         <div class="stat-value" id="pendingCount">0</div>
-        <div class="stat-label">Pending Approval</div>
+        <div class="stat-label">Pending Action</div>
     </div>
 </div>
 
@@ -118,7 +122,7 @@
     }
 </script>
 
-<script src="{% static 'js/pages/marks_verification.js' %}?v=999"></script>
+<script src="{% static 'js/pages/marks_verification.js' %}?v=1001"></script>
 <script>
     console.log('Template loaded, timestamp:', Date.now());
     document.addEventListener('DOMContentLoaded', () => {

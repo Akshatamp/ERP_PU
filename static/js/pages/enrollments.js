@@ -12,6 +12,7 @@ const Enrollment = {
     sessions: [],
     selectedPendingIds: [],
     currentTab: 'pending',
+    scienceDepartmentId: null,
 
     init() {
         this.setupEventListeners();
@@ -103,14 +104,26 @@ const Enrollment = {
     async loadDepartments() {
         try {
             const data = await Api.get('/academic/departments/');
+            const departments = data.results || data;
+
+            // Find Science department
+            const scienceDept = departments.find(dept => dept.code === 'SCI');
+            if (scienceDept) {
+                this.scienceDepartmentId = scienceDept.id;
+            }
 
             const select = document.getElementById('departmentFilter');
             const formSelect = document.getElementById('session_department');
 
             select.innerHTML = '<option value="">All Departments</option>';
-            (data.results || data).forEach(dept => {
+            departments.forEach(dept => {
                 select.innerHTML += `<option value="${dept.id}">${dept.name}</option>`;
             });
+
+            // Set Science as default
+            if (scienceDept) {
+                select.value = scienceDept.id;
+            }
         } catch (error) {
             console.error('Failed to load departments:', error);
         }

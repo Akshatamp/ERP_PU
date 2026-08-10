@@ -10,7 +10,9 @@ const Programs = {
 
         editingId: null,
 
-        departments: []
+        departments: [],
+
+        scienceDepartmentId: null
 
     },
 
@@ -102,9 +104,24 @@ const Programs = {
 
             this.state.departments = deptResp.results || deptResp;
 
+            // Find Science department
+            const scienceDept = this.state.departments.find(dept => dept.code === 'SCI');
+            if (scienceDept) {
+                this.state.scienceDepartmentId = scienceDept.id;
+                this.state.departmentFilter = scienceDept.id;
+            }
+
             this.populateDepartmentSelect(document.getElementById('department'));
 
             this.populateDepartmentSelect(document.getElementById('departmentFilter'));
+
+            // Set Science as default in filter
+            if (scienceDept) {
+                const filterSelect = document.getElementById('departmentFilter');
+                if (filterSelect) {
+                    filterSelect.value = scienceDept.id;
+                }
+            }
 
         } catch (error) {
 
