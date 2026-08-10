@@ -14,7 +14,9 @@ const Employees = {
 
         editingEmployee: null,
 
-        page: 1
+        page: 1,
+
+        scienceDepartmentId: null
 
     },
 
@@ -280,6 +282,12 @@ const Employees = {
 
     populateDepartmentSelect() {
 
+        // Find Science department
+        const scienceDept = this.state.departments.find(dept => dept.code === 'SCI');
+        if (scienceDept) {
+            this.state.scienceDepartmentId = scienceDept.id;
+        }
+
         ['departmentFilter', 'employeeDepartment'].forEach(id => {
 
             const select = document.getElementById(id);
@@ -310,6 +318,11 @@ const Employees = {
             });
 
             if (currentVal) select.value = currentVal;
+
+            // Set Science as default for department filter
+            if (id === 'departmentFilter' && scienceDept && !currentVal) {
+                select.value = scienceDept.id;
+            }
 
         });
 

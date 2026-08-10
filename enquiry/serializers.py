@@ -74,7 +74,7 @@ class ConvertEnquiryToApplicationSerializer(serializers.Serializer):
     program_preference_2 = serializers.IntegerField(required=False, allow_null=True)
     date_of_birth = serializers.DateField()
     gender = serializers.ChoiceField(choices=AdmissionApplication.GENDER_CHOICES)
-    category = serializers.ChoiceField(choices=AdmissionApplication.CATEGORY_CHOICES)
+    category = serializers.CharField(max_length=50, required=True)
     previous_board = serializers.ChoiceField(choices=AdmissionApplication.BOARD_CHOICES, required=False, allow_blank=True)
     previous_qualification = serializers.CharField(required=False, allow_blank=True)
 

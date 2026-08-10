@@ -24,7 +24,9 @@ const FeeStructure = {
 
         editingComponent: null,
 
-        editingStructure: null
+        editingStructure: null,
+
+        scienceDepartmentId: null
 
     },
 
@@ -566,6 +568,12 @@ const FeeStructure = {
 
             this.state.departments = deptResponse.results || deptResponse;
 
+            // Find Science department
+            const scienceDept = this.state.departments.find(dept => dept.code === 'SCI');
+            if (scienceDept) {
+                this.state.scienceDepartmentId = scienceDept.id;
+                this.state.selectedDepartment = scienceDept.id;
+            }
 
 
             ['departmentFilter'].forEach(id => {
@@ -585,6 +593,11 @@ const FeeStructure = {
                     select.appendChild(option);
 
                 });
+
+                // Set Science as default
+                if (scienceDept) {
+                    select.value = scienceDept.id;
+                }
 
             });
 

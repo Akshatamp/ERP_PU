@@ -111,10 +111,21 @@ class FeePaymentSerializer(serializers.ModelSerializer):
     assignment_amount = serializers.DecimalField(source='fee_assignment.amount', max_digits=12, decimal_places=2, read_only=True)
     assignment_paid_amount = serializers.SerializerMethodField(read_only=True)
 
+    # For bulk payment support
+    payment_components = serializers.ListField(
+        child=serializers.DictField(),
+        write_only=True,
+        required=False
+    )
+
     class Meta:
         model = FeePayment
         fields = '__all__'
         read_only_fields = ['institution', 'receipt_number', 'collected_by']
+        extra_kwargs = {
+            'fee_assignment': {'required': False},
+            'amount_paid': {'required': False}
+        }
 
     def get_student_year_name(self, obj):
         if obj.student.current_year:
@@ -131,6 +142,69 @@ class FeePaymentSerializer(serializers.ModelSerializer):
         from django.db.models import Sum
         paid = obj.fee_assignment.payments.aggregate(total=Sum('amount_paid'))['total'] or 0
         return paid
+
+    @transaction.atomic
+    def create(self, validated_data):
+        # Handle bulk payment (multiple fee components)
+        payment_components = validated_data.pop('payment_components', None)
+        
+        if payment_components:
+            # Create multiple payments for each component
+            payments = []
+            import random
+            import time
+            from django.utils import timezone
+            
+            # Handle student - DRF may have already deserialized it to a Student instance
+            student = validated_data.get('student')
+            from student.models import Student
+            if not isinstance(student, Student):
+                # If it's an ID, convert to Student instance
+                try:
+                    student = Student.objects.get(id=student)
+                except Student.DoesNotExist:
+                    raise serializers.ValidationError(f"Student with ID {student} does not exist")
+            
+            for i, component in enumerate(payment_components):
+                payment_data = validated_data.copy()
+                # Convert fee_assignment ID to actual FeeAssignment instance
+                fee_assignment_id = component['fee_assignment']
+                from .models import FeeAssignment
+                payment_data['fee_assignment'] = FeeAssignment.objects.get(id=fee_assignment_id)
+                payment_data['amount_paid'] = component['amount_paid']
+                payment_data['student'] = student
+                
+                # Generate unique receipt number for each payment
+                date_str = timezone.now().strftime('%Y%m%d')
+                max_attempts = 10
+                for attempt in range(max_attempts):
+                    receipt = f"REC-{date_str}-{random.randint(1000, 9999)}"
+                    from .models import FeePayment
+                    if not FeePayment.objects.filter(receipt_number=receipt).exists():
+                        break
+                    # On last attempt, use timestamp for guaranteed uniqueness
+                    if attempt == max_attempts - 1:
+                        receipt = f"REC-{date_str}-{int(time.time() * 1000) % 10000:04d}"
+                
+                payment_data['receipt_number'] = receipt
+                payment = FeePayment.objects.create(**payment_data)
+                payments.append(payment)
+            
+            # Return the first payment (for backward compatibility)
+            return payments[0]
+        
+        # Single payment (legacy behavior) - receipt_number is passed from view
+        # Handle student - DRF may have already deserialized it to a Student instance
+        student = validated_data.get('student')
+        from student.models import Student
+        if student and not isinstance(student, Student):
+            # If it's an ID, convert to Student instance
+            try:
+                validated_data['student'] = Student.objects.get(id=student)
+            except Student.DoesNotExist:
+                raise serializers.ValidationError(f"Student with ID {student} does not exist")
+        
+        return super().create(validated_data)
 
 class ScholarshipSerializer(serializers.ModelSerializer):
     class Meta:

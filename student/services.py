@@ -28,7 +28,7 @@ class EnrollmentService:
     """
 
     @transaction.atomic
-    def convert_application_to_student(self, application):
+    def convert_application_to_student(self, application, admission_cycle=None):
         """
         Convert an accepted admission application into a Student record.
 
@@ -40,6 +40,7 @@ class EnrollmentService:
 
         Args:
             application: AdmissionApplication instance with status='accepted' or 'enrolled'
+            admission_cycle: Optional AdmissionCycle instance to link to the student
 
         Returns:
             Student: The created Student instance
@@ -183,7 +184,9 @@ class EnrollmentService:
                 status='enrolled',  # Changed from 'admitted' to 'enrolled'
                 is_active=True,
                 academic_year=academic_year,
-                created_by=application.created_by
+                admission_cycle=admission_cycle or application.admission_cycle,
+                created_by=application.created_by,
+                institution=current_institution
             )
 
             # 8. Create ParentInfo (minimal data from application)

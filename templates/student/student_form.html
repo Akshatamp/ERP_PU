@@ -56,8 +56,8 @@
                     <input type="password" id="password" name="password" placeholder="Min. 8 characters">
                 </div>
                 <div class="form-group">
-                    <label for="phone">Phone *</label>
-                    <input type="tel" id="phone" name="phone" required placeholder="+91 9876543210">
+                    <label for="phone">Phone</label>
+                    <input type="tel" id="phone" name="phone" placeholder="+91 9876543210">
                 </div>
                 <div class="form-group">
                     <label for="first_name">First Name *</label>
@@ -122,9 +122,13 @@
                         <option value="other">Other</option>
                     </select>
                 </div>
+                <div class="form-group" id="otherReligionGroup" style="display: none;">
+                    <label for="other_religion">Specify Religion *</label>
+                    <input type="text" id="other_religion" name="other_religion" placeholder="Please specify your religion">
+                </div>
                 <div class="form-group full-width">
-                    <label for="address">Address *</label>
-                    <textarea id="address" name="address" rows="3" required placeholder="Full address..."></textarea>
+                    <label for="address">Address</label>
+                    <textarea id="address" name="address" rows="3" placeholder="Full address..."></textarea>
                 </div>
             </div>
             <div style="margin-top: 24px; text-align: right;">
@@ -139,8 +143,8 @@
             <h3 style="margin-bottom: 20px;">Academic Details</h3>
             <div class="form-grid">
                 <div class="form-group">
-                    <label for="student_id">Student ID *</label>
-                    <input type="text" id="student_id" name="student_id" required placeholder="e.g., 2024CS001">
+                    <label for="student_id">Student ID</label>
+                    <input type="text" id="student_id" name="student_id" readonly placeholder="Auto-generated" style="background-color: #f5f5f5;">
                 </div>
                 <div class="form-group">
                     <label for="department">Department *</label>
@@ -156,20 +160,20 @@
                     </select>
                 </div>
                 <div class="form-group">
-                    <label for="current_year">Current Year *</label>
-                    <select id="current_year" name="current_year" required>
+                    <label for="current_year">Current Year</label>
+                    <select id="current_year" name="current_year">
                         <option value="">-- Select Program First --</option>
                     </select>
                 </div>
                 <div class="form-group">
-                    <label for="current_section">Section *</label>
-                    <select id="current_section" name="current_section" required>
+                    <label for="current_section">Section</label>
+                    <select id="current_section" name="current_section">
                         <option value="">-- Select Year First --</option>
                     </select>
                 </div>
                 <div class="form-group">
-                    <label for="admission_date">Admission Date *</label>
-                    <input type="date" id="admission_date" name="admission_date" required>
+                    <label for="admission_date">Admission Date</label>
+                    <input type="date" id="admission_date" name="admission_date">
                 </div>
                 <div class="form-group">
                     <label for="admission_type">Admission Type *</label>
@@ -180,9 +184,16 @@
                     </select>
                 </div>
                 <div class="form-group">
-                    <label for="academic_year">Academic Year *</label>
-                    <select id="academic_year" name="academic_year" required>
+                    <label for="academic_year">Academic Year</label>
+                    <select id="academic_year" name="academic_year">
                         <option value="">-- Select Academic Year --</option>
+                        <option value="" disabled>Loading...</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="admission_cycle">Admission Cycle</label>
+                    <select id="admission_cycle" name="admission_cycle">
+                        <option value="">-- Select Admission Cycle (Optional) --</option>
                         <option value="" disabled>Loading...</option>
                     </select>
                 </div>
@@ -202,24 +213,24 @@
             <h3 style="margin-bottom: 20px;">Parent/Guardian Information</h3>
             <div class="form-grid">
                 <div class="form-group">
-                    <label for="father_name">Father Name *</label>
-                    <input type="text" id="father_name" name="father_name" required placeholder="Father's full name">
+                    <label for="father_name">Father Name</label>
+                    <input type="text" id="father_name" name="father_name" placeholder="Father's full name">
                 </div>
                 <div class="form-group">
                     <label for="father_occupation">Father Occupation</label>
                     <input type="text" id="father_occupation" name="father_occupation" placeholder="Occupation">
                 </div>
                 <div class="form-group">
-                    <label for="father_phone">Father Phone *</label>
-                    <input type="tel" id="father_phone" name="father_phone" required placeholder="+91 9876543210">
+                    <label for="father_phone">Father Phone</label>
+                    <input type="tel" id="father_phone" name="father_phone" placeholder="+91 9876543210">
                 </div>
                 <div class="form-group">
                     <label for="father_email">Father Email</label>
                     <input type="email" id="father_email" name="father_email" placeholder="father@example.com">
                 </div>
                 <div class="form-group">
-                    <label for="mother_name">Mother Name *</label>
-                    <input type="text" id="mother_name" name="mother_name" required placeholder="Mother's full name">
+                    <label for="mother_name">Mother Name</label>
+                    <input type="text" id="mother_name" name="mother_name" placeholder="Mother's full name">
                 </div>
                 <div class="form-group">
                     <label for="mother_occupation">Mother Occupation</label>
@@ -246,12 +257,12 @@
                     <textarea id="parent_address" name="parent_address" rows="2" placeholder="Leave blank if same as student address"></textarea>
                 </div>
                 <div class="form-group">
-                    <label for="emergency_contact_name">Emergency Contact Name *</label>
-                    <input type="text" id="emergency_contact_name" name="emergency_contact_name" required placeholder="Emergency contact person">
+                    <label for="emergency_contact_name">Emergency Contact Name</label>
+                    <input type="text" id="emergency_contact_name" name="emergency_contact_name" placeholder="Emergency contact person">
                 </div>
                 <div class="form-group">
-                    <label for="emergency_contact_phone">Emergency Contact Phone *</label>
-                    <input type="tel" id="emergency_contact_phone" name="emergency_contact_phone" required placeholder="+91 9876543210">
+                    <label for="emergency_contact_phone">Emergency Contact Phone</label>
+                    <input type="tel" id="emergency_contact_phone" name="emergency_contact_phone" placeholder="+91 9876543210">
                 </div>
             </div>
             <div style="margin-top: 24px; display: flex; justify-content: space-between;">

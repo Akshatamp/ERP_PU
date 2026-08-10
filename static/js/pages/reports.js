@@ -16,7 +16,9 @@ const FeeReports = {
 
         totalPages: 1,
 
-        totalCount: 0
+        totalCount: 0,
+
+        scienceDepartmentId: null
 
     },
 
@@ -117,6 +119,12 @@ const FeeReports = {
 
             this.state.departments = deptResponse.results || deptResponse;
 
+            // Find Science department
+            const scienceDept = this.state.departments.find(dept => dept.code === 'SCI');
+            if (scienceDept) {
+                this.state.scienceDepartmentId = scienceDept.id;
+            }
+
             const deptSelect = document.getElementById('departmentFilter');
 
             deptSelect.innerHTML = '<option value="">Department</option>';
@@ -132,6 +140,11 @@ const FeeReports = {
                 deptSelect.appendChild(option);
 
             });
+
+            // Set Science as default
+            if (scienceDept) {
+                deptSelect.value = scienceDept.id;
+            }
 
 
 

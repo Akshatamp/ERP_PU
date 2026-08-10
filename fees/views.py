@@ -292,38 +292,71 @@ class FeePaymentListCreateView(generics.ListCreateAPIView):
     @transaction.atomic
     def perform_create(self, serializer):
         from django.db import IntegrityError
-        from .models import FeePayment
+        from .models import FeePayment, FeeAssignment
 
         user = self.request.user
         if user.role.name not in ['super_admin', 'accountant']:
             raise permissions.exceptions.PermissionDenied("Only accountants can collect fees.")
 
-        # Generate unique receipt number with retry logic
-        date_str = timezone.now().strftime('%Y%m%d')
-        max_attempts = 10
-        for attempt in range(max_attempts):
-            receipt = f"REC-{date_str}-{random.randint(1000, 9999)}"
-            if not FeePayment.objects.filter(receipt_number=receipt).exists():
-                break
-            # On last attempt, use timestamp for guaranteed uniqueness
-            if attempt == max_attempts - 1:
-                import time
-                receipt = f"REC-{date_str}-{int(time.time() * 1000) % 10000:04d}"
+        # Check if this is a bulk payment (payment_components present)
+        payment_components = serializer.validated_data.get('payment_components')
+        
+        if payment_components:
+            # Bulk payment - serializer handles receipt generation for each component
+            transaction_id = serializer.validated_data.get('transaction_id')
+            # Don't pass receipt_number to serializer.save() - serializer generates unique receipts for each component
+            payment = serializer.save(collected_by=user, transaction_id=transaction_id)
+            
+            # Update all affected assignment statuses (for bulk payments)
+            for component in payment_components:
+                fee_assignment_id = component['fee_assignment']
+                try:
+                    assignment = FeeAssignment.objects.get(id=fee_assignment_id)
+                    total_paid = assignment.paid_amount
+                    if total_paid >= assignment.amount:
+                        assignment.status = 'paid'
+                    elif total_paid > 0:
+                        assignment.status = 'partially_paid'
+                    assignment.save()
+                except FeeAssignment.DoesNotExist:
+                    pass
+            
+            # Use the first payment's receipt for logging
+            create_audit_log(user=user, action='CREATE', module='fee_payment', 
+                           description=f"Collected bulk payment with receipt {payment.receipt_number}", request=self.request)
+            
+            create_audit_log(user=user, action='CREATE', module='fee_payment', 
+                           description=f"Collected bulk payment with receipt {payment.receipt_number}", request=self.request)
+        else:
+            # Single payment (legacy behavior)
+            # Generate unique receipt number with retry logic
+            date_str = timezone.now().strftime('%Y%m%d')
+            max_attempts = 10
+            for attempt in range(max_attempts):
+                receipt = f"REC-{date_str}-{random.randint(1000, 9999)}"
+                if not FeePayment.objects.filter(receipt_number=receipt).exists():
+                    break
+                # On last attempt, use timestamp for guaranteed uniqueness
+                if attempt == max_attempts - 1:
+                    import time
+                    receipt = f"REC-{date_str}-{int(time.time() * 1000) % 10000:04d}"
 
-        fee_assignment = serializer.validated_data.get('fee_assignment')
-        student = fee_assignment.student if fee_assignment else None
-        transaction_id = serializer.validated_data.get('transaction_id') or receipt
-        payment = serializer.save(receipt_number=receipt, collected_by=user, student=student, transaction_id=transaction_id)
-        
-        assignment = payment.fee_assignment
-        total_paid = assignment.paid_amount
-        if total_paid >= assignment.amount:
-            assignment.status = 'paid'
-        elif total_paid > 0:
-            assignment.status = 'partially_paid'
-        assignment.save()
-        
-        create_audit_log(user=user, action='CREATE', module='fee_payment', description=f"Collected payment {receipt}", request=self.request)
+            fee_assignment = serializer.validated_data.get('fee_assignment')
+            student = fee_assignment.student if fee_assignment else None
+            transaction_id = serializer.validated_data.get('transaction_id') or receipt
+            # For single payments, pass receipt_number (not handled by serializer)
+            # Don't pass student - it's already in validated_data from DRF deserialization
+            payment = serializer.save(receipt_number=receipt, collected_by=user, transaction_id=transaction_id)
+            
+            assignment = payment.fee_assignment
+            total_paid = assignment.paid_amount
+            if total_paid >= assignment.amount:
+                assignment.status = 'paid'
+            elif total_paid > 0:
+                assignment.status = 'partially_paid'
+            assignment.save()
+            
+            create_audit_log(user=user, action='CREATE', module='fee_payment', description=f"Collected payment {receipt}", request=self.request)
 
 class FeePaymentDetailView(generics.RetrieveAPIView):
     queryset = FeePayment.objects.all()

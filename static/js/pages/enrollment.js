@@ -7,7 +7,8 @@ const Enrollment = {
         academicYearFilter: '',
         students: [],
         departments: [],
-        academicYears: []
+        academicYears: [],
+        scienceDepartmentId: null
     },
 
     init() {
@@ -72,10 +73,22 @@ const Enrollment = {
         const deptSelect = document.getElementById('departmentFilter');
         const yearSelect = document.getElementById('academicYearFilter');
 
+        // Find Science department
+        const scienceDept = this.state.departments.find(dept => dept.code === 'SCI');
+        if (scienceDept) {
+            this.state.scienceDepartmentId = scienceDept.id;
+            this.state.departmentFilter = scienceDept.id;
+        }
+
         deptSelect.innerHTML = '<option value="">All Departments</option>';
         this.state.departments.forEach(dept => {
             deptSelect.innerHTML += `<option value="${dept.id}">${dept.name}</option>`;
         });
+
+        // Set Science as default
+        if (scienceDept) {
+            deptSelect.value = scienceDept.id;
+        }
 
         yearSelect.innerHTML = '<option value="">All Academic Years</option>';
         this.state.academicYears.forEach(sem => {

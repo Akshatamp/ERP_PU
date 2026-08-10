@@ -8,6 +8,8 @@ const StudentForm = {
 
         editId: null,
 
+        originalEmail: null, // Store original email for editing
+
         departments: [],
 
         programs: [],
@@ -98,6 +100,11 @@ const StudentForm = {
 
 
 
+        // Set admission date max to today
+        this.setAdmissionDateMax();
+
+
+
         const urlParams = new URLSearchParams(window.location.search);
 
         const editId = urlParams.get('edit_id');
@@ -164,6 +171,94 @@ const StudentForm = {
 
         this.setupDynamicDropdowns();
 
+
+
+        // Email validation on blur
+        const emailField = document.getElementById('email');
+        if (emailField) {
+            console.log('Email field found, attaching blur event listener');
+            emailField.addEventListener('blur', (e) => {
+                console.log('Email blur event triggered, value:', e.target.value);
+                this.validateEmail(e.target.value);
+            });
+        } else {
+            console.log('Email field not found!');
+        }
+
+        // Username validation on blur
+        const usernameField = document.getElementById('username');
+        if (usernameField) {
+            usernameField.addEventListener('blur', (e) => this.validateUsername(e.target.value));
+        }
+
+        // Password validation on blur
+        const passwordField = document.getElementById('password');
+        if (passwordField) {
+            passwordField.addEventListener('blur', (e) => this.validatePassword(e.target.value));
+        }
+
+        // Religion dropdown change handler
+        const religionSelect = document.getElementById('religion');
+        if (religionSelect) {
+            religionSelect.addEventListener('change', (e) => this.handleReligionChange(e.target.value));
+        }
+
+        // Load admission cycles
+        this.loadAdmissionCycles();
+
+        // Phone validation on blur
+        const phoneField = document.getElementById('phone');
+        if (phoneField) {
+            phoneField.addEventListener('blur', (e) => this.validatePhone(e.target.value, 'phone'));
+        }
+
+        // Parent phone validations
+        const fatherPhoneField = document.getElementById('father_phone');
+        if (fatherPhoneField) {
+            fatherPhoneField.addEventListener('blur', (e) => this.validatePhone(e.target.value, 'father_phone'));
+        }
+
+        const motherPhoneField = document.getElementById('mother_phone');
+        if (motherPhoneField) {
+            motherPhoneField.addEventListener('blur', (e) => this.validatePhone(e.target.value, 'mother_phone'));
+        }
+
+        const guardianPhoneField = document.getElementById('guardian_phone');
+        if (guardianPhoneField) {
+            guardianPhoneField.addEventListener('blur', (e) => this.validatePhone(e.target.value, 'guardian_phone'));
+        }
+
+        const emergencyPhoneField = document.getElementById('emergency_contact_phone');
+        if (emergencyPhoneField) {
+            emergencyPhoneField.addEventListener('blur', (e) => this.validatePhone(e.target.value, 'emergency_contact_phone'));
+        }
+
+        // Parent email validations (format only, not duplicates)
+        const fatherEmailField = document.getElementById('father_email');
+        if (fatherEmailField) {
+            fatherEmailField.addEventListener('blur', (e) => {
+                const email = e.target.value;
+                // Clear previous error
+                const element = document.getElementById('father_email');
+                if (element) {
+                    element.style.borderColor = '';
+                    const formGroup = element.closest('.form-group');
+                    if (formGroup) {
+                        const errorElement = formGroup.querySelector('.field-error');
+                        if (errorElement) {
+                            errorElement.remove();
+                        }
+                    }
+                }
+                // Validate format only
+                if (email && email.trim() !== '') {
+                    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+                    if (!emailRegex.test(email)) {
+                        this.showFieldError('father_email', 'Please enter a valid email address.');
+                    }
+                }
+            });
+        }
     },
 
 
@@ -304,6 +399,8 @@ const StudentForm = {
 
                 const semId = e.target.value;
 
+                const progId = document.getElementById('program').value;
+
                 const secSelect = document.getElementById('current_section');
 
 
@@ -312,13 +409,14 @@ const StudentForm = {
 
 
 
-                if (semId && secSelect) {
+                if (semId && progId && secSelect) {
 
                     secSelect.innerHTML = '<option value="" disabled>Loading...</option>';
 
                     try {
 
-                        const response = await Api.get(`/academic/sections/?course_semester=${semId}`);
+                        // Filter sections by both course_year and program
+                        const response = await Api.get(`/academic/sections/?course_year=${semId}&program=${progId}`);
 
                         this.state.sections = response.results || response;
 
@@ -441,6 +539,7 @@ const StudentForm = {
             // User Information
 
             this.safeSetValue('email', data.user?.email);
+            this.state.originalEmail = data.user?.email; // Store original email for validation
 
             this.safeSetValue('username', data.user?.username);
 
@@ -944,7 +1043,43 @@ const StudentForm = {
 
         }
 
+        // Validate email before submission
+        const email = this.safeGetValue('email').trim();
+        if (email) {
+            await this.validateEmail(email, 'email');
+            // Check if there are any field errors after validation
+            const emailField = document.getElementById('email');
+            if (emailField) {
+                const formGroup = emailField.closest('.form-group');
+                if (formGroup && formGroup.querySelector('.field-error')) {
+                    return; // Don't submit if there's an error
+                }
+            }
+        }
 
+        // Validate username before submission
+        const username = this.safeGetValue('username').trim();
+        if (username) {
+            await this.validateUsername(username, 'username');
+            // Check if there are any field errors after validation
+            const usernameField = document.getElementById('username');
+            if (usernameField) {
+                const formGroup = usernameField.closest('.form-group');
+                if (formGroup && formGroup.querySelector('.field-error')) {
+                    return; // Don't submit if there's an error
+                }
+            }
+        }
+
+        // Validate father_email format before submission (not duplicates)
+        const fatherEmail = this.safeGetValue('father_email').trim();
+        if (fatherEmail) {
+            const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+            if (!emailRegex.test(fatherEmail)) {
+                this.showFieldError('father_email', 'Please enter a valid email address.');
+                return;
+            }
+        }
 
         submitBtn.disabled = true;
 
@@ -968,8 +1103,7 @@ const StudentForm = {
 
                 },
 
-                student_id: this.safeGetValue('student_id').trim(),
-
+                // student_id is auto-generated, don't send it
                 department: this.safeGetValue('department') || null,
 
                 program: this.safeGetValue('program') || null,
@@ -988,7 +1122,7 @@ const StudentForm = {
 
                 nationality: this.safeGetValue('nationality'),
 
-                religion: this.safeGetValue('religion'),
+                religion: this.safeGetValue('religion') === 'other' ? this.safeGetValue('other_religion').trim() : this.safeGetValue('religion'),
 
                 phone: this.safeGetValue('phone').trim(),
 
@@ -999,6 +1133,12 @@ const StudentForm = {
                 admission_type: this.safeGetValue('admission_type'),
 
                 academic_year: this.safeGetValue('academic_year'),
+
+                admission_cycle: this.safeGetValue('admission_cycle'),
+
+                emergency_contact_name: this.safeGetValue('emergency_contact_name').trim(),
+
+                emergency_contact_phone: this.safeGetValue('emergency_contact_phone').trim(),
 
                 parent_info_data: {
 
@@ -1022,11 +1162,7 @@ const StudentForm = {
 
                     annual_income: this.safeGetValue('annual_income') ? parseFloat(this.safeGetValue('annual_income')) : null,
 
-                    address: this.safeGetValue('parent_address').trim(),
-
-                    emergency_contact_name: this.safeGetValue('emergency_contact_name').trim(),
-
-                    emergency_contact_phone: this.safeGetValue('emergency_contact_phone').trim()
+                    address: this.safeGetValue('parent_address').trim()
 
                 }
 
@@ -1052,19 +1188,42 @@ const StudentForm = {
 
             } else {
 
-                await Api.post('/student/students/', formData);
+                const response = await Api.post('/student/students/', formData);
 
-                Utils.showToast('Student created successfully', 'success');
+                // Show credentials to user
+                const username = formData.user_data.username;
+                const password = formData.user_data.password;
+                const studentId = response.student_id ? response.student_id.toUpperCase() : 'N/A';
 
+                const credentialsMessage = `
+                    <div style="text-align: left; padding: 20px;">
+                        <h3 style="margin-top: 0; color: var(--success);">Student Created Successfully!</h3>
+                        <p>Please save these credentials:</p>
+                        <div style="background: #f5f5f5; padding: 15px; border-radius: 8px; margin: 15px 0;">
+                            <p><strong>Student ID:</strong> ${studentId}</p>
+                            <p><strong>Username:</strong> ${username}</p>
+                            <p><strong>Password:</strong> ${password}</p>
+                        </div>
+                        <p style="color: var(--danger); font-size: 13px;">⚠️ Please provide these credentials to the student. They will need them to log in.</p>
+                    </div>
+                `;
+
+                // Show custom modal with credentials
+                const modal = document.createElement('div');
+                modal.style.cssText = 'position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 10000;';
+                modal.innerHTML = `
+                    <div style="background: white; padding: 30px; border-radius: 12px; max-width: 400px; box-shadow: 0 4px 20px rgba(0,0,0,0.2);">
+                        ${credentialsMessage}
+                        <button onclick="window.location.href='/students/'" style="margin-top: 20px; width: 100%; padding: 12px; background: var(--primary); color: white; border: none; border-radius: 6px; cursor: pointer; font-size: 14px;">
+                            OK, Go to Student List
+                        </button>
+                    </div>
+                `;
+                document.body.appendChild(modal);
+
+                // Don't redirect automatically - let user see credentials first
+                return;
             }
-
-
-
-            setTimeout(() => {
-
-                window.location.href = '/students/';
-
-            }, 1000);
 
         } catch (error) {
 
@@ -1076,6 +1235,333 @@ const StudentForm = {
 
         }
 
+    },
+
+
+
+    async validateEmail(email, fieldId = 'email') {
+        console.log('validateEmail called with email:', email, 'fieldId:', fieldId);
+
+        // Clear previous error for email field
+        const element = document.getElementById(fieldId);
+        if (!element) {
+            console.log('Element not found for fieldId:', fieldId);
+            return;
+        }
+
+        console.log('Element found:', element);
+
+        element.style.borderColor = '';
+        const formGroup = element.closest('.form-group');
+        console.log('Form group found:', formGroup);
+
+        if (formGroup) {
+            const errorElement = formGroup.querySelector('.field-error');
+            if (errorElement) {
+                errorElement.remove();
+                console.log('Previous error removed');
+            }
+        }
+
+        // Skip validation if email is empty
+        if (!email || email.trim() === '') {
+            console.log('Email is empty, skipping validation');
+            return;
+        }
+
+        // Validate email format
+        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+        if (!emailRegex.test(email)) {
+            console.log('Email format invalid');
+            this.showFieldError(fieldId, 'Please enter a valid email address.');
+            return;
+        }
+
+        console.log('Email format valid, proceeding to duplicate check');
+
+        // Only check for duplicates for the main student email field, not parent emails
+        if (fieldId === 'email') {
+            try {
+                console.log('Checking for duplicate email:', email);
+
+                // Check if email already exists in the system (auth users - for students created through student form)
+                const authResponse = await Api.get('/auth/users/');
+                const authUsers = authResponse.results || authResponse;
+                console.log('Total auth users found:', authUsers.length);
+
+                // If editing and checking the main email field, exclude the original email
+                const originalEmail = this.state.originalEmail;
+                const authEmailExists = authUsers.some(u => {
+                    if (u.email && u.email.toLowerCase() === email.toLowerCase()) {
+                        // If editing and this is the current student's original email, allow it
+                        if (originalEmail && u.email.toLowerCase() === originalEmail.toLowerCase()) {
+                            return false;
+                        }
+                        return true;
+                    }
+                    return false;
+                });
+
+                console.log('Email exists in auth users:', authEmailExists);
+
+                if (authEmailExists) {
+                    console.log('Showing error: User with this email already exists (from auth users)');
+                    this.showFieldError(fieldId, 'User with this email already exists');
+                    return;
+                }
+
+                // Also check if email exists in enquiries (for walk-in enquiries)
+                const enquiryResponse = await Api.get('/enquiry/');
+                const enquiries = enquiryResponse.results || enquiryResponse;
+                console.log('Total enquiries found:', enquiries.length);
+                const enquiryEmailExists = enquiries.some(e => e.email_id && e.email_id.toLowerCase() === email.toLowerCase());
+
+                console.log('Email exists in enquiries:', enquiryEmailExists);
+
+                if (enquiryEmailExists) {
+                    console.log('Showing error: User with this email already exists (from enquiry)');
+                    this.showFieldError(fieldId, 'User with this email already exists');
+                    return;
+                }
+
+                // Also check if email exists in student records (to be comprehensive)
+                const studentResponse = await Api.get('/student/students/');
+                const students = studentResponse.results || studentResponse;
+                console.log('Total students found:', students.length);
+                const studentEmailExists = students.some(s => {
+                    if (s.user && s.user.email && s.user.email.toLowerCase() === email.toLowerCase()) {
+                        // If editing and this is the current student's original email, allow it
+                        if (originalEmail && s.user.email.toLowerCase() === originalEmail.toLowerCase()) {
+                            return false;
+                        }
+                        return true;
+                    }
+                    return false;
+                });
+
+                console.log('Email exists in student records:', studentEmailExists);
+
+                if (studentEmailExists) {
+                    console.log('Showing error: User with this email already exists (from student records)');
+                    this.showFieldError(fieldId, 'User with this email already exists');
+                }
+            } catch (error) {
+                console.error('Email validation error:', error);
+            }
+        }
+    },
+
+
+
+    async validateUsername(username, fieldId = 'username') {
+        // Clear previous error for username field
+        const element = document.getElementById(fieldId);
+        if (element) {
+            element.style.borderColor = '';
+            const formGroup = element.closest('.form-group');
+            if (formGroup) {
+                const errorElement = formGroup.querySelector('.field-error');
+                if (errorElement) {
+                    errorElement.remove();
+                }
+            }
+        }
+
+        // Skip validation if username is empty
+        if (!username || username.trim() === '') {
+            return;
+        }
+
+        // Validate username format (alphanumeric and underscores only)
+        const usernameRegex = /^[a-zA-Z0-9_]{3,20}$/;
+        if (!usernameRegex.test(username)) {
+            this.showFieldError(fieldId, 'Username must be 3-20 characters (letters, numbers, underscores only).');
+            return;
+        }
+
+        // Check if username already exists
+        try {
+            const response = await Api.get('/auth/users/');
+            const users = response.results || response;
+            const usernameExists = users.some(u => u.username && u.username.toLowerCase() === username.toLowerCase());
+
+            if (usernameExists) {
+                this.showFieldError(fieldId, 'This username is already taken.');
+            }
+        } catch (error) {
+            console.error('Username validation error:', error);
+        }
+    },
+
+
+
+    validatePassword(password, fieldId = 'password') {
+        // Clear previous error for password field
+        const element = document.getElementById(fieldId);
+        if (element) {
+            element.style.borderColor = '';
+            const formGroup = element.closest('.form-group');
+            if (formGroup) {
+                const errorElement = formGroup.querySelector('.field-error');
+                if (errorElement) {
+                    errorElement.remove();
+                }
+            }
+        }
+
+        // Skip validation if password is empty
+        if (!password || password.trim() === '') {
+            return;
+        }
+
+        // Validate password strength
+        if (password.length < 8) {
+            this.showFieldError(fieldId, 'Password must be at least 8 characters long.');
+            return;
+        }
+
+        // Check for at least one uppercase letter
+        if (!/[A-Z]/.test(password)) {
+            this.showFieldError(fieldId, 'Password must contain at least one uppercase letter.');
+            return;
+        }
+
+        // Check for at least one lowercase letter
+        if (!/[a-z]/.test(password)) {
+            this.showFieldError(fieldId, 'Password must contain at least one lowercase letter.');
+            return;
+        }
+
+        // Check for at least one number
+        if (!/[0-9]/.test(password)) {
+            this.showFieldError(fieldId, 'Password must contain at least one number.');
+            return;
+        }
+
+        // Check for at least one special character
+        if (!/[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(password)) {
+            this.showFieldError(fieldId, 'Password must contain at least one special character.');
+        }
+    },
+
+
+
+    validatePhone(phone, fieldId) {
+        // Clear previous error for phone field
+        const element = document.getElementById(fieldId);
+        if (element) {
+            element.style.borderColor = '';
+            const formGroup = element.closest('.form-group');
+            if (formGroup) {
+                const errorElement = formGroup.querySelector('.field-error');
+                if (errorElement) {
+                    errorElement.remove();
+                }
+            }
+        }
+
+        // Skip validation if phone is empty
+        if (!phone || phone.trim() === '') {
+            return;
+        }
+
+        // Validate phone format (10 digits for Indian numbers)
+        const phoneRegex = /^[6-9]\d{9}$/;
+        if (!phoneRegex.test(phone)) {
+            this.showFieldError(fieldId, 'Please enter a valid 10-digit phone number starting with 6, 7, 8, or 9.');
+        }
+    },
+
+
+
+    showFieldError(fieldId, message) {
+        console.log('showFieldError called for field:', fieldId, 'with message:', message);
+        const element = document.getElementById(fieldId);
+        if (!element) {
+            console.log('Element not found for fieldId:', fieldId);
+            return;
+        }
+
+        // Remove existing error if any
+        const formGroup = element.closest('.form-group');
+        if (formGroup) {
+            const errorElement = formGroup.querySelector('.field-error');
+            if (errorElement) {
+                errorElement.remove();
+            }
+        }
+
+        // Create error message element
+        const errorElement = document.createElement('div');
+        errorElement.className = 'field-error';
+        errorElement.style.color = 'var(--danger)';
+        errorElement.style.fontSize = '12px';
+        errorElement.style.marginTop = '4px';
+        errorElement.textContent = message;
+
+        // Insert error after the input's parent form-group
+        if (formGroup) {
+            formGroup.appendChild(errorElement);
+            element.style.borderColor = 'var(--danger)';
+            console.log('Error element added to form group');
+        } else {
+            console.log('Form group not found for element');
+        }
+    },
+
+
+
+    setAdmissionDateMax() {
+        const admissionDateField = document.getElementById('admission_date');
+        if (admissionDateField) {
+            const today = new Date().toISOString().split('T')[0];
+            admissionDateField.max = today;
+            admissionDateField.value = today;
+        }
+    },
+
+
+
+    handleReligionChange(religionValue) {
+        const otherReligionGroup = document.getElementById('otherReligionGroup');
+        const otherReligionInput = document.getElementById('other_religion');
+
+        if (religionValue === 'other') {
+            if (otherReligionGroup) {
+                otherReligionGroup.style.display = 'block';
+            }
+            if (otherReligionInput) {
+                otherReligionInput.required = true;
+            }
+        } else {
+            if (otherReligionGroup) {
+                otherReligionGroup.style.display = 'none';
+            }
+            if (otherReligionInput) {
+                otherReligionInput.required = false;
+                otherReligionInput.value = '';
+            }
+        }
+    },
+
+
+
+    async loadAdmissionCycles() {
+        try {
+            const admissionCycleSelect = document.getElementById('admission_cycle');
+            if (!admissionCycleSelect) return;
+
+            const response = await Api.get('/admissions/cycles/');
+            const cycles = response.results || response;
+
+            admissionCycleSelect.innerHTML = '<option value="">-- Select Admission Cycle (Optional) --</option>';
+            cycles.forEach(cycle => {
+                const availableSeats = cycle.available_seats !== undefined ? cycle.available_seats : 'N/A';
+                admissionCycleSelect.innerHTML += `<option value="${cycle.id}">${cycle.name} - ${cycle.program_short_name} (Available Seats: ${availableSeats})</option>`;
+            });
+        } catch (error) {
+            console.error('Failed to load admission cycles:', error);
+        }
     }
 
 };

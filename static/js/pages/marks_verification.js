@@ -15,16 +15,16 @@ const MarksVerification = {
         departments: [],
         subjects: [],
         examTypes: [],
-        academicYears: []
+        academicYears: [],
+        scienceDepartmentId: null
     },
 
     init() {
         console.log('MarksVerification.init() called');
         if (!Auth.requireAuth()) return;
 
-        // Check if user has permission
-        const user = Api.getUser();
-        if (!user || !['hod', 'super_admin', 'admin_staff', 'principal'].includes(user.role)) {
+        // Check if user has permission - Super Admin, Admin Staff, Principal, and HOD
+        if (!Auth.hasAnyRole('super_admin', 'admin_staff', 'principal', 'hod')) {
             document.querySelector('.page-header').innerHTML = '<h1>Access Denied</h1><p>You do not have permission to view this page.</p>';
             document.querySelector('.filter-bar').style.display = 'none';
             document.querySelector('.stats-cards').style.display = 'none';
@@ -34,7 +34,10 @@ const MarksVerification = {
 
         this.bindEvents();
         this.loadFilterData();
-        this.loadData();
+        this.loadData().then(() => {
+            // Set default filter to show marks that need verification
+            this.initDefaultFilters();
+        });
     },
 
     bindEvents() {
@@ -96,6 +99,9 @@ const MarksVerification = {
             this.updateApproveButton();
         });
 
+        // Verify selected button
+        document.getElementById('verifySelectedBtn').addEventListener('click', () => this.verifySelected());
+
         // Approve selected button
         document.getElementById('approveSelectedBtn').addEventListener('click', () => this.approveSelected());
     },
@@ -110,6 +116,13 @@ const MarksVerification = {
             this.state.departments = deptResponse.results || deptResponse || [];
             console.log('Departments loaded:', this.state.departments.length);
 
+            // Find Science department
+            const scienceDept = this.state.departments.find(dept => dept.code === 'SCI');
+            if (scienceDept) {
+                this.state.scienceDepartmentId = scienceDept.id;
+                this.state.filters.department = scienceDept.id;
+            }
+
             const deptSelect = document.getElementById('departmentFilter');
             deptSelect.innerHTML = '<option value="">All Departments</option>';
             this.state.departments.forEach(dept => {
@@ -118,6 +131,13 @@ const MarksVerification = {
                 option.textContent = dept.name;
                 deptSelect.appendChild(option);
             });
+
+            // Set Science as default
+            if (scienceDept) {
+                deptSelect.value = scienceDept.id;
+                // Load subjects for Science department
+                this.loadSubjects(scienceDept.id);
+            }
 
             // Load exam types
             console.log('Loading exam types...');
@@ -225,9 +245,11 @@ const MarksVerification = {
 
             this.updateStats();
             this.renderTable();
+            return Promise.resolve();
         } catch (error) {
             tbody.innerHTML = '<tr><td colspan="11" class="text-center text-danger">Failed to load marks</td></tr>';
             console.error('Failed to load marks:', error);
+            return Promise.reject(error);
         }
     },
 
@@ -235,9 +257,13 @@ const MarksVerification = {
         const total = this.state.allMarks.length;
         const examCount = this.state.allMarks.filter(m => m.type === 'exam').length;
         const assignmentCount = this.state.allMarks.filter(m => m.type === 'assignment').length;
-        const pendingCount = this.state.allMarks.filter(m => {
+        const pendingVerification = this.state.allMarks.filter(m => {
+            return m.type === 'exam' && m.status === 'entered';
+        }).length;
+        const pendingApproval = this.state.allMarks.filter(m => {
             if (m.type === 'exam') {
-                return m.status === 'entered' || m.status === 'verified';
+                // Only count verified marks as pending approval
+                return m.status === 'verified';
             } else {
                 return m.status === 'evaluated' && !m.is_approved;
             }
@@ -246,7 +272,7 @@ const MarksVerification = {
         document.getElementById('totalCount').textContent = total;
         document.getElementById('examCount').textContent = examCount;
         document.getElementById('assignmentCount').textContent = assignmentCount;
-        document.getElementById('pendingCount').textContent = pendingCount;
+        document.getElementById('pendingCount').textContent = pendingVerification + pendingApproval;
     },
 
     applyFilters() {
@@ -262,6 +288,9 @@ const MarksVerification = {
             filtered = filtered.filter(m => {
                 if (this.state.filters.status === 'approved') {
                     return m.status === 'approved' || (m.type === 'assignment' && m.is_approved);
+                }
+                if (this.state.filters.status === 'verified') {
+                    return m.status === 'verified';
                 }
                 return m.status === this.state.filters.status;
             });
@@ -317,6 +346,14 @@ const MarksVerification = {
         this.applyFilters();
     },
 
+    // Initialize default filters to show marks that need verification
+    initDefaultFilters() {
+        // Set status filter to show entered marks that need verification
+        document.getElementById('statusFilter').value = 'entered';
+        this.state.filters.status = 'entered';
+        this.applyFilters();
+    },
+
     renderTable() {
         const tbody = document.getElementById('tableBody');
 
@@ -327,7 +364,8 @@ const MarksVerification = {
 
         tbody.innerHTML = this.state.filteredMarks.map(mark => {
             const isApproved = mark.status === 'approved' || (mark.type === 'assignment' && mark.is_approved);
-            const canApprove = !isApproved && mark.status !== 'rejected';
+            // Only allow approval of verified marks (not entered marks)
+            const canApprove = !isApproved && mark.status === 'verified';
             const isSelected = this.state.selectedIds.has(String(mark.id));
 
             // Get department name (this would need to be added to the API response)
@@ -367,6 +405,11 @@ const MarksVerification = {
                     <td>${this.getStatusBadge(mark)}</td>
                     <td>${Utils.escapeHtml(mark.entered_by || 'System')}</td>
                     <td>
+                        ${mark.type === 'exam' && mark.status === 'entered' ? `
+                            <button class="btn btn-sm btn-info" onclick="MarksVerification.verifyOne('${mark.id}')">
+                                <i class="fas fa-clipboard-check"></i> Verify
+                            </button>
+                        ` : ''}
                         ${canApprove ? `
                             <button class="btn btn-sm btn-success" onclick="MarksVerification.approveOne('${mark.id}', '${mark.type}')">
                                 <i class="fas fa-check"></i> Approve
@@ -412,18 +455,76 @@ const MarksVerification = {
     },
 
     updateApproveButton() {
-        const btn = document.getElementById('approveSelectedBtn');
+        const verifyBtn = document.getElementById('verifySelectedBtn');
+        const approveBtn = document.getElementById('approveSelectedBtn');
+
+        const pendingVerifications = this.state.filteredMarks.filter(m => {
+            const id = String(m.id);
+            if (!this.state.selectedIds.has(id)) return false;
+            return m.type === 'exam' && m.status === 'entered';
+        });
+
         const pendingApprovals = this.state.filteredMarks.filter(m => {
             const id = String(m.id);
             if (!this.state.selectedIds.has(id)) return false;
             const isApproved = m.status === 'approved' || (m.type === 'assignment' && m.is_approved);
-            return !isApproved && m.status !== 'rejected';
+            // Only allow approval of verified marks
+            return !isApproved && m.status === 'verified';
         });
-        btn.disabled = pendingApprovals.length === 0;
+
+        verifyBtn.disabled = pendingVerifications.length === 0;
+        approveBtn.disabled = pendingApprovals.length === 0;
+    },
+
+    async verifyOne(id) {
+        try {
+            await Api.post('examination/marks-entries/verify/', {
+                marks_entry_ids: [id]
+            });
+            Utils.showToast('Mark verified successfully', 'success');
+            this.loadData();
+        } catch (error) {
+            Utils.showToast('Failed to verify mark. ' + (error.data?.detail || ''), 'danger');
+        }
+    },
+
+    async verifySelected() {
+        const confirmed = await Utils.confirm(`Are you sure you want to verify ${this.state.selectedIds.size} mark(s)?`);
+        if (!confirmed) return;
+
+        const examIds = [];
+        this.state.selectedIds.forEach(id => {
+            const mark = this.state.allMarks.find(m => String(m.id) === id);
+            if (mark && mark.type === 'exam' && mark.status === 'entered') {
+                examIds.push(id);
+            }
+        });
+
+        try {
+            if (examIds.length > 0) {
+                await Api.post('examination/marks-entries/verify/', {
+                    marks_entry_ids: examIds
+                });
+                Utils.showToast(`${examIds.length} mark(s) verified successfully`, 'success');
+                this.state.selectedIds.clear();
+                this.loadData();
+            } else {
+                Utils.showToast('No marks to verify (only exam marks with "entered" status can be verified)', 'warning');
+            }
+        } catch (error) {
+            Utils.showToast('Failed to verify marks. ' + (error.data?.detail || ''), 'danger');
+        }
     },
 
     async approveOne(id, type) {
         try {
+            // Check if the mark is verified before approving
+            const mark = this.state.allMarks.find(m => String(m.id) === id);
+            if (type === 'exam' && mark && mark.status !== 'verified') {
+                Utils.showToast('Mark must be verified before approval', 'warning');
+                return;
+            }
+
             if (type === 'exam') {
                 await Api.post('examination/marks-entries/approve/', {
                     marks_entry_ids: [id]
@@ -450,7 +551,10 @@ const MarksVerification = {
             const mark = this.state.allMarks.find(m => String(m.id) === id);
             if (mark) {
                 if (mark.type === 'exam') {
-                    examIds.push(id);
+                    // Only approve verified exam marks
+                    if (mark.status === 'verified') {
+                        examIds.push(id);
+                    }
                 } else {
                     assignmentIds.push(id);
                 }

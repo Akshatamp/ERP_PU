@@ -118,8 +118,11 @@ class StudentCreateSerializer(serializers.ModelSerializer):
             'gender', 'blood_group', 'category', 'nationality', 'religion',
             'phone', 'address', 'permanent_address', 'emergency_contact_name',
             'emergency_contact_phone', 'photo', 'status', 'academic_year',
-            'user_data', 'parent_info_data'
+            'admission_cycle', 'user_data', 'parent_info_data'
         ]
+        extra_kwargs = {
+            'student_id': {'required': False, 'allow_null': True}
+        }
 
     def validate_user_data(self, value):
         if 'email' not in value or 'username' not in value or 'password' not in value:
@@ -132,9 +135,11 @@ class StudentCreateSerializer(serializers.ModelSerializer):
 
     @transaction.atomic
     def create(self, validated_data):
+        from institution.models import get_current_institution
+        from django.utils import timezone
         user_data = validated_data.pop('user_data')
         parent_info_data = validated_data.pop('parent_info_data', None)
-        
+
         try:
             student_role = Role.objects.get(name='student')
         except Role.DoesNotExist:
@@ -147,15 +152,61 @@ class StudentCreateSerializer(serializers.ModelSerializer):
             **user_data
         )
 
+        # Get current institution
+        institution = get_current_institution()
+        if not institution:
+            from institution.models import Institution
+            institution = Institution.objects.first()
+
         parent_info = None
         if parent_info_data:
+            # Remove emergency contact fields from parent_info_data as they belong to Student model
+            parent_info_data.pop('emergency_contact_name', None)
+            parent_info_data.pop('emergency_contact_phone', None)
+            parent_info_data['institution'] = institution
             parent_info = ParentInfo.objects.create(**parent_info_data)
 
+        # Set default status as 'enrolled' if not provided
+        if 'status' not in validated_data:
+            validated_data['status'] = 'enrolled'
+
+        # Validate admission date - should not be in future
+        if 'admission_date' in validated_data and validated_data['admission_date']:
+            admission_date = validated_data['admission_date']
+            if admission_date > timezone.now().date():
+                raise serializers.ValidationError("Admission date cannot be in the future.")
+
+        # Set institution for student
+        validated_data['institution'] = institution
         student = Student.objects.create(
             user=user,
             parent_info=parent_info,
             **validated_data
         )
+        
+        # Create admission application if admission_cycle is provided
+        admission_cycle = validated_data.get('admission_cycle')
+        if admission_cycle:
+            from admissions.models import AdmissionApplication
+            from academic.models import Program
+            
+            program = validated_data.get('program')
+            if program:
+                application = AdmissionApplication.objects.create(
+                    institution=institution,
+                    admission_cycle=admission_cycle,
+                    student=student,
+                    first_name=user.first_name,
+                    last_name=user.last_name,
+                    email=user.email,
+                    phone=validated_data.get('phone', ''),
+                    date_of_birth=validated_data.get('date_of_birth'),
+                    gender=validated_data.get('gender'),
+                    category=validated_data.get('category', ''),
+                    program_preference_1=program,
+                    status='enrolled',
+                    created_by=validated_data.get('created_by')
+                )
 
         if student.current_year and student.academic_year:
             StudentAcademicRecord.objects.create(
@@ -163,7 +214,8 @@ class StudentCreateSerializer(serializers.ModelSerializer):
                 course_year=student.current_year,
                 section=student.current_section,
                 academic_year=student.academic_year,
-                status='in_progress'
+                result_status='in_progress',
+                institution=institution
             )
 
         if student.current_year:
@@ -172,7 +224,8 @@ class StudentCreateSerializer(serializers.ModelSerializer):
                 StudentSubjectRegistration(
                     student=student,
                     course_subject=subject,
-                    status='registered'
+                    status='registered',
+                    institution=institution
                 ) for subject in subjects
             ]
             StudentSubjectRegistration.objects.bulk_create(registrations)

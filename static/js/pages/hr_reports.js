@@ -3,6 +3,7 @@ const HRReports = {
     state: {
         currentReport: null,
         departments: [],
+        scienceDepartmentId: null,
         reportTypes: [
             { value: 'employee', label: 'Employee Report', icon: 'fas fa-users' },
             { value: 'leave', label: 'Leave Report', icon: 'fas fa-calendar-minus' },
@@ -45,9 +46,20 @@ const HRReports = {
         const select = document.getElementById('departmentFilter');
         select.innerHTML = '<option value="">All Departments</option>';
 
+        // Find Science department
+        const scienceDept = this.state.departments.find(dept => dept.code === 'SCI');
+        if (scienceDept) {
+            this.state.scienceDepartmentId = scienceDept.id;
+        }
+
         this.state.departments.forEach(dept => {
             select.innerHTML += `<option value="${dept.id}">${Utils.escapeHtml(dept.name)}</option>`;
         });
+
+        // Set Science as default
+        if (scienceDept) {
+            select.value = scienceDept.id;
+        }
     },
 
     toggleFilters(reportType) {

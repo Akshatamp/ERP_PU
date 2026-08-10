@@ -109,7 +109,7 @@ class ExamScheduleDetailView(generics.RetrieveUpdateDestroyAPIView):
 
     def get_permissions(self):
         if self.request.method in ['PUT', 'PATCH', 'DELETE']:
-            return [IsSuperAdminOrHODOrPrincipal()]
+            return [IsSuperAdminOrHODOrAdminStaffOrPrincipal()]
         return [permissions.IsAuthenticated()]
 
     def get_serializer_class(self):
@@ -120,6 +120,7 @@ class ExamScheduleDetailView(generics.RetrieveUpdateDestroyAPIView):
     def update(self, request, *args, **kwargs):
         user = request.user
         instance = self.get_object()
+        # Only HOD has department restrictions
         if user.role.name == 'hod':
             dept = None
             if hasattr(user, 'employee_profile') and user.employee_profile:
@@ -128,6 +129,7 @@ class ExamScheduleDetailView(generics.RetrieveUpdateDestroyAPIView):
                 dept = user.headed_department
             if instance.course_year.program.department != dept:
                 return Response({"error": "Access denied"}, status=status.HTTP_403_FORBIDDEN)
+        # Super Admin, Admin Staff, and Principal can update any exam schedule
         return super().update(request, *args, **kwargs)
 
     def destroy(self, request, *args, **kwargs):
@@ -489,7 +491,7 @@ class MarksEntryBulkUpdateView(APIView):
         return self.post(request)
 
 class MarksEntryVerifyView(APIView):
-    permission_classes = [IsHOD | IsSuperAdmin]
+    permission_classes = [IsHOD | IsSuperAdmin | IsAdminStaff | IsPrincipal]
 
     def post(self, request):
         entry_ids = request.data.get('marks_entry_ids', [])
@@ -505,7 +507,7 @@ class MarksEntryVerifyView(APIView):
         return Response({"message": f"Verified {count} entries."})
 
 class MarksEntryApproveView(APIView):
-    permission_classes = [IsSuperAdmin | IsPrincipal]
+    permission_classes = [IsSuperAdmin | IsPrincipal | IsAdminStaff]
 
     def post(self, request):
         entry_ids = request.data.get('marks_entry_ids', [])

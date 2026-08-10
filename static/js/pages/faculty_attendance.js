@@ -6,7 +6,8 @@ const FacultyAttendance = {
         departments: [],
         faculty: [],
         page: 1,
-        pageSize: 50
+        pageSize: 50,
+        scienceDepartmentId: null
     },
 
     init() {
@@ -62,6 +63,13 @@ const FacultyAttendance = {
             this.state.academicYears = yearsRes.results || yearsRes;
             this.state.departments = deptsRes.results || deptsRes;
 
+            // Find Science department
+            const scienceDept = this.state.departments.find(dept => dept.code === 'SCI');
+            if (scienceDept) {
+                this.state.scienceDepartmentId = scienceDept.id;
+                this.state.departmentFilter = scienceDept.id;
+            }
+
             const yearSelect = document.getElementById('academicYearFilter');
             if (yearSelect) {
                 yearSelect.innerHTML = '<option value="">Academic Year</option>';
@@ -85,6 +93,11 @@ const FacultyAttendance = {
                     opt.textContent = Utils.escapeHtml(d.name);
                     deptSelect.appendChild(opt);
                 });
+
+                // Set Science as default
+                if (scienceDept) {
+                    deptSelect.value = scienceDept.id;
+                }
             }
         } catch (error) {
             console.error('Failed to load filters:', error);

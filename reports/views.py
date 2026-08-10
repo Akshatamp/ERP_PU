@@ -1418,7 +1418,7 @@ class EnrollmentBySemesterReportView(APIView):
 
         semester_stats = []
         for program in Program.objects.filter(is_active=True):
-            for semester in CourseYear.objects.filter(program=program, is_active=True):
+            for semester in CourseYear.objects.filter(program=program, is_current=True):
                 # Count total and active students in this program/semester
                 total_students = Student.objects.filter(
                     program=program,

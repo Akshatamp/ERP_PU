@@ -4,6 +4,7 @@ from django.utils import timezone
 from academic.models import AcademicYear, Program
 from accounts.models import CustomUser
 from institution.models import InstitutionAwareModel
+from student.models import Student
 
 
 class AdmissionCycle(InstitutionAwareModel):
@@ -48,8 +49,19 @@ class AdmissionCycle(InstitutionAwareModel):
 
     @property
     def available_seats(self):
+        # Count enrolled applications (these are linked to students)
         enrolled_count = self.applications.filter(status='enrolled').count()
-        return max(0, self.total_seats - enrolled_count)
+        
+        # Count students in this program/year who don't have an enrolled application
+        # This handles students created before the admission_cycle field was added
+        student_ids_with_apps = self.applications.filter(status='enrolled', student__isnull=False).values_list('student__id', flat=True)
+        student_count = Student.objects.filter(
+            program=self.program,
+            academic_year=self.academic_year,
+            status='enrolled'
+        ).exclude(id__in=student_ids_with_apps).count()
+        
+        return max(0, self.total_seats - enrolled_count - student_count)
 
     def clean(self):
         if self.start_date > self.end_date:
@@ -102,6 +114,13 @@ class AdmissionApplication(InstitutionAwareModel):
         on_delete=models.PROTECT,
         related_name='applications'
     )
+    student = models.ForeignKey(
+        'student.Student',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='admission_applications'
+    )
     first_name = models.CharField(max_length=150)
     middle_name = models.CharField(max_length=150, blank=True)
     last_name = models.CharField(max_length=150)
@@ -109,7 +128,7 @@ class AdmissionApplication(InstitutionAwareModel):
     phone = models.CharField(max_length=20)
     date_of_birth = models.DateField()
     gender = models.CharField(max_length=10, choices=GENDER_CHOICES)
-    category = models.CharField(max_length=20, choices=CATEGORY_CHOICES)
+    category = models.CharField(max_length=50)
     program_preference_1 = models.ForeignKey(
         Program,
         on_delete=models.PROTECT,

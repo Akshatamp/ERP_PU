@@ -33,15 +33,32 @@ const EnquiryForm = {
         // Email validation on blur
         document.getElementById('emailId').addEventListener('blur', (e) => this.validateEmail(e.target.value));
 
+        // Phone validation on blur
+        document.getElementById('contactNo1').addEventListener('blur', (e) => this.validatePhone(e.target.value, 'contactNo1'));
+        document.getElementById('contactNo2').addEventListener('blur', (e) => this.validatePhone(e.target.value, 'contactNo2'));
+
         // Edit modal
         document.getElementById('closeModal').addEventListener('click', () => this.closeModal());
         document.getElementById('cancelEdit').addEventListener('click', () => this.closeModal());
         document.getElementById('editEnquiryForm').addEventListener('submit', (e) => this.handleEditSubmit(e));
 
+        // Phone validation for edit modal fields
+        document.getElementById('editContactNo1').addEventListener('blur', (e) => this.validatePhone(e.target.value, 'editContactNo1'));
+        document.getElementById('editContactNo2').addEventListener('blur', (e) => this.validatePhone(e.target.value, 'editContactNo2'));
+
+        // Email validation for edit modal
+        document.getElementById('editEmailId').addEventListener('blur', (e) => this.validateEmail(e.target.value, 'editEmailId'));
+
         // Convert modal
         document.getElementById('closeConvertModal').addEventListener('click', () => this.closeConvertModal());
         document.getElementById('cancelConvert').addEventListener('click', () => this.closeConvertModal());
         document.getElementById('convertForm').addEventListener('submit', (e) => this.handleConvertSubmit(e));
+        
+        // Category dropdown change handler for convert modal
+        const convertCategorySelect = document.getElementById('convertCategory');
+        if (convertCategorySelect) {
+            convertCategorySelect.addEventListener('change', (e) => this.handleConvertCategoryChange(e.target.value));
+        }
     },
 
     setDefaultDate() {
@@ -101,6 +118,31 @@ const EnquiryForm = {
 
         // Clear previous field errors
         this.clearFieldErrors();
+
+        // Validate Contact No. 1 (required field)
+        const contactNo1 = document.getElementById('contactNo1').value;
+        if (!contactNo1 || contactNo1.trim() === '') {
+            this.showFieldError('contactNo1', 'Contact No. 1 is required.');
+            return;
+        }
+        this.validatePhone(contactNo1, 'contactNo1');
+
+        // Validate Contact No. 2 if provided
+        const contactNo2 = document.getElementById('contactNo2').value;
+        if (contactNo2 && contactNo2.trim() !== '') {
+            this.validatePhone(contactNo2, 'contactNo2');
+        }
+
+        // Validate email if provided
+        const emailId = document.getElementById('emailId').value;
+        if (emailId && emailId.trim() !== '') {
+            await this.validateEmail(emailId, 'emailId');
+        }
+
+        // Check if there are any validation errors
+        if (document.querySelector('.field-error')) {
+            return;
+        }
 
         const formData = {
             student_name: document.getElementById('studentName').value,
@@ -174,6 +216,34 @@ const EnquiryForm = {
 
     async handleEditSubmit(e) {
         e.preventDefault();
+
+        // Clear previous field errors
+        this.clearFieldErrors();
+
+        // Validate Contact No. 1 (required field)
+        const editContactNo1 = document.getElementById('editContactNo1').value;
+        if (!editContactNo1 || editContactNo1.trim() === '') {
+            this.showFieldError('editContactNo1', 'Contact No. 1 is required.');
+            return;
+        }
+        this.validatePhone(editContactNo1, 'editContactNo1');
+
+        // Validate Contact No. 2 if provided
+        const editContactNo2 = document.getElementById('editContactNo2').value;
+        if (editContactNo2 && editContactNo2.trim() !== '') {
+            this.validatePhone(editContactNo2, 'editContactNo2');
+        }
+
+        // Validate email if provided
+        const editEmailId = document.getElementById('editEmailId').value;
+        if (editEmailId && editEmailId.trim() !== '') {
+            await this.validateEmail(editEmailId, 'editEmailId');
+        }
+
+        // Check if there are any validation errors
+        if (document.querySelector('.field-error')) {
+            return;
+        }
 
         const id = document.getElementById('editEnquiryId').value;
         const formData = {
@@ -281,24 +351,28 @@ const EnquiryForm = {
     },
 
     showFieldError(fieldName, message) {
-        // Map field names to input IDs
-        const fieldMap = {
-            'student_name': 'studentName',
-            'parent_name': 'parentName',
-            'contact_no_1': 'contactNo1',
-            'contact_no_2': 'contactNo2',
-            'email_id': 'emailId',
-            'school_name': 'schoolName',
-            'percentage': 'percentage',
-            'puc_course': 'pucCourse',
-            'remarks': 'remarks'
-        };
+        // Check if fieldName is already a valid input ID
+        let inputId = fieldName;
+        const inputElement = document.getElementById(fieldName);
 
-        const inputId = fieldMap[fieldName];
-        if (!inputId) return;
+        // If not found, try mapping from field names to input IDs
+        if (!inputElement) {
+            const fieldMap = {
+                'student_name': 'studentName',
+                'parent_name': 'parentName',
+                'contact_no_1': 'contactNo1',
+                'contact_no_2': 'contactNo2',
+                'email_id': 'emailId',
+                'school_name': 'schoolName',
+                'percentage': 'percentage',
+                'puc_course': 'pucCourse',
+                'remarks': 'remarks'
+            };
+            inputId = fieldMap[fieldName];
+        }
 
-        const inputElement = document.getElementById(inputId);
-        if (!inputElement) return;
+        const finalInputElement = document.getElementById(inputId);
+        if (!finalInputElement) return;
 
         // Remove existing error if any
         this.clearFieldError(inputId);
@@ -312,10 +386,10 @@ const EnquiryForm = {
         errorElement.textContent = message;
 
         // Insert error after the input's parent form-group
-        const formGroup = inputElement.closest('.form-group');
+        const formGroup = finalInputElement.closest('.form-group');
         if (formGroup) {
             formGroup.appendChild(errorElement);
-            inputElement.style.borderColor = 'var(--danger)';
+            finalInputElement.style.borderColor = 'var(--danger)';
         }
     },
 
@@ -334,30 +408,91 @@ const EnquiryForm = {
     },
 
     clearFieldErrors() {
-        const fieldIds = ['studentName', 'parentName', 'contactNo1', 'contactNo2', 'emailId', 'schoolName', 'percentage', 'pucCourse', 'remarks'];
+        const fieldIds = ['studentName', 'parentName', 'contactNo1', 'contactNo2', 'emailId', 'schoolName', 'percentage', 'pucCourse', 'remarks',
+                          'editContactNo1', 'editContactNo2', 'editEmailId'];
         fieldIds.forEach(id => this.clearFieldError(id));
     },
 
-    async validateEmail(email) {
+    async validateEmail(email, fieldId = 'emailId') {
         // Clear previous error for email field
-        this.clearFieldError('emailId');
+        this.clearFieldError(fieldId);
 
         // Skip validation if email is empty
         if (!email || email.trim() === '') {
             return;
         }
 
-        try {
-            // Check if email already exists
-            const response = await Api.get('/enquiry/');
-            const enquiries = response.results || response;
-            const emailExists = enquiries.some(e => e.email_id && e.email_id.toLowerCase() === email.toLowerCase());
+        // Validate email format
+        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+        if (!emailRegex.test(email)) {
+            this.showFieldError(fieldId, 'Please enter a valid email address.');
+            return;
+        }
 
-            if (emailExists) {
-                this.showFieldError('email_id', 'An enquiry with this email already exists.');
+        try {
+            // Check if email already exists in the system (auth users - for students created through student form)
+            const authResponse = await Api.get('/auth/users/');
+            const authUsers = authResponse.results || authResponse;
+            const authEmailExists = authUsers.some(u => u.email && u.email.toLowerCase() === email.toLowerCase());
+
+            if (authEmailExists) {
+                this.showFieldError(fieldId, 'User with this email already exists');
+                return;
+            }
+
+            // Also check if email exists in student records (for students created through student form)
+            try {
+                const studentResponse = await Api.get('/student/students/');
+                const students = studentResponse.results || studentResponse;
+                const studentEmailExists = students.some(s => s.user && s.user.email && s.user.email.toLowerCase() === email.toLowerCase());
+
+                if (studentEmailExists) {
+                    this.showFieldError(fieldId, 'User with this email already exists');
+                    return;
+                }
+            } catch (studentError) {
+                console.log('Student records check failed (might not have access):', studentError);
+                // Continue even if student check fails
+            }
+
+            // Also check if email exists in enquiries (excluding current enquiry if editing)
+            const enquiryResponse = await Api.get('/enquiry/');
+            const enquiries = enquiryResponse.results || enquiryResponse;
+
+            // If editing, exclude the current enquiry from the check
+            const currentEnquiryId = document.getElementById('editEnquiryId')?.value;
+            const enquiryEmailExists = enquiries.some(e => {
+                if (e.email_id && e.email_id.toLowerCase() === email.toLowerCase()) {
+                    // If editing, allow if it's the same enquiry
+                    if (currentEnquiryId && e.id == currentEnquiryId) {
+                        return false;
+                    }
+                    return true;
+                }
+                return false;
+            });
+
+            if (enquiryEmailExists) {
+                this.showFieldError(fieldId, 'User with this email already exists');
             }
         } catch (error) {
             console.error('Email validation error:', error);
+        }
+    },
+
+    validatePhone(phone, fieldId) {
+        // Clear previous error for phone field
+        this.clearFieldError(fieldId);
+
+        // Skip validation if phone is empty
+        if (!phone || phone.trim() === '') {
+            return;
+        }
+
+        // Validate phone format (10 digits for Indian numbers)
+        const phoneRegex = /^[6-9]\d{9}$/;
+        if (!phoneRegex.test(phone)) {
+            this.showFieldError(fieldId, 'Please enter a valid 10-digit phone number starting with 6, 7, 8, or 9.');
         }
     },
 
@@ -396,23 +531,83 @@ const EnquiryForm = {
             const cycleSelect = document.getElementById('convertAdmissionCycle');
             cycleSelect.innerHTML = '<option value="">-- Select Admission Cycle --</option>';
             cycles.forEach(cycle => {
-                cycleSelect.innerHTML += `<option value="${cycle.id}">${cycle.name} - ${cycle.program_short_name}</option>`;
+                const availableSeats = cycle.available_seats !== undefined ? cycle.available_seats : 'N/A';
+                cycleSelect.innerHTML += `<option value="${cycle.id}" data-program-id="${cycle.program}">${cycle.name} - ${cycle.program_short_name} (Available Seats: ${availableSeats})</option>`;
             });
 
-            // Load programs
-            const programsResponse = await Api.get('/academic/programs/');
-            const programs = programsResponse.results || programsResponse;
+            // Add event listener to cycle select to filter programs
+            cycleSelect.addEventListener('change', (e) => this.loadProgramsForCycle(e.target.value));
 
-            const programSelects = [document.getElementById('convertProgram1'), document.getElementById('convertProgram2')];
-            programSelects.forEach(select => {
-                select.innerHTML = '<option value="">-- Select Program --</option>';
-                programs.forEach(program => {
-                    select.innerHTML += `<option value="${program.id}">${program.name} (${program.short_name})</option>`;
-                });
-            });
+            // Initially clear program dropdowns
+            const programSelect1 = document.getElementById('convertProgram1');
+            const programSelect2 = document.getElementById('convertProgram2');
+
+            if (programSelect1) {
+                programSelect1.innerHTML = '<option value="">-- Select Admission Cycle First --</option>';
+            }
+            if (programSelect2) {
+                programSelect2.innerHTML = '<option value="">-- Select Admission Cycle First --</option>';
+            }
         } catch (error) {
             console.error('Failed to load admission cycles and programs:', error);
             this.showAlert('Failed to load admission data. Please try again.', 'danger');
+        }
+    },
+
+    async loadProgramsForCycle(cycleId) {
+        const programSelect1 = document.getElementById('convertProgram1');
+        const programSelect2 = document.getElementById('convertProgram2');
+
+        if (!cycleId) {
+            if (programSelect1) {
+                programSelect1.innerHTML = '<option value="">-- Select Admission Cycle First --</option>';
+            }
+            if (programSelect2) {
+                programSelect2.innerHTML = '<option value="">-- Select Admission Cycle First --</option>';
+            }
+            return;
+        }
+
+        try {
+            // Get the selected cycle to find its program
+            const cycleSelect = document.getElementById('convertAdmissionCycle');
+            const selectedOption = cycleSelect.options[cycleSelect.selectedIndex];
+            const programId = selectedOption.getAttribute('data-program-id');
+
+            if (programId) {
+                // Load the specific program
+                const programResponse = await Api.get(`/academic/programs/${programId}/`);
+                const program = programResponse;
+
+                if (programSelect1) {
+                    programSelect1.innerHTML = '<option value="">-- Select Program --</option>';
+                    programSelect1.innerHTML += `<option value="${program.id}">${program.name} (${program.short_name})</option>`;
+                }
+                if (programSelect2) {
+                    programSelect2.innerHTML = '<option value="">-- Select Program --</option>';
+                    programSelect2.innerHTML += `<option value="${program.id}">${program.name} (${program.short_name})</option>`;
+                }
+            } else {
+                // Fallback: load all programs if program_id not available
+                const programsResponse = await Api.get('/academic/programs/');
+                const programs = programsResponse.results || programsResponse;
+
+                if (programSelect1) {
+                    programSelect1.innerHTML = '<option value="">-- Select Program --</option>';
+                    programs.forEach(program => {
+                        programSelect1.innerHTML += `<option value="${program.id}">${program.name} (${program.short_name})</option>`;
+                    });
+                }
+                if (programSelect2) {
+                    programSelect2.innerHTML = '<option value="">-- Select Program --</option>';
+                    programs.forEach(program => {
+                        programSelect2.innerHTML += `<option value="${program.id}">${program.name} (${program.short_name})</option>`;
+                    });
+                }
+            }
+        } catch (error) {
+            console.error('Failed to load programs for cycle:', error);
+            this.showAlert('Failed to load programs. Please try again.', 'danger');
         }
     },
 
@@ -421,26 +616,66 @@ const EnquiryForm = {
         modal.style.display = 'none';
         modal.classList.remove('active');
         document.getElementById('convertForm').reset();
+        // Reset other category field
+        const otherCategoryGroup = document.getElementById('otherCategoryGroup');
+        const otherCategoryInput = document.getElementById('other_category');
+        if (otherCategoryGroup) {
+            otherCategoryGroup.style.display = 'none';
+        }
+        if (otherCategoryInput) {
+            otherCategoryInput.value = '';
+            otherCategoryInput.required = false;
+        }
+    },
+
+    handleConvertCategoryChange(categoryValue) {
+        const otherCategoryGroup = document.getElementById('otherCategoryGroup');
+        const otherCategoryInput = document.getElementById('other_category');
+
+        if (categoryValue === 'other') {
+            if (otherCategoryGroup) {
+                otherCategoryGroup.style.display = 'block';
+            }
+            if (otherCategoryInput) {
+                otherCategoryInput.required = true;
+            }
+        } else {
+            if (otherCategoryGroup) {
+                otherCategoryGroup.style.display = 'none';
+            }
+            if (otherCategoryInput) {
+                otherCategoryInput.required = false;
+                otherCategoryInput.value = '';
+            }
+        }
     },
 
     async handleConvertSubmit(e) {
         e.preventDefault();
 
         const id = document.getElementById('convertEnquiryId').value;
+        const categoryValue = document.getElementById('convertCategory').value;
+        const otherCategory = document.getElementById('other_category').value;
+        
+        // Use other_category value if "other" is selected
+        const finalCategory = categoryValue === 'other' ? otherCategory : categoryValue;
+        
         const formData = {
             admission_cycle: parseInt(document.getElementById('convertAdmissionCycle').value),
             program_preference_1: parseInt(document.getElementById('convertProgram1').value),
-            program_preference_2: document.getElementById('convertProgram2').value ? parseInt(document.getElementById('convertProgram2').value) : null,
             date_of_birth: document.getElementById('convertDob').value,
             gender: document.getElementById('convertGender').value,
-            category: document.getElementById('convertCategory').value,
+            category: finalCategory,
             previous_board: document.getElementById('convertBoard').value,
             previous_qualification: document.getElementById('convertQualification').value
         };
 
         try {
             const response = await Api.post(`/enquiry/${id}/convert-to-application/`, formData);
-            this.showSuccessAlert(`Enquiry converted successfully! Application Number: ${response.application_number}`);
+            const message = response.student_id
+                ? `Enquiry converted successfully! Application: ${response.application_number}, Student ID: ${response.student_id.toUpperCase()}`
+                : `Enquiry converted successfully! Application Number: ${response.application_number}`;
+            this.showSuccessAlert(message);
             this.closeConvertModal();
             this.loadEnquiries();
         } catch (error) {

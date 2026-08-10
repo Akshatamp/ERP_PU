@@ -154,7 +154,7 @@
                     </div>
                     <div class="form-group">
                         <label for="exam_date">Exam Date *</label>
-                        <input type="date" id="exam_date" name="exam_date" required>
+                        <input type="date" id="exam_date" name="exam_date" required min="">
                         <span class="error-text" id="exam_date-error"></span>
                     </div>
                     <div class="form-group">
@@ -198,7 +198,7 @@
             <div id="viewContent">
                 <div class="text-center text-secondary">Loading...</div>
             </div>
-            <!-- Status Change Section - For Principal and HOD -->
+            <!-- Status Change Section - For Super Admin, Admin Staff, Principal and HOD -->
             <div id="statusChangeSection" style="display: none; margin-top: 20px; padding-top: 20px; border-top: 1px solid #ddd;">
                 <h4>Change Status</h4>
                 <div class="form-group">
@@ -283,7 +283,7 @@
     </div>
 </div>
 
-<script src="{% static 'js/pages/exam_schedule.js' %}?v=3"></script>
+<script src="{% static 'js/pages/exam_schedule.js' %}?v=4"></script>
 <script>
     document.addEventListener('DOMContentLoaded', () => {
         console.log('DOM loaded, initializing ExamSchedule...');
