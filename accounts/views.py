@@ -26,10 +26,6 @@ class LoginView(GenericAPIView):
 
     @swagger_auto_schema(request_body=LoginSerializer)
     def post(self, request):
-        print("CONTENT TYPE:", request.content_type)
-        print("BODY:", request.body)
-        print("DATA:", request.data)
-
         serializer = LoginSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         

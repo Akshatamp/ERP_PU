@@ -165,6 +165,19 @@ class FeePaymentSerializer(serializers.ModelSerializer):
                 except Student.DoesNotExist:
                     raise serializers.ValidationError(f"Student with ID {student} does not exist")
             
+            # Generate a single receipt number for the entire bulk payment
+            date_str = timezone.now().strftime('%Y%m%d')
+            max_attempts = 10
+            for attempt in range(max_attempts):
+                receipt = f"REC-{date_str}-{random.randint(1000, 9999)}"
+                from .models import FeePayment
+                if not FeePayment.objects.filter(receipt_number=receipt).exists():
+                    break
+                # On last attempt, use timestamp for guaranteed uniqueness
+                if attempt == max_attempts - 1:
+                    receipt = f"REC-{date_str}-{int(time.time() * 1000) % 10000:04d}"
+
+            # Use the same receipt number for all components in this bulk payment
             for i, component in enumerate(payment_components):
                 payment_data = validated_data.copy()
                 # Convert fee_assignment ID to actual FeeAssignment instance
@@ -173,20 +186,7 @@ class FeePaymentSerializer(serializers.ModelSerializer):
                 payment_data['fee_assignment'] = FeeAssignment.objects.get(id=fee_assignment_id)
                 payment_data['amount_paid'] = component['amount_paid']
                 payment_data['student'] = student
-                
-                # Generate unique receipt number for each payment
-                date_str = timezone.now().strftime('%Y%m%d')
-                max_attempts = 10
-                for attempt in range(max_attempts):
-                    receipt = f"REC-{date_str}-{random.randint(1000, 9999)}"
-                    from .models import FeePayment
-                    if not FeePayment.objects.filter(receipt_number=receipt).exists():
-                        break
-                    # On last attempt, use timestamp for guaranteed uniqueness
-                    if attempt == max_attempts - 1:
-                        receipt = f"REC-{date_str}-{int(time.time() * 1000) % 10000:04d}"
-                
-                payment_data['receipt_number'] = receipt
+                payment_data['receipt_number'] = receipt  # Same receipt for all components
                 payment = FeePayment.objects.create(**payment_data)
                 payments.append(payment)
             

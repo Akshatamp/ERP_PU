@@ -46,6 +46,21 @@
         body:not(.student-data-loaded) .card {
             display: none !important;
         }
+
+        /* CRITICAL: Ensure receipt modal is always visible during fee receipt printing */
+        body.printing-fee-receipt #receiptModal,
+        body.printing-fee-receipt #receiptModal * {
+            display: block !important;
+            visibility: visible !important;
+            opacity: 1 !important;
+        }
+
+        /* Hide receipt modal header and footer buttons during print */
+        body.printing-fee-receipt #receiptModal .modal-header,
+        body.printing-fee-receipt #receiptModal .modal-footer,
+        body.printing-fee-receipt #receiptModal button {
+            display: none !important;
+        }
     }
 </style>
 {% endblock %}
@@ -112,12 +127,8 @@
             <span class="finance-card-label">Total Paid</span>
             <span class="finance-card-value" id="totalPaid">₹0</span>
         </div>
-        <div class="finance-card danger">
-            <span class="finance-card-label">Total Due (Prev Year Pending)</span>
-            <span class="finance-card-value" id="totalDue">₹0</span>
-        </div>
         <div class="finance-card warning">
-            <span class="finance-card-label">Total Balance Due</span>
+            <span class="finance-card-label">Total Balance</span>
             <span class="finance-card-value" id="totalBalance">₹0</span>
         </div>
     </div>

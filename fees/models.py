@@ -110,7 +110,7 @@ class FeePayment(InstitutionAwareModel):
         ('refunded', 'Refunded')
     ]
 
-    receipt_number = models.CharField(max_length=50, unique=True)
+    receipt_number = models.CharField(max_length=50)
     student = models.ForeignKey(Student, on_delete=models.PROTECT, related_name='fee_payments')
     fee_assignment = models.ForeignKey(FeeAssignment, on_delete=models.PROTECT, related_name='payments')
     amount_paid = models.DecimalField(max_digits=12, decimal_places=2)

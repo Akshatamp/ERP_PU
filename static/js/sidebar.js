@@ -8,9 +8,8 @@ const MENU_CONFIG = {
             { label: 'Admission Applications', icon: 'fas fa-user-graduate', url: '/admissions/applications/' },
             { label: 'Admission Cycles', icon: 'fas fa-calendar-alt', url: '/admissions/cycles/' },
             { label: 'Admission Statistics', icon: 'fas fa-chart-bar', url: '/admissions/statistics/' },
-        ]},
-        { group: 'Enquiry', items: [
-            { label: 'Walk-in Enquiry', icon: 'fas fa-clipboard-list', url: '/enquiry/' },
+            { label: 'Application Form', icon: 'fas fa-clipboard-check', url: '/apply-now/{institution}/' },
+            { label: 'Application Form QR', icon: 'fas fa-qrcode', url: '/admissions/application-qr/' },
         ]},
         { group: 'Academic Setup', items: [
             { label: 'Academic Years', icon: 'fas fa-calendar', url: '/academic-years/' },
@@ -277,6 +276,8 @@ const MENU_CONFIG = {
             { label: 'Admission Applications', icon: 'fas fa-user-graduate', url: '/admissions/applications/' },
             { label: 'Admission Cycles', icon: 'fas fa-calendar-alt', url: '/admissions/cycles/' },
             { label: 'Admission Statistics', icon: 'fas fa-chart-bar', url: '/admissions/statistics/' },
+            { label: 'Application Form', icon: 'fas fa-clipboard-check', url: '/apply-now/{institution}/' },
+            { label: 'Application Form QR', icon: 'fas fa-qrcode', url: '/admissions/application-qr/' },
             { label: 'Enrollment Status', icon: 'fas fa-clipboard-list', url: '/enrollment/status/' },
         ]},
         { group: 'Student Management', items: [
@@ -377,14 +378,20 @@ const Sidebar = {
             `;
             group.items.forEach(item => {
                 const badgeHtml = item.badge ? `<span class="menu-badge" id="${item.badge}-badge"></span>` : '';
+                const institutionShortName = (Api.getUser() && Api.getUser().institution_name) || '';
+                const resolvedUrl = item.url.includes('{institution}')
+                    ? (institutionShortName
+                        ? item.url.replace('{institution}', encodeURIComponent(institutionShortName))
+                        : '/apply-now/')
+                    : item.url;
                 html += `
-                    <a href="${item.url}" class="menu-item">
+                    <a href="${resolvedUrl}" class="menu-item">
                         <i class="${item.icon}"></i>
                         <span>${item.label}</span>
                         ${badgeHtml}
                     </a>
                 `;
-                console.log('[Sidebar] Adding menu item:', item.label, '->', item.url);
+                console.log('[Sidebar] Adding menu item:', item.label, '->', resolvedUrl);
             });
             html += `
                     </div>

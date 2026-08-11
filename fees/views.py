@@ -261,7 +261,7 @@ class FeeAssignmentBulkCreateView(APIView):
 class FeePaymentListCreateView(generics.ListCreateAPIView):
     serializer_class = FeePaymentSerializer
     filter_backends = [DjangoFilterBackend]
-    filterset_fields = ['student', 'fee_assignment', 'payment_mode', 'status']
+    filterset_fields = ['student', 'fee_assignment', 'payment_mode', 'status', 'receipt_number']
     ordering = ['-payment_date']
 
     def get_queryset(self):

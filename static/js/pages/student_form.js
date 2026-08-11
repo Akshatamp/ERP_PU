@@ -149,7 +149,7 @@ const StudentForm = {
 
         if (prevBtn3) prevBtn3.addEventListener('click', () => this.prevStep(3));
 
-        if (submitBtn) submitBtn.addEventListener('click', () => this.handleSubmit());
+        if (submitBtn) submitBtn.addEventListener('click', (e) => { e.preventDefault(); this.handleSubmit(); });
 
 
 
@@ -183,18 +183,6 @@ const StudentForm = {
             });
         } else {
             console.log('Email field not found!');
-        }
-
-        // Username validation on blur
-        const usernameField = document.getElementById('username');
-        if (usernameField) {
-            usernameField.addEventListener('blur', (e) => this.validateUsername(e.target.value));
-        }
-
-        // Password validation on blur
-        const passwordField = document.getElementById('password');
-        if (passwordField) {
-            passwordField.addEventListener('blur', (e) => this.validatePassword(e.target.value));
         }
 
         // Religion dropdown change handler
@@ -541,8 +529,6 @@ const StudentForm = {
             this.safeSetValue('email', data.user?.email);
             this.state.originalEmail = data.user?.email; // Store original email for validation
 
-            this.safeSetValue('username', data.user?.username);
-
             this.safeSetValue('first_name', data.user?.first_name);
 
             this.safeSetValue('last_name', data.user?.last_name);
@@ -632,14 +618,6 @@ const StudentForm = {
             // Update page title
 
             this.safeSetText('formTitle', 'Edit Student');
-
-            const passwordGroup = document.getElementById('passwordGroup');
-
-            if (passwordGroup) {
-
-                passwordGroup.style.display = 'none';
-
-            }
 
         } catch (error) {
 
@@ -1057,20 +1035,6 @@ const StudentForm = {
             }
         }
 
-        // Validate username before submission
-        const username = this.safeGetValue('username').trim();
-        if (username) {
-            await this.validateUsername(username, 'username');
-            // Check if there are any field errors after validation
-            const usernameField = document.getElementById('username');
-            if (usernameField) {
-                const formGroup = usernameField.closest('.form-group');
-                if (formGroup && formGroup.querySelector('.field-error')) {
-                    return; // Don't submit if there's an error
-                }
-            }
-        }
-
         // Validate father_email format before submission (not duplicates)
         const fatherEmail = this.safeGetValue('father_email').trim();
         if (fatherEmail) {
@@ -1094,8 +1058,6 @@ const StudentForm = {
                 user_data: {
 
                     email: this.safeGetValue('email').trim(),
-
-                    username: this.safeGetValue('username').trim(),
 
                     first_name: this.safeGetValue('first_name').trim(),
 
@@ -1132,9 +1094,9 @@ const StudentForm = {
 
                 admission_type: this.safeGetValue('admission_type'),
 
-                academic_year: this.safeGetValue('academic_year'),
+                academic_year: this.safeGetValue('academic_year') || null,
 
-                admission_cycle: this.safeGetValue('admission_cycle'),
+                admission_cycle: this.safeGetValue('admission_cycle') || null,
 
                 emergency_contact_name: this.safeGetValue('emergency_contact_name').trim(),
 
@@ -1169,17 +1131,6 @@ const StudentForm = {
             };
 
 
-
-            // Only include password if creating new student
-
-            if (!this.state.editId) {
-
-                formData.user_data.password = this.safeGetValue('password');
-
-            }
-
-
-
             if (this.state.editId) {
 
                 await Api.patch(`/student/students/${this.state.editId}/`, formData);
@@ -1190,39 +1141,12 @@ const StudentForm = {
 
                 const response = await Api.post('/student/students/', formData);
 
-                // Show credentials to user
-                const username = formData.user_data.username;
-                const password = formData.user_data.password;
-                const studentId = response.student_id ? response.student_id.toUpperCase() : 'N/A';
+                Utils.showToast('Student created successfully', 'success');
 
-                const credentialsMessage = `
-                    <div style="text-align: left; padding: 20px;">
-                        <h3 style="margin-top: 0; color: var(--success);">Student Created Successfully!</h3>
-                        <p>Please save these credentials:</p>
-                        <div style="background: #f5f5f5; padding: 15px; border-radius: 8px; margin: 15px 0;">
-                            <p><strong>Student ID:</strong> ${studentId}</p>
-                            <p><strong>Username:</strong> ${username}</p>
-                            <p><strong>Password:</strong> ${password}</p>
-                        </div>
-                        <p style="color: var(--danger); font-size: 13px;">⚠️ Please provide these credentials to the student. They will need them to log in.</p>
-                    </div>
-                `;
-
-                // Show custom modal with credentials
-                const modal = document.createElement('div');
-                modal.style.cssText = 'position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 10000;';
-                modal.innerHTML = `
-                    <div style="background: white; padding: 30px; border-radius: 12px; max-width: 400px; box-shadow: 0 4px 20px rgba(0,0,0,0.2);">
-                        ${credentialsMessage}
-                        <button onclick="window.location.href='/students/'" style="margin-top: 20px; width: 100%; padding: 12px; background: var(--primary); color: white; border: none; border-radius: 6px; cursor: pointer; font-size: 14px;">
-                            OK, Go to Student List
-                        </button>
-                    </div>
-                `;
-                document.body.appendChild(modal);
-
-                // Don't redirect automatically - let user see credentials first
-                return;
+                // Redirect after a short delay
+                setTimeout(() => {
+                    window.location.href = '/students/';
+                }, 1500);
             }
 
         } catch (error) {
@@ -1310,20 +1234,6 @@ const StudentForm = {
                     return;
                 }
 
-                // Also check if email exists in enquiries (for walk-in enquiries)
-                const enquiryResponse = await Api.get('/enquiry/');
-                const enquiries = enquiryResponse.results || enquiryResponse;
-                console.log('Total enquiries found:', enquiries.length);
-                const enquiryEmailExists = enquiries.some(e => e.email_id && e.email_id.toLowerCase() === email.toLowerCase());
-
-                console.log('Email exists in enquiries:', enquiryEmailExists);
-
-                if (enquiryEmailExists) {
-                    console.log('Showing error: User with this email already exists (from enquiry)');
-                    this.showFieldError(fieldId, 'User with this email already exists');
-                    return;
-                }
-
                 // Also check if email exists in student records (to be comprehensive)
                 const studentResponse = await Api.get('/student/students/');
                 const students = studentResponse.results || studentResponse;
@@ -1348,99 +1258,6 @@ const StudentForm = {
             } catch (error) {
                 console.error('Email validation error:', error);
             }
-        }
-    },
-
-
-
-    async validateUsername(username, fieldId = 'username') {
-        // Clear previous error for username field
-        const element = document.getElementById(fieldId);
-        if (element) {
-            element.style.borderColor = '';
-            const formGroup = element.closest('.form-group');
-            if (formGroup) {
-                const errorElement = formGroup.querySelector('.field-error');
-                if (errorElement) {
-                    errorElement.remove();
-                }
-            }
-        }
-
-        // Skip validation if username is empty
-        if (!username || username.trim() === '') {
-            return;
-        }
-
-        // Validate username format (alphanumeric and underscores only)
-        const usernameRegex = /^[a-zA-Z0-9_]{3,20}$/;
-        if (!usernameRegex.test(username)) {
-            this.showFieldError(fieldId, 'Username must be 3-20 characters (letters, numbers, underscores only).');
-            return;
-        }
-
-        // Check if username already exists
-        try {
-            const response = await Api.get('/auth/users/');
-            const users = response.results || response;
-            const usernameExists = users.some(u => u.username && u.username.toLowerCase() === username.toLowerCase());
-
-            if (usernameExists) {
-                this.showFieldError(fieldId, 'This username is already taken.');
-            }
-        } catch (error) {
-            console.error('Username validation error:', error);
-        }
-    },
-
-
-
-    validatePassword(password, fieldId = 'password') {
-        // Clear previous error for password field
-        const element = document.getElementById(fieldId);
-        if (element) {
-            element.style.borderColor = '';
-            const formGroup = element.closest('.form-group');
-            if (formGroup) {
-                const errorElement = formGroup.querySelector('.field-error');
-                if (errorElement) {
-                    errorElement.remove();
-                }
-            }
-        }
-
-        // Skip validation if password is empty
-        if (!password || password.trim() === '') {
-            return;
-        }
-
-        // Validate password strength
-        if (password.length < 8) {
-            this.showFieldError(fieldId, 'Password must be at least 8 characters long.');
-            return;
-        }
-
-        // Check for at least one uppercase letter
-        if (!/[A-Z]/.test(password)) {
-            this.showFieldError(fieldId, 'Password must contain at least one uppercase letter.');
-            return;
-        }
-
-        // Check for at least one lowercase letter
-        if (!/[a-z]/.test(password)) {
-            this.showFieldError(fieldId, 'Password must contain at least one lowercase letter.');
-            return;
-        }
-
-        // Check for at least one number
-        if (!/[0-9]/.test(password)) {
-            this.showFieldError(fieldId, 'Password must contain at least one number.');
-            return;
-        }
-
-        // Check for at least one special character
-        if (!/[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(password)) {
-            this.showFieldError(fieldId, 'Password must contain at least one special character.');
         }
     },
 

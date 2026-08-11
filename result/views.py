@@ -293,29 +293,70 @@ class StudentPromotionProcessView(APIView):
 
         students_data = request.data.get('students', [])
 
-        # Validation removed - students can be promoted without results/percentage
-        # students_without_results = []
-        # if students_data:
-        #     for sdata in students_data:
-        #         student = get_object_or_404(Student, pk=sdata['student_id'])
-        #         grade_card = GradeCard.objects.filter(
-        #             student=student,
-        #             course_year=from_year
-        #         ).first()
-        #         if not grade_card or grade_card.percentage is None or grade_card.result_status == 'pending':
-        #             students_without_results.append(f"{student.user.first_name} {student.user.last_name} ({student.student_id})")
-        # if students_without_results:
-        #     return Response(
-        #         {"detail": "The following students cannot be promoted without valid results/percentage: " + ", ".join(students_without_results[:5]) + ("..." if len(students_without_results) > 5 else "")},
-        #         status=status.HTTP_400_BAD_REQUEST
-        #     )
+        # Validation - students cannot be promoted without valid results/percentage
+        # and must have no pending fee balance
+        from fees.models import FeeAssignment
+
+        students_without_results = []
+        students_with_pending_fees = []
+
+        if students_data:
+            for sdata in students_data:
+                student = get_object_or_404(Student, pk=sdata['student_id'])
+                grade_card = GradeCard.objects.filter(
+                    student=student,
+                    course_year=from_year
+                ).first()
+                if not grade_card or grade_card.percentage is None or grade_card.result_status == 'pending':
+                    students_without_results.append(f"{student.user.first_name} {student.user.last_name} ({student.student_id})")
+
+                # Check for pending fee balance
+                pending_fees = FeeAssignment.objects.filter(
+                    student=student,
+                    fee_structure__year_number=from_year.year_number,
+                    fee_structure__program=from_year.program,
+                    status__in=['pending', 'partially_paid']
+                )
+
+                if pending_fees.exists():
+                    students_with_pending_fees.append(f"{student.user.first_name} {student.user.last_name} ({student.student_id})")
+
+        if students_without_results:
+            return Response(
+                {"detail": "The following students cannot be promoted without valid results/percentage: " + ", ".join(students_without_results[:5]) + ("..." if len(students_without_results) > 5 else "")},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        if students_with_pending_fees:
+            return Response(
+                {"detail": "The following students cannot be promoted due to pending fee balance: " + ", ".join(students_with_pending_fees[:5]) + ("..." if len(students_with_pending_fees) > 5 else "")},
+                status=status.HTTP_400_BAD_REQUEST
+            )
 
         if not students_data:
             # Skip students without valid percentage/results
+            # Also exclude students with pending fee balance
+            from fees.models import FeeAssignment
+
             grade_cards = GradeCard.objects.filter(
                 course_year=from_year,
                 is_published=True
             ).exclude(percentage__isnull=True).exclude(result_status='pending')
+
+            # Filter out students with pending fee balance
+            valid_grade_cards = []
+            for gc in grade_cards:
+                pending_fees = FeeAssignment.objects.filter(
+                    student=gc.student,
+                    fee_structure__year_number=from_year.year_number,
+                    fee_structure__program=from_year.program,
+                    status__in=['pending', 'partially_paid']
+                )
+
+                if not pending_fees.exists():
+                    valid_grade_cards.append(gc)
+
+            grade_cards = valid_grade_cards
 
             for gc in grade_cards:
                 promotion_status = 'promoted'

@@ -327,14 +327,21 @@ const Applications = {
         }
 
         try {
-            await Api.post('/admissions/applications/update-status/', {
+            const response = await Api.post('/admissions/applications/update-status/', {
                 application_ids: this.selectedIds,
                 new_status: newStatus
             });
+
             this.selectedIds = [];
             this.updateBulkActions();
             this.loadData();
-            this.showAlert('Status updated successfully');
+
+            // Show centered popup for enrollment success
+            if (newStatus === 'enrolled' && response.enrolled_count > 0) {
+                Utils.showEnrollmentSuccessModal(response.enrolled_count);
+            } else {
+                this.showAlert('Status updated successfully');
+            }
         } catch (error) {
             console.error('Failed to update status:', error);
             alert('Failed to update status');
