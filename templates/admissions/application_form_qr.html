@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Application Form QR Codes - Haegl CampusOS{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Application Form QR Codes</h1>
+    <p>Display these QR codes at your college so students can scan and fill the admission application form.</p>
+</div>
+
+<div id="qr-cards">
+    <div class="text-center text-secondary" style="padding: 40px;">Loading QR codes...</div>
+</div>
+
+<script src="{% static 'js/pages/application_qr.js' %}?v=3"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => ApplicationQR.init());
+</script>
+{% endblock %}
