@@ -45,7 +45,7 @@ class StudentListCreateView(generics.ListCreateAPIView):
         user = self.request.user
         queryset = Student.objects.all()
 
-        if user.role.name == 'super_admin' or user.role.name == 'admin_staff':
+        if user.role.name == 'super_admin' or user.role.name == 'admin_staff' or user.role.name == 'platform_admin':
             return queryset
 
         if user.role.name == 'principal' or user.role.name == 'accountant':
@@ -129,7 +129,7 @@ class StudentDetailView(generics.RetrieveUpdateDestroyAPIView):
         obj = super().get_object()
         user = self.request.user
         
-        if user.role.name in ['super_admin', 'admin_staff', 'principal']:
+        if user.role.name in ['super_admin', 'admin_staff', 'principal', 'platform_admin']:
             return obj
         if user.role.name == 'hod':
             dept = None
@@ -162,7 +162,7 @@ class StudentDetailView(generics.RetrieveUpdateDestroyAPIView):
             for field in restricted_fields:
                 if field in request.data:
                     return Response({"error": f"Students cannot update {field}"}, status=status.HTTP_403_FORBIDDEN)
-        elif user.role.name not in ['super_admin', 'admin_staff']:
+        elif user.role.name not in ['super_admin', 'admin_staff', 'platform_admin']:
              return Response({"error": "Only admins can update student profiles"}, status=status.HTTP_403_FORBIDDEN)
 
         old_value = StudentDetailSerializer(obj).data
