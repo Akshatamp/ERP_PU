@@ -10,6 +10,8 @@ const StudentForm = {
 
         originalEmail: null, // Store original email for editing
 
+        originalUsername: null, // Store original username for editing
+
         departments: [],
 
         programs: [],
@@ -542,6 +544,7 @@ const StudentForm = {
             this.state.originalEmail = data.user?.email; // Store original email for validation
 
             this.safeSetValue('username', data.user?.username);
+            this.state.originalUsername = data.user?.username; // Store original username for validation
 
             this.safeSetValue('first_name', data.user?.first_name);
 
@@ -1369,7 +1372,17 @@ const StudentForm = {
         try {
             const response = await Api.get('/auth/users/');
             const users = response.results || response;
-            const usernameExists = users.some(u => u.username && u.username.toLowerCase() === username.toLowerCase());
+            const originalUsername = this.state.originalUsername;
+            const usernameExists = users.some(u => {
+                if (u.username && u.username.toLowerCase() === username.toLowerCase()) {
+                    // If editing and this is the current student's original username, allow it
+                    if (originalUsername && u.username.toLowerCase() === originalUsername.toLowerCase()) {
+                        return false;
+                    }
+                    return true;
+                }
+                return false;
+            });
 
             if (usernameExists) {
                 this.showFieldError(fieldId, 'This username is already taken.');
