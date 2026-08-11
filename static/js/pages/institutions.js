@@ -72,9 +72,12 @@ const Institutions = {
         const tbody = document.getElementById('table-body');
 
         if (!data || data.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="7" class="text-center text-secondary">No institutions found</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="8" class="text-center text-secondary">No institutions found</td></tr>';
             return;
         }
+
+        const canManage = Auth.hasAnyRole('platform_admin', 'super_admin');
+        const canViewQR = Auth.hasRole('platform_admin');
 
         tbody.innerHTML = data.map(item => `
             <tr>
@@ -85,7 +88,14 @@ const Institutions = {
                 <td>${Utils.getStatusBadge(item.is_active ? 'active' : 'inactive')}</td>
                 <td>${Utils.formatDate(item.created_at)}</td>
                 <td class="actions-cell">
-                    ${Auth.hasAnyRole('platform_admin', 'super_admin') ? `
+                    ${canViewQR ? `
+                    <button class="btn btn-sm btn-info" onclick="Institutions.showQR('${Utils.escapeHtml(item.short_name)}', '${Utils.escapeHtml(item.name)}')" title="View Application Form QR">
+                        <i class="fas fa-qrcode"></i>
+                    </button>
+                    ` : '-'}
+                </td>
+                <td class="actions-cell">
+                    ${canManage ? `
                     <button class="btn btn-sm btn-primary" onclick="Institutions.openModal(${item.id})" title="Edit">
                         <i class="fas fa-edit"></i>
                     </button>
@@ -110,6 +120,47 @@ const Institutions = {
     goTo(page) {
         this.state.page = page;
         this.loadData();
+    },
+
+    async showQR(shortName, name) {
+        if (!Auth.hasRole('platform_admin')) return;
+
+        let data;
+        try {
+            data = await Api.get('/admissions/qr/' + encodeURIComponent(shortName) + '/');
+        } catch (error) {
+            Utils.showToast(error.data?.detail || 'Failed to load QR code', 'danger');
+            return;
+        }
+
+        const formUrl = data.form_url;
+
+        const overlay = document.createElement('div');
+        overlay.className = 'confirm-overlay';
+        overlay.innerHTML = `
+            <div class="confirm-box" style="max-width: 420px; text-align: center;">
+                <h3 style="margin-bottom: 4px; color: var(--primary);">${Utils.escapeHtml(name)}</h3>
+                <p style="font-size: 12px; color: var(--text-secondary); margin-bottom: 16px;">Application Form QR Code</p>
+                <img src="${data.qr_data_url}" alt="Application form QR code for ${Utils.escapeHtml(name)}"
+                     style="width: 240px; height: 240px; object-fit: contain; background: #fff; padding: 8px; border: 1px solid var(--border-soft); border-radius: 8px;">
+                <p style="font-size: 12px; color: var(--text-secondary); margin-top: 16px; word-break: break-all;">${Utils.escapeHtml(formUrl)}</p>
+                <div class="confirm-actions" style="justify-content: center; margin-top: 12px;">
+                    <button class="btn btn-primary" id="qr-download">
+                        <i class="fas fa-download"></i> Download QR
+                    </button>
+                    <button class="btn btn-secondary" id="qr-close">Close</button>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(overlay);
+
+        overlay.querySelector('#qr-download').onclick = () => {
+            const token = Api.getAccessToken() || '';
+            const url = '/api/admissions/qr/' + encodeURIComponent(data.short_name) + '/download/?token=' + encodeURIComponent(token);
+            window.open(url, '_blank');
+        };
+        overlay.querySelector('#qr-close').onclick = () => overlay.remove();
+        overlay.onclick = (e) => { if (e.target === overlay) overlay.remove(); };
     },
 
     async openModal(id = null) {
