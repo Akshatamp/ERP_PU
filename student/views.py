@@ -4,6 +4,7 @@ from rest_framework.views import APIView
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.db.models import Q
+from django.db import IntegrityError
 from django_filters.rest_framework import DjangoFilterBackend
 from datetime import timedelta
 from .models import ParentInfo, Student, StudentAcademicRecord, StudentSubjectRegistration, Document, StudentLeave
@@ -75,11 +76,13 @@ class StudentListCreateView(generics.ListCreateAPIView):
 
     def perform_create(self, serializer):
         if not serializer.validated_data.get('student_id'):
-            year = timezone.now().year
-            count = Student.objects.filter(student_id__startswith=f"STU{year}").count() + 1
-            serializer.validated_data['student_id'] = f"STU{year}{count:03d}"
-        
-        student = serializer.save(created_by=self.request.user)
+            serializer.validated_data['student_id'] = self.generate_student_id()
+
+        try:
+            student = serializer.save(created_by=self.request.user)
+        except IntegrityError:
+            serializer.validated_data['student_id'] = self.generate_student_id()
+            student = serializer.save(created_by=self.request.user)
         
         create_audit_log(
             user=self.request.user,
@@ -89,6 +92,20 @@ class StudentListCreateView(generics.ListCreateAPIView):
             request=self.request,
             new_value=serializer.data
         )
+
+    def generate_student_id(self):
+        year = timezone.now().year
+        prefix = f"STU{year}"
+        used = set()
+        for student_id in Student.objects.filter(student_id__startswith=prefix).values_list('student_id', flat=True):
+            try:
+                used.add(int(student_id[len(prefix):]))
+            except (ValueError, IndexError):
+                continue
+        seq = 1
+        while seq in used:
+            seq += 1
+        return f"{prefix}{seq:03d}"
 
 class StudentDetailView(generics.RetrieveUpdateDestroyAPIView):
     """

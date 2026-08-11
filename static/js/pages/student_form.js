@@ -149,7 +149,7 @@ const StudentForm = {
 
         if (prevBtn3) prevBtn3.addEventListener('click', () => this.prevStep(3));
 
-        if (submitBtn) submitBtn.addEventListener('click', () => this.handleSubmit());
+        if (submitBtn) submitBtn.addEventListener('click', (e) => { e.preventDefault(); this.handleSubmit(); });
 
 
 
@@ -1132,9 +1132,9 @@ const StudentForm = {
 
                 admission_type: this.safeGetValue('admission_type'),
 
-                academic_year: this.safeGetValue('academic_year'),
+                academic_year: this.safeGetValue('academic_year') || null,
 
-                admission_cycle: this.safeGetValue('admission_cycle'),
+                admission_cycle: this.safeGetValue('admission_cycle') || null,
 
                 emergency_contact_name: this.safeGetValue('emergency_contact_name').trim(),
 
@@ -1306,20 +1306,6 @@ const StudentForm = {
 
                 if (authEmailExists) {
                     console.log('Showing error: User with this email already exists (from auth users)');
-                    this.showFieldError(fieldId, 'User with this email already exists');
-                    return;
-                }
-
-                // Also check if email exists in enquiries (for walk-in enquiries)
-                const enquiryResponse = await Api.get('/enquiry/');
-                const enquiries = enquiryResponse.results || enquiryResponse;
-                console.log('Total enquiries found:', enquiries.length);
-                const enquiryEmailExists = enquiries.some(e => e.email_id && e.email_id.toLowerCase() === email.toLowerCase());
-
-                console.log('Email exists in enquiries:', enquiryEmailExists);
-
-                if (enquiryEmailExists) {
-                    console.log('Showing error: User with this email already exists (from enquiry)');
                     this.showFieldError(fieldId, 'User with this email already exists');
                     return;
                 }
