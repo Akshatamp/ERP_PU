@@ -115,6 +115,7 @@ urlpatterns = [
     path("admissions/", include("admissions.urls")),
     path("apply-now/", admissions_views.public_admission_redirect, name='public_admission_redirect'),
     path("apply-now/<str:short_name>/", admissions_views.public_admission_form, name='public_admission_institute'),
+    path("apply-now/<path:remainder>/", admissions_views.public_admission_legacy_redirect, name='public_admission_legacy_redirect'),
     path("leaves/", TemplateView.as_view(template_name='student/leaves.html'), name='student_leaves'),
     # Walk-in enquiry flow muted — replaced by per-institute admission application form
     # path("enquiry/", TemplateView.as_view(template_name='enquiry/enquiry_form.html'), name='enquiry'),

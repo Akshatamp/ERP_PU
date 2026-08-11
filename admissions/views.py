@@ -625,12 +625,57 @@ def _allowed_institution_access(request, institution):
     return user_institution.id == institution.id
 
 
+def _resolve_institution_from_path(short_name_or_path):
+    """Return the active institution named by a short name or path-like string.
+
+    A past bug could emit QR URLs with a doubled segment, e.g.
+    "/apply-now/Mahesh PUC/apply-now/Mahesh PUC/", so the incoming string may
+    contain extra path segments around the real short name. Each segment (after
+    URL-decoding) is tried against active institutions so those URLs recover to
+    the canonical form instead of 404ing.
+    """
+    from urllib.parse import unquote
+
+    from institution.models import Institution
+
+    exact = Institution.objects.filter(short_name=short_name_or_path, is_active=True).first()
+    if exact is not None:
+        return exact
+    for segment in short_name_or_path.split("/"):
+        segment = unquote(segment).strip()
+        if not segment:
+            continue
+        institution = Institution.objects.filter(short_name=segment, is_active=True).first()
+        if institution is not None:
+            return institution
+    return None
+
+
 def public_admission_form(request, short_name):
     """Render the admission application form for a specific institution."""
+    from urllib.parse import unquote
+
     from institution.models import Institution, clear_institution
     from config.authentication import InstitutionAwareJWTAuthentication
 
-    institution = get_object_or_404(Institution, short_name=short_name, is_active=True)
+    institution = _resolve_institution_from_path(short_name)
+    if institution is None:
+        raise Http404("No Institution matches the given query.")
+
+    # Old QRs can carry a doubled segment (".../apply-now/X/apply-now/X/") which
+    # arrives here as a slash-containing short_name (when the deployed URL
+    # pattern routes it to this view). A clean short name — decoded or still
+    # percent-encoded, e.g. "Impulse PUC" or "Impulse%20PUC" — is a single
+    # segment with no slash and MUST render directly. Redirecting on it is what
+    # caused the old redirect loop, so only malformed slash-containing paths
+    # ever redirect, once, to the canonical clean URL.
+    if '/' in unquote(short_name):
+        from urllib.parse import quote
+        from django.http import HttpResponseRedirect
+
+        canonical = f"/apply-now/{quote(institution.short_name, safe='')}/"
+        if unquote(request.path).rstrip('/') != unquote(canonical).rstrip('/'):
+            return HttpResponseRedirect(canonical)
 
     try:
         # Decode JWT so institute-scoped staff restrictions apply on the page too
@@ -657,13 +702,36 @@ def public_admission_form(request, short_name):
 
 def public_admission_redirect(request):
     """Redirect /apply-now/ to the first active institution's application form."""
+    from urllib.parse import quote
+
     from django.http import HttpResponseRedirect
     from institution.models import Institution
 
     institution = Institution.objects.filter(is_active=True).order_by('name').first()
     if institution is None:
         raise Http404("No active institutions found.")
-    return HttpResponseRedirect(f"/apply-now/{institution.short_name}/")
+    return HttpResponseRedirect(f"/apply-now/{quote(institution.short_name, safe='')}/")
+
+
+def public_admission_legacy_redirect(request, remainder):
+    """Recover old/broken QR URLs that contain a doubled "apply-now" segment.
+
+    A previous bug could encode URLs like
+    "/apply-now/Mahesh%20PUC/apply-now/Mahesh%20PUC/" (short name appended onto
+    a base that already contained "/apply-now/<short_name>/"). Those URLs no
+    longer match the exact route, so this catch-all inspects each segment of
+    the (already URL-decoded) remainder and redirects to the canonical clean
+    "/apply-now/<short_name>/" page when one segment names an active
+    institution. This lets already-printed QR codes keep working.
+    """
+    from urllib.parse import quote
+
+    from django.http import HttpResponseRedirect
+
+    institution = _resolve_institution_from_path(remainder)
+    if institution is not None:
+        return HttpResponseRedirect(f"/apply-now/{quote(institution.short_name, safe='')}/")
+    raise Http404("No active institutions found.")
 
 
 @api_view(['GET'])
@@ -679,7 +747,9 @@ def public_admission_lookup(request, short_name):
     from academic.serializers import ProgramSerializer
     from institution.models import Institution, set_current_institution, clear_institution
 
-    institution = get_object_or_404(Institution, short_name=short_name, is_active=True)
+    institution = _resolve_institution_from_path(short_name)
+    if institution is None:
+        raise Http404("No Institution matches the given query.")
     if not _allowed_institution_access(request, institution):
         raise Http404("Institution not found.")
 
@@ -718,7 +788,13 @@ def application_form_qr(request):
 def _qr_png_bytes(form_url):
     """Return raw PNG bytes of a QR code encoding the given URL."""
     import io
-    import qrcode
+
+    try:
+        import qrcode
+    except ImportError:
+        raise RuntimeError(
+            "The 'qrcode' package is not installed. Run: pip install qrcode"
+        ) from None
 
     qr = qrcode.QRCode(
         version=1,
@@ -741,9 +817,20 @@ def _qr_form_url(request, short_name):
     Uses the configured SITE_URL when set (for hosted deployments behind a
     proxy where the request Host may not be the public domain); otherwise falls
     back to building the URL from the current request.
+
+    SITE_URL is normalized to its origin (scheme + host) so a value that was
+    accidentally saved with a path (e.g. ".../apply-now/Mahesh PUC/") cannot
+    produce a doubled "/apply-now/<short_name>/" segment in the QR. The short
+    name itself is percent-encoded so spaces never reach the QR unencoded.
     """
-    base = settings.SITE_URL or request.build_absolute_uri("/").rstrip("/")
-    return f"{base}/apply-now/{short_name}/"
+    from urllib.parse import urlparse, quote
+
+    base = settings.SITE_URL or request.build_absolute_uri("/")
+    parsed = urlparse(base)
+    if parsed.scheme and parsed.netloc:
+        base = f"{parsed.scheme}://{parsed.netloc}"
+    base = base.rstrip("/")
+    return f"{base}/apply-now/{quote(short_name, safe='')}/"
 
 
 def _qr_payload(request, institution):
@@ -778,21 +865,27 @@ def application_form_qr_list(request):
     if user_institution is not None:
         institutions = institutions.filter(id=user_institution.id)
 
-    return Response([_qr_payload(request, inst) for inst in institutions])
+    try:
+        return Response([_qr_payload(request, inst) for inst in institutions])
+    except RuntimeError as exc:
+        return Response({"detail": str(exc)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def application_form_qr_detail(request, short_name):
     """Authenticated single institution application form QR."""
-    from institution.models import Institution
-
-    institution = get_object_or_404(Institution, short_name=short_name, is_active=True)
+    institution = _resolve_institution_from_path(short_name)
+    if institution is None:
+        raise Http404("No Institution matches the given query.")
 
     if not _allowed_institution_access(request, institution):
         raise Http404("Institution not found.")
 
-    return Response(_qr_payload(request, institution))
+    try:
+        return Response(_qr_payload(request, institution))
+    except RuntimeError as exc:
+        return Response({"detail": str(exc)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 @api_view(['GET'])
@@ -807,9 +900,9 @@ def application_form_qr_download(request, short_name):
     from django.http import HttpResponse
     from rest_framework_simplejwt.authentication import JWTAuthentication
 
-    from institution.models import Institution
-
-    institution = get_object_or_404(Institution, short_name=short_name, is_active=True)
+    institution = _resolve_institution_from_path(short_name)
+    if institution is None:
+        raise Http404("No Institution matches the given query.")
 
     user = request.user
     token_param = request.query_params.get('token')
@@ -827,8 +920,11 @@ def application_form_qr_download(request, short_name):
     if not _allowed_institution_access(request, institution):
         raise Http404("Institution not found.")
 
-    form_url = _qr_form_url(request, institution.short_name)
+    try:
+        form_url = _qr_form_url(request, institution.short_name)
 
-    response = HttpResponse(_qr_png_bytes(form_url), content_type="image/png")
-    response["Content-Disposition"] = f'attachment; filename="application-form-qr-{institution.short_name}.png"'
-    return response
+        response = HttpResponse(_qr_png_bytes(form_url), content_type="image/png")
+        response["Content-Disposition"] = f'attachment; filename="application-form-qr-{institution.short_name}.png"'
+        return response
+    except RuntimeError as exc:
+        return Response({"detail": str(exc)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
