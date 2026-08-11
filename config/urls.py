@@ -5,6 +5,7 @@ from drf_yasg.views import get_schema_view
 from drf_yasg import openapi
 from django.views.generic import TemplateView
 from django.views.generic import RedirectView
+from admissions import views as admissions_views
 
 schema_view = get_schema_view(
     openapi.Info(
@@ -111,9 +112,11 @@ urlpatterns = [
     path("admissions/applications/<int:id>/detail/", TemplateView.as_view(template_name='admissions/application_detail.html'), name='application_detail'),
     path("admissions/applications/<int:id>/edit/", TemplateView.as_view(template_name='admissions/application_edit.html'), name='application_edit'),
     path("admissions/", include("admissions.urls")),
-    path("apply-now/", TemplateView.as_view(template_name='public_admission.html'), name='public_admission'),
+    path("apply-now/", admissions_views.public_admission_redirect, name='public_admission_redirect'),
+    path("apply-now/<str:short_name>/", admissions_views.public_admission_form, name='public_admission_institute'),
     path("leaves/", TemplateView.as_view(template_name='student/leaves.html'), name='student_leaves'),
-    path("enquiry/", TemplateView.as_view(template_name='enquiry/enquiry_form.html'), name='enquiry'),
+    # Walk-in enquiry flow muted — replaced by per-institute admission application form
+    # path("enquiry/", TemplateView.as_view(template_name='enquiry/enquiry_form.html'), name='enquiry'),
 
     # API routes
     path("admin/", admin.site.urls),
@@ -133,7 +136,7 @@ urlpatterns = [
     path("api/enrollment/", include("enrollment.api_urls")),
     path("api/reports/", include("reports.urls")),
     path("api/institutions/", include("institution.urls")),
-    path("api/enquiry/", include("enquiry.urls")),
+    # path("api/enquiry/", include("enquiry.urls")),  # Walk-in enquiry API muted
     path("api/docs/", schema_view.with_ui('swagger', cache_timeout=0), name='schema-swagger-ui'),
     path("api/swagger.json", schema_view.without_ui(cache_timeout=0), name='schema-json'),
     path("test-api/", TemplateView.as_view(template_name='test_api.html'), name='test-api'),
