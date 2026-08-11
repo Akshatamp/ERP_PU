@@ -36,6 +36,7 @@ urlpatterns = [
     path("sections/", TemplateView.as_view(template_name='academic/sections.html'), name='sections'),
     path("academic/semesters/", TemplateView.as_view(template_name='academic/semesters.html'), name='academic_semesters'),
     path("academic/sections/", TemplateView.as_view(template_name='academic/sections.html'), name='academic_sections'),
+    path("academic/sections/<int:id>/students/", TemplateView.as_view(template_name='academic/section_students.html'), name='section_students'),
     path("subjects/", TemplateView.as_view(template_name='academic/subjects.html'), name='subjects'),
     path("course-subjects/", TemplateView.as_view(template_name='academic/course_subjects.html'), name='course_subjects'),
     path("faculty-allocations/", TemplateView.as_view(template_name='academic/faculty_allocations.html'), name='faculty_allocations'),

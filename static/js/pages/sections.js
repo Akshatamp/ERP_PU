@@ -267,7 +267,7 @@ const Sections = {
 
         tbody.innerHTML = data.map(item => `
 
-            <tr>
+            <tr class="clickable-row" data-section-id="${item.id}">
 
                 <td>
 
@@ -306,6 +306,17 @@ const Sections = {
             </tr>
 
         `).join('');
+
+
+
+        // Clicking a section row opens the students list for that section.
+        document.querySelectorAll('#table-body .clickable-row').forEach(row => {
+            row.addEventListener('click', function(e) {
+                if (e.target.closest('button')) return;
+                const sectionId = this.getAttribute('data-section-id');
+                window.location.href = `/academic/sections/${sectionId}/students/`;
+            });
+        });
 
     },
 
