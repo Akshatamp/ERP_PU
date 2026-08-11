@@ -121,16 +121,19 @@ class StudentCreateSerializer(serializers.ModelSerializer):
             'admission_cycle', 'user_data', 'parent_info_data'
         ]
         extra_kwargs = {
-            'student_id': {'required': False, 'allow_null': True}
+            'student_id': {'required': False, 'allow_null': True},
+            'date_of_birth': {'required': True}
         }
 
     def validate_user_data(self, value):
-        if 'email' not in value or 'username' not in value or 'password' not in value:
-            raise serializers.ValidationError("email, username, and password are required in user_data")
+        if 'email' not in value:
+            raise serializers.ValidationError("email is required in user_data")
+        if 'first_name' not in value:
+            raise serializers.ValidationError("first_name is required in user_data")
+        if 'last_name' not in value:
+            raise serializers.ValidationError("last_name is required in user_data")
         if CustomUser.objects.filter(email=value['email']).exists():
             raise serializers.ValidationError("User with this email already exists")
-        if CustomUser.objects.filter(username=value['username']).exists():
-            raise serializers.ValidationError("User with this username already exists")
         return value
 
     @transaction.atomic
@@ -145,7 +148,23 @@ class StudentCreateSerializer(serializers.ModelSerializer):
         except Role.DoesNotExist:
             raise serializers.ValidationError("Student role not found in the system.")
 
-        password = user_data.pop('password')
+        # Auto-generate username from email if not provided
+        if 'username' not in user_data or not user_data.get('username'):
+            user_data['username'] = user_data['email']
+
+        # Check if username already exists
+        if CustomUser.objects.filter(username=user_data['username']).exists():
+            raise serializers.ValidationError("User with this username already exists")
+
+        # Auto-generate password from date_of_birth if not provided
+        password = user_data.pop('password', None)
+        if not password:
+            date_of_birth = validated_data.get('date_of_birth')
+            if not date_of_birth:
+                raise serializers.ValidationError("date_of_birth is required for password generation")
+            # Format: DDMMYYYY (e.g., 15012000 for 15th January 2000)
+            password = date_of_birth.strftime('%d%m%Y')
+
         user = CustomUser.objects.create(
             role=student_role,
             password=make_password(password),

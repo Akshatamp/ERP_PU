@@ -114,6 +114,24 @@ const MarkAttendance = {
 
 
 
+        // Select All Absent
+
+        document.getElementById('selectAllAbsent').addEventListener('change', (e) => {
+
+            if (e.target.checked) {
+
+                this.markAllAbsent();
+
+            } else {
+
+                this.clearAllSelections();
+
+            }
+
+        });
+
+
+
         // Status button clicks - Event Delegation
 
         document.getElementById('studentGrid').addEventListener('click', (e) => {
@@ -534,11 +552,9 @@ const MarkAttendance = {
 
 
 
-        // Update select all checkbox
+        // Update select all checkboxes
 
-        const allPresent = Object.values(this.state.records).every(s => s === 'present');
-
-        document.getElementById('selectAllPresent').checked = allPresent;
+        this.updateSelectAllCheckboxes();
 
     },
 
@@ -576,11 +592,9 @@ const MarkAttendance = {
 
 
 
-        // Update select all checkbox
+        // Update select all checkboxes
 
-        const allPresent = Object.values(this.state.records).every(s => s === 'present');
-
-        document.getElementById('selectAllPresent').checked = allPresent;
+        this.updateSelectAllCheckboxes();
 
     },
 
@@ -610,6 +624,56 @@ const MarkAttendance = {
 
         });
 
+        this.updateSelectAllCheckboxes();
+
+    },
+
+
+
+    markAllAbsent() {
+
+        document.querySelectorAll('.status-btn-group').forEach(group => {
+
+            const studentId = group.dataset.studentId;
+
+            this.state.records[studentId] = 'absent';
+
+
+
+            group.querySelectorAll('.status-btn').forEach(btn => {
+
+                btn.classList.remove('active-present', 'active-absent', 'active-late', 'active-leave', 'active-medical_leave');
+
+                if (btn.dataset.status === 'absent') {
+
+                    btn.classList.add('active-absent');
+
+                }
+
+            });
+
+        });
+
+        this.updateSelectAllCheckboxes();
+
+    },
+
+
+
+    updateSelectAllCheckboxes() {
+
+        const records = Object.values(this.state.records);
+
+        const hasRecords = records.length > 0;
+
+        const allPresent = hasRecords && records.every(s => s === 'present');
+
+        const allAbsent = hasRecords && records.every(s => s === 'absent');
+
+        document.getElementById('selectAllPresent').checked = allPresent;
+
+        document.getElementById('selectAllAbsent').checked = allAbsent;
+
     },
 
 
@@ -632,6 +696,8 @@ const MarkAttendance = {
 
         });
 
+        this.updateSelectAllCheckboxes();
+
     },
 
 
@@ -653,6 +719,8 @@ const MarkAttendance = {
         document.getElementById('resetBtn').style.display = 'none';
 
         document.getElementById('selectAllPresent').checked = false;
+
+        document.getElementById('selectAllAbsent').checked = false;
 
     },
 

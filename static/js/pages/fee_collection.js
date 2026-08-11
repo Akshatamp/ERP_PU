@@ -410,7 +410,6 @@ const FeeCollection = {
         // Update summary cards with new calculation logic:
         // - Total Assigned (This Year) = current year assigned only
         // - Total Paid = total paid (all years)
-        // - Total Due (Prev Year Pending) = previous year pending only
         // - Total Balance = previous year unpaid + current year unpaid (from API)
 
         const feeBreakdown = summary.fee_breakdown || {};
@@ -420,15 +419,13 @@ const FeeCollection = {
 
         // Balance Amount = Previous year unpaid + Current year unpaid (from API)
         const balanceAmount = summary.total_balance !== undefined ? parseFloat(summary.total_balance) : previousYearPending + currentYearAssigned;
-        // Total Balance Due = Balance Amount (no further reduction - paid already accounted for in unpaid amounts)
+        // Total Balance = Balance Amount (no further reduction - paid already accounted for in unpaid amounts)
         const totalBalanceDue = balanceAmount;
 
         const totalAssigned = currentYearAssigned; // This year assigned only
-        const totalDue = previousYearPending; // Previous year pending only
 
         document.getElementById('totalAssigned').textContent = Utils.formatCurrency(totalAssigned);
         document.getElementById('totalPaid').textContent = Utils.formatCurrency(totalPaid);
-        document.getElementById('totalDue').textContent = Utils.formatCurrency(totalDue);
         document.getElementById('totalBalance').textContent = Utils.formatCurrency(totalBalanceDue);
 
 
@@ -541,7 +538,7 @@ const FeeCollection = {
 
                 <div class="fee-breakdown-item">
 
-                    <span><strong>Total Balance Due</strong></span>
+                    <span><strong>Total Balance</strong></span>
 
                     <span class="${totalBalanceDue > 0 ? 'text-danger' : 'text-success'}"><strong>${Utils.formatCurrency(totalBalanceDue)}</strong></span>
 
@@ -892,8 +889,16 @@ const FeeCollection = {
         try {
             const payment = await Api.get(`/fees/fee-payments/${paymentId}/`);
 
-            // Fetch all fee assignments for this student to show complete fee status
+            // Fetch all payments with the same receipt number (for consolidated bulk payments)
+            const receiptNumber = payment.receipt_number;
             const studentId = payment.student || payment.student_id;
+            const paymentsResponse = await Api.get('/fees/fee-payments/', {
+                student: studentId,
+                receipt_number: receiptNumber
+            });
+            const allPayments = paymentsResponse.results || paymentsResponse || [payment];
+
+            // Fetch all fee assignments for this student to show complete fee status
             const assignmentsResponse = await Api.get('/fees/fee-assignments/', {
                 student: studentId
             });
@@ -901,7 +906,7 @@ const FeeCollection = {
             // Handle paginated response
             const assignments = assignmentsResponse.results || assignmentsResponse;
 
-            this.renderReceipt(payment, assignments);
+            this.renderReceipt(allPayments, assignments);
             document.getElementById('receiptModal').classList.add('active');
         } catch (error) {
             Utils.showToast('Failed to load receipt', 'danger');
@@ -910,94 +915,65 @@ const FeeCollection = {
 
 
 
-    renderReceipt(payment, assignments = []) {
+    renderReceipt(payments, assignments = []) {
+        // Handle both single payment and array of payments (for consolidated receipts)
+        const paymentArray = Array.isArray(payments) ? payments : [payments];
+        const firstPayment = paymentArray[0];
 
         // Use flattened fields from FeePaymentSerializer
-
         const student = {
-
-            first_name: payment.student_first_name || payment.student?.first_name || '',
-
-            last_name: payment.student_last_name || payment.student?.last_name || '',
-
-            roll_number: payment.student_roll_number || payment.student?.roll_number || '',
-
-            student_id: payment.student_student_id || payment.student?.student_id || '',
-
-            program_name: payment.student_program_name || payment.student?.program_name || '',
-
-            semester_name: payment.student_semester_name || payment.student?.semester_name || '',
-
-            full_name: payment.student_name || payment.student?.full_name || ''
-
+            first_name: firstPayment.student_first_name || firstPayment.student?.first_name || '',
+            last_name: firstPayment.student_last_name || firstPayment.student?.last_name || '',
+            roll_number: firstPayment.student_roll_number || firstPayment.student?.roll_number || '',
+            student_id: firstPayment.student_student_id || firstPayment.student?.student_id || '',
+            program_name: firstPayment.student_program_name || firstPayment.student?.program_name || '',
+            semester_name: firstPayment.student_year_name || firstPayment.student?.year_name || firstPayment.student_semester_name || firstPayment.student?.semester_name || '',
+            full_name: firstPayment.student_name || firstPayment.student?.full_name || ''
         };
 
+        const paymentRemarks = firstPayment.remarks || '';
+        const transactionId = firstPayment.transaction_id || firstPayment.receipt_number || '';
+        const paymentMode = firstPayment.payment_mode || '';
+        const receiptNumber = firstPayment.receipt_number || '';
 
-
-        const paymentRemarks = payment.remarks || '';
-
-        const transactionId = payment.transaction_id || '';
-
-        const paymentMode = payment.payment_mode || '';
-
-
-
-        // Calculate totals from all assignments
-
-        let totalAssigned = 0;
-
+        // Calculate totals from actual payments made (not assignments)
         let totalPaid = 0;
-
+        let totalAssigned = 0;
         let totalBalance = 0;
 
+        // Generate fee rows from the actual payments
+        const feeRows = paymentArray.map(payment => {
+            // Find corresponding assignment to get full details
+            const assignment = assignments.find(a =>
+                a.id === payment.fee_assignment ||
+                a.fee_assignment?.id === payment.fee_assignment
+            );
 
+            const componentName = payment.component_name ||
+                                assignment?.component_name ||
+                                'Fee';
 
-        const feeRows = assignments.map(assignment => {
-
-            const componentName = assignment.component_name || assignment.fee_structure?.fee_component?.name || 'Fee';
-
-            const finalAmount = parseFloat(assignment.amount || 0);
-
-            const paidAmount = parseFloat(assignment.paid_amount || 0);
-
-            const balance = finalAmount - paidAmount;
-
-            const concession = parseFloat(assignment.concession_amount || 0);
-
-            const concessionReason = assignment.concession_reason || '';
-
-
+            const amountPaid = parseFloat(payment.amount_paid || 0);
+            const finalAmount = parseFloat(assignment?.amount || payment.assignment_amount || amountPaid);
+            const balance = finalAmount - amountPaid;
+            const concession = parseFloat(assignment?.concession_amount || payment.assignment_concession_amount || 0);
+            const concessionReason = assignment?.concession_reason || payment.assignment_concession_reason || '';
 
             totalAssigned += finalAmount;
-
-            totalPaid += paidAmount;
-
+            totalPaid += amountPaid;
             totalBalance += balance;
 
-
-
             return `
-
                 <tr>
-
                     <td>
-
                         <strong>${Utils.escapeHtml(componentName)}</strong>
-
                         ${concession > 0 ? `<br><small class="text-success">Concession: ${Utils.formatCurrency(concession)}${concessionReason ? ` (${Utils.escapeHtml(concessionReason)})` : ''}</small>` : ''}
-
                     </td>
-
                     <td class="right">${Utils.formatCurrency(finalAmount)}</td>
-
-                    <td class="right">${Utils.formatCurrency(paidAmount)}</td>
-
+                    <td class="right">${Utils.formatCurrency(amountPaid)}</td>
                     <td class="right ${balance > 0 ? 'text-danger' : 'text-success'}">${Utils.formatCurrency(balance)}</td>
-
                 </tr>
-
             `;
-
         }).join('');
 
 
@@ -1020,9 +996,9 @@ const FeeCollection = {
 
                 <div class="receipt-details">
 
-                    <div><strong>Receipt No:</strong> ${Utils.escapeHtml(payment.receipt_number || '-')}</div>
+                    <div><strong>Receipt No:</strong> ${Utils.escapeHtml(receiptNumber || '-')}</div>
 
-                    <div><strong>Date:</strong> ${payment.payment_date ? Utils.formatDate(payment.payment_date) : '-'}</div>
+                    <div><strong>Date:</strong> ${firstPayment.payment_date ? Utils.formatDate(firstPayment.payment_date) : '-'}</div>
 
                     <div><strong>Student:</strong> ${Utils.escapeHtml(student.full_name || `${student.first_name} ${student.last_name}`)}</div>
 

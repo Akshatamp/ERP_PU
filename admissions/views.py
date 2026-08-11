@@ -7,6 +7,7 @@ from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, AllowAny, IsAdminUser
 from rest_framework.exceptions import ValidationError, PermissionDenied
+from django.http import Http404
 
 from student.models import Student
 from student.services import EnrollmentService
@@ -316,6 +317,13 @@ class AdmissionApplicationViewSet(viewsets.ModelViewSet):
             # Special handling for enrollment - create student record
             if new_status == 'enrolled':
                 try:
+                    # Auto-accept if not already accepted or enrolled
+                    # The EnrollmentService requires status to be 'accepted' or 'enrolled'
+                    if current_status not in ['accepted', 'enrolled']:
+                        app.status = 'accepted'
+                        app.save()
+                        app.refresh_from_db()
+
                     # Check if student already exists
                     from student.models import Student
                     existing_student = Student.objects.filter(
@@ -327,9 +335,13 @@ class AdmissionApplicationViewSet(viewsets.ModelViewSet):
                         student = enrollment_service.convert_application_to_student(app)
                         enrolled_count += 1
                 except Exception as e:
+                    import traceback
                     errors.append(
                         f"Application {app.application_number}: Failed to create student record - {str(e)}"
                     )
+                    # Log the full traceback for debugging
+                    print(f"Enrollment error for application {app.application_number}:")
+                    print(traceback.format_exc())
                     continue
 
             app.status = new_status
@@ -340,12 +352,13 @@ class AdmissionApplicationViewSet(viewsets.ModelViewSet):
             updated_count += 1
 
         if errors:
+            from rest_framework import status as rf_status
             return Response({
                 'success': updated_count > 0,
                 'updated_count': updated_count,
                 'enrolled_count': enrolled_count,
                 'errors': errors
-            }, status=status.HTTP_207_MULTI_STATUS if updated_count > 0 else status.HTTP_400_BAD_REQUEST)
+            }, status=rf_status.HTTP_207_MULTI_STATUS if updated_count > 0 else rf_status.HTTP_400_BAD_REQUEST)
 
         message = f'{updated_count} applications updated successfully'
         if enrolled_count > 0:
@@ -385,31 +398,32 @@ class AdmissionApplicationViewSet(viewsets.ModelViewSet):
                 'student_email': existing_student.user.email
             }, status=status.HTTP_200_OK)
 
-        # Validate status - allow enrollment from 'offered', 'accepted', or 'enrolled' (for retroactive enrollment)
-        # If status is 'offered', automatically accept it first
-        if application.status == 'offered':
-            application.status = 'accepted'
-            application.save()
-        elif application.status not in ['accepted', 'enrolled']:
-            raise ValidationError(
-                f"Cannot enroll application with status '{application.status}'. "
-                "Application must be 'offered', 'accepted', or 'enrolled' to enroll."
-            )
+        # Validate status - allow enrollment from any status except terminal 'rejected' or 'cancelled'
+        if application.status == 'rejected':
+            raise ValidationError("Cannot enroll a rejected application.")
+        if application.status == 'cancelled':
+            raise ValidationError("Cannot enroll a cancelled application.")
 
-        # If status is already 'enrolled' but no student exists, proceed to create one
+        # Track original status for message
+        original_status = application.status
+
         # Use EnrollmentService to convert to student
         try:
             enrollment_service = EnrollmentService()
             student = enrollment_service.convert_application_to_student(application)
 
-            # Update application status if not already enrolled
+            # Update application status to enrolled
             if application.status != 'enrolled':
                 application.status = 'enrolled'
                 application.save()
 
+            message = f'Application enrolled successfully (progressed from {original_status})'
+            if original_status == 'enrolled':
+                message = 'Student record created for existing enrolled application'
+
             return Response({
                 'success': True,
-                'message': 'Application enrolled successfully',
+                'message': message,
                 'student_id': student.student_id,
                 'student_email': student.user.email
             }, status=status.HTTP_200_OK)
@@ -550,25 +564,259 @@ class MeritListViewSet(viewsets.ReadOnlyModelViewSet):
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def public_application_submit(request):
-    """Public API endpoint for submitting admission applications."""
-    serializer = AdmissionApplicationCreateSerializer(data=request.data, context={'request': request})
+    """Public API endpoint for submitting admission applications.
 
-    if serializer.is_valid():
+    Accepts an ``institution`` short_name (in body or query param) to scope
+    the submission to a specific institute. The application, its email-duplicate
+    check, and program/cycle validation are all scoped to that institution.
+    """
+    from institution.models import Institution, set_current_institution, clear_institution
+
+    short_name = request.data.get('institution') or request.query_params.get('institution')
+    institution = None
+    if short_name:
+        institution = get_object_or_404(Institution, short_name=short_name, is_active=True)
+        if not _allowed_institution_access(request, institution):
+            raise Http404("Institution not found.")
+
+    try:
+        if institution:
+            set_current_institution(institution)
+
+        serializer = AdmissionApplicationCreateSerializer(data=request.data, context={'request': request})
+
+        if serializer.is_valid():
+            try:
+                application = serializer.save(institution=institution)
+                response_data = {
+                    'success': True,
+                    'application_number': application.application_number,
+                    'message': 'Application submitted successfully'
+                }
+                return Response(response_data, status=status.HTTP_201_CREATED)
+            except Exception as e:
+                return Response({
+                    'success': False,
+                    'error': str(e)
+                }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+        return Response({
+            'success': False,
+            'errors': serializer.errors
+        }, status=status.HTTP_400_BAD_REQUEST)
+    finally:
+        clear_institution()
+
+
+def _allowed_institution_access(request, institution):
+    """True when the authenticated user may access the given institution.
+
+    Anonymous users and platform admins (no institution) are allowed.
+    Staff users are restricted to their own institution so that College A
+    staff can never see or open College B's application form/data.
+    """
+    user = getattr(request, 'user', None)
+    if user is None or not user.is_authenticated:
+        return True
+    user_institution = getattr(user, 'institution', None)
+    if user_institution is None:
+        return True
+    return user_institution.id == institution.id
+
+
+def public_admission_form(request, short_name):
+    """Render the admission application form for a specific institution."""
+    from institution.models import Institution, clear_institution
+    from config.authentication import InstitutionAwareJWTAuthentication
+
+    institution = get_object_or_404(Institution, short_name=short_name, is_active=True)
+
+    try:
+        # Decode JWT so institute-scoped staff restrictions apply on the page too
         try:
-            application = serializer.save()
-            response_data = {
-                'success': True,
-                'application_number': application.application_number,
-                'message': 'Application submitted successfully'
-            }
-            return Response(response_data, status=status.HTTP_201_CREATED)
-        except Exception as e:
-            return Response({
-                'success': False,
-                'error': str(e)
-            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            auth_result = InstitutionAwareJWTAuthentication().authenticate(request)
+            if auth_result is not None:
+                request.user, _token = auth_result
+        except Exception:
+            pass
 
-    return Response({
-        'success': False,
-        'errors': serializer.errors
-    }, status=status.HTTP_400_BAD_REQUEST)
+        if not _allowed_institution_access(request, institution):
+            raise Http404("Institution not found.")
+
+        # Authenticated staff see the form inside the app shell; anonymous
+        # students (e.g. from a QR code) get the same form on a public page.
+        base_template = 'base.html' if request.user.is_authenticated else 'public_base.html'
+        return render(request, 'public_admission.html', {
+            'institution': institution,
+            'base_template': base_template,
+        })
+    finally:
+        clear_institution()
+
+
+def public_admission_redirect(request):
+    """Redirect /apply-now/ to the first active institution's application form."""
+    from django.http import HttpResponseRedirect
+    from institution.models import Institution
+
+    institution = Institution.objects.filter(is_active=True).order_by('name').first()
+    if institution is None:
+        raise Http404("No active institutions found.")
+    return HttpResponseRedirect(f"/apply-now/{institution.short_name}/")
+
+
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def public_admission_lookup(request, short_name):
+    """Public endpoint returning active/upcoming cycles and programs for an institution.
+
+    Anonymous requests have no institution context, so the queryset is built
+    while the institution context is temporarily set to the resolved institute.
+    This keeps per-institute scoping: College A never sees College B's data.
+    """
+    from academic.models import Program
+    from academic.serializers import ProgramSerializer
+    from institution.models import Institution, set_current_institution, clear_institution
+
+    institution = get_object_or_404(Institution, short_name=short_name, is_active=True)
+    if not _allowed_institution_access(request, institution):
+        raise Http404("Institution not found.")
+
+    try:
+        set_current_institution(institution)
+
+        cycles = AdmissionCycle.objects.filter(
+            status__in=['active', 'upcoming']
+        ).select_related('academic_year', 'program')
+
+        programs = Program.objects.filter(is_active=True)
+
+        return Response({
+            'institution': {
+                'id': institution.id,
+                'name': institution.name,
+                'short_name': institution.short_name,
+            },
+            'cycles': AdmissionCycleListSerializer(cycles, many=True).data,
+            'programs': ProgramSerializer(programs, many=True).data,
+        })
+    finally:
+        clear_institution()
+
+
+def application_form_qr(request):
+    """Staff page shell for listing application form QR codes per institute.
+
+    The shell is static; the actual (institution-scoped) QR data is fetched
+    client-side from the authenticated API endpoint so that the JWT in the
+    browser's Authorization header is actually seen by the server.
+    """
+    return render(request, 'admissions/application_form_qr.html')
+
+
+def _qr_png_bytes(form_url):
+    """Return raw PNG bytes of a QR code encoding the given URL."""
+    import io
+    import qrcode
+
+    qr = qrcode.QRCode(
+        version=1,
+        error_correction=qrcode.constants.ERROR_CORRECT_M,
+        box_size=10,
+        border=4,
+    )
+    qr.add_data(form_url)
+    qr.make(fit=True)
+
+    img = qr.make_image(fill_color="black", back_color="white")
+    buffer = io.BytesIO()
+    img.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def _qr_payload(request, institution):
+    """Build the API payload (name, form URL, QR data URL) for an institution."""
+    import base64
+
+    form_url = request.build_absolute_uri(f"/apply-now/{institution.short_name}/")
+
+    qr_data_url = "data:image/png;base64," + base64.b64encode(_qr_png_bytes(form_url)).decode("ascii")
+
+    return {
+        'name': institution.name,
+        'short_name': institution.short_name,
+        'form_url': form_url,
+        'qr_data_url': qr_data_url,
+    }
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def application_form_qr_list(request):
+    """Authenticated list of institutions with their application form QR codes.
+
+    College staff (with an institution) only see their own institute; platform
+    admins (no institution) see every active institute.
+    """
+    from institution.models import Institution
+
+    institutions = Institution.objects.filter(is_active=True).order_by('name')
+
+    user_institution = getattr(request.user, 'institution', None)
+    if user_institution is not None:
+        institutions = institutions.filter(id=user_institution.id)
+
+    return Response([_qr_payload(request, inst) for inst in institutions])
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def application_form_qr_detail(request, short_name):
+    """Authenticated single institution application form QR."""
+    from institution.models import Institution
+
+    institution = get_object_or_404(Institution, short_name=short_name, is_active=True)
+
+    if not _allowed_institution_access(request, institution):
+        raise Http404("Institution not found.")
+
+    return Response(_qr_payload(request, institution))
+
+
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def application_form_qr_download(request, short_name):
+    """Return the QR PNG as a file attachment download for an institute.
+
+    Mirrors the project's authenticated file-download pattern (see student
+    DocumentDownloadView): the JWT may be passed via ``?token=`` because an
+    ``<a>``/``window.open`` download cannot send the Authorization header.
+    """
+    from django.http import HttpResponse
+    from rest_framework_simplejwt.authentication import JWTAuthentication
+
+    from institution.models import Institution
+
+    institution = get_object_or_404(Institution, short_name=short_name, is_active=True)
+
+    user = request.user
+    token_param = request.query_params.get('token')
+    if not user.is_authenticated and token_param:
+        try:
+            validated_token = JWTAuthentication().get_validated_token(token_param)
+            user = JWTAuthentication().get_user(validated_token)
+            request.user = user
+        except Exception:
+            return Response({"error": "Invalid or expired token"}, status=status.HTTP_401_UNAUTHORIZED)
+
+    if not user.is_authenticated:
+        return Response({"error": "Authentication required"}, status=status.HTTP_401_UNAUTHORIZED)
+
+    if not _allowed_institution_access(request, institution):
+        raise Http404("Institution not found.")
+
+    form_url = request.build_absolute_uri(f"/apply-now/{institution.short_name}/")
+
+    response = HttpResponse(_qr_png_bytes(form_url), content_type="image/png")
+    response["Content-Disposition"] = f'attachment; filename="application-form-qr-{institution.short_name}.png"'
+    return response

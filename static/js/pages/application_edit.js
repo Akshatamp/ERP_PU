@@ -170,19 +170,51 @@ const ApplicationEdit = {
         btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
 
         try {
-            const payload = {
-                status: document.getElementById('status').value,
-                merit_score: document.getElementById('merit_score').value || null,
-                remarks: document.getElementById('remarks').value.trim()
-            };
+            const newStatus = document.getElementById('status').value;
+            const remarks = document.getElementById('remarks').value.trim();
 
-            await Api.put(`/admissions/applications/${this.applicationId}/`, payload);
+            // Check if status is being changed - use update_status endpoint for proper state handling
+            if (newStatus !== this.applicationData.status) {
+                const response = await Api.post('/admissions/applications/update-status/', {
+                    application_ids: [this.applicationId],
+                    new_status: newStatus,
+                    remarks: remarks
+                });
 
-            Utils.showToast('Application updated successfully', 'success');
+                // Show centered popup for enrollment success
+                if (newStatus === 'enrolled' && response.enrolled_count > 0) {
+                    const studentName = [this.applicationData.first_name, this.applicationData.middle_name, this.applicationData.last_name].filter(Boolean).join(' ');
+                    Utils.showEnrollmentSuccessModal(1, studentName);
+                } else {
+                    Utils.showToast('Application updated successfully', 'success');
+                }
+
+                // Also update merit score if changed
+                const meritScore = document.getElementById('merit_score').value || null;
+                if (meritScore != this.applicationData.merit_score) {
+                    await Api.patch(`/admissions/applications/${this.applicationId}/`, {
+                        merit_score: meritScore
+                    });
+                }
+            } else {
+                // Only updating merit score and remarks, not status
+                const meritScore = document.getElementById('merit_score').value || null;
+                if (meritScore != this.applicationData.merit_score || remarks !== (this.applicationData.remarks || '')) {
+                    await Api.patch(`/admissions/applications/${this.applicationId}/`, {
+                        merit_score: meritScore,
+                        remarks: remarks
+                    });
+                    Utils.showToast('Application updated successfully', 'success');
+                } else {
+                    Utils.showToast('No changes to save', 'info');
+                }
+            }
+
             await this.loadApplication();
         } catch (error) {
             console.error('Failed to save:', error);
-            Utils.showToast('Failed to save changes: ' + (error.data?.detail || error.message || ''), 'danger');
+            const errorMsg = error.data?.errors?.join(', ') || error.data?.detail || error.message || '';
+            Utils.showToast('Failed to save changes: ' + errorMsg, 'danger');
         } finally {
             btn.disabled = false;
             btn.innerHTML = '<i class="fas fa-save"></i> Save Changes';

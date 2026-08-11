@@ -80,16 +80,16 @@
                 <form id="passwordForm">
                     <div class="form-group">
                         <label>Current Password</label>
-                        <input type="password" id="currentPassword" class="form-control" required>
+                        <input type="password" id="currentPassword" class="form-control" required autocomplete="current-password">
                     </div>
                     <div class="form-group">
                         <label>New Password</label>
-                        <input type="password" id="newPassword" class="form-control" required minlength="8">
+                        <input type="password" id="newPassword" class="form-control" required minlength="8" autocomplete="new-password">
                         <small class="text-secondary">Must be at least 8 characters long</small>
                     </div>
                     <div class="form-group">
                         <label>Confirm New Password</label>
-                        <input type="password" id="confirmPassword" class="form-control" required minlength="8">
+                        <input type="password" id="confirmPassword" class="form-control" required minlength="8" autocomplete="new-password">
                     </div>
                     <div id="passwordError" class="alert alert-danger" style="display: none;"></div>
                     <button type="button" class="btn btn-primary" id="changePasswordBtn">

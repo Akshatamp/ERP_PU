@@ -195,5 +195,42 @@ const Utils = {
         const div = document.createElement('div');
         div.textContent = str;
         return div.innerHTML;
+    },
+
+    // Show centered enrollment success popup
+    showEnrollmentSuccessModal(count = 1, studentName = '') {
+        // Remove existing modal if any
+        const existingModal = document.getElementById('enrollmentSuccessModal');
+        if (existingModal) existingModal.remove();
+
+        const message = studentName
+            ? `<strong>${studentName}</strong> has been successfully enrolled and their record has been created.`
+            : `${count} student(s) have been successfully enrolled and their records have been created.`;
+
+        const modalHtml = `
+            <div class="modal" id="enrollmentSuccessModal" style="display: flex;">
+                <div class="modal-content modal-sm" style="text-align: center; padding: 30px; max-width: 400px;">
+                    <div style="font-size: 60px; color: #28a745; margin-bottom: 20px;">
+                        <i class="fas fa-check-circle"></i>
+                    </div>
+                    <h2 style="margin: 0 0 15px 0; color: #28a745;">Enrollment Successful!</h2>
+                    <p style="color: #666; margin-bottom: 25px;">${message}</p>
+                    <button class="btn btn-primary" onclick="document.getElementById('enrollmentSuccessModal').remove();">
+                        <i class="fas fa-check"></i> OK
+                    </button>
+                </div>
+            </div>
+        `;
+
+        // Add modal to body
+        const modalContainer = document.createElement('div');
+        modalContainer.innerHTML = modalHtml;
+        document.body.appendChild(modalContainer.firstElementChild);
+
+        // Auto-remove after 5 seconds
+        setTimeout(() => {
+            const modal = document.getElementById('enrollmentSuccessModal');
+            if (modal) modal.remove();
+        }, 5000);
     }
 };

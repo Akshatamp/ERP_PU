@@ -334,28 +334,32 @@ class HRUserCreateSerializer(serializers.ModelSerializer):
 
 
 class LoginSerializer(serializers.Serializer):
-    email = serializers.EmailField(required=True)
-    password = serializers.CharField(required=True, style={'input_type': 'password'})
-    
+    email = serializers.EmailField(required=True, error_messages={"required": "Email is required.", "invalid": "Please enter a valid email address."})
+    password = serializers.CharField(required=True, error_messages={"required": "Password is required."}, style={'input_type': 'password'})
+
+    def validate_email(self, value):
+        """Trim whitespace from email"""
+        return value.strip() if value else value
+
     def validate(self, attrs):
         email = attrs.get('email')
         password = attrs.get('password')
-        
+
         if email and password:
             from accounts.models import CustomUser
             try:
-                user = CustomUser.objects.get(email=email)
+                user = CustomUser.objects.get(email__iexact=email)
             except CustomUser.DoesNotExist:
-                raise serializers.ValidationError("Invalid email or password.")
-            
+                raise serializers.ValidationError({"detail": "Invalid email or password."})
+
             if not user.check_password(password):
-                raise serializers.ValidationError("Invalid email or password.")
-            
+                raise serializers.ValidationError({"detail": "Invalid email or password."})
+
             if not user.is_active:
-                raise serializers.ValidationError("User account is disabled.")
-            
+                raise serializers.ValidationError({"detail": "Your account has been disabled. Please contact the administrator."})
+
             attrs['user'] = user
         else:
-            raise serializers.ValidationError("Must include email and password.")
-        
+            raise serializers.ValidationError({"detail": "Must include email and password."})
+
         return attrs

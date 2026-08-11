@@ -43,7 +43,6 @@
         body:not(.student-data-loaded) .finance-summary-grid,
         body:not(.student-data-loaded) #viewTotalAssigned,
         body:not(.student-data-loaded) #viewTotalPaid,
-        body:not(.student-data-loaded) #viewTotalDue,
         body:not(.student-data-loaded) #viewTotalRefunded {
             display: none !important;
         }
@@ -84,12 +83,8 @@
             <span class="finance-card-label">Total Paid</span>
             <span class="finance-card-value" id="totalPaid">₹0</span>
         </div>
-        <div class="finance-card danger">
-            <span class="finance-card-label">Total Due (Prev Year Pending)</span>
-            <span class="finance-card-value" id="totalDue">₹0</span>
-        </div>
         <div class="finance-card warning">
-            <span class="finance-card-label">Total Balance Due</span>
+            <span class="finance-card-label">Total Balance</span>
             <span class="finance-card-value" id="totalBalance">₹0</span>
         </div>
         <div class="finance-card">
@@ -107,10 +102,6 @@
         </div>
         <div class="card-body">
             <div class="fee-breakdown-summary" style="display: flex; justify-content: space-around; text-align: center; margin-bottom: 20px;">
-                <div>
-                    <div class="text-secondary">Previous Year Pending</div>
-                    <div class="text-danger" style="font-size: 20px; font-weight: bold;" id="previousPending">₹0</div>
-                </div>
                 <div>
                     <div class="text-secondary">Current Year Assigned</div>
                     <div class="text-primary" style="font-size: 20px; font-weight: bold;" id="currentYearAssigned">₹0</div>
@@ -232,12 +223,8 @@
                 <span class="finance-card-label">Total Paid</span>
                 <span class="finance-card-value" id="viewTotalPaid">₹0</span>
             </div>
-            <div class="finance-card danger">
-                <span class="finance-card-label">Total Due (Prev Year Pending)</span>
-                <span class="finance-card-value" id="viewTotalDue">₹0</span>
-            </div>
             <div class="finance-card warning">
-                <span class="finance-card-label">Total Balance Due</span>
+                <span class="finance-card-label">Total Balance</span>
                 <span class="finance-card-value" id="viewTotalBalance">₹0</span>
             </div>
             <div class="finance-card">
@@ -255,10 +242,6 @@
             </div>
             <div class="card-body">
                 <div class="fee-breakdown-summary" style="display: flex; justify-content: space-around; text-align: center; margin-bottom: 20px;">
-                    <div>
-                        <div class="text-secondary">Previous Year Pending</div>
-                        <div class="text-danger" style="font-size: 20px; font-weight: bold;" id="viewPreviousPending">₹0</div>
-                    </div>
                     <div>
                         <div class="text-secondary">Current Year Assigned</div>
                         <div class="text-primary" style="font-size: 20px; font-weight: bold;" id="viewCurrentYearAssigned">₹0</div>
