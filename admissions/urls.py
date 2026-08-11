@@ -6,6 +6,7 @@ from . import views
 template_urlpatterns = [
     path('', views.admissions_dashboard, name='admissions_dashboard'),
     path('statistics/', views.admissions_statistics, name='admissions_statistics'),
+    path('application-qr/', views.application_form_qr, name='application_form_qr'),
 ]
 
 # API router for ViewSets
@@ -19,6 +20,10 @@ router.register(r'merit-list', views.MeritListViewSet, basename='meritlist')
 api_urlpatterns = [
     # Public API endpoint (no authentication required)
     path('public/apply/', views.public_application_submit, name='public_application_submit'),
+    path('public/lookup/<str:short_name>/', views.public_admission_lookup, name='public_admission_lookup'),
+    path('qr/', views.application_form_qr_list, name='application_form_qr_list'),
+    path('qr/<str:short_name>/download/', views.application_form_qr_download, name='application_form_qr_download'),
+    path('qr/<str:short_name>/', views.application_form_qr_detail, name='application_form_qr_detail'),
 ]
 
 # Include router URLs
