@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.0/ref/settings/
 """
 
+import os
 from pathlib import Path
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -26,6 +27,11 @@ SECRET_KEY = "django-insecure-)obw^vcra4h)#5$bl#srn7zg6vz)7p!sln9=0^edl5ak34(s^0
 DEBUG = True
 
 ALLOWED_HOSTS = ['*']
+
+# Public base URL used when building absolute links (e.g. QR codes pointing to
+# the application form). Set SITE_URL to the deployed domain so links are not
+# derived from the request Host header (which can be localhost behind a proxy).
+SITE_URL = os.environ.get("SITE_URL", "").rstrip("/")
 
 # Authentication settings
 LOGIN_URL = '/login/'

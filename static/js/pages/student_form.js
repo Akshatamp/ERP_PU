@@ -10,6 +10,8 @@ const StudentForm = {
 
         originalEmail: null, // Store original email for editing
 
+        originalUsername: null, // Store original username for editing
+
         departments: [],
 
         programs: [],
@@ -528,6 +530,8 @@ const StudentForm = {
 
             this.safeSetValue('email', data.user?.email);
             this.state.originalEmail = data.user?.email; // Store original email for validation
+
+            this.safeSetValue('username', data.user?.username);
 
             this.safeSetValue('first_name', data.user?.first_name);
 
@@ -1258,6 +1262,99 @@ const StudentForm = {
             } catch (error) {
                 console.error('Email validation error:', error);
             }
+        }
+    },
+
+
+
+    async validateUsername(username, fieldId = 'username') {
+        // Clear previous error for username field
+        const element = document.getElementById(fieldId);
+        if (element) {
+            element.style.borderColor = '';
+            const formGroup = element.closest('.form-group');
+            if (formGroup) {
+                const errorElement = formGroup.querySelector('.field-error');
+                if (errorElement) {
+                    errorElement.remove();
+                }
+            }
+        }
+
+        // Skip validation if username is empty
+        if (!username || username.trim() === '') {
+            return;
+        }
+
+        // Validate username format (alphanumeric and underscores only)
+        const usernameRegex = /^[a-zA-Z0-9_]{3,20}$/;
+        if (!usernameRegex.test(username)) {
+            this.showFieldError(fieldId, 'Username must be 3-20 characters (letters, numbers, underscores only).');
+            return;
+        }
+
+        // Check if username already exists
+        try {
+            const response = await Api.get('/auth/users/');
+            const users = response.results || response;
+            const usernameExists = users.some(u => u.username && u.username.toLowerCase() === username.toLowerCase());
+
+            if (usernameExists) {
+                this.showFieldError(fieldId, 'This username is already taken.');
+            }
+        } catch (error) {
+            console.error('Username validation error:', error);
+        }
+    },
+
+
+
+    validatePassword(password, fieldId = 'password') {
+        // Clear previous error for password field
+        const element = document.getElementById(fieldId);
+        if (element) {
+            element.style.borderColor = '';
+            const formGroup = element.closest('.form-group');
+            if (formGroup) {
+                const errorElement = formGroup.querySelector('.field-error');
+                if (errorElement) {
+                    errorElement.remove();
+                }
+            }
+        }
+
+        // Skip validation if password is empty
+        if (!password || password.trim() === '') {
+            return;
+        }
+
+        // Validate password strength
+        if (password.length < 8) {
+            this.showFieldError(fieldId, 'Password must be at least 8 characters long.');
+            return;
+        }
+
+        // Check for at least one uppercase letter
+        if (!/[A-Z]/.test(password)) {
+            this.showFieldError(fieldId, 'Password must contain at least one uppercase letter.');
+            return;
+        }
+
+        // Check for at least one lowercase letter
+        if (!/[a-z]/.test(password)) {
+            this.showFieldError(fieldId, 'Password must contain at least one lowercase letter.');
+            return;
+        }
+
+        // Check for at least one number
+        if (!/[0-9]/.test(password)) {
+            this.showFieldError(fieldId, 'Password must contain at least one number.');
+            return;
+        }
+
+        // Check for at least one special character
+        if (!/[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(password)) {
+            this.showFieldError(fieldId, 'Password must contain at least one special character.');
         }
     },
 

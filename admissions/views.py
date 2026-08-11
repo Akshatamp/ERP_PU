@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.shortcuts import render, get_object_or_404
 from django.db.models import Count, Q, F, Exists, OuterRef
 from django.db import transaction
@@ -734,11 +735,22 @@ def _qr_png_bytes(form_url):
     return buffer.getvalue()
 
 
+def _qr_form_url(request, short_name):
+    """Absolute application-form URL for a QR code.
+
+    Uses the configured SITE_URL when set (for hosted deployments behind a
+    proxy where the request Host may not be the public domain); otherwise falls
+    back to building the URL from the current request.
+    """
+    base = settings.SITE_URL or request.build_absolute_uri("/").rstrip("/")
+    return f"{base}/apply-now/{short_name}/"
+
+
 def _qr_payload(request, institution):
     """Build the API payload (name, form URL, QR data URL) for an institution."""
     import base64
 
-    form_url = request.build_absolute_uri(f"/apply-now/{institution.short_name}/")
+    form_url = _qr_form_url(request, institution.short_name)
 
     qr_data_url = "data:image/png;base64," + base64.b64encode(_qr_png_bytes(form_url)).decode("ascii")
 
@@ -815,7 +827,7 @@ def application_form_qr_download(request, short_name):
     if not _allowed_institution_access(request, institution):
         raise Http404("Institution not found.")
 
-    form_url = request.build_absolute_uri(f"/apply-now/{institution.short_name}/")
+    form_url = _qr_form_url(request, institution.short_name)
 
     response = HttpResponse(_qr_png_bytes(form_url), content_type="image/png")
     response["Content-Disposition"] = f'attachment; filename="application-form-qr-{institution.short_name}.png"'

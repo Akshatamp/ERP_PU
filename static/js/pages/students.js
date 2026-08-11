@@ -14,6 +14,8 @@ const Students = {
 
         statusFilter: '',
 
+        sectionFilter: '',
+
         departments: [],
 
         programs: [],
@@ -42,7 +44,39 @@ const Students = {
 
 
 
+        // If navigated from a Section page, restrict this list to that section.
+
+        const urlParams = new URLSearchParams(window.location.search);
+
+        this.state.sectionFilter = urlParams.get('section') || '';
+
+        if (!this.state.sectionFilter) {
+
+            const m = window.location.pathname.match(/^\/academic\/sections\/(\d+)\/students\/$/);
+
+            if (m) this.state.sectionFilter = m[1];
+
+        }
+
+
+
+        const clearBtn = document.getElementById('clearSectionFilter');
+
+        if (clearBtn) {
+
+            clearBtn.addEventListener('click', () => {
+
+                window.location.href = '/students/';
+
+            });
+
+        }
+
+
+
         this.bindEvents();
+
+        if (this.state.sectionFilter) this.loadSection();
 
         this.loadDepartments();
 
@@ -226,8 +260,8 @@ const Students = {
 
             deptSelect.innerHTML = '<option value="">All Departments</option>';
 
-            // Find Science department and set as default
-            const scienceDept = this.state.departments.find(dept => dept.code === 'SCI');
+            // Find Science department and set as default (skip when viewing a specific section)
+            const scienceDept = this.state.sectionFilter ? null : this.state.departments.find(dept => dept.code === 'SCI');
             if (scienceDept) {
                 this.state.scienceDepartmentId = scienceDept.id;
                 this.state.departmentFilter = scienceDept.id;
@@ -334,6 +368,40 @@ const Students = {
 
 
 
+    async loadSection() {
+
+        const sectionTitle = document.getElementById('sectionTitle');
+
+        const bannerTitle = document.getElementById('sectionBannerTitle');
+
+        const banner = document.getElementById('sectionBanner');
+
+
+
+        try {
+
+            const data = await Api.get(`/academic/sections/${this.state.sectionFilter}/`);
+
+            const name = data.name || this.state.sectionFilter;
+
+            const courseYear = data.course_year_name ? ` (${data.course_year_name})` : '';
+
+            if (sectionTitle) sectionTitle.textContent = `Section ${name} - Students`;
+
+            if (bannerTitle) bannerTitle.textContent = ` Showing students of Section ${name}${courseYear}`;
+
+            if (banner) banner.style.display = 'block';
+
+        } catch (error) {
+
+            if (sectionTitle) sectionTitle.textContent = 'Section Students';
+
+        }
+
+    },
+
+
+
     async loadData() {
 
         Utils.showLoading('table-body');
@@ -351,6 +419,8 @@ const Students = {
             if (this.state.programFilter) params.program = this.state.programFilter;
 
             if (this.state.yearFilter) params.current_year = this.state.yearFilter;
+
+            if (this.state.sectionFilter) params.current_section = this.state.sectionFilter;
 
             if (this.state.statusFilter) {
                 // Sanitize status value - remove any colon and following characters
