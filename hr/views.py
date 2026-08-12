@@ -70,6 +70,52 @@ class DesignationDetailView(generics.RetrieveUpdateDestroyAPIView):
             return [IsSuperAdminOrHRManager()]
         return [permissions.IsAuthenticated()]
 
+    def destroy(self, request, *args, **kwargs):
+        """Override destroy to provide detailed feedback about related records."""
+        from django.db.models.deletion import ProtectedError
+        from django.db.models import Count
+        instance = self.get_object()
+
+        try:
+            # Check for related records before deletion
+            related_info = []
+            employee_count = instance.employees.filter(designation=instance).count()
+            if employee_count > 0:
+                related_info.append(f"{employee_count} employee(s)")
+
+            salary_count = instance.salary_structures.filter(designation=instance).count()
+            if salary_count > 0:
+                related_info.append(f"{salary_count} salary structure(s)")
+
+            recruitment_count = instance.recruitments.filter(designation=instance).count()
+            if recruitment_count > 0:
+                related_info.append(f"{recruitment_count} recruitment(s)")
+
+            # Perform deletion
+            self.perform_destroy(instance)
+
+            # Return success message with information about affected records
+            message = 'Designation deleted successfully.'
+            if related_info:
+                message += f' Related records updated: {", ".join(related_info)}.'
+
+            return Response(
+                {'detail': message, 'related_records': related_info},
+                status=status.HTTP_200_OK  # Return 200 with message instead of 204
+            )
+
+        except ProtectedError as e:
+            # This shouldn't happen now with SET_NULL, but keep as fallback
+            error_parts = ["Cannot delete designation because it is referenced by:"]
+            for obj in e.protected_objects:
+                error_parts.append(f"- {obj._meta.verbose_name}: {obj}")
+            error_msg = "\n".join(error_parts)
+
+            return Response(
+                {'detail': error_msg},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
 class EmployeeListCreateView(generics.ListCreateAPIView):
     serializer_class = EmployeeSerializer
     filter_backends = [DjangoFilterBackend, filters.SearchFilter]
@@ -812,9 +858,22 @@ class SalaryComponentListCreateView(generics.ListCreateAPIView):
         return [permissions.IsAuthenticated()]
 
     def perform_create(self, serializer):
-        # Get current institution and set it
+        # Check for duplicate code within the same institution
         from institution.models import get_current_institution
         institution = get_current_institution()
+
+        code = serializer.validated_data.get('code')
+        if code:
+            existing = SalaryComponent.objects.filter(
+                code=code,
+                institution=institution
+            ).first()
+            if existing:
+                from rest_framework.exceptions import ValidationError
+                raise ValidationError({
+                    'code': ['A salary component with this code already exists in this institution.']
+                })
+
         serializer.save(institution=institution)
 
 class SalaryComponentDetailView(generics.RetrieveUpdateDestroyAPIView):
@@ -1527,7 +1586,7 @@ class MyLeaveBalanceView(APIView):
             # Return empty array instead of 404 - user has no employee record
             # This happens for super_admin, platform_admin, students, etc.
             # For super_admin, show available leave types instead
-            if hasattr(request.user, 'role') and request.user.role.name == 'super_admin':
+            if hasattr(request.user, 'role') and request.user.role is not None and request.user.role.name == 'super_admin':
                 # Show ALL leave types for super admin to see what's configured (regardless of institution)
                 leave_types = LeaveType.objects.filter(is_active=True)
                 return Response([

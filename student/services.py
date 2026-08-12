@@ -58,13 +58,66 @@ class EnrollmentService:
         try:
             # 1. Get or determine the program, department, academic year
             program = application.program_preference_1
+
+            if not program:
+                raise ValidationError(
+                    "Application must have a program preference before enrollment. "
+                    "Please select a program preference for this application."
+                )
+
             department = program.department
+
+            if not department:
+                raise ValidationError(
+                    f"Program '{program.name}' is not assigned to a department. "
+                    "Please contact administration to fix this program configuration."
+                )
+
+            if not application.admission_cycle:
+                raise ValidationError(
+                    "Application is not linked to an admission cycle. "
+                    "Please contact administration to resolve this issue."
+                )
+
             academic_year = application.admission_cycle.academic_year
+
+            if not academic_year:
+                raise ValidationError(
+                    f"Admission cycle '{application.admission_cycle.name}' is not linked to an academic year. "
+                    "Please contact administration to fix this admission cycle configuration."
+                )
 
             # 2. Check if user with this email already exists (bypass institution filter using raw SQL)
             from institution.models import get_current_institution
             from django.db import connection
             current_institution = get_current_institution()
+
+            if not current_institution:
+                raise ValidationError(
+                    "No institution is currently configured in the system. "
+                    "Please contact technical support to set up the institution."
+                )
+
+            # 2.5. Validate required application fields
+            required_fields = {
+                'first_name': 'First Name',
+                'last_name': 'Last Name',
+                'email': 'Email Address',
+                'phone': 'Phone Number',
+                'date_of_birth': 'Date of Birth',
+                'gender': 'Gender'
+            }
+
+            missing_fields = []
+            for field, label in required_fields.items():
+                if not getattr(application, field, None):
+                    missing_fields.append(label)
+
+            if missing_fields:
+                raise ValidationError(
+                    f"Application is missing required fields: {', '.join(missing_fields)}. "
+                    "Please complete the application profile before enrollment."
+                )
 
             with connection.cursor() as cursor:
                 cursor.execute('''
@@ -115,7 +168,13 @@ class EnrollmentService:
             password = self.generate_password(application.date_of_birth)
 
             # 5. Get or create student role
-            student_role = Role.objects.get(name='student')
+            try:
+                student_role = Role.objects.get(name='student')
+            except Role.DoesNotExist:
+                raise ValidationError(
+                    "System configuration error: 'student' role not found in the system. "
+                    "Please contact technical support to set up the student role."
+                )
 
             # 6. Create User account
             user = CustomUser.objects.create_user(

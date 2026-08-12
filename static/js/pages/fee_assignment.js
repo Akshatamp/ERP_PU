@@ -228,10 +228,18 @@ const FeeAssignment = {
 
                 if (amount > 0 || e.target.value) {
                     document.getElementById('assignmentOriginalAmount').value = amount;
+                    // Update concession to 0 when structure changes
+                    document.getElementById('assignmentConcession').value = 0;
                     this.updateFinalAmount();
                 } else {
                     document.getElementById('assignmentOriginalAmount').value = '';
                     document.getElementById('assignmentFinalAmount').value = '';
+                    document.getElementById('assignmentConcession').value = 0;
+                    // Clear displays
+                    const displayOriginal = document.getElementById('assignmentOriginalAmountDisplay');
+                    const displayFinal = document.getElementById('assignmentFinalAmountDisplay');
+                    if (displayOriginal) displayOriginal.textContent = '₹0';
+                    if (displayFinal) displayFinal.textContent = '₹0';
                 }
             }
         });
@@ -570,7 +578,8 @@ const FeeAssignment = {
 
             const balance = totalAssigned - totalPaid;
 
-            const status = balance <= 0 ? 'paid' : totalPaid > 0 ? 'partial' : 'pending';
+            // If no fees are assigned, show as 'not_assigned'
+            const status = totalAssigned <= 0 ? 'not_assigned' : balance <= 0 ? 'paid' : totalPaid > 0 ? 'partial' : 'pending';
 
 
 
@@ -620,6 +629,7 @@ const FeeAssignment = {
 
         const badges = {
 
+            'not_assigned': '<span class="badge badge-secondary">Not Assigned</span>',
             'paid': '<span class="badge badge-success">Paid</span>',
 
             'partial': '<span class="badge badge-warning">Partial</span>',
@@ -1038,7 +1048,19 @@ const FeeAssignment = {
 
         const final = Math.max(0, original - concession);
 
+        // Update hidden inputs for form submission
         document.getElementById('assignmentFinalAmount').value = final;
+
+        // Update display elements
+        const displayOriginal = document.getElementById('assignmentOriginalAmountDisplay');
+        const displayFinal = document.getElementById('assignmentFinalAmountDisplay');
+
+        if (displayOriginal) {
+            displayOriginal.textContent = Utils.formatCurrency(original);
+        }
+        if (displayFinal) {
+            displayFinal.textContent = Utils.formatCurrency(final);
+        }
 
     },
 
@@ -1428,7 +1450,14 @@ const FeeAssignment = {
         document.getElementById('assignmentForm').reset();
         document.getElementById('assignmentOriginalAmount').value = '';
         document.getElementById('assignmentFinalAmount').value = '';
+        document.getElementById('assignmentConcession').value = 0;
         document.getElementById('allFeeReason').value = '';
+
+        // Reset display elements
+        const displayOriginal = document.getElementById('assignmentOriginalAmountDisplay');
+        const displayFinal = document.getElementById('assignmentFinalAmountDisplay');
+        if (displayOriginal) displayOriginal.textContent = '₹0';
+        if (displayFinal) displayFinal.textContent = '₹0';
 
         // Show single fee form by default
         document.getElementById('singleFeeForm').style.display = 'grid';
@@ -1518,7 +1547,15 @@ const FeeAssignment = {
 
         document.getElementById('assignmentFinalAmount').value = '';
 
+        document.getElementById('assignmentConcession').value = 0;
+
         document.getElementById('allFeeReason').value = '';
+
+        // Reset display elements
+        const displayOriginal = document.getElementById('assignmentOriginalAmountDisplay');
+        const displayFinal = document.getElementById('assignmentFinalAmountDisplay');
+        if (displayOriginal) displayOriginal.textContent = '₹0';
+        if (displayFinal) displayFinal.textContent = '₹0';
 
         // Reset to single fee form view
 

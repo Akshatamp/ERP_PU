@@ -4,6 +4,8 @@ const AttendanceSummary = {
         isPrincipal: false,
         studentId: null,
         academicYears: [],
+        departments: [],
+        programs: [],
         searchResults: [],
         allStudentsData: [],
         currentPage: 1,
@@ -20,6 +22,8 @@ const AttendanceSummary = {
 
         this.bindEvents();
         await this.loadAcademicYears();
+        await this.loadDepartments();
+        await this.loadPrograms();
 
         if (this.state.isStudent && user?.student_profile?.id) {
             this.state.studentId = user.student_profile.id;
@@ -38,9 +42,36 @@ const AttendanceSummary = {
         if (resetFilters) {
             resetFilters.addEventListener('click', () => this.resetFilters());
         }
+
         const academicYearFilter = document.getElementById('academicYearFilter');
         if (academicYearFilter) {
             academicYearFilter.addEventListener('change', () => {
+                if (this.state.viewMode === 'list') {
+                    this.loadAllStudentsSummary();
+                } else if (this.state.studentId) {
+                    this.loadSummary();
+                }
+            });
+        }
+
+        // Department filter handler
+        const departmentFilter = document.getElementById('departmentFilter');
+        if (departmentFilter) {
+            departmentFilter.addEventListener('change', () => {
+                this.state.currentPage = 1;
+                if (this.state.viewMode === 'list') {
+                    this.loadAllStudentsSummary();
+                } else if (this.state.studentId) {
+                    this.loadSummary();
+                }
+            });
+        }
+
+        // Program filter handler
+        const programFilter = document.getElementById('programFilter');
+        if (programFilter) {
+            programFilter.addEventListener('change', () => {
+                this.state.currentPage = 1;
                 if (this.state.viewMode === 'list') {
                     this.loadAllStudentsSummary();
                 } else if (this.state.studentId) {
@@ -140,6 +171,44 @@ const AttendanceSummary = {
         }
     },
 
+    async loadDepartments() {
+        try {
+            const response = await Api.get('/academic/departments/');
+            this.state.departments = response.results || response;
+
+            const select = document.getElementById('departmentFilter');
+            select.innerHTML = '<option value="">Department</option>';
+
+            this.state.departments.forEach(dept => {
+                const option = document.createElement('option');
+                option.value = dept.id;
+                option.textContent = Utils.escapeHtml(dept.name);
+                select.appendChild(option);
+            });
+        } catch (error) {
+            console.error('Failed to load departments:', error);
+        }
+    },
+
+    async loadPrograms() {
+        try {
+            const response = await Api.get('/academic/programs/');
+            this.state.programs = response.results || response;
+
+            const select = document.getElementById('programFilter');
+            select.innerHTML = '<option value="">Program</option>';
+
+            this.state.programs.forEach(prog => {
+                const option = document.createElement('option');
+                option.value = prog.id;
+                option.textContent = Utils.escapeHtml(prog.name);
+                select.appendChild(option);
+            });
+        } catch (error) {
+            console.error('Failed to load programs:', error);
+        }
+    },
+
     async loadSummary() {
         if (!this.state.studentId) return;
 
@@ -149,9 +218,12 @@ const AttendanceSummary = {
         try {
             const params = { student_id: this.state.studentId };
             const academicYearId = document.getElementById('academicYearFilter').value;
-            if (academicYearId) {
-                params.academic_year_id = academicYearId;
-            }
+            const departmentId = document.getElementById('departmentFilter').value;
+            const programId = document.getElementById('programFilter').value;
+
+            if (academicYearId) params.academic_year_id = academicYearId;
+            if (departmentId) params.department_id = departmentId;
+            if (programId) params.program_id = programId;
 
             // Add date filters
             const dateFrom = document.getElementById('dateFromFilter')?.value;
@@ -233,6 +305,9 @@ const AttendanceSummary = {
     resetFilters() {
         document.getElementById('studentSearch').value = '';
         document.getElementById('selectedStudentId').value = '';
+        document.getElementById('departmentFilter').value = '';
+        document.getElementById('programFilter').value = '';
+        document.getElementById('academicYearFilter').value = '';
         document.getElementById('dateFromFilter').value = '';
         document.getElementById('dateToFilter').value = '';
 
@@ -258,12 +333,16 @@ const AttendanceSummary = {
                 params.search = searchQuery;
             }
 
-            // Add date filters
+            // Add filters
             const academicYearId = document.getElementById('academicYearFilter')?.value;
+            const departmentId = document.getElementById('departmentFilter')?.value;
+            const programId = document.getElementById('programFilter')?.value;
             const dateFrom = document.getElementById('dateFromFilter')?.value;
             const dateTo = document.getElementById('dateToFilter')?.value;
 
             if (academicYearId) params.academic_year_id = academicYearId;
+            if (departmentId) params.department_id = departmentId;
+            if (programId) params.program_id = programId;
             if (dateFrom) params.date_from = dateFrom;
             if (dateTo) params.date_to = dateTo;
 

@@ -157,20 +157,7 @@ const FeeCollection = {
         document.getElementById('receiptCloseBtn').addEventListener('click', () => this.closeReceiptModal());
 
         document.getElementById('printReceiptBtn').addEventListener('click', () => {
-            // Add print class to body
-            document.body.classList.add('printing-fee-receipt');
-            // Also add it to html for extra specificity
-            document.documentElement.classList.add('printing-fee-receipt');
-
-            // Small delay to ensure CSS is applied before print dialog
-            setTimeout(() => {
-                window.print();
-                // Remove classes after print dialog closes
-                setTimeout(() => {
-                    document.body.classList.remove('printing-fee-receipt');
-                    document.documentElement.classList.remove('printing-fee-receipt');
-                }, 100);
-            }, 100);
+            this.printReceipt();
         });
 
         document.getElementById('receiptModal').addEventListener('click', (e) => {
@@ -424,11 +411,7 @@ const FeeCollection = {
 
         const totalAssigned = currentYearAssigned; // This year assigned only
 
-        document.getElementById('totalAssigned').textContent = Utils.formatCurrency(totalAssigned);
-        document.getElementById('totalPaid').textContent = Utils.formatCurrency(totalPaid);
-        document.getElementById('totalBalance').textContent = Utils.formatCurrency(totalBalanceDue);
-
-
+        // Removed finance summary cards - focusing on payment collection only
 
         // Render fee breakdown
 
@@ -570,7 +553,7 @@ const FeeCollection = {
 
 
 
-        // Render payment history
+        // Render Payment History
 
         this.renderPaymentHistory();
 
@@ -580,7 +563,7 @@ const FeeCollection = {
 
     renderPaymentHistory() {
 
-        const tbody = document.getElementById('paymentHistoryBody');
+        const container = document.getElementById('paymentHistoryContainer');
 
         const payments = this.state.studentSummary?.payments || [];
 
@@ -588,7 +571,9 @@ const FeeCollection = {
 
         if (payments.length === 0) {
 
-            tbody.innerHTML = '<tr><td colspan="5" class="text-center text-secondary">No payment history</td></tr>';
+            container.innerHTML = '<p class="text-center text-secondary">No payment history found</p>';
+
+            document.getElementById('viewReceiptSection').style.display = 'none';
 
             return;
 
@@ -596,41 +581,107 @@ const FeeCollection = {
 
 
 
-        tbody.innerHTML = payments.map(payment => `
+        // Store latest payment
 
-            <tr class="clickable-row" data-payment-id="${payment.id}">
-
-                <td><code>${Utils.escapeHtml(payment.receipt_number || '-')}</code></td>
-
-                <td>${payment.payment_date ? Utils.formatDate(payment.payment_date) : '-'}</td>
-
-                <td><strong>${Utils.formatCurrency(payment.amount_paid || 0)}</strong></td>
-
-                <td>${Utils.escapeHtml((payment.payment_mode || '').toUpperCase())}</td>
-
-                <td class="actions-cell">
-
-                    <button class="btn btn-sm btn-light action-btn" onclick="event.stopPropagation(); FeeCollection.viewReceipt('${payment.id}')">
-
-                        <i class="fas fa-receipt"></i>
-
-                    </button>
-
-                </td>
-
-            </tr>
-
-        `).join('');
+        this.state.latestPayment = payments[0];
 
 
 
-        // Add click event listeners to rows for navigation
-        document.querySelectorAll('#paymentHistoryBody .clickable-row').forEach(row => {
-            row.addEventListener('click', function() {
-                const paymentId = this.getAttribute('data-payment-id');
-                FeeCollection.viewReceipt(paymentId);
-            });
+        // Show view receipt button
+
+        document.getElementById('viewReceiptSection').style.display = 'flex';
+
+
+
+        // Render payment history table
+
+        let html = `
+
+            <div class="table-responsive">
+
+                <table class="table">
+
+                    <thead>
+
+                        <tr>
+
+                            <th>Receipt No</th>
+
+                            <th>Date</th>
+
+                            <th>Amount</th>
+
+                            <th>Mode</th>
+
+                            <th>Actions</th>
+
+                        </tr>
+
+                    </thead>
+
+                    <tbody>
+
+        `;
+
+
+
+        payments.forEach(payment => {
+
+            const receiptNumber = payment.receipt_number || '-';
+
+            const paymentDate = payment.payment_date ? Utils.formatDate(payment.payment_date) : '-';
+
+            const amount = Utils.formatCurrency(payment.amount_paid || 0);
+
+            const paymentMode = (payment.payment_mode || '').toUpperCase();
+
+            const paymentId = payment.id;
+
+
+
+            html += `
+
+                <tr>
+
+                    <td><code>${Utils.escapeHtml(receiptNumber)}</code></td>
+
+                    <td>${paymentDate}</td>
+
+                    <td><strong>${amount}</strong></td>
+
+                    <td><span class="badge badge-info">${paymentMode}</span></td>
+
+                    <td>
+
+                        <button class="btn btn-sm btn-primary" onclick="FeeCollection.viewReceipt(${paymentId})">
+
+                            <i class="fas fa-receipt"></i> View
+
+                        </button>
+
+                    </td>
+
+                </tr>
+
+            `;
+
         });
+
+
+
+        html += `
+
+                    </tbody>
+
+                </table>
+
+            </div>
+
+        `;
+
+
+
+        container.innerHTML = html;
 
     },
 
@@ -728,6 +779,7 @@ const FeeCollection = {
                 const payingInput = cb.closest('.fee-component-item').querySelector('.paying-amount-input');
                 if (payingInput) {
                     payingInput.value = e.target.checked ? payingInput.dataset.balance : 0;
+                    payingInput.disabled = !e.target.checked;
                 }
             });
             this.calculatePaymentTotals();
@@ -739,6 +791,7 @@ const FeeCollection = {
                 const payingInput = e.target.closest('.fee-component-item').querySelector('.paying-amount-input');
                 if (payingInput) {
                     payingInput.value = e.target.checked ? payingInput.dataset.balance : 0;
+                    payingInput.disabled = !e.target.checked;
                 }
                 this.calculatePaymentTotals();
             });
@@ -891,6 +944,10 @@ const FeeCollection = {
 
             // Fetch all payments with the same receipt number (for consolidated bulk payments)
             const receiptNumber = payment.receipt_number;
+            // Store receipt number for PDF download
+            this.state.currentReceiptNumber = receiptNumber;
+            this.state.currentPaymentId = paymentId;
+
             const studentId = payment.student || payment.student_id;
             const paymentsResponse = await Api.get('/fees/fee-payments/', {
                 student: studentId,
@@ -1119,6 +1176,142 @@ const FeeCollection = {
 
         document.getElementById('receiptModal').classList.remove('active');
 
+    },
+
+
+
+    printReceipt() {
+        // Get the receipt content
+        const receiptModal = document.getElementById('receiptModal');
+        const receiptContent = receiptModal ? receiptModal.innerHTML : '';
+
+        if (!receiptContent) {
+            Utils.showToast('No receipt to print', 'warning');
+            return;
+        }
+
+        // Create a new window for printing
+        const printWindow = window.open('', '_blank', 'width=800,height=600');
+
+        if (!printWindow) {
+            Utils.showToast('Please allow popups to print receipts', 'danger');
+            return;
+        }
+
+        // Create the print HTML with proper styling
+        printWindow.document.write(`
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Fee Receipt</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: white;
+            color: black;
+            padding: 20px;
+        }
+        .receipt-document {
+            border: 1px solid #000;
+            padding: 20px;
+            margin-bottom: 20px;
+            page-break-after: always;
+            min-height: 90vh;
+        }
+        .receipt-document:last-child {
+            page-break-after: auto;
+        }
+        .receipt-header h2 {
+            text-align: center;
+            font-size: 18pt;
+            margin-bottom: 5px;
+            color: black;
+        }
+        .receipt-header p {
+            text-align: center;
+            font-size: 12pt;
+            margin-bottom: 20px;
+            color: black;
+        }
+        .receipt-details {
+            margin: 15px 0;
+            font-size: 11pt;
+        }
+        .receipt-details div {
+            padding: 5px 0;
+        }
+        .receipt-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 15px 0;
+        }
+        .receipt-table th,
+        .receipt-table td {
+            border: 1px solid #000;
+            padding: 8px;
+            text-align: left;
+        }
+        .receipt-table th {
+            background: #f0f0f0;
+            font-weight: bold;
+        }
+        .receipt-table .right {
+            text-align: right;
+        }
+        .receipt-total-row {
+            background: #f0f0f0;
+            font-weight: bold;
+        }
+        .receipt-footer {
+            margin-top: 30px;
+            padding-top: 20px;
+            border-top: 1px solid #000;
+        }
+        .receipt-footer p {
+            font-size: 9pt;
+            margin: 5px 0;
+        }
+        .receipt-stamp {
+            text-align: right;
+            margin-top: 40px;
+        }
+        .text-success {
+            color: #198754 !important;
+        }
+        .text-danger {
+            color: #dc3545 !important;
+        }
+        @media print {
+            @page {
+                margin: 15mm;
+                size: A4;
+            }
+            body {
+                margin: 0;
+                padding: 0;
+            }
+        }
+    </style>
+</head>
+<body>
+    ${receiptContent}
+    <script>
+        // Wait for content to load, then print
+        window.onload = function() {
+            window.print();
+            window.close();
+        };
+    </script>
+</body>
+</html>
+        `);
+
+        printWindow.document.close();
     }
 
 };

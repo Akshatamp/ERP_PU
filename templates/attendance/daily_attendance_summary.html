@@ -199,6 +199,141 @@
         background-color: var(--primary);
         color: white;
     }
+
+    /* Filter Bar Styles */
+    .card {
+        border: 1px solid var(--border-soft);
+        border-radius: var(--radius-lg);
+        box-shadow: var(--shadow-sm);
+        background: var(--card-bg);
+    }
+    .card-body {
+        padding: 1rem;
+    }
+
+    /* Filter Bar - Row Wise Layout */
+    .filter-bar {
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+    }
+    .filter-bar .filter-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding-bottom: 0.5rem;
+        border-bottom: 1px solid var(--border-soft);
+        margin-bottom: 0.25rem;
+    }
+    .filter-bar .filter-header .view-toggle {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+    }
+    .filter-bar .filter-row {
+        display: grid;
+        grid-template-columns: repeat(6, 1fr);
+        gap: 0.75rem;
+        align-items: end;
+        padding: 0.5rem 0;
+        border-bottom: 1px solid var(--border-soft);
+    }
+    .filter-bar .filter-row:last-child {
+        border-bottom: none;
+        padding-bottom: 0;
+    }
+    .filter-bar .filter-group {
+        display: flex;
+        flex-direction: column;
+        gap: 0.25rem;
+    }
+    .filter-bar .form-label {
+        font-weight: 600;
+        color: var(--text-primary);
+        font-size: 0.8rem;
+        margin: 0;
+    }
+    .filter-bar .form-label.text-muted {
+        color: var(--text-secondary);
+        font-weight: 500;
+    }
+    .filter-bar .form-select,
+    .filter-bar .form-control {
+        border: 1px solid var(--border-color);
+        border-radius: var(--radius-md);
+        padding: 0.4rem 0.6rem;
+        font-size: 0.85rem;
+        transition: var(--transition);
+        background-color: white;
+        width: 100%;
+    }
+    .filter-bar .form-select:focus,
+    .filter-bar .form-control:focus {
+        border-color: var(--primary);
+        box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
+        outline: none;
+    }
+    .filter-bar .form-select:hover,
+    .filter-bar .form-control:hover {
+        border-color: var(--primary-light);
+    }
+    .filter-bar .date-navigator {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+    }
+    .filter-bar .date-navigator .btn {
+        padding: 0.4rem 0.6rem;
+        flex-shrink: 0;
+        font-size: 0.85rem;
+    }
+    .filter-bar .date-navigator .form-control {
+        flex: 1;
+    }
+    .filter-bar hr {
+        display: none;
+    }
+
+    /* View Toggle */
+    .view-toggle .btn-group .btn {
+        border-radius: var(--radius-md);
+        font-weight: 500;
+        transition: var(--transition);
+    }
+    .view-toggle .btn-group .btn-outline-primary {
+        border-color: var(--primary);
+        color: var(--primary);
+    }
+    .view-toggle .btn-group .btn-outline-primary:hover {
+        background-color: var(--primary-50);
+    }
+    .view-toggle .btn-group .btn-outline-primary.active {
+        background-color: var(--primary);
+        color: white;
+        border-color: var(--primary);
+    }
+
+    /* Responsive */
+    @media (max-width: 1400px) {
+        .filter-bar .filter-row {
+            grid-template-columns: repeat(4, 1fr);
+        }
+    }
+    @media (max-width: 992px) {
+        .filter-bar .filter-row {
+            grid-template-columns: repeat(3, 1fr);
+        }
+    }
+    @media (max-width: 768px) {
+        .filter-bar .filter-row {
+            grid-template-columns: repeat(2, 1fr);
+        }
+    }
+    @media (max-width: 576px) {
+        .filter-bar .filter-row {
+            grid-template-columns: 1fr;
+        }
+    }
 </style>
 {% endblock %}
 
@@ -231,99 +366,127 @@
     <!-- Filters -->
     <div class="card mb-4">
         <div class="card-body">
-            <div class="row g-3 align-items-end">
+            <div class="filter-bar">
                 <!-- View Mode Toggle -->
-                <div class="col-md-12">
-                    <div class="d-flex justify-content-between align-items-center">
-                        <div class="view-toggle">
-                            <span class="text-muted small me-2">View Mode:</span>
-                            <div class="btn-group btn-group-sm" role="group">
-                                <input type="radio" class="btn-check" name="viewMode" id="dailyView" value="daily" checked>
-                                <label class="btn btn-outline-primary" for="dailyView">
-                                    <i class="fas fa-calendar-day"></i> Daily
-                                </label>
-                                <input type="radio" class="btn-check" name="viewMode" id="monthlyView" value="monthly">
-                                <label class="btn btn-outline-primary" for="monthlyView">
-                                    <i class="fas fa-calendar-alt"></i> Monthly
-                                </label>
-                            </div>
+                <div class="filter-header">
+                    <span class="form-label">View Mode:</span>
+                    <div class="view-toggle">
+                        <div class="btn-group btn-group-sm" role="group">
+                            <input type="radio" class="btn-check" name="viewMode" id="dailyView" value="daily" checked>
+                            <label class="btn btn-outline-primary" for="dailyView">
+                                <i class="fas fa-calendar-day"></i> Daily
+                            </label>
+                            <input type="radio" class="btn-check" name="viewMode" id="monthlyView" value="monthly">
+                            <label class="btn btn-outline-primary" for="monthlyView">
+                                <i class="fas fa-calendar-alt"></i> Monthly
+                            </label>
                         </div>
                     </div>
                 </div>
 
                 <!-- Daily Controls -->
-                <div id="dailyControls" class="col-md-12">
-                    <hr>
-                    <div class="row g-3">
+                <div id="dailyControls">
+                    <div class="filter-row">
                         <!-- Date Navigator -->
-                        <div class="col-md-3">
-                            <label class="form-label text-muted small">Select Date</label>
+                        <div class="filter-group">
+                            <label class="form-label text-muted">Select Date</label>
                             <div class="date-navigator">
                                 <button class="btn btn-outline-secondary" id="prevDayBtn">
                                     <i class="fas fa-chevron-left"></i>
                                 </button>
-                                <input type="date" class="form-control" id="attendanceDate" style="width: 140px;">
+                                <input type="date" class="form-control" id="attendanceDate">
                                 <button class="btn btn-outline-secondary" id="nextDayBtn">
                                     <i class="fas fa-chevron-right"></i>
                                 </button>
                             </div>
                         </div>
 
+                        <!-- Department Filter -->
+                        <div class="filter-group">
+                            <label for="departmentFilter" class="form-label text-muted">Department</label>
+                            <select class="form-select" id="departmentFilter">
+                                <option value="">All Departments</option>
+                            </select>
+                        </div>
+
+                        <!-- Program Filter -->
+                        <div class="filter-group">
+                            <label for="programFilter" class="form-label text-muted">Program</label>
+                            <select class="form-select" id="programFilter">
+                                <option value="">All Programs</option>
+                            </select>
+                        </div>
+
                         <!-- Section Filter -->
-                        <div class="col-md-3">
-                            <label for="sectionFilter" class="form-label text-muted small">Section</label>
+                        <div class="filter-group">
+                            <label for="sectionFilter" class="form-label text-muted">Section</label>
                             <select class="form-select" id="sectionFilter">
                                 <option value="">All Sections</option>
                             </select>
                         </div>
 
                         <!-- Academic Year Filter -->
-                        <div class="col-md-3">
-                            <label for="academicYearFilter" class="form-label text-muted small">Academic Year</label>
+                        <div class="filter-group">
+                            <label for="academicYearFilter" class="form-label text-muted">Academic Year</label>
                             <select class="form-select" id="academicYearFilter">
                                 <option value="">Academic Year</option>
                             </select>
                         </div>
 
                         <!-- Search -->
-                        <div class="col-md-3">
-                            <label for="searchInput" class="form-label text-muted small">Search Student</label>
+                        <div class="filter-group">
+                            <label for="searchInput" class="form-label text-muted">Search Student</label>
                             <input type="text" class="form-control" id="searchInput" placeholder="Search by name, ID, or roll no...">
                         </div>
                     </div>
                 </div>
 
                 <!-- Monthly Controls -->
-                <div id="monthlyControls" class="col-md-12" style="display: none;">
-                    <hr>
-                    <div class="row g-3">
+                <div id="monthlyControls" style="display: none;">
+                    <div class="filter-row">
                         <!-- Month Selector -->
-                        <div class="col-md-3">
-                            <label for="monthSelect" class="form-label text-muted small">Select Month</label>
+                        <div class="filter-group">
+                            <label for="monthSelect" class="form-label text-muted">Select Month</label>
                             <select class="form-select" id="monthSelect">
                                 <option value="">Select Month</option>
                             </select>
                         </div>
 
                         <!-- Year Selector -->
-                        <div class="col-md-3">
-                            <label for="yearSelect" class="form-label text-muted small">Select Year</label>
+                        <div class="filter-group">
+                            <label for="yearSelect" class="form-label text-muted">Select Year</label>
                             <select class="form-select" id="yearSelect">
                                 <option value="">Select Year</option>
                             </select>
                         </div>
 
+                        <!-- Department Filter -->
+                        <div class="filter-group">
+                            <label for="departmentFilterMonth" class="form-label text-muted">Department</label>
+                            <select class="form-select" id="departmentFilterMonth">
+                                <option value="">All Departments</option>
+                            </select>
+                        </div>
+
+                        <!-- Program Filter -->
+                        <div class="filter-group">
+                            <label for="programFilterMonth" class="form-label text-muted">Program</label>
+                            <select class="form-select" id="programFilterMonth">
+                                <option value="">All Programs</option>
+                            </select>
+                        </div>
+
                         <!-- Section Filter -->
-                        <div class="col-md-3">
-                            <label for="sectionFilterMonth" class="form-label text-muted small">Section</label>
+                        <div class="filter-group">
+                            <label for="sectionFilterMonth" class="form-label text-muted">Section</label>
                             <select class="form-select" id="sectionFilterMonth">
                                 <option value="">All Sections</option>
                             </select>
                         </div>
 
                         <!-- Academic Year Filter -->
-                        <div class="col-md-3">
-                            <label for="academicYearFilterMonth" class="form-label text-muted small">Academic Year</label>
+                        <div class="filter-group">
+                            <label for="academicYearFilterMonth" class="form-label text-muted">Academic Year</label>
                             <select class="form-select" id="academicYearFilterMonth">
                                 <option value="">Academic Year</option>
                             </select>

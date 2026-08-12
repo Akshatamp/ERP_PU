@@ -46,8 +46,14 @@ class StudentListSerializer(serializers.ModelSerializer):
         return None
 
     def get_fee_status(self, obj):
-        """Get fee status: 'paid', 'partial', or 'pending'"""
+        """Get fee status: 'not_assigned', 'paid', 'partial', or 'pending'"""
         from fees.models import FeeAssignment
+        # First check if any assignments exist at all
+        all_assignments = FeeAssignment.objects.filter(student=obj)
+        if not all_assignments.exists():
+            return 'not_assigned'
+
+        # Check for active/unpaid assignments
         assignments = FeeAssignment.objects.filter(student=obj).exclude(status__in=['paid', 'waived', 'refunded'])
         if not assignments.exists():
             return 'paid'
@@ -100,7 +106,10 @@ class StudentDetailSerializer(serializers.ModelSerializer):
     parent_info = ParentInfoSerializer(read_only=True)
     department_name = serializers.CharField(source='department.name', read_only=True)
     program_name = serializers.CharField(source='program.name', read_only=True)
-    current_year_details = serializers.CharField(source='current_year.name', read_only=True)
+    program_short_name = serializers.CharField(source='program.short_name', read_only=True)
+    current_year_name = serializers.CharField(source='current_year.name', read_only=True)
+    current_section_name = serializers.CharField(source='current_section.name', read_only=True)
+    academic_year_name = serializers.CharField(source='academic_year.year', read_only=True)
 
     class Meta:
         model = Student

@@ -103,6 +103,24 @@
     <!-- Toast Container -->
     <div id="toastContainer"></div>
 
+    <!-- Global Popup Modal -->
+    <div id="globalPopupModal" class="modal" style="z-index: 10000;">
+        <div class="modal-content modal-sm" style="max-width: 380px;">
+            <div class="modal-body" style="text-align: center; padding: 20px;">
+                <div id="globalPopupIcon" style="font-size: 42px; margin-bottom: 12px;"></div>
+                <h3 id="globalPopupHeading" style="margin: 0 0 10px 0; font-size: 18px;"></h3>
+                <div id="globalPopupMessage" style="color: var(--text-secondary); margin-bottom: 12px; font-size: 14px;"></div>
+                <div id="globalPopupDetails" style="background: var(--bg-secondary); padding: 12px; border-radius: 6px; text-align: left; font-size: 13px;"></div>
+            </div>
+            <div class="modal-footer" style="justify-content: center; padding: 12px;">
+                <button class="btn btn-primary btn-sm" id="globalPopupCloseBtn">
+                    <i class="fas fa-check"></i>
+                    <span>OK</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
     <!-- Confirm Modal -->
     <div id="confirmModal" class="modal" style="display: none;">
         <div class="modal-content modal-sm">
@@ -118,7 +136,7 @@
 
     <!-- Scripts -->
     <script src="{% static 'js/api.js' %}?v=2"></script>
-    <script src="{% static 'js/auth.js' %}?v=3"></script>
+    <script src="{% static 'js/auth.js' %}?v=4"></script>
     <script src="{% static 'js/utils.js' %}?v=2"></script>
     <script src="{% static 'js/sidebar.js' %}?v=5"></script>
     <script src="{% static 'js/notifications.js' %}?v=2"></script>
@@ -251,7 +269,13 @@
         // GLOBAL UI BEHAVIORS
         // ============================================
 
-        // 1. Remove global loader once page is ready
+        // 1. Setup global popup modal close button
+        document.getElementById('globalPopupCloseBtn').addEventListener('click', () => Utils.closePopup());
+        document.getElementById('globalPopupModal').addEventListener('click', (e) => {
+            if (e.target.id === 'globalPopupModal') Utils.closePopup();
+        });
+
+        // 2. Remove global loader once page is ready
         window.addEventListener('load', () => {
             const loader = document.getElementById('global-loader');
             if (loader) loader.classList.add('hidden');

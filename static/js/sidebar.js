@@ -46,8 +46,8 @@ const MENU_CONFIG = {
             { label: 'Exam Types', icon: 'fas fa-list-ol', url: '/exams/types/' },
             { label: 'Exam Schedule', icon: 'fas fa-calendar-check', url: '/exams/' },
             { label: 'Marks Verification', icon: 'fas fa-clipboard-check', url: '/exams/marks-verification/' },
-            { label: 'Hall Tickets', icon: 'fas fa-ticket-alt', url: '/exams/hall-tickets/' },
-            { label: 'Seating', icon: 'fas fa-chair', url: '/exams/seating/' },
+            // { label: 'Hall Tickets', icon: 'fas fa-ticket-alt', url: '/exams/hall-tickets/' },
+            // { label: 'Seating', icon: 'fas fa-chair', url: '/exams/seating/' },
         ]},
         { group: 'Results', items: [
             { label: 'Grade Cards', icon: 'fas fa-certificate', url: '/results/' },
@@ -59,7 +59,7 @@ const MENU_CONFIG = {
             { label: 'Fee Assignment', icon: 'fas fa-file-invoice-dollar', url: '/fees/assign/' },
             { label: 'Fee Collection', icon: 'fas fa-cash-register', url: '/fees/collect/' },
             { label: 'Fee Summary', icon: 'fas fa-receipt', url: '/fees/summary/' },
-            { label: 'Refunds', icon: 'fas fa-undo-alt', url: '/fees/refunds/' },
+            // { label: 'Refunds', icon: 'fas fa-undo-alt', url: '/fees/refunds/' },
             { label: 'Fee Reports', icon: 'fas fa-chart-line', url: '/fees/reports/' },
         ]},
         { group: 'Human Resources', items: [
@@ -134,8 +134,8 @@ const MENU_CONFIG = {
             { label: 'Exam Types', icon: 'fas fa-list-ol', url: '/exams/types/' },
             { label: 'Exam Schedule', icon: 'fas fa-calendar-check', url: '/exams/' },
             { label: 'Marks Verification', icon: 'fas fa-clipboard-check', url: '/exams/marks-verification/' },
-            { label: 'Hall Tickets', icon: 'fas fa-ticket-alt', url: '/exams/hall-tickets/' },
-            { label: 'Seating', icon: 'fas fa-chair', url: '/exams/seating/' },
+            // { label: 'Hall Tickets', icon: 'fas fa-ticket-alt', url: '/exams/hall-tickets/' },
+            // { label: 'Seating', icon: 'fas fa-chair', url: '/exams/seating/' },
         ]},
         { group: 'Results', items: [
             { label: 'Grade Cards', icon: 'fas fa-certificate', url: '/results/' },
@@ -186,8 +186,8 @@ const MENU_CONFIG = {
         { group: 'Examinations', items: [
             { label: 'Exam Schedule', icon: 'fas fa-calendar-check', url: '/exams/' },
             { label: 'Marks Verification', icon: 'fas fa-clipboard-check', url: '/exams/marks-verification/' },
-            { label: 'Hall Tickets', icon: 'fas fa-ticket-alt', url: '/exams/hall-tickets/' },
-            { label: 'Seating', icon: 'fas fa-chair', url: '/exams/seating/' },
+            // { label: 'Hall Tickets', icon: 'fas fa-ticket-alt', url: '/exams/hall-tickets/' },
+            // { label: 'Seating', icon: 'fas fa-chair', url: '/exams/seating/' },
         ]},
         { group: 'Results', items: [
             { label: 'Grade Cards', icon: 'fas fa-certificate', url: '/results/' },
@@ -313,7 +313,7 @@ const MENU_CONFIG = {
             { label: 'Fee Assignment', icon: 'fas fa-file-invoice-dollar', url: '/fees/assign/' },
             { label: 'Fee Collection', icon: 'fas fa-cash-register', url: '/fees/collect/' },
             { label: 'Fee Summary', icon: 'fas fa-receipt', url: '/fees/summary/' },
-            { label: 'Refunds', icon: 'fas fa-undo-alt', url: '/fees/refunds/' },
+            // { label: 'Refunds', icon: 'fas fa-undo-alt', url: '/fees/refunds/' },
             { label: 'Fee Reports', icon: 'fas fa-chart-line', url: '/fees/reports/' },
         ]},
         { group: 'Communication', items: [

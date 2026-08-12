@@ -293,24 +293,17 @@ class StudentPromotionProcessView(APIView):
 
         students_data = request.data.get('students', [])
 
-        # Validation - students cannot be promoted without valid results/percentage
-        # and must have no pending fee balance
+        # Validation - students CANNOT be promoted with pending fee balance
+        # Results/percentage are NOT required - students can be promoted without results
         from fees.models import FeeAssignment
 
-        students_without_results = []
         students_with_pending_fees = []
 
         if students_data:
             for sdata in students_data:
                 student = get_object_or_404(Student, pk=sdata['student_id'])
-                grade_card = GradeCard.objects.filter(
-                    student=student,
-                    course_year=from_year
-                ).first()
-                if not grade_card or grade_card.percentage is None or grade_card.result_status == 'pending':
-                    students_without_results.append(f"{student.user.first_name} {student.user.last_name} ({student.student_id})")
 
-                # Check for pending fee balance
+                # Check: Must have no pending fee balance for the current year
                 pending_fees = FeeAssignment.objects.filter(
                     student=student,
                     fee_structure__year_number=from_year.year_number,
@@ -319,17 +312,18 @@ class StudentPromotionProcessView(APIView):
                 )
 
                 if pending_fees.exists():
-                    students_with_pending_fees.append(f"{student.user.first_name} {student.user.last_name} ({student.student_id})")
+                    total_pending = sum(f.remaining_balance for f in pending_fees)
+                    students_with_pending_fees.append(
+                        f"{student.user.first_name} {student.user.last_name} ({student.student_id}) - ₹{total_pending:.2f} pending"
+                    )
 
-        if students_without_results:
-            return Response(
-                {"detail": "The following students cannot be promoted without valid results/percentage: " + ", ".join(students_without_results[:5]) + ("..." if len(students_without_results) > 5 else "")},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-
+        # Block promotion if any student has pending fees
         if students_with_pending_fees:
+            error_msg = "Cannot promote students with pending fee balance:\n• " + "\n• ".join(students_with_pending_fees[:10])
+            if len(students_with_pending_fees) > 10:
+                error_msg += f"\n... and {len(students_with_pending_fees) - 10} more students"
             return Response(
-                {"detail": "The following students cannot be promoted due to pending fee balance: " + ", ".join(students_with_pending_fees[:5]) + ("..." if len(students_with_pending_fees) > 5 else "")},
+                {"detail": error_msg, "students_with_pending_fees": students_with_pending_fees},
                 status=status.HTTP_400_BAD_REQUEST
             )
 

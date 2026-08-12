@@ -641,9 +641,7 @@ const Promotions = {
 
                         <option value="promoted" class="promo-select-promoted">Promoted</option>
 
-                        <option value="passed" class="promo-select-atkt">ATKT</option>
-
-                        <option value="detained" class="promo-select-detained">Detained</option>
+                        <option value="detained" class="promo-select-detained">Not Promoted</option>
 
                     </select>
 
@@ -754,23 +752,28 @@ const Promotions = {
 
         }
 
+        // Frontend validation - only check for pending fees (results are not required)
+        const studentsWithPendingFees = [];
 
+        selectedCheckboxes.forEach(cb => {
+            const studentId = cb.dataset.studentId;
+            const student = this.state.students.find(s => String(s.id) === String(studentId));
 
-        // Validation removed - students can be promoted without results/percentage
-        // const studentsWithoutResults = [];
-        // selectedCheckboxes.forEach(cb => {
-        //     const studentId = cb.dataset.studentId;
-        //     const student = this.state.students.find(s => String(s.id) === String(studentId));
-        //     const currentPct = student?.current_percentage;
-        //     const currentPctValue = currentPct === null || currentPct === undefined || currentPct === '' ? null : Number(currentPct);
-        //     if (!Number.isFinite(currentPctValue) || currentPctValue === null) {
-        //         studentsWithoutResults.push(student?.first_name || '' + ' ' + student?.last_name || '' || studentId);
-        //     }
-        // });
-        // if (studentsWithoutResults.length > 0) {
-        //     Utils.showToast('Cannot promote students without results/percentage: ' + studentsWithoutResults.slice(0, 3).join(', ') + (studentsWithoutResults.length > 3 ? '...' : ''), 'danger');
-        //     return;
-        // }
+            if (student) {
+                // Check for pending fees only
+                const feeStatus = student.fee_status;
+                if (feeStatus && feeStatus !== 'paid') {
+                    const pendingAmount = student.pending_fee_amount || 0;
+                    studentsWithPendingFees.push(`${student.first_name} ${student.last_name} (${student.student_id || studentId}) - ₹${pendingAmount.toFixed(0)}`);
+                }
+            }
+        });
+
+        // Show error if students have pending fees
+        if (studentsWithPendingFees.length > 0) {
+            this.showPendingFeesErrorPopup(studentsWithPendingFees);
+            return;
+        }
 
 
 
@@ -857,7 +860,8 @@ const Promotions = {
 
 
 
-            Utils.showToast('Promotions submitted successfully', 'success');
+            // Show detailed result popup
+            this.showPromotionResultPopup(promotions);
 
             // Move to the Approval Queue so the next step is obvious
             const approvalTabBtn = document.querySelector('.tab-btn[data-tab="approvalTab"]');
@@ -1169,6 +1173,58 @@ const Promotions = {
 
         this.loadHistory();
 
+    },
+
+
+
+    showPromotionResultPopup(promotions) {
+        const promoted = promotions.filter(p => p.promotion_status === 'promoted');
+        const notPromoted = promotions.filter(p => p.promotion_status === 'detained' || p.promotion_status === 'detained');
+
+        if (notPromoted.length === 0) {
+            Utils.showPopup(
+                'All Students Promoted!',
+                `${promoted.length} student(s) have been successfully promoted.`,
+                null,
+                'success'
+            );
+        } else {
+            // Build details for not promoted students
+            const detailsList = [];
+            notPromoted.forEach(p => {
+                const student = this.state.students.find(s => String(s.id) === String(p.student_id));
+                if (student) {
+                    const studentName = `${student.first_name || ''} ${student.last_name || ''}`.trim();
+                    const rollNo = student.roll_number || student.student_id || '-';
+                    const remarks = p.remarks ? ` (${p.remarks})` : '';
+                    const currentPct = student.current_percentage !== null && student.current_percentage !== undefined
+                        ? Number(student.current_percentage).toFixed(1) + '%'
+                        : '-';
+                    detailsList.push(`<strong>${rollNo}</strong> - ${studentName}${remarks} (Percentage: ${currentPct})`);
+                }
+            });
+
+            Utils.showPopup(
+                'Promotion Results',
+                `${promoted.length} promoted, ${notPromoted.length} not promoted.`,
+                detailsList,
+                'warning'
+            );
+        }
+    },
+
+
+
+    showPendingFeesErrorPopup(studentsWithPendingFees) {
+        const displayList = studentsWithPendingFees.slice(0, 10);
+        let message = 'The following students have pending fee balance:';
+
+        Utils.showPopup(
+            'Cannot Promote Students',
+            message,
+            displayList,
+            'danger'
+        );
     }
 
 };

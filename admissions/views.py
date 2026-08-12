@@ -9,6 +9,9 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, AllowAny, IsAdminUser
 from rest_framework.exceptions import ValidationError, PermissionDenied
 from django.http import Http404
+import logging
+
+logger = logging.getLogger(__name__)
 
 from student.models import Student
 from student.services import EnrollmentService
@@ -430,9 +433,13 @@ class AdmissionApplicationViewSet(viewsets.ModelViewSet):
             }, status=status.HTTP_200_OK)
 
         except Exception as e:
+            import traceback
+            logger.error(f"Enrollment failed for application {application.id}: {str(e)}")
+            logger.error(f"Traceback: {traceback.format_exc()}")
             return Response({
                 'success': False,
-                'error': str(e)
+                'error': str(e),
+                'detail': str(e)
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
     def get_permissions(self):
@@ -773,6 +780,48 @@ def public_admission_lookup(request, short_name):
         })
     finally:
         clear_institution()
+
+
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def check_email_exists(request):
+    """Check if an email is already registered in any admission application."""
+    email = request.GET.get('email', '').strip().lower()
+
+    if not email:
+        return Response({'exists': False, 'message': 'Email is required'}, status=status.HTTP_400_BAD_REQUEST)
+
+    # Check if email exists in admission applications
+    exists = AdmissionApplication.objects.filter(email__iexact=email).exists()
+
+    # Also check in users table
+    user_exists = CustomUser.objects.filter(email__iexact=email).exists()
+
+    return Response({
+        'exists': exists or user_exists,
+        'message': 'This email is already registered' if (exists or user_exists) else 'Email is available'
+    })
+
+
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def check_phone_exists(request):
+    """Check if a phone number is already registered in any admission application."""
+    phone = request.GET.get('phone', '').strip()
+
+    if not phone:
+        return Response({'exists': False, 'message': 'Phone number is required'}, status=status.HTTP_400_BAD_REQUEST)
+
+    # Check if phone exists in admission applications
+    exists = AdmissionApplication.objects.filter(phone=phone).exists()
+
+    # Also check in students table (through user relationship)
+    student_exists = Student.objects.filter(phone=phone).exists()
+
+    return Response({
+        'exists': exists or student_exists,
+        'message': 'This phone number is already registered' if (exists or student_exists) else 'Phone number is available'
+    })
 
 
 def application_form_qr(request):

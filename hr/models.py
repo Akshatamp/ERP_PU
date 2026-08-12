@@ -38,7 +38,7 @@ class Employee(InstitutionAwareModel):
     user = models.OneToOneField(CustomUser, on_delete=models.CASCADE, related_name='employee_profile')
     employee_id = models.CharField(max_length=30, unique=True)
     department = models.ForeignKey(Department, on_delete=models.PROTECT, related_name='employees', null=True, blank=True)
-    designation = models.ForeignKey(Designation, on_delete=models.PROTECT, related_name='employees')
+    designation = models.ForeignKey(Designation, on_delete=models.SET_NULL, null=True, blank=True, related_name='employees')
     date_of_joining = models.DateField()
     date_of_leaving = models.DateField(null=True, blank=True)
     employment_type = models.CharField(max_length=20, choices=TYPE_CHOICES, default='permanent')
@@ -81,7 +81,7 @@ class Recruitment(InstitutionAwareModel):
     STATUS_CHOICES = [('open', 'Open'), ('closed', 'Closed'), ('on_hold', 'On Hold'), ('filled', 'Filled')]
     position = models.CharField(max_length=200)
     department = models.ForeignKey(Department, on_delete=models.PROTECT, related_name='recruitments')
-    designation = models.ForeignKey(Designation, on_delete=models.PROTECT, related_name='recruitments')
+    designation = models.ForeignKey(Designation, on_delete=models.SET_NULL, null=True, blank=True, related_name='recruitments')
     vacancy_count = models.IntegerField(default=1)
     description = models.TextField(blank=True)
     required_qualification = models.TextField(blank=True)
@@ -161,7 +161,7 @@ class SalaryComponent(InstitutionAwareModel):
     TYPE_CHOICES = [('earning', 'Earning'), ('deduction', 'Deduction')]
     CALC_CHOICES = [('fixed', 'Fixed'), ('percentage_of_basic', '% of Basic'), ('percentage_of_gross', '% of Gross')]
     name = models.CharField(max_length=100)
-    code = models.CharField(max_length=20, unique=True)
+    code = models.CharField(max_length=20)
     component_type = models.CharField(max_length=10, choices=TYPE_CHOICES, default='earning')
     calculation_type = models.CharField(max_length=20, choices=CALC_CHOICES, default='fixed')
     calculation_value = models.DecimalField(max_digits=8, decimal_places=2, default=0)
@@ -170,11 +170,14 @@ class SalaryComponent(InstitutionAwareModel):
     display_order = models.IntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
 
+    class Meta:
+        unique_together = [['code', 'institution']]
+
     def __str__(self):
         return f"{self.code} - {self.name}"
 
 class SalaryStructure(InstitutionAwareModel):
-    designation = models.ForeignKey(Designation, on_delete=models.PROTECT, related_name='salary_structures')
+    designation = models.ForeignKey(Designation, on_delete=models.SET_NULL, null=True, blank=True, related_name='salary_structures')
     academic_year = models.ForeignKey(AcademicYear, on_delete=models.PROTECT, related_name='salary_structures')
     basic_pay = models.DecimalField(max_digits=12, decimal_places=2)
     components = models.JSONField(default=dict)

@@ -24,6 +24,9 @@ api_urlpatterns = [
     path('qr/', views.application_form_qr_list, name='application_form_qr_list'),
     path('qr/<str:short_name>/download/', views.application_form_qr_download, name='application_form_qr_download'),
     path('qr/<str:short_name>/', views.application_form_qr_detail, name='application_form_qr_detail'),
+    # Duplicate check endpoints (no authentication required for public form)
+    path('check-email/', views.check_email_exists, name='check_email_exists'),
+    path('check-phone/', views.check_phone_exists, name='check_phone_exists'),
 ]
 
 # Include router URLs

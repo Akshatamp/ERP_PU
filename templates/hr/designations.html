@@ -46,6 +46,22 @@
             <tbody id="designationsTableBody"></tbody>
         </table>
     </div>
+
+    <!-- Pagination -->
+    <div class="pagination-container" id="pagination">
+        <div class="pagination-info">
+            <span id="paginationInfo">Showing 0-0 of 0 entries</span>
+        </div>
+        <div class="pagination">
+            <button class="page-btn" id="prevPageBtn" disabled>
+                <i class="fas fa-chevron-left"></i>
+            </button>
+            <span id="pageNumbers" style="display: flex; gap: 0.25rem; align-items: center;"></span>
+            <button class="page-btn" id="nextPageBtn" disabled>
+                <i class="fas fa-chevron-right"></i>
+            </button>
+        </div>
+    </div>
 </div>
 
 <!-- Designation Modal -->
@@ -105,7 +121,7 @@
     </div>
 </div>
 
-<script src="{% static 'js/pages/designations.js' %}?v=1"></script>
+<script src="{% static 'js/pages/designations.js' %}?v=2"></script>
 <script>
     document.addEventListener('DOMContentLoaded', () => Designations.init());
 

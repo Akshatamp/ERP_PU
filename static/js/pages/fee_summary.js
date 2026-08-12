@@ -12,7 +12,11 @@ const FeeSummary = {
 
         viewedStudentId: null,
 
-        viewedStudentData: null
+        viewedStudentData: null,
+
+        currentPaymentId: null,
+
+        currentReceiptNumber: null
 
     },
 
@@ -58,22 +62,7 @@ const FeeSummary = {
 
         document.getElementById('receiptCloseBtn').addEventListener('click', () => this.closeReceiptModal());
 
-        document.getElementById('printReceiptBtn').addEventListener('click', () => {
-            // Add print class to body
-            document.body.classList.add('printing-fee-receipt');
-            // Also add it to html for extra specificity
-            document.documentElement.classList.add('printing-fee-receipt');
-
-            // Small delay to ensure CSS is applied before print dialog
-            setTimeout(() => {
-                window.print();
-                // Remove classes after print dialog closes
-                setTimeout(() => {
-                    document.body.classList.remove('printing-fee-receipt');
-                    document.documentElement.classList.remove('printing-fee-receipt');
-                }, 100);
-            }, 100);
-        });
+        document.getElementById('printReceiptBtn').addEventListener('click', () => this.printReceipt());
 
         document.getElementById('receiptModal').addEventListener('click', (e) => {
 
@@ -113,7 +102,7 @@ const FeeSummary = {
 
             this.state.studentSummary = response;
 
-            this.renderStudentSummary('totalAssigned', 'totalPaid', 'totalRefunded', 'feeComponentsList', 'paymentHistoryBody', 'refundHistoryBody');
+            this.renderStudentSummary('totalAssigned', 'totalPaid', 'totalRefunded', 'feeComponentsList', 'paymentHistoryBody');
 
             document.getElementById('studentView').style.display = 'block';
 
@@ -403,7 +392,7 @@ const FeeSummary = {
                 }
             }
 
-            this.renderStudentSummary('viewTotalAssigned', 'viewTotalPaid', 'viewTotalRefunded', 'viewFeeComponentsList', 'viewPaymentHistoryBody', 'viewRefundHistoryBody');
+            this.renderStudentSummary('viewTotalAssigned', 'viewTotalPaid', 'viewTotalRefunded', 'viewFeeComponentsList', 'viewPaymentHistoryBody');
 
             document.getElementById('studentSummaryPanel').style.display = 'block';
 
@@ -425,7 +414,7 @@ const FeeSummary = {
 
 
 
-    renderStudentSummary(assignedId, paidId, refundedId, componentsId, historyId, refundHistoryId) {
+    renderStudentSummary(assignedId, paidId, refundedId, componentsId, historyId) {
 
         const summary = this.state.isStudent ? this.state.studentSummary : this.state.viewedStudentSummary;
         console.log('[FeeSummary] renderStudentSummary called with summary:', summary);
@@ -619,9 +608,11 @@ const FeeSummary = {
 
                     <td>
 
-                        <button class="btn btn-sm btn-light" onclick="FeeSummary.viewReceipt('${payment.id}')">
+                        <button class="btn btn-sm btn-light" onclick="FeeSummary.viewReceipt('${payment.id}')" title="View Receipt">
 
                             <i class="fas fa-receipt"></i>
+
+                            <span>${Utils.escapeHtml(payment.receipt_number || '-')}</span>
 
                         </button>
 
@@ -630,52 +621,6 @@ const FeeSummary = {
                 </tr>
 
             `).join('');
-
-        }
-
-
-
-        // Render refund history
-
-        const refundTbody = document.getElementById(refundHistoryId);
-
-        const refunds = summary.refunds || [];
-
-
-
-        if (refunds.length === 0) {
-
-            refundTbody.innerHTML = '<tr><td colspan="6" class="text-center text-secondary">No refund history</td></tr>';
-
-        } else {
-
-            refundTbody.innerHTML = refunds.map(refund => {
-
-                const statusClass = refund.status === 'approved' || refund.status === 'processed' ? 'success' :
-
-                                    refund.status === 'rejected' ? 'danger' : 'warning';
-
-                return `
-
-                    <tr>
-
-                        <td><code>#${refund.id}</code></td>
-
-                        <td><strong>${Utils.formatCurrency(refund.refund_amount || 0)}</strong></td>
-
-                        <td><span class="badge badge-${statusClass}">${Utils.escapeHtml(refund.status)}</span></td>
-
-                        <td>${Utils.escapeHtml((refund.refund_mode || '').replace(/_/g, ' ').toUpperCase())}</td>
-
-                        <td>${refund.created_at ? Utils.formatDate(refund.created_at) : '-'}</td>
-
-                        <td><code>${Utils.escapeHtml(refund.payment_receipt || '-')}</code></td>
-
-                    </tr>
-
-                `;
-
-            }).join('');
 
         }
 
@@ -689,6 +634,10 @@ const FeeSummary = {
 
             // Fetch all payments with the same receipt number (for consolidated bulk payments)
             const receiptNumber = payment.receipt_number;
+            // Store payment ID and receipt number for PDF download
+            this.state.currentPaymentId = paymentId;
+            this.state.currentReceiptNumber = receiptNumber;
+
             const studentId = payment.student || payment.student_id;
             const paymentsResponse = await Api.get('/fees/fee-payments/', {
                 student: studentId,
@@ -848,29 +797,9 @@ const FeeSummary = {
 
 
     renderFeeBreakdown(summary, prefix = '', balanceAmount = null) {
-        console.log('[FeeBreakdown] breakdown data:', summary.fee_breakdown);
-        const breakdown = summary.fee_breakdown;
-
-        // Always show the breakdown card (for testing)
-        const card = document.getElementById(prefix ? `viewFeeBreakdownCard` : `feeBreakdownCard`);
-        if (card) {
-            card.style.display = 'block';
-            console.log('[FeeBreakdown] showing card');
-        }
-
-        // Update summary values
-        const currentYearAssignedId = prefix ? `viewCurrentYearAssigned` : `currentYearAssigned`;
-        const totalPayableId = prefix ? `viewTotalPayable` : `totalPayable`;
-        const yearwiseBreakdownId = prefix ? `viewYearwiseBreakdown` : `yearwiseBreakdown`;
-
-        const previousPending = breakdown?.previous_pending || 0;
-        const currentYearAssigned = breakdown?.current_year_assigned || 0;
-        const totalPaid = summary?.total_paid || 0;
-
-        // Balance Amount = Previous Year Pending + Current Year Assigned (total unpaid before payments)
-        const calculatedBalanceAmount = balanceAmount !== null ? balanceAmount : (previousPending + currentYearAssigned);
-        // Total Payable = Balance Amount - Total Paid (net due after payments)
-        const totalPayable = calculatedBalanceAmount - totalPaid;
+        // Carried Forward Fee Breakdown section has been removed - disable this function
+        console.log('[FeeBreakdown] Disabled - carried forward section removed from template');
+        return;
 
         document.getElementById(currentYearAssignedId).textContent = Utils.formatCurrency(currentYearAssigned);
         document.getElementById(totalPayableId).textContent = Utils.formatCurrency(calculatedBalanceAmount);
@@ -913,6 +842,142 @@ const FeeSummary = {
         } else {
             breakdownContainer.innerHTML = '<p class="text-center text-secondary" style="margin-top: 16px;">No year-wise breakdown available</p>';
         }
+    },
+
+
+
+    printReceipt() {
+        // Get the receipt content
+        const receiptModal = document.getElementById('receiptModal');
+        const receiptContent = receiptModal ? receiptModal.innerHTML : '';
+
+        if (!receiptContent) {
+            Utils.showToast('No receipt to print', 'warning');
+            return;
+        }
+
+        // Create a new window for printing
+        const printWindow = window.open('', '_blank', 'width=800,height=600');
+
+        if (!printWindow) {
+            Utils.showToast('Please allow popups to print receipts', 'danger');
+            return;
+        }
+
+        // Create the print HTML with proper styling
+        printWindow.document.write(`
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Fee Receipt</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: white;
+            color: black;
+            padding: 20px;
+        }
+        .receipt-document {
+            border: 1px solid #000;
+            padding: 20px;
+            margin-bottom: 20px;
+            page-break-after: always;
+            min-height: 90vh;
+        }
+        .receipt-document:last-child {
+            page-break-after: auto;
+        }
+        .receipt-header h2 {
+            text-align: center;
+            font-size: 18pt;
+            margin-bottom: 5px;
+            color: black;
+        }
+        .receipt-header p {
+            text-align: center;
+            font-size: 12pt;
+            margin-bottom: 20px;
+            color: black;
+        }
+        .receipt-details {
+            margin: 15px 0;
+            font-size: 11pt;
+        }
+        .receipt-details div {
+            padding: 5px 0;
+        }
+        .receipt-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 15px 0;
+        }
+        .receipt-table th,
+        .receipt-table td {
+            border: 1px solid #000;
+            padding: 8px;
+            text-align: left;
+        }
+        .receipt-table th {
+            background: #f0f0f0;
+            font-weight: bold;
+        }
+        .receipt-table .right {
+            text-align: right;
+        }
+        .receipt-total-row {
+            background: #f0f0f0;
+            font-weight: bold;
+        }
+        .receipt-footer {
+            margin-top: 30px;
+            padding-top: 20px;
+            border-top: 1px solid #000;
+        }
+        .receipt-footer p {
+            font-size: 9pt;
+            margin: 5px 0;
+        }
+        .receipt-stamp {
+            text-align: right;
+            margin-top: 40px;
+        }
+        .text-success {
+            color: #198754 !important;
+        }
+        .text-danger {
+            color: #dc3545 !important;
+        }
+        @media print {
+            @page {
+                margin: 15mm;
+                size: A4;
+            }
+            body {
+                margin: 0;
+                padding: 0;
+            }
+        }
+    </style>
+</head>
+<body>
+    ${receiptContent}
+    <script>
+        // Wait for content to load, then print
+        window.onload = function() {
+            window.print();
+            window.close();
+        };
+    </script>
+</body>
+</html>
+        `);
+
+        printWindow.document.close();
     },
 
 

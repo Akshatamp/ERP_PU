@@ -92,7 +92,8 @@ const StudentForm = {
 
         if (!Auth.requireAuth()) return;
 
-
+        // Set max date for DOB and other past dates
+        Utils.setMaxDateForPastDates();
 
         this.bindEvents();
 

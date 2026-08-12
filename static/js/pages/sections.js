@@ -11,13 +11,15 @@ const Sections = {
         editingId: null,
 
         courseYears: [],
-        employees: []
+        employees: [],
+
+        sectionStudentCounts: []
 
     },
 
 
 
-    init() {
+    async init() {
 
         if (!Auth.requireAuth()) return;
 
@@ -32,7 +34,10 @@ const Sections = {
 
         this.bindEvents();
 
-        this.loadDependencies();
+        await this.loadDependencies();
+
+        // Load section cards first to get student counts, then render table
+        await this.loadSectionCards();
 
         this.loadData();
 
@@ -49,11 +54,13 @@ const Sections = {
 
         const searchInput = document.getElementById('searchInput');
 
-        if (searchInput) searchInput.addEventListener('input', Utils.debounce((e) => {
+        if (searchInput) searchInput.addEventListener('input', Utils.debounce(async (e) => {
 
             this.state.search = e.target.value.trim();
 
             this.state.page = 1;
+
+            await this.loadSectionCards();
 
             this.loadData();
 
@@ -62,11 +69,13 @@ const Sections = {
 
 
         const courseYearFilter = document.getElementById('courseYearFilter');
-        if (courseYearFilter) courseYearFilter.addEventListener('change', (e) => {
+        if (courseYearFilter) courseYearFilter.addEventListener('change', async (e) => {
 
             this.state.courseYearFilter = e.target.value;
 
             this.state.page = 1;
+
+            await this.loadSectionCards();
 
             this.loadData();
 
@@ -75,7 +84,7 @@ const Sections = {
 
 
         const resetFilters = document.getElementById('resetFilters');
-        if (resetFilters) resetFilters.addEventListener('click', () => {
+        if (resetFilters) resetFilters.addEventListener('click', async () => {
 
             if (searchInput) searchInput.value = '';
 
@@ -86,6 +95,8 @@ const Sections = {
             this.state.courseYearFilter = '';
 
             this.state.page = 1;
+
+            await this.loadSectionCards();
 
             this.loadData();
 
@@ -249,6 +260,103 @@ const Sections = {
 
 
 
+    async loadSectionCards() {
+        const container = document.getElementById('sectionCards');
+        if (!container) return;
+
+        try {
+            // Fetch ALL sections (disable pagination to get all sections for cards)
+            const response = await Api.get('/academic/sections/', { page_size: 1000 });
+            const sections = response.results || response || [];
+
+            // Fetch student counts for each section
+            const sectionsWithCounts = await Promise.all(
+                sections.map(async (section) => {
+                    try {
+                        const studentsResponse = await Api.get('/student/students/', { current_section: section.id, page_size: 1 });
+                        const count = studentsResponse.count || studentsResponse.total_count || 0;
+                        return { ...section, student_count: count };
+                    } catch (error) {
+                        console.error(`Failed to fetch student count for section ${section.id}:`, error);
+                        return { ...section, student_count: 0 };
+                    }
+                })
+            );
+
+            this.state.sectionStudentCounts = sectionsWithCounts;
+            this.renderSectionCards(sectionsWithCounts);
+        } catch (error) {
+            console.error('Failed to load section cards:', error);
+            container.innerHTML = '<div class="text-center text-secondary">Failed to load section cards</div>';
+        }
+    },
+
+
+
+    renderSectionCards(sections) {
+        const container = document.getElementById('sectionCards');
+        if (!container) return;
+
+        if (!sections || sections.length === 0) {
+            container.innerHTML = '<div class="text-center text-secondary">No sections found</div>';
+            return;
+        }
+
+        container.innerHTML = sections.map(section => {
+            const isActive = section.is_active !== false;
+            const studentCount = section.student_count || 0;
+            const capacity = section.capacity || 0;
+            const available = capacity > 0 ? Math.max(capacity - studentCount, 0) : '-';
+            const fillPercentage = capacity ? Math.min((studentCount / capacity) * 100, 100) : 0;
+
+            return `
+                <div class="section-card ${!isActive ? 'inactive' : ''}" onclick="Sections.navigateToStudents('${section.id}')">
+                    <div class="section-card-header">
+                        <h3 class="section-card-title">${Utils.escapeHtml(section.name || 'N/A')}</h3>
+                        <span class="section-card-badge">${isActive ? 'Active' : 'Inactive'}</span>
+                    </div>
+                    <div class="section-card-info">
+                        <div class="section-card-info-item">
+                            <span class="section-card-info-label">Program:</span>
+                            <span class="section-card-info-value">${Utils.escapeHtml(section.course_year_program || section.program_name || '-')}</span>
+                        </div>
+                        <div class="section-card-info-item">
+                            <span class="section-card-info-label">Course Year:</span>
+                            <span class="section-card-info-value">${Utils.escapeHtml(section.course_year_name || '-')}</span>
+                        </div>
+                    </div>
+                    <div class="section-card-stats-row">
+                        <div class="section-card-stat">
+                            <div class="section-card-stat-number">${studentCount}</div>
+                            <div class="section-card-stat-label">Enrolled</div>
+                        </div>
+                        <div class="section-card-stat">
+                            <div class="section-card-stat-number">${capacity}</div>
+                            <div class="section-card-stat-label">Capacity</div>
+                        </div>
+                        <div class="section-card-stat">
+                            <div class="section-card-stat-number ${available === 0 ? 'text-danger' : ''}">${available}</div>
+                            <div class="section-card-stat-label">Available</div>
+                        </div>
+                    </div>
+                    ${fillPercentage > 0 ? `
+                        <div style="margin-top: 0.5rem; background: rgba(255,255,255,0.3); border-radius: 4px; height: 6px; overflow: hidden;">
+                            <div style="background: ${fillPercentage >= 100 ? '#ef4444' : '#22c55e'}; height: 100%; width: ${fillPercentage}%; transition: width 0.3s ease;"></div>
+                        </div>
+                    ` : ''}
+                </div>
+            `;
+        }).join('');
+    },
+
+
+
+    navigateToStudents(sectionId) {
+        window.location.href = `/academic/sections/${sectionId}/students/`;
+    },
+
+
+
     renderTable(data) {
 
         const tbody = document.getElementById('table-body');
@@ -322,9 +430,11 @@ const Sections = {
 
 
 
-    goTo(page) {
+    async goTo(page) {
 
         this.state.page = page;
+
+        await this.loadSectionCards();
 
         this.loadData();
 
@@ -555,6 +665,8 @@ const Sections = {
 
             this.loadData();
 
+            this.loadSectionCards();
+
         } catch (error) {
 
             const errorMsg = error.data?.detail || 'Failed to save section';
@@ -619,6 +731,8 @@ const Sections = {
             Utils.showToast('Section deleted successfully', 'success');
 
             this.loadData();
+
+            this.loadSectionCards();
 
         } catch (error) {
 

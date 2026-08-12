@@ -12,6 +12,31 @@ const PrintExport = (function() {
     function print() {
         // Convert all Chart.js canvases to images for printing
         convertCanvasesToImages().then(() => {
+            // Check if receipt modal is open - if so, print the receipt only
+            const receiptModal = document.getElementById('receiptModal');
+            const isReceiptModalOpen = receiptModal && receiptModal.classList.contains('active');
+
+            if (isReceiptModalOpen) {
+                console.log('Receipt modal is open - printing fee receipt');
+                // Add print class for fee receipt
+                document.body.classList.add('printing-fee-receipt');
+                document.documentElement.classList.add('printing-fee-receipt');
+                // Add active class to ensure modal visibility
+                receiptModal.classList.add('active');
+
+                setTimeout(() => {
+                    window.print();
+
+                    // Remove classes after print dialog closes
+                    setTimeout(() => {
+                        document.body.classList.remove('printing-fee-receipt');
+                        document.documentElement.classList.remove('printing-fee-receipt');
+                        restoreCanvases();
+                    }, 100);
+                }, 100);
+                return;
+            }
+
             // Check if we're on the fee summary/fee collection page and no student is selected
             const hasStudentDataLoaded = document.body.classList.contains('student-data-loaded');
 

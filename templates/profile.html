@@ -78,21 +78,25 @@
         <div class="card">
             <div class="card-body" style="max-width: 500px;">
                 <form id="passwordForm">
+                    <!-- Hidden username field for accessibility (browser autocomplete) -->
+                    <input type="text" id="passwordUsername" name="username" value="" style="display: none;" autocomplete="username">
+                    <input type="password" id="hiddenPassword" name="password" value="" style="display: none;" autocomplete="current-password">
+
                     <div class="form-group">
                         <label>Current Password</label>
-                        <input type="password" id="currentPassword" class="form-control" required autocomplete="current-password">
+                        <input type="password" id="currentPassword" name="current_password" class="form-control" required autocomplete="current-password">
                     </div>
                     <div class="form-group">
                         <label>New Password</label>
-                        <input type="password" id="newPassword" class="form-control" required minlength="8" autocomplete="new-password">
+                        <input type="password" id="newPassword" name="new_password" class="form-control" required minlength="8" autocomplete="new-password">
                         <small class="text-secondary">Must be at least 8 characters long</small>
                     </div>
                     <div class="form-group">
                         <label>Confirm New Password</label>
-                        <input type="password" id="confirmPassword" class="form-control" required minlength="8" autocomplete="new-password">
+                        <input type="password" id="confirmPassword" name="new_password_confirm" class="form-control" required minlength="8" autocomplete="new-password">
                     </div>
                     <div id="passwordError" class="alert alert-danger" style="display: none;"></div>
-                    <button type="button" class="btn btn-primary" id="changePasswordBtn">
+                    <button type="button" class="btn btn-primary" id="changePasswordBtn" onclick="if(window.Profile) window.Profile.changePassword(); return false;">
                         <i class="fas fa-key"></i>
                         <span>Change Password</span>
                     </button>
@@ -102,7 +106,7 @@
     </div>
 </div>
 
-<script src="{% static 'js/pages/profile.js' %}?v=2"></script>
+<script src="{% static 'js/pages/profile.js' %}?v=4"></script>
 <script>
     document.addEventListener('DOMContentLoaded', () => Profile.init());
 

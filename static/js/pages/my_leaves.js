@@ -152,11 +152,38 @@ function populateLeaveTypesDropdown() {
 
 async function loadLeaveBalance() {
     try {
-        const data = await Api.get('/hr/leave-balance/');
-        renderLeaveBalance(data);
+        const response = await Api.get('/hr/leave-balance/');
+        console.log('[MyLeaves] Leave balance response:', response);
+
+        // Handle different response formats
+        const balances = response.results || response.data || response || [];
+
+        // If it's a single object, wrap it in an array
+        if (balances && !Array.isArray(balances) && typeof balances === 'object') {
+            // Check if it has leave balance properties
+            if (balances.leave_type || balances.remaining_days !== undefined) {
+                renderLeaveBalance([balances]);
+            } else {
+                renderLeaveBalance([]);
+            }
+        } else {
+            renderLeaveBalance(balances);
+        }
     } catch (error) {
-        console.error('Error loading leave balance:', error);
-        showErrorMessage(error.data?.detail || 'Failed to load leave balance. Please try again.');
+        console.error('[MyLeaves] Error loading leave balance:', error);
+        console.error('[MyLeaves] Error status:', error.status);
+        console.error('[MyLeaves] Error data:', error.data);
+
+        // Show user-friendly error message
+        const container = document.getElementById('leave-balance-container');
+        if (container) {
+            container.innerHTML = `
+                <div class="no-data">
+                    <p>Unable to load leave balance information.</p>
+                    <small class="text-secondary">${error.data?.detail || error.message || 'Please contact HR if this issue persists.'}</small>
+                </div>
+            `;
+        }
     }
 }
 

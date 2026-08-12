@@ -2,7 +2,11 @@ const DailyAttendanceSummary = {
     state: {
         selectedDate: null,
         selectedSection: null,
+        selectedDepartment: null,
+        selectedProgram: null,
         sections: [],
+        departments: [],
+        programs: [],
         academicYears: [],
         studentsData: [],
         monthlyData: null,
@@ -20,6 +24,8 @@ const DailyAttendanceSummary = {
 
         this.bindEvents();
         await this.loadAcademicYears();
+        await this.loadDepartments();
+        await this.loadPrograms();
         await this.loadSections();
 
         // Set today's date as default
@@ -96,6 +102,46 @@ const DailyAttendanceSummary = {
                 if (this.state.viewMode === 'monthly') {
                     this.loadMonthlyReport();
                 }
+            });
+        }
+
+        // Department filter change (daily)
+        const departmentFilter = document.getElementById('departmentFilter');
+        if (departmentFilter) {
+            departmentFilter.addEventListener('change', (e) => {
+                this.state.selectedDepartment = e.target.value;
+                this.state.currentPage = 1;
+                this.loadDailySummary();
+            });
+        }
+
+        // Department filter change (monthly)
+        const departmentFilterMonth = document.getElementById('departmentFilterMonth');
+        if (departmentFilterMonth) {
+            departmentFilterMonth.addEventListener('change', (e) => {
+                this.state.selectedDepartment = e.target.value;
+                this.state.currentPage = 1;
+                this.loadMonthlyReport();
+            });
+        }
+
+        // Program filter change (daily)
+        const programFilter = document.getElementById('programFilter');
+        if (programFilter) {
+            programFilter.addEventListener('change', (e) => {
+                this.state.selectedProgram = e.target.value;
+                this.state.currentPage = 1;
+                this.loadDailySummary();
+            });
+        }
+
+        // Program filter change (monthly)
+        const programFilterMonth = document.getElementById('programFilterMonth');
+        if (programFilterMonth) {
+            programFilterMonth.addEventListener('change', (e) => {
+                this.state.selectedProgram = e.target.value;
+                this.state.currentPage = 1;
+                this.loadMonthlyReport();
             });
         }
 
@@ -182,8 +228,89 @@ const DailyAttendanceSummary = {
                     select.value = currentYear.id;
                 }
             }
+
+            // Also populate monthly filter
+            const selectMonth = document.getElementById('academicYearFilterMonth');
+            if (selectMonth) {
+                selectMonth.innerHTML = '<option value="">Academic Year</option>';
+                this.state.academicYears.forEach(year => {
+                    const option = document.createElement('option');
+                    option.value = year.id;
+                    option.textContent = Utils.escapeHtml(year.year || year.name);
+                    selectMonth.appendChild(option);
+                });
+                if (currentYear) {
+                    selectMonth.value = currentYear.id;
+                }
+            }
         } catch (error) {
             console.error('Failed to load academic years:', error);
+        }
+    },
+
+    async loadDepartments() {
+        try {
+            const response = await Api.get('/academic/departments/');
+            this.state.departments = response.results || response;
+
+            // Daily filter
+            const select = document.getElementById('departmentFilter');
+            if (select) {
+                select.innerHTML = '<option value="">All Departments</option>';
+                this.state.departments.forEach(dept => {
+                    const option = document.createElement('option');
+                    option.value = dept.id;
+                    option.textContent = Utils.escapeHtml(dept.name);
+                    select.appendChild(option);
+                });
+            }
+
+            // Monthly filter
+            const selectMonth = document.getElementById('departmentFilterMonth');
+            if (selectMonth) {
+                selectMonth.innerHTML = '<option value="">All Departments</option>';
+                this.state.departments.forEach(dept => {
+                    const option = document.createElement('option');
+                    option.value = dept.id;
+                    option.textContent = Utils.escapeHtml(dept.name);
+                    selectMonth.appendChild(option);
+                });
+            }
+        } catch (error) {
+            console.error('Failed to load departments:', error);
+        }
+    },
+
+    async loadPrograms() {
+        try {
+            const response = await Api.get('/academic/programs/');
+            this.state.programs = response.results || response;
+
+            // Daily filter
+            const select = document.getElementById('programFilter');
+            if (select) {
+                select.innerHTML = '<option value="">All Programs</option>';
+                this.state.programs.forEach(prog => {
+                    const option = document.createElement('option');
+                    option.value = prog.id;
+                    option.textContent = Utils.escapeHtml(prog.name);
+                    select.appendChild(option);
+                });
+            }
+
+            // Monthly filter
+            const selectMonth = document.getElementById('programFilterMonth');
+            if (selectMonth) {
+                selectMonth.innerHTML = '<option value="">All Programs</option>';
+                this.state.programs.forEach(prog => {
+                    const option = document.createElement('option');
+                    option.value = prog.id;
+                    option.textContent = Utils.escapeHtml(prog.name);
+                    selectMonth.appendChild(option);
+                });
+            }
+        } catch (error) {
+            console.error('Failed to load programs:', error);
         }
     },
 
@@ -239,6 +366,14 @@ const DailyAttendanceSummary = {
 
             if (this.state.selectedSection) {
                 params.section_id = this.state.selectedSection;
+            }
+
+            if (this.state.selectedDepartment) {
+                params.department_id = this.state.selectedDepartment;
+            }
+
+            if (this.state.selectedProgram) {
+                params.program_id = this.state.selectedProgram;
             }
 
             const academicYearId = document.getElementById('academicYearFilter')?.value;
@@ -663,6 +798,16 @@ const DailyAttendanceSummary = {
             const sectionFilter = document.getElementById('sectionFilterMonth')?.value;
             if (sectionFilter) {
                 params.section_id = sectionFilter;
+            }
+
+            const departmentFilter = document.getElementById('departmentFilterMonth')?.value;
+            if (departmentFilter) {
+                params.department_id = departmentFilter;
+            }
+
+            const programFilter = document.getElementById('programFilterMonth')?.value;
+            if (programFilter) {
+                params.program_id = programFilter;
             }
 
             const academicYearId = document.getElementById('academicYearFilterMonth')?.value;

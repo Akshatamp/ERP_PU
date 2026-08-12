@@ -2,7 +2,15 @@ const Designations = {
     state: {
         designations: [],
         departments: [],
-        editingId: null
+        editingId: null,
+        pagination: {
+            count: 0,
+            next: null,
+            previous: null,
+            currentPage: 1,
+            totalPages: 1,
+            pageSize: 25
+        }
     },
 
     init() {
@@ -20,8 +28,21 @@ const Designations = {
         });
 
         // Filters
-        document.getElementById('deptFilter').addEventListener('change', () => this.loadData());
-        document.getElementById('statusFilter').addEventListener('change', () => this.loadData());
+        document.getElementById('deptFilter').addEventListener('change', () => this.loadData(1));
+        document.getElementById('statusFilter').addEventListener('change', () => this.loadData(1));
+
+        // Pagination controls
+        document.getElementById('prevPageBtn').addEventListener('click', () => {
+            if (this.state.pagination.currentPage > 1) {
+                this.loadData(this.state.pagination.currentPage - 1);
+            }
+        });
+
+        document.getElementById('nextPageBtn').addEventListener('click', () => {
+            if (this.state.pagination.currentPage < this.state.pagination.totalPages) {
+                this.loadData(this.state.pagination.currentPage + 1);
+            }
+        });
     },
 
     async loadDepartments() {
@@ -49,9 +70,12 @@ const Designations = {
         }
     },
 
-    async loadData() {
+    async loadData(page = 1) {
         try {
-            const params = {};
+            const params = {
+                page: page,
+                page_size: this.state.pagination.pageSize
+            };
             const deptFilter = document.getElementById('deptFilter').value;
             const statusFilter = document.getElementById('statusFilter').value;
 
@@ -59,8 +83,20 @@ const Designations = {
             if (statusFilter !== '') params.is_active = statusFilter === 'true';
 
             const response = await Api.get('/hr/designations/', params);
-            this.state.designations = response.results || response;
+            this.state.designations = response.results || [];
+
+            // Update pagination state
+            this.state.pagination = {
+                count: response.count || 0,
+                next: response.next,
+                previous: response.previous,
+                currentPage: page,
+                totalPages: Math.ceil((response.count || 0) / this.state.pagination.pageSize),
+                pageSize: this.state.pagination.pageSize
+            };
+
             this.renderTable();
+            this.renderPagination();
         } catch (error) {
             console.error('Failed to load designations:', error);
             Utils.showError('designationsTableBody', 'Failed to load designations');
@@ -85,9 +121,55 @@ const Designations = {
                     <button class="btn btn-sm btn-primary" onclick="Designations.edit(${d.id})" ${!Auth.hasAnyRole('super_admin', 'admin_staff', 'hr_manager') ? 'disabled' : ''}>
                         <i class="fas fa-edit"></i>
                     </button>
+                    <button class="btn btn-sm btn-danger" onclick="Designations.delete(${d.id})" ${!Auth.hasRole('super_admin') ? 'disabled' : ''}>
+                        <i class="fas fa-trash"></i>
+                    </button>
                 </td>
             </tr>
         `).join('');
+    },
+
+    renderPagination() {
+        const pagination = this.state.pagination;
+        const prevBtn = document.getElementById('prevPageBtn');
+        const nextBtn = document.getElementById('nextPageBtn');
+        const pageInfo = document.getElementById('paginationInfo');
+        const pageNumbers = document.getElementById('pageNumbers');
+
+        // Calculate start and end indices
+        const startIndex = (pagination.currentPage - 1) * pagination.pageSize + 1;
+        const endIndex = Math.min(pagination.currentPage * pagination.pageSize, pagination.count);
+
+        // Update info text
+        pageInfo.textContent = `Showing ${startIndex}-${endIndex} of ${pagination.count} entries`;
+
+        // Update button states
+        prevBtn.disabled = pagination.currentPage <= 1;
+        nextBtn.disabled = pagination.currentPage >= pagination.totalPages;
+
+        // Generate page numbers
+        let pageHTML = '';
+        const maxPagesToShow = 5;
+        let startPage = Math.max(1, pagination.currentPage - Math.floor(maxPagesToShow / 2));
+        let endPage = Math.min(pagination.totalPages, startPage + maxPagesToShow - 1);
+
+        if (endPage - startPage < maxPagesToShow - 1) {
+            startPage = Math.max(1, endPage - maxPagesToShow + 1);
+        }
+
+        for (let i = startPage; i <= endPage; i++) {
+            pageHTML += `<button class="page-btn ${i === pagination.currentPage ? 'active' : ''}" data-page="${i}">${i}</button>`;
+        }
+
+        pageNumbers.innerHTML = pageHTML;
+
+        // Add click handlers to page number buttons
+        pageNumbers.querySelectorAll('.page-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const page = parseInt(btn.dataset.page);
+                this.loadData(page);
+            });
+        });
     },
 
     openModal(id = null) {
@@ -121,6 +203,45 @@ const Designations = {
 
     edit(id) {
         this.openModal(id);
+    },
+
+    async delete(id) {
+        const designation = this.state.designations.find(d => d.id === id);
+        if (!designation) return;
+
+        // Confirm deletion
+        const confirmed = confirm(
+            `Are you sure you want to delete the designation "${designation.title}"?\n\n` +
+            `This action cannot be undone.`
+        );
+
+        if (!confirmed) return;
+
+        try {
+            const response = await Api.delete(`/hr/designations/${id}/`);
+
+            // Success - 204 No Content
+            if (response === null) {
+                Utils.showToast('Designation deleted successfully', 'success');
+                this.loadData();
+                return;
+            }
+        } catch (error) {
+            console.error('Failed to delete designation:', error);
+
+            // Handle different error types
+            if (error.status === 400) {
+                // Bad Request - likely protected/related objects
+                const detail = error.data?.detail || 'Cannot delete designation: it is in use.';
+                Utils.showToast(detail, 'danger');
+            } else if (error.status === 403) {
+                Utils.showToast('You do not have permission to delete designations.', 'danger');
+            } else if (error.status === 404) {
+                Utils.showToast('Designation not found.', 'danger');
+            } else {
+                Utils.showToast('Failed to delete designation. Please try again.', 'danger');
+            }
+        }
     },
 
     async handleSubmit() {

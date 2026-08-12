@@ -102,73 +102,121 @@
             <button class="modal-close" id="assignmentModalClose">&times;</button>
         </div>
         <div class="modal-body">
-            <form id="assignmentForm" class="form-grid">
-                <div class="form-group full-width">
-                    <label>Student *</label>
-                    <select id="assignmentStudent" class="form-control" required>
-                        <option value="">Select Student</option>
-                    </select>
+            <!-- Student & Structure Selection Section -->
+            <div class="section-card" style="margin-bottom: 20px;">
+                <div class="section-card-header">
+                    <h3 class="section-card-title">
+                        <i class="fas fa-user-check"></i>
+                        Selection Details
+                    </h3>
                 </div>
-                <div class="form-group full-width">
-                    <label>Fee Structure *</label>
-                    <select id="assignmentStructure" class="form-control" required>
-                        <option value="">Select Structure</option>
-                    </select>
+                <div class="section-card-body">
+                    <form id="assignmentForm" class="form-grid">
+                        <div class="form-group full-width">
+                            <label>Student *</label>
+                            <select id="assignmentStudent" class="form-control" required>
+                                <option value="">Select Student</option>
+                            </select>
+                        </div>
+                        <div class="form-group full-width">
+                            <label>Fee Structure *</label>
+                            <select id="assignmentStructure" class="form-control" required>
+                                <option value="">Select Structure</option>
+                            </select>
+                        </div>
+                    </form>
                 </div>
-            </form>
+            </div>
 
             <!-- Single Fee Assignment Form -->
-            <div id="singleFeeForm" class="form-grid mt-3">
-                <div class="form-group">
-                    <label>Original Amount (₹)</label>
-                    <input type="number" id="assignmentOriginalAmount" class="form-control" readonly>
+            <div id="singleFeeForm" class="section-card">
+                <div class="section-card-header">
+                    <h3 class="section-card-title">
+                        <i class="fas fa-calculator"></i>
+                        Fee Amount
+                    </h3>
                 </div>
-                <div class="form-group">
-                    <label>Concession Amount (₹)</label>
-                    <input type="number" id="assignmentConcession" class="form-control" min="0" value="0">
-                </div>
-                <div class="form-group">
-                    <label>Final Amount (₹)</label>
-                    <input type="number" id="assignmentFinalAmount" class="form-control" readonly>
-                </div>
-                <div class="form-group full-width">
-                    <label>Concession Reason</label>
-                    <input type="text" id="assignmentReason" class="form-control" placeholder="e.g., Scholarship, Merit">
+                <div class="section-card-body">
+                    <div class="amount-grid">
+                        <div class="amount-card">
+                            <span class="amount-label">Original Amount</span>
+                            <span class="amount-value" id="assignmentOriginalAmountDisplay">₹0</span>
+                            <input type="hidden" id="assignmentOriginalAmount">
+                        </div>
+                        <div class="amount-card">
+                            <span class="amount-label">Concession</span>
+                            <div class="amount-input-wrapper">
+                                <span class="amount-prefix">₹</span>
+                                <input type="number" id="assignmentConcession" class="form-control amount-input" min="0" value="0">
+                            </div>
+                        </div>
+                        <div class="amount-card highlight">
+                            <span class="amount-label">Final Amount</span>
+                            <span class="amount-value amount-value-primary" id="assignmentFinalAmountDisplay">₹0</span>
+                            <input type="hidden" id="assignmentFinalAmount">
+                        </div>
+                    </div>
+                    <div class="form-group full-width mt-3">
+                        <label>Concession Reason</label>
+                        <input type="text" id="assignmentReason" class="form-control" placeholder="e.g., Scholarship, Merit">
+                    </div>
                 </div>
             </div>
 
             <!-- All Fee Assignment Form -->
             <div id="allFeeForm" style="display: none;">
-                <div class="alert alert-info">
-                    <i class="fas fa-info-circle"></i>
-                    Select the fee components to assign. You can also set individual concession amounts for each component.
-                </div>
-                <div class="form-group">
-                    <label>
-                        <input type="checkbox" id="selectAllFees" checked>
-                        <strong>Select All Fees</strong>
-                    </label>
-                </div>
-                <div class="fee-components-list" id="feeComponentsList">
-                    <!-- Fee components will be rendered here -->
-                </div>
-                <div class="bulk-assign-summary mt-3">
-                    <div class="summary-row">
-                        <span>Total Original Amount:</span>
-                        <span id="totalOriginalAmount">₹0</span>
+                <div class="section-card">
+                    <div class="section-card-header">
+                        <h3 class="section-card-title">
+                            <i class="fas fa-list-check"></i>
+                            Fee Components
+                        </h3>
                     </div>
-                    <div class="summary-row">
-                        <span>Total Concession:</span>
-                        <span id="totalConcessionAmount">₹0</span>
-                    </div>
-                    <div class="summary-row">
-                        <strong>Total Final Amount:</strong>
-                        <strong id="totalFinalAmount">₹0</strong>
+                    <div class="section-card-body">
+                        <div class="alert alert-info" style="margin-bottom: 16px;">
+                            <i class="fas fa-info-circle"></i>
+                            Select the fee components to assign and set individual concession amounts.
+                        </div>
+                        <div class="form-group" style="margin-bottom: 16px;">
+                            <label class="checkbox-label">
+                                <input type="checkbox" id="selectAllFees" checked>
+                                <strong>Select All Fees</strong>
+                            </label>
+                        </div>
+                        <div class="fee-components-list" id="feeComponentsList">
+                            <!-- Fee components will be rendered here -->
+                        </div>
                     </div>
                 </div>
-                <div class="form-group full-width mt-3">
-                    <label>Concession Reason (applies to all)</label>
-                    <input type="text" id="allFeeReason" class="form-control" placeholder="e.g., Scholarship, Merit">
+
+                <div class="section-card">
+                    <div class="section-card-header">
+                        <h3 class="section-card-title">
+                            <i class="fas fa-receipt"></i>
+                            Amount Summary
+                        </h3>
+                    </div>
+                    <div class="section-card-body">
+                        <div class="summary-table">
+                            <div class="summary-row">
+                                <span>Total Original Amount:</span>
+                                <span id="totalOriginalAmount">₹0</span>
+                            </div>
+                            <div class="summary-row">
+                                <span>Total Concession:</span>
+                                <span class="summary-negative" id="totalConcessionAmount">-₹0</span>
+                            </div>
+                            <div class="summary-row-divider"></div>
+                            <div class="summary-row summary-row-total">
+                                <strong>Total Final Amount:</strong>
+                                <strong id="totalFinalAmount">₹0</strong>
+                            </div>
+                        </div>
+                        <div class="form-group full-width mt-3">
+                            <label>Concession Reason</label>
+                            <input type="text" id="allFeeReason" class="form-control" placeholder="e.g., Scholarship, Merit">
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>

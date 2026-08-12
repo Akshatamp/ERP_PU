@@ -24,14 +24,47 @@ const Auth = {
     },
 
     async changePassword(oldPassword, newPassword) {
+        console.log('Auth.changePassword called with:', {
+            oldPassword: !!oldPassword,
+            newPassword: !!newPassword,
+            isAuthenticated: Api.isAuthenticated(),
+            hasToken: !!Api.getAccessToken()
+        });
         try {
-            await Api.post('/auth/change-password/', {
+            const payload = {
                 old_password: oldPassword,
                 new_password: newPassword,
+                new_password_confirm: newPassword,
+            };
+            console.log('Sending payload to /auth/change-password/:', {
+                ...payload,
+                old_password: '***',
+                new_password: '***'
             });
+
+            const response = await Api.post('/auth/change-password/', payload);
+            console.log('Password change API response:', response);
             return { success: true, message: 'Password changed successfully' };
         } catch (error) {
-            const msg = error.data?.old_password?.[0] || error.data?.new_password?.[0] || error.data?.detail || 'Failed to change password';
+            console.error('Password change error:', error);
+            console.error('Error status:', error.status);
+            console.error('Error data:', error.data);
+
+            // Extract error message
+            let msg = 'Failed to change password';
+            if (error.data?.old_password) {
+                msg = Array.isArray(error.data.old_password) ? error.data.old_password[0] : error.data.old_password;
+            } else if (error.data?.new_password) {
+                msg = Array.isArray(error.data.new_password) ? error.data.new_password[0] : error.data.new_password;
+            } else if (error.data?.new_password_confirm) {
+                msg = Array.isArray(error.data.new_password_confirm) ? error.data.new_password_confirm[0] : error.data.new_password_confirm;
+            } else if (error.data?.detail) {
+                msg = error.data.detail;
+            } else if (error.data?.non_field_errors) {
+                msg = Array.isArray(error.data.non_field_errors) ? error.data.non_field_errors[0] : error.data.non_field_errors;
+            }
+
+            console.error('Final error message:', msg);
             return { success: false, message: msg };
         }
     },
