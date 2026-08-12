@@ -147,6 +147,36 @@
             font-size: 0.9rem;
         }
         .back-link:hover { color: #2563eb; }
+
+        /* Radio Button Groups */
+        .radio-group {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 1rem;
+            margin-top: 0.5rem;
+        }
+        .radio-option {
+            display: flex;
+            align-items: center;
+            gap: 0.4rem;
+            cursor: pointer;
+        }
+        .radio-option input[type="radio"] {
+            cursor: pointer;
+            width: 18px;
+            height: 18px;
+            accent-color: #2563eb;
+        }
+        .radio-option label {
+            margin: 0;
+            cursor: pointer;
+            font-size: 0.9rem;
+            color: #374151;
+        }
+        .radio-option input[type="radio"]:checked + label {
+            color: #2563eb;
+            font-weight: 600;
+        }
     </style>
 </head>
 <body>
@@ -216,26 +246,58 @@
                     <div class="col-md-4">
                         <div class="form-group">
                             <label>Gender <span class="text-danger">*</span></label>
-                            <select id="gender" class="form-control" required>
-                                <option value="">Select Gender</option>
-                                <option value="male">Male</option>
-                                <option value="female">Female</option>
-                                <option value="other">Other</option>
-                            </select>
+                            <div class="radio-group" id="genderGroup">
+                                <div class="radio-option">
+                                    <input type="radio" id="gender_male" name="gender" value="male" required>
+                                    <label for="gender_male">Male</label>
+                                </div>
+                                <div class="radio-option">
+                                    <input type="radio" id="gender_female" name="gender" value="female">
+                                    <label for="gender_female">Female</label>
+                                </div>
+                                <div class="radio-option">
+                                    <input type="radio" id="gender_other" name="gender" value="other">
+                                    <label for="gender_other">Other</label>
+                                </div>
+                            </div>
                         </div>
                     </div>
                     <div class="col-md-4">
                         <div class="form-group">
                             <label>Category <span class="text-danger">*</span></label>
-                            <select id="category" class="form-control" required>
-                                <option value="">Select Category</option>
-                                <option value="general">General</option>
-                                <option value="obc">OBC</option>
-                                <option value="sc">SC</option>
-                                <option value="st">ST</option>
-                                <option value="ews">EWS</option>
-                                <option value="other">Other</option>
-                            </select>
+                            <div class="radio-group" id="categoryGroup">
+                                <div class="radio-option">
+                                    <input type="radio" id="category_general" name="category" value="general" required>
+                                    <label for="category_general">General</label>
+                                </div>
+                                <div class="radio-option">
+                                    <input type="radio" id="category_obc" name="category" value="obc">
+                                    <label for="category_obc">OBC</label>
+                                </div>
+                                <div class="radio-option">
+                                    <input type="radio" id="category_sc" name="category" value="sc">
+                                    <label for="category_sc">SC</label>
+                                </div>
+                                <div class="radio-option">
+                                    <input type="radio" id="category_st" name="category" value="st">
+                                    <label for="category_st">ST</label>
+                                </div>
+                                <div class="radio-option">
+                                    <input type="radio" id="category_ews" name="category" value="ews">
+                                    <label for="category_ews">EWS</label>
+                                </div>
+                                <div class="radio-option">
+                                    <input type="radio" id="category_other" name="category" value="other">
+                                    <label for="category_other">Other</label>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-4" id="otherCategoryContainer" style="display: none;">
+                        <div class="form-group">
+                            <label>Other Category <span class="text-danger">*</span></label>
+                            <input type="text" id="category_other_text" class="form-control" placeholder="Please specify your category">
+                            <small class="text-danger" style="font-size: 0.8rem;">Required when Category is "Other"</small>
                         </div>
                     </div>
                     <div class="col-md-4">
@@ -283,14 +345,35 @@
                 <div class="row">
                     <div class="col-md-6">
                         <div class="form-group">
-                            <label>Entrance Exam Name</label>
-                            <input type="text" id="entrance_exam_name" class="form-control" placeholder="e.g., KCET, COMEDK">
+                            <label>Previous Board <span class="text-danger">*</span></label>
+                            <div class="radio-group" id="previousBoardGroup">
+                                <div class="radio-option">
+                                    <input type="radio" id="board_state" name="previous_board" value="state" required>
+                                    <label for="board_state">State Board</label>
+                                </div>
+                                <div class="radio-option">
+                                    <input type="radio" id="board_cbse" name="previous_board" value="cbse">
+                                    <label for="board_cbse">CBSE</label>
+                                </div>
+                                <div class="radio-option">
+                                    <input type="radio" id="board_icse" name="previous_board" value="icse">
+                                    <label for="board_icse">ICSE</label>
+                                </div>
+                                <div class="radio-option">
+                                    <input type="radio" id="board_nios" name="previous_board" value="nios">
+                                    <label for="board_nios">NIOS</label>
+                                </div>
+                                <div class="radio-option">
+                                    <input type="radio" id="board_other" name="previous_board" value="other">
+                                    <label for="board_other">Other</label>
+                                </div>
+                            </div>
                         </div>
                     </div>
                     <div class="col-md-6">
                         <div class="form-group">
-                            <label>Entrance Exam Rank</label>
-                            <input type="number" id="entrance_exam_rank" class="form-control">
+                            <label>Entrance Exam Name</label>
+                            <input type="text" id="entrance_exam_name" class="form-control" placeholder="e.g., KCET, COMEDK">
                         </div>
                     </div>
                 </div>
@@ -298,14 +381,30 @@
                 <div class="row">
                     <div class="col-md-6">
                         <div class="form-group">
-                            <label>Previous Qualification</label>
-                            <input type="text" id="previous_qualification" class="form-control" placeholder="e.g., PUC, Diploma">
+                            <label>Entrance Exam Rank</label>
+                            <input type="number" id="entrance_exam_rank" class="form-control">
                         </div>
                     </div>
                     <div class="col-md-6">
                         <div class="form-group">
+                            <label>Previous Qualification</label>
+                            <input type="text" id="previous_qualification" class="form-control" placeholder="e.g., 10th, PUC, Diploma">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="col-md-6">
+                        <div class="form-group">
                             <label>Previous Percentage</label>
                             <input type="number" step="0.01" id="previous_percentage" class="form-control" placeholder="e.g., 85.50">
+                        </div>
+                    </div>
+                    <div class="col-md-6" id="otherBoardContainer" style="display: none;">
+                        <div class="form-group">
+                            <label>Other Board <span class="text-danger">*</span></label>
+                            <input type="text" id="previous_board_other" class="form-control" placeholder="Please specify your board">
+                            <small class="text-danger" style="font-size: 0.8rem;">Required when Board is "Other"</small>
                         </div>
                     </div>
                 </div>

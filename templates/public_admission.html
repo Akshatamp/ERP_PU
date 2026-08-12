@@ -323,7 +323,7 @@
                         <label for="phone">
                             Phone Number <span class="required">*</span>
                         </label>
-                        <input type="tel" id="phone" name="phone" placeholder="+91 9876543210" required>
+                        <input type="tel" id="phone" name="phone" placeholder="9876543210" required maxlength="10" oninput="if(this.value.length > 10) this.value = this.value.slice(0, 10);">
                     </div>
                 </div>
 
@@ -364,10 +364,18 @@
                     </select>
                 </div>
 
+                <!-- Other Category Specification (shown only when "Other" is selected) -->
+                <div class="form-group" id="otherCategoryGroup" style="display: none;">
+                    <label for="category_other">
+                        Please Specify Category <span class="required">*</span>
+                    </label>
+                    <input type="text" id="category_other" name="category_other" placeholder="Please specify your category">
+                </div>
+
                 <!-- Program Preference -->
                 <div class="form-group">
                     <label for="program_preference">
-                        Program Preference <span class="required">*</span>
+                        Program <span class="required">*</span>
                     </label>
                     <select id="program_preference" name="program_preference" required>
                         <option value="">Loading programs...</option>
@@ -449,6 +457,10 @@
     const cycleSelect = document.getElementById('cycle');
     const programSelect = document.getElementById('program_preference');
 
+    // Store all cycles and programs globally for filtering
+    let allCycles = [];
+    let allPrograms = [];
+
     // Hide error function
     function hideError() {
         formError.style.display = 'none';
@@ -521,6 +533,19 @@
         });
     }
 
+    // Validate phone number (10 digits only)
+    function validatePhone(phone) {
+        // Remove all non-digit characters
+        const digitsOnly = phone.replace(/\D/g, '');
+
+        // Check if phone number has exactly 10 digits
+        if (digitsOnly.length === 10) {
+            return true;
+        }
+
+        return false;
+    }
+
     // Show loading state
     function setLoading(isLoading) {
         if (isLoading) {
@@ -537,12 +562,13 @@
         try {
             const data = await Api.get(`/admissions/public/lookup/${encodeURIComponent(INSTITUTION.short_name)}/`);
 
-            const cycles = data.cycles || [];
-            if (cycles.length > 0) {
-                cycles.forEach(cycle => {
+            allCycles = data.cycles || [];
+            if (allCycles.length > 0) {
+                allCycles.forEach(cycle => {
                     const option = document.createElement('option');
                     option.value = cycle.id;
-                    option.textContent = `${cycle.name} - ${cycle.program_name}`;
+                    option.textContent = `${cycle.name} - Available: ${cycle.available_seats} / Total: ${cycle.total_seats}`;
+                    option.setAttribute('data-program-id', cycle.program);
                     cycleSelect.appendChild(option);
                 });
             } else {
@@ -550,18 +576,11 @@
                 cycleSelect.disabled = true;
             }
 
-            const programs = data.programs || [];
-            if (programs.length > 0) {
-                programs.forEach(program => {
-                    const option = document.createElement('option');
-                    option.value = program.id;
-                    option.textContent = `${program.code} - ${program.name}`;
-                    programSelect.appendChild(option);
-                });
-            } else {
-                programSelect.innerHTML = '<option value="">No programs available</option>';
-                programSelect.disabled = true;
-            }
+            allPrograms = data.programs || [];
+
+            // Initially disable program select until a cycle is selected
+            programSelect.innerHTML = '<option value="">Please select an admission cycle first</option>';
+            programSelect.disabled = true;
         } catch (error) {
             console.error('Error fetching admission data:', error);
             cycleSelect.innerHTML = '<option value="">Failed to load cycles</option>';
@@ -576,6 +595,24 @@
         e.preventDefault();
         hideError();
         clearFieldErrors();
+
+        // Validate phone number
+        const phone = document.getElementById('phone').value.trim();
+        if (!validatePhone(phone)) {
+            showFieldError('phone', 'Please enter a valid 10-digit phone number (e.g., 9876543210)');
+            return;
+        }
+
+        // Validate "Other" category input
+        const category = document.getElementById('category').value;
+        if (category === 'other') {
+            const categoryOther = document.getElementById('category_other').value.trim();
+            if (!categoryOther) {
+                showFieldError('category_other', 'Please specify your category');
+                return;
+            }
+        }
+
         setLoading(true);
 
         const formData = {
@@ -587,7 +624,9 @@
             phone: document.getElementById('phone').value.trim(),
             date_of_birth: document.getElementById('date_of_birth').value,
             gender: document.getElementById('gender').value,
-            category: document.getElementById('category').value,
+            category: document.getElementById('category').value === 'other'
+                ? document.getElementById('category_other').value.trim()
+                : document.getElementById('category').value,
             program_preference_1: parseInt(document.getElementById('program_preference').value) || null,
             previous_school: document.getElementById('previous_school').value.trim(),
             previous_board: document.getElementById('previous_board').value.trim(),
@@ -672,14 +711,129 @@
     // Debounced version of validateEmail
     const debouncedValidateEmail = debounce(validateEmail, 500);
 
+    // Filter programs based on selected admission cycle
+    function filterProgramsByCycle() {
+        const selectedCycleId = parseInt(cycleSelect.value);
+
+        // Clear and disable program select if no cycle is selected
+        if (!selectedCycleId) {
+            programSelect.innerHTML = '<option value="">Please select an admission cycle first</option>';
+            programSelect.disabled = true;
+            return;
+        }
+
+        // Find the selected cycle from allCycles
+        const selectedCycle = allCycles.find(c => c.id === selectedCycleId);
+
+        if (!selectedCycle) {
+            programSelect.innerHTML = '<option value="">Cycle not found</option>';
+            programSelect.disabled = true;
+            return;
+        }
+
+        // Get the program ID from the cycle
+        const cycleProgramId = selectedCycle.program;
+
+        // Find the program from allPrograms
+        const program = allPrograms.find(p => p.id === cycleProgramId);
+
+        // Clear the program select
+        programSelect.innerHTML = '';
+
+        if (program) {
+            // Add the program option
+            const option = document.createElement('option');
+            option.value = program.id;
+            option.textContent = `${program.code} - ${program.name}`;
+            programSelect.appendChild(option);
+
+            // Enable and select the program
+            programSelect.disabled = false;
+            programSelect.value = program.id;
+        } else {
+            programSelect.innerHTML = '<option value="">No program available for this cycle</option>';
+            programSelect.disabled = true;
+        }
+    }
+
     // Initialize on page load
     document.addEventListener('DOMContentLoaded', function() {
+        // Set max date for DOB to today
+        const today = new Date().toISOString().split('T')[0];
+        const dobInput = document.getElementById('date_of_birth');
+        if (dobInput) {
+            dobInput.setAttribute('max', today);
+        }
+
         fetchPublicData();
 
         // Add email validation on input (real-time with debounce)
         document.getElementById('email').addEventListener('input', function(e) {
             debouncedValidateEmail(e.target.value);
         });
+
+        // Add phone validation on input (real-time)
+        document.getElementById('phone').addEventListener('input', function(e) {
+            const phoneInput = e.target;
+            const phoneGroup = phoneInput.closest('.form-group');
+
+            // Remove existing error/success indicators
+            const existingError = phoneGroup.querySelector('.field-error');
+            if (existingError) {
+                existingError.remove();
+            }
+            const existingSuccess = phoneGroup.querySelector('.field-success');
+            if (existingSuccess) {
+                existingSuccess.remove();
+            }
+            phoneInput.style.borderColor = '';
+
+            // Only validate if phone has at least 10 digits
+            const phone = phoneInput.value.trim();
+            const digitsOnly = phone.replace(/\D/g, '');
+
+            if (digitsOnly.length >= 10 && !validatePhone(phone)) {
+                // Create error message element
+                const errorElement = document.createElement('div');
+                errorElement.className = 'field-error';
+                errorElement.style.color = 'var(--danger)';
+                errorElement.style.fontSize = '12px';
+                errorElement.style.marginTop = '4px';
+                errorElement.textContent = 'Please enter a valid 10-digit phone number (e.g., 9876543210)';
+
+                phoneGroup.appendChild(errorElement);
+                phoneInput.style.borderColor = 'var(--danger)';
+            } else if (digitsOnly.length === 10) {
+                // Show success indicator
+                const successElement = document.createElement('div');
+                successElement.className = 'field-success';
+                successElement.style.color = 'var(--success)';
+                successElement.style.fontSize = '12px';
+                successElement.style.marginTop = '4px';
+                successElement.textContent = '✓ Valid phone number';
+
+                phoneGroup.appendChild(successElement);
+                phoneInput.style.borderColor = 'var(--success)';
+            }
+        });
+
+        // Add category change listener to show/hide "Other" input
+        document.getElementById('category').addEventListener('change', function(e) {
+            const otherGroup = document.getElementById('otherCategoryGroup');
+            const otherInput = document.getElementById('category_other');
+
+            if (e.target.value === 'other') {
+                otherGroup.style.display = 'block';
+                otherInput.setAttribute('required', 'required');
+            } else {
+                otherGroup.style.display = 'none';
+                otherInput.removeAttribute('required');
+                otherInput.value = ''; // Clear the value when hidden
+            }
+        });
+
+        // Add cycle change listener to filter programs
+        cycleSelect.addEventListener('change', filterProgramsByCycle);
     });
 </script>
 {% endblock %}

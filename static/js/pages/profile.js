@@ -25,12 +25,35 @@ const Profile = {
     },
 
     bindEvents() {
-        document.getElementById('updateProfileBtn').addEventListener('click', () => this.updateProfile());
-        document.getElementById('changePasswordBtn').addEventListener('click', () => this.changePassword());
+        const updateBtn = document.getElementById('updateProfileBtn');
+        const changePassBtn = document.getElementById('changePasswordBtn');
+
+        if (updateBtn) {
+            updateBtn.addEventListener('click', () => this.updateProfile());
+        } else {
+            console.warn('updateProfileBtn not found');
+        }
+
+        if (changePassBtn) {
+            console.log('Adding click listener to changePasswordBtn');
+            changePassBtn.addEventListener('click', () => {
+                console.log('changePasswordBtn clicked');
+                this.changePassword();
+            });
+        } else {
+            console.error('changePasswordBtn not found!');
+        }
 
         // Real-time password validation
-        document.getElementById('confirmPassword').addEventListener('input', () => this.validatePasswordMatch());
-        document.getElementById('newPassword').addEventListener('input', () => this.validatePasswordMatch());
+        const confirmPassword = document.getElementById('confirmPassword');
+        const newPassword = document.getElementById('newPassword');
+
+        if (confirmPassword) {
+            confirmPassword.addEventListener('input', () => this.validatePasswordMatch());
+        }
+        if (newPassword) {
+            newPassword.addEventListener('input', () => this.validatePasswordMatch());
+        }
     },
 
     renderProfile() {
@@ -48,6 +71,12 @@ const Profile = {
         document.getElementById('lastName').value = user.last_name || '';
         document.getElementById('phone').value = user.phone || '';
         document.getElementById('email').value = user.email || '';
+
+        // Populate username field for password form autocomplete
+        const usernameField = document.getElementById('passwordUsername');
+        if (usernameField && user.email) {
+            usernameField.value = user.email;
+        }
 
         // Render quick links based on role
         this.renderQuickLinks();
@@ -184,10 +213,13 @@ const Profile = {
     },
 
     async changePassword() {
+        console.log('changePassword function called');
         const form = document.getElementById('passwordForm');
-        const currentPassword = document.getElementById('currentPassword').value;
-        const newPassword = document.getElementById('newPassword').value;
-        const confirmPassword = document.getElementById('confirmPassword').value;
+        const currentPassword = document.getElementById('currentPassword')?.value || '';
+        const newPassword = document.getElementById('newPassword')?.value || '';
+        const confirmPassword = document.getElementById('confirmPassword')?.value || '';
+
+        console.log('Password values:', { currentPassword: !!currentPassword, newPassword: !!newPassword, confirmPassword: !!confirmPassword });
 
         if (!currentPassword || !newPassword || !confirmPassword) {
             Utils.showToast('Please fill in all password fields', 'warning');
@@ -205,27 +237,53 @@ const Profile = {
         }
 
         const btn = document.getElementById('changePasswordBtn');
+        if (!btn) {
+            console.error('Change password button not found');
+            Utils.showToast('An error occurred. Please refresh the page and try again.', 'danger');
+            return;
+        }
+        const originalText = btn.innerHTML;
         btn.disabled = true;
         btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Changing...';
 
+        console.log('Calling Auth.changePassword...');
         try {
             const result = await Auth.changePassword(currentPassword, newPassword);
+            console.log('Auth.changePassword result:', result);
 
             if (result.success) {
                 Utils.showToast(result.message, 'success');
                 // Clear password fields
-                document.getElementById('currentPassword').value = '';
-                document.getElementById('newPassword').value = '';
-                document.getElementById('confirmPassword').value = '';
-                document.getElementById('passwordError').style.display = 'none';
+                const currentPassField = document.getElementById('currentPassword');
+                const newPassField = document.getElementById('newPassword');
+                const confirmPassField = document.getElementById('confirmPassword');
+                const errorDiv = document.getElementById('passwordError');
+
+                if (currentPassField) currentPassField.value = '';
+                if (newPassField) newPassField.value = '';
+                if (confirmPassField) confirmPassField.value = '';
+                if (errorDiv) errorDiv.style.display = 'none';
             } else {
+                // Show error in both toast and error div
                 Utils.showToast(result.message, 'danger');
+                const errorDiv = document.getElementById('passwordError');
+                if (errorDiv) {
+                    errorDiv.textContent = result.message;
+                    errorDiv.style.display = 'block';
+                }
             }
         } catch (error) {
-            Utils.showToast('Failed to change password', 'danger');
+            console.error('Password change error:', error);
+            const errorMsg = error.data?.detail || error.message || 'Failed to change password. Please try again.';
+            Utils.showToast(errorMsg, 'danger');
+            document.getElementById('passwordError').textContent = errorMsg;
+            document.getElementById('passwordError').style.display = 'block';
         } finally {
             btn.disabled = false;
-            btn.innerHTML = '<i class="fas fa-key"></i> <span>Change Password</span>';
+            btn.innerHTML = originalText;
         }
     }
 };
+
+// Ensure Profile is globally accessible for inline onclick handlers
+window.Profile = Profile;

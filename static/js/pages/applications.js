@@ -20,6 +20,9 @@ const Applications = {
     isPrintingMode: false,
 
     init() {
+        // Set max date for DOB and other past dates
+        Utils.setMaxDateForPastDates();
+
         this.setupEventListeners();
         this.setupPrintListeners();
         this.loadCycles();

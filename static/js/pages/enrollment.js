@@ -14,6 +14,9 @@ const Enrollment = {
     init() {
         if (!Auth.requireAuth()) return;
 
+        // Set max date for DOB and other past dates
+        Utils.setMaxDateForPastDates();
+
         // Show Add button for admins and staff
         if (Auth.hasAnyRole('super_admin', 'admin_staff')) {
             document.getElementById('addBtn').style.display = 'inline-flex';

@@ -819,6 +819,7 @@ class FacultyAllocatedSectionsView(APIView):
     def get(self, request):
         user = request.user
         academic_year_id = request.query_params.get('academic_year')
+        program_id = request.query_params.get('program')
 
         # Get sections based on user role
         if user.role.name in ['super_admin', 'admin_staff', 'principal']:
@@ -826,6 +827,8 @@ class FacultyAllocatedSectionsView(APIView):
             sections_query = Section.objects.filter(is_active=True)
             if academic_year_id:
                 sections_query = sections_query.filter(course_year__academic_year_id=academic_year_id)
+            if program_id:
+                sections_query = sections_query.filter(course_year__program_id=program_id)
         elif user.role.name == 'hod':
             # HOD can see sections in their department
             dept = None
@@ -841,6 +844,8 @@ class FacultyAllocatedSectionsView(APIView):
                 )
                 if academic_year_id:
                     sections_query = sections_query.filter(course_year__academic_year_id=academic_year_id)
+                if program_id:
+                    sections_query = sections_query.filter(course_year__program_id=program_id)
             else:
                 sections_query = Section.objects.none()
         elif user.role.name == 'faculty':
@@ -856,6 +861,8 @@ class FacultyAllocatedSectionsView(APIView):
             )
             if academic_year_id:
                 sections_query = sections_query.filter(course_year__academic_year_id=academic_year_id)
+            if program_id:
+                sections_query = sections_query.filter(course_year__program_id=program_id)
         else:
             sections_query = Section.objects.none()
 

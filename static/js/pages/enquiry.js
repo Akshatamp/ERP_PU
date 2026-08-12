@@ -15,6 +15,9 @@ const EnquiryForm = {
             return;
         }
 
+        // Set max date for DOB and other past dates
+        Utils.setMaxDateForPastDates();
+
         this.bindEvents();
         this.setDefaultDate();
         this.loadEnquiries();

@@ -465,91 +465,48 @@ const StudentDetail = {
     renderAcademicsTab(student) {
 
         const academicsHTML = `
-
             <div class="detail-grid">
-
                 <div class="detail-group">
-
                     <h4 style="margin-bottom: 12px;">Academic Information</h4>
-
                     <div class="detail-item">
-
                         <span class="detail-label">Department</span>
-
                         <span class="detail-value">${Utils.escapeHtml(student.department_name || 'N/A')}</span>
-
                     </div>
-
                     <div class="detail-item">
-
                         <span class="detail-label">Program</span>
-
                         <span class="detail-value">${Utils.escapeHtml(student.program_name || 'N/A')}</span>
-
                     </div>
-
                     <div class="detail-item">
-
                         <span class="detail-label">Current Year</span>
-
-                        <span class="detail-value">${student.current_semester_details || (student.current_Year ? 'Year ' + student.current_Year : 'N/A')}</span>
-
+                        <span class="detail-value">${Utils.escapeHtml(student.current_year_name || 'N/A')}</span>
                     </div>
-
                     <div class="detail-item">
-
                         <span class="detail-label">Section</span>
-
-                        <span class="detail-value">${student.current_section ? 'Section ' + student.current_section : 'N/A'}</span>
-
+                        <span class="detail-value">${Utils.escapeHtml(student.current_section_name || 'N/A')}</span>
                     </div>
-
                     <div class="detail-item">
-
                         <span class="detail-label">Admission Date</span>
-
                         <span class="detail-value">${Utils.formatDate(student.admission_date)}</span>
-
                     </div>
-
                     <div class="detail-item">
-
                         <span class="detail-label">Admission Type</span>
-
                         <span class="detail-value">${student.admission_type ? Utils.escapeHtml(student.admission_type.charAt(0).toUpperCase() + student.admission_type.slice(1)) : 'N/A'}</span>
-
                     </div>
-
                     <div class="detail-item">
-
                         <span class="detail-label">Academic Year</span>
-
-                        <span class="detail-value">${student.academic_year ? 'Year ' + student.academic_year : 'N/A'}</span>
-
+                        <span class="detail-value">${student.academic_year_name ? 'Year ' + student.academic_year_name : 'N/A'}</span>
                     </div>
-
                 </div>
-
                 <div class="detail-group">
-
                     <h4 style="margin-bottom: 12px;">Registered Subjects</h4>
-
                     <div id="subjectsList">
-
                         ${this.state.subjectRegistrations.length > 0 ? '' : '<p class="text-secondary">No subjects registered yet.</p>'}
-
                     </div>
-
                 </div>
-
             </div>
-
         `;
-
         document.getElementById('academicsContent').innerHTML = academicsHTML;
-
         this.renderSubjectRegistrations();
-
     },
 
 

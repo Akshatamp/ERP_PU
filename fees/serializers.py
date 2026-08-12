@@ -4,6 +4,7 @@ from django.core.exceptions import ValidationError
 from .models import FeeComponent, FeeStructure, FeeAssignment, FeePayment, Scholarship, StudentScholarship, FeeRefund
 from academic.models import AcademicYear, Program
 from student.models import Student
+import uuid
 
 class FeeComponentSerializer(serializers.ModelSerializer):
     class Meta:
@@ -115,7 +116,8 @@ class FeePaymentSerializer(serializers.ModelSerializer):
     payment_components = serializers.ListField(
         child=serializers.DictField(),
         write_only=True,
-        required=False
+        required=False,
+        allow_empty=False
     )
 
     class Meta:
@@ -143,6 +145,41 @@ class FeePaymentSerializer(serializers.ModelSerializer):
         paid = obj.fee_assignment.payments.aggregate(total=Sum('amount_paid'))['total'] or 0
         return paid
 
+    def validate_payment_components(self, value):
+        """Validate payment_components structure and values"""
+        if not value:
+            return value
+
+        for component in value:
+            if not isinstance(component, dict):
+                raise serializers.ValidationError("Each payment component must be a dictionary")
+
+            if 'fee_assignment' not in component:
+                raise serializers.ValidationError("Each payment component must have 'fee_assignment' field")
+
+            if 'amount_paid' not in component:
+                raise serializers.ValidationError("Each payment component must have 'amount_paid' field")
+
+            # Validate amount_paid is positive
+            amount_paid = component.get('amount_paid')
+            if amount_paid is not None and float(amount_paid) <= 0:
+                raise serializers.ValidationError("Amount paid must be greater than 0")
+
+            # Validate fee_assignment exists
+            from .models import FeeAssignment
+            try:
+                assignment = FeeAssignment.objects.get(id=component['fee_assignment'])
+                # Validate amount doesn't exceed remaining balance
+                remaining_balance = assignment.amount - assignment.paid_amount
+                if float(amount_paid) > remaining_balance:
+                    raise serializers.ValidationError(
+                        f"Amount paid (₹{amount_paid}) exceeds remaining balance (₹{remaining_balance}) for fee assignment"
+                    )
+            except FeeAssignment.DoesNotExist:
+                raise serializers.ValidationError(f"Fee assignment with ID {component['fee_assignment']} does not exist")
+
+        return value
+
     @transaction.atomic
     def create(self, validated_data):
         # Handle bulk payment (multiple fee components)
@@ -167,15 +204,18 @@ class FeePaymentSerializer(serializers.ModelSerializer):
             
             # Generate a single receipt number for the entire bulk payment
             date_str = timezone.now().strftime('%Y%m%d')
-            max_attempts = 10
-            for attempt in range(max_attempts):
-                receipt = f"REC-{date_str}-{random.randint(1000, 9999)}"
+            receipt = None
+
+            # Try to generate a unique receipt number
+            for attempt in range(50):
+                # Use UUID portion + random for guaranteed uniqueness
+                uuid_part = uuid.uuid4().hex[:6].upper()
+                random_part = random.randint(1000, 9999)
+                receipt = f"REC-{date_str}-{uuid_part}{random_part}"
+
                 from .models import FeePayment
                 if not FeePayment.objects.filter(receipt_number=receipt).exists():
                     break
-                # On last attempt, use timestamp for guaranteed uniqueness
-                if attempt == max_attempts - 1:
-                    receipt = f"REC-{date_str}-{int(time.time() * 1000) % 10000:04d}"
 
             # Use the same receipt number for all components in this bulk payment
             for i, component in enumerate(payment_components):

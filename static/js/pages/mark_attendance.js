@@ -4,6 +4,10 @@ const MarkAttendance = {
 
         academicYears: [],
 
+        departments: [],
+
+        programs: [],
+
         sections: [],
 
         students: [],
@@ -18,9 +22,17 @@ const MarkAttendance = {
 
     init() {
 
-        console.log('MarkAttendance init called');
+        console.log('[MarkAttendance] init called');
 
-        if (!Auth.requireAuth()) return;
+        console.log('[MarkAttendance] Checking authentication...');
+
+        if (!Auth.requireAuth()) {
+
+            console.log('[MarkAttendance] User not authenticated, redirecting to login');
+            return;
+        }
+
+        console.log('[MarkAttendance] User authenticated, checking role...');
 
 
 
@@ -28,11 +40,11 @@ const MarkAttendance = {
 
         const userRole = Auth.getRole();
 
-        console.log('User role:', userRole);
+        console.log('[MarkAttendance] User role:', userRole);
 
         if (!Auth.hasRole('faculty') && !Auth.hasRole('super_admin')) {
 
-            console.error('User is not faculty or super admin, cannot mark attendance');
+            console.error('[MarkAttendance] User is not faculty or super admin, cannot mark attendance');
 
             Utils.showToast('Only faculty and super admin can mark attendance', 'danger');
 
@@ -40,13 +52,21 @@ const MarkAttendance = {
 
         }
 
-        console.log('User is faculty or super admin, loading data...');
+        console.log('[MarkAttendance] User is faculty or super admin, loading data...');
+
+        console.log('[MarkAttendance] Binding events...');
 
         this.bindEvents();
 
+        console.log('[MarkAttendance] Loading academic years...');
+
         this.loadAcademicYears();
 
+        console.log('[MarkAttendance] Setting default date...');
+
         this.setDefaultDate();
+
+        console.log('[MarkAttendance] Init complete');
 
     },
 
@@ -54,26 +74,79 @@ const MarkAttendance = {
 
     bindEvents() {
 
-        // Academic Year change -> Load Sections
+        console.log('[MarkAttendance] bindEvents called');
 
+        // Academic Year change -> Load Departments
         document.getElementById('academicYear').addEventListener('change', (e) => {
+
+            console.log('[MarkAttendance] Academic year changed to:', e.target.value);
 
             const yearId = e.target.value;
 
+            // Reset downstream dropdowns
+            const deptSelect = document.getElementById('department');
+            const programSelect = document.getElementById('program');
             const sectionSelect = document.getElementById('section');
 
+            deptSelect.innerHTML = '<option value="">-- Select --</option>';
+            deptSelect.disabled = !yearId;
 
+            programSelect.innerHTML = '<option value="">-- Select Department First --</option>';
+            programSelect.disabled = true;
 
-            sectionSelect.innerHTML = '<option value="">-- Select --</option>';
-
-            sectionSelect.disabled = !yearId;
+            sectionSelect.innerHTML = '<option value="">-- Select Program First --</option>';
+            sectionSelect.disabled = true;
 
 
 
             if (yearId) {
+                this.loadDepartments(yearId);
+            }
 
-                this.loadSections(yearId);
+        });
 
+        // Department change -> Load Programs
+        document.getElementById('department').addEventListener('change', (e) => {
+            console.log('[MarkAttendance] Department changed to:', e.target.value);
+
+            const deptId = e.target.value;
+            const yearId = document.getElementById('academicYear').value;
+
+            // Reset downstream dropdowns
+            const programSelect = document.getElementById('program');
+            const sectionSelect = document.getElementById('section');
+
+            programSelect.innerHTML = '<option value="">-- Select --</option>';
+            programSelect.disabled = !deptId;
+
+            sectionSelect.innerHTML = '<option value="">-- Select Program First --</option>';
+            sectionSelect.disabled = true;
+
+
+
+            if (deptId && yearId) {
+                this.loadPrograms(yearId, deptId);
+            }
+
+        });
+
+        // Program change -> Load Sections
+        document.getElementById('program').addEventListener('change', (e) => {
+            console.log('[MarkAttendance] Program changed to:', e.target.value);
+
+            const programId = e.target.value;
+            const yearId = document.getElementById('academicYear').value;
+
+            // Reset downstream dropdown
+            const sectionSelect = document.getElementById('section');
+
+            sectionSelect.innerHTML = '<option value="">-- Select --</option>';
+            sectionSelect.disabled = !programId;
+
+
+
+            if (programId && yearId) {
+                this.loadSections(yearId, programId);
             }
 
         });
@@ -82,15 +155,24 @@ const MarkAttendance = {
 
         // Load Students button
 
-        document.getElementById('loadStudentsBtn').addEventListener('click', () => this.loadStudents());
+        const loadBtn = document.getElementById('loadStudentsBtn');
+        console.log('[MarkAttendance] Load Students button element:', loadBtn);
+
+        if (loadBtn) {
+            loadBtn.addEventListener('click', () => {
+                console.log('[MarkAttendance] Load Students button clicked');
+                this.loadStudents();
+            });
+            console.log('[MarkAttendance] Load Students button event bound');
+        } else {
+            console.error('[MarkAttendance] Load Students button not found!');
+        }
 
 
 
         // Submit buttons
 
-        document.getElementById('submitBtn').addEventListener('click', (e) => this.handleSubmit(e, false));
-
-        document.getElementById('submitAndNextBtn').addEventListener('click', (e) => this.handleSubmit(e, true));
+        document.getElementById('submitBtn').addEventListener('click', (e) => this.handleSubmit(e));
 
         document.getElementById('resetBtn').addEventListener('click', () => this.resetGrid());
 
@@ -156,7 +238,12 @@ const MarkAttendance = {
 
         console.log('Setting default date to:', today);
 
-        document.getElementById('attDate').value = today;
+        const dateInput = document.getElementById('attDate');
+
+        dateInput.value = today;
+
+        // Prevent selecting future dates
+        dateInput.max = today;
 
     },
 
@@ -253,25 +340,110 @@ const MarkAttendance = {
 
 
 
-    async loadSections(academicYearId) {
+    async loadDepartments(academicYearId) {
+        console.log('[MarkAttendance] Loading departments for academic year:', academicYearId);
+
+        const select = document.getElementById('department');
+
+        if (!academicYearId) {
+            select.innerHTML = '<option value="">-- Invalid Year --</option>';
+            return;
+        }
+
+        try {
+            // Load departments - faculty gets their department, admins get all
+            const userRole = Auth.getRole();
+
+            if (userRole === 'faculty') {
+                // Faculty can only see their own department
+                const user = Api.getUser();
+                if (user && user.employee_profile && user.employee_profile.department) {
+                    const dept = user.employee_profile.department;
+                    select.innerHTML = `<option value="${dept.id}">${Utils.escapeHtml(dept.name)}</option>`;
+                    select.value = dept.id;
+                    // Trigger program load
+                    select.dispatchEvent(new Event('change'));
+                } else {
+                    select.innerHTML = '<option value="">-- No Department Assigned --</option>';
+                }
+            } else {
+                // Admins and super admins can see all departments
+                const response = await Api.get('/academic/departments/');
+                const allDepts = response.results || response;
+                this.state.departments = allDepts;
+
+                select.innerHTML = '<option value="">-- Select --</option>';
+
+                allDepts.forEach(dept => {
+                    const option = document.createElement('option');
+                    option.value = dept.id;
+                    option.textContent = Utils.escapeHtml(dept.name);
+                    select.appendChild(option);
+                });
+            }
+
+            console.log('[MarkAttendance] Loaded departments count:', this.state.departments.length);
+
+        } catch (error) {
+            console.error('[MarkAttendance] Failed to load departments:', error);
+            select.innerHTML = '<option value="">-- Error Loading --</option>';
+        }
+    },
+
+    async loadPrograms(academicYearId, departmentId) {
+        console.log('[MarkAttendance] Loading programs for academic year:', academicYearId, 'department:', departmentId);
+
+        const select = document.getElementById('program');
+
+        if (!academicYearId || !departmentId) {
+            select.innerHTML = '<option value="">-- Invalid Selection --</option>';
+            return;
+        }
+
+        try {
+            // Load programs for the selected department and academic year
+            const params = { department: departmentId, academic_year: academicYearId };
+            const response = await Api.get('/academic/programs/', params);
+            const allPrograms = response.results || response;
+            this.state.programs = allPrograms;
+
+            select.innerHTML = '<option value="">-- Select --</option>';
+
+            allPrograms.forEach(prog => {
+                const option = document.createElement('option');
+                option.value = prog.id;
+                option.textContent = Utils.escapeHtml(prog.name || prog.short_name);
+                select.appendChild(option);
+            });
+
+            console.log('[MarkAttendance] Loaded programs count:', this.state.programs.length);
+
+        } catch (error) {
+            console.error('[MarkAttendance] Failed to load programs:', error);
+            select.innerHTML = '<option value="">-- Error Loading --</option>';
+        }
+    },
+
+    async loadSections(academicYearId, programId = null) {
+        console.log('[MarkAttendance] Loading sections for academic year:', academicYearId, 'program:', programId);
 
         const select = document.getElementById('section');
 
         if (!academicYearId) {
-
             select.innerHTML = '<option value="">-- Invalid Year --</option>';
-
             return;
-
         }
 
         try {
+            // Build query parameters for API call
+            const params = { academic_year: academicYearId };
+            if (programId) {
+                params.program = programId;
+            }
 
             // Load only sections allocated to the faculty (or all sections for admins)
-            const response = await Api.get(`/academic/faculty-allocated-sections/?academic_year=${academicYearId}`);
-
+            const response = await Api.get('/academic/faculty-allocated-sections/', params);
             const allSections = response.results || response;
-
             this.state.sections = allSections;
 
 
@@ -364,6 +536,8 @@ const MarkAttendance = {
 
     async loadStudents() {
 
+        console.log('[MarkAttendance] loadStudents called');
+
         // Validate filters
 
         const academicYear = document.getElementById('academicYear').value;
@@ -372,15 +546,20 @@ const MarkAttendance = {
 
         const attDate = document.getElementById('attDate').value;
 
+        console.log('[MarkAttendance] Filters - academicYear:', academicYear, 'section:', section, 'date:', attDate);
+
 
 
         if (!academicYear || !section || !attDate) {
 
+            console.log('[MarkAttendance] Validation failed - missing filters');
             this.showAlert('Please select all filters (Academic Year, Section, Date) before loading students', 'danger');
 
             return;
 
         }
+
+        console.log('[MarkAttendance] Validation passed, loading students...');
 
 
 
@@ -394,17 +573,25 @@ const MarkAttendance = {
 
             // Load students
 
+            console.log('[MarkAttendance] Fetching students for section:', section);
             const studentsResponse = await Api.get(`/student/students/?current_section=${section}&is_active=true`);
 
+            console.log('[MarkAttendance] Students response:', studentsResponse);
             this.state.students = studentsResponse.results || studentsResponse;
+
+            console.log('[MarkAttendance] Loaded students count:', this.state.students.length);
 
 
 
             // Check if attendance already exists for this section and date
 
+            console.log('[MarkAttendance] Checking existing attendance for section:', section, 'date:', attDate);
             const attResponse = await Api.get(`/attendance/?section=${section}&date=${attDate}`);
 
+            console.log('[MarkAttendance] Attendance response:', attResponse);
             const existingAttendance = attResponse.results ? attResponse.results[0] : null;
+
+            console.log('[MarkAttendance] Existing attendance:', existingAttendance);
 
 
 
@@ -414,7 +601,10 @@ const MarkAttendance = {
 
                 // Fetch detail endpoint to get records
 
+                console.log('[MarkAttendance] Fetching attendance details for ID:', existingAttendance.id);
                 const detailResponse = await Api.get(`/attendance/${existingAttendance.id}/`);
+
+                console.log('[MarkAttendance] Attendance details:', detailResponse);
 
                 if (detailResponse.records) {
 
@@ -424,6 +614,8 @@ const MarkAttendance = {
 
                     });
 
+                    console.log('[MarkAttendance] Loaded existing records for', Object.keys(this.state.records).length, 'students');
+
                 }
 
             } else {
@@ -432,6 +624,7 @@ const MarkAttendance = {
 
                 // Default all to present
 
+                console.log('[MarkAttendance] No existing attendance, defaulting all to present');
                 this.state.students.forEach(student => {
 
                     this.state.records[student.id] = 'present';
@@ -442,11 +635,38 @@ const MarkAttendance = {
 
 
 
+            console.log('[MarkAttendance] Rendering grid with', this.state.students.length, 'students');
             this.renderGrid();
 
         } catch (error) {
 
-            this.showAlert('Failed to load students. ' + (error.data?.detail || 'Please try again.'), 'danger');
+            console.error('[MarkAttendance] Error loading students:', error);
+
+            console.error('[MarkAttendance] Error status:', error.status);
+
+            console.error('[MarkAttendance] Error data:', error.data);
+
+            let errorMsg = 'Failed to load students. ';
+
+            if (error.data?.detail) {
+
+                errorMsg += error.data.detail;
+
+            } else if (error.status === 403) {
+
+                errorMsg += 'You do not have permission to view students in this section.';
+
+            } else if (error.status === 404) {
+
+                errorMsg += 'No students found in this section.';
+
+            } else {
+
+                errorMsg += 'Please try again.';
+
+            }
+
+            this.showAlert(errorMsg, 'danger');
 
         }
 
@@ -461,8 +681,6 @@ const MarkAttendance = {
         document.getElementById('attTable').style.display = 'table';
 
         document.getElementById('submitBtn').style.display = 'inline-flex';
-
-        document.getElementById('submitAndNextBtn').style.display = 'inline-flex';
 
         document.getElementById('resetBtn').style.display = 'inline-flex';
 
@@ -714,8 +932,6 @@ const MarkAttendance = {
 
         document.getElementById('submitBtn').style.display = 'none';
 
-        document.getElementById('submitAndNextBtn').style.display = 'none';
-
         document.getElementById('resetBtn').style.display = 'none';
 
         document.getElementById('selectAllPresent').checked = false;
@@ -726,7 +942,7 @@ const MarkAttendance = {
 
 
 
-    async handleSubmit(e, saveAndNext) {
+    async handleSubmit(e) {
 
         e.preventDefault();
 
@@ -790,7 +1006,7 @@ const MarkAttendance = {
 
         try {
 
-            const submitBtn = saveAndNext ? document.getElementById('submitAndNextBtn') : document.getElementById('submitBtn');
+            const submitBtn = document.getElementById('submitBtn');
 
             const btnText = submitBtn.querySelector('span');
 
@@ -814,21 +1030,9 @@ const MarkAttendance = {
 
             this.showSuccessAlert(`Attendance saved successfully! (${records.length} students)`);
 
+            // Reload to show it was saved
 
-
-            if (saveAndNext) {
-
-                // Move to next working day
-
-                this.moveToNextDay();
-
-            } else {
-
-                // Reload to show it was saved
-
-                setTimeout(() => this.loadStudents(), 1000);
-
-            }
+            setTimeout(() => this.loadStudents(), 1000);
 
         } catch (error) {
 
@@ -896,13 +1100,13 @@ const MarkAttendance = {
 
         } finally {
 
-            const submitBtn = saveAndNext ? document.getElementById('submitAndNextBtn') : document.getElementById('submitBtn');
+            const submitBtn = document.getElementById('submitBtn');
 
             const btnText = submitBtn.querySelector('span');
 
             submitBtn.disabled = false;
 
-            btnText.textContent = saveAndNext ? 'Save & Next Day' : 'Save Attendance';
+            btnText.textContent = 'Save Attendance';
 
         }
 

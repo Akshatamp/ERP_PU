@@ -133,7 +133,7 @@ const CourseSubjects = {
 
             this.populateCourseYearSelect(document.getElementById('courseYearFilter'));
 
-            this.populateSubjectSelect();
+            this.populateSubjectCheckboxes();
 
         } catch (error) {
 
@@ -205,15 +205,17 @@ const CourseSubjects = {
 
 
 
-    populateSubjectSelect() {
+    populateSubjectCheckboxes() {
 
-        const select = document.getElementById('subject');
+        const container = document.getElementById('subject-checkboxes');
 
-        if (!select) return;
+        if (!container) return;
 
 
 
-        select.innerHTML = '<option value="">-- Select Subject --</option>';
+        container.innerHTML = '';
+
+        container.style.display = 'block';
 
 
 
@@ -251,25 +253,59 @@ const CourseSubjects = {
 
             if (grouped[type].length === 0) return;
 
-            const optgroup = document.createElement('optgroup');
 
-            optgroup.label = type;
+
+            const typeLabel = document.createElement('div');
+
+            typeLabel.className = 'checkbox-group-label';
+
+            typeLabel.style.cssText = 'font-weight: 600; margin-top: 8px; margin-bottom: 4px; color: var(--text-color);';
+
+            typeLabel.textContent = type;
+
+            container.appendChild(typeLabel);
+
+
 
             grouped[type].forEach(sub => {
 
-                const option = document.createElement('option');
+                const wrapper = document.createElement('label');
 
-                option.value = sub.id;
+                wrapper.className = 'form-check';
 
-                option.textContent = `${Utils.escapeHtml(sub.code)} - ${Utils.escapeHtml(sub.name)}`;
+                wrapper.style.cssText = 'display: flex; align-items: center; padding: 4px 0;';
 
-                option.setAttribute('data-subject-type', sub.subject_type || '');
 
-                optgroup.appendChild(option);
+
+                const checkbox = document.createElement('input');
+
+                checkbox.type = 'checkbox';
+
+                checkbox.name = 'subject';
+
+                checkbox.value = sub.id;
+
+                checkbox.id = `subject_${sub.id}`;
+
+                checkbox.style.marginRight = '8px';
+
+
+
+                const span = document.createElement('span');
+
+                span.textContent = `${Utils.escapeHtml(sub.code)} - ${Utils.escapeHtml(sub.name)}`;
+
+                span.style.cursor = 'pointer';
+
+
+
+                wrapper.appendChild(checkbox);
+
+                wrapper.appendChild(span);
+
+                container.appendChild(wrapper);
 
             });
-
-            select.appendChild(optgroup);
 
         });
 
@@ -451,7 +487,12 @@ const CourseSubjects = {
 
                 document.getElementById('course_year').value = getOptionId(data.course_year) || getOptionId(data.course_semester) || '';
 
-                document.getElementById('subject').value = getOptionId(data.subject) || '';
+                // Uncheck all subject checkboxes first
+                document.querySelectorAll('input[name="subject"]').forEach(cb => cb.checked = false);
+                // Check the relevant subject checkbox
+                const subjectId = getOptionId(data.subject);
+                const subjectCheckbox = document.getElementById(`subject_${subjectId}`);
+                if (subjectCheckbox) subjectCheckbox.checked = true;
 
                 document.getElementById('is_elective').checked = data.is_elective || false;
 
@@ -499,6 +540,8 @@ const CourseSubjects = {
 
         document.getElementById('modalForm').reset();
 
+        // Uncheck all subject checkboxes
+        document.querySelectorAll('input[name="subject"]').forEach(cb => cb.checked = false);
         this.state.editingId = null;
 
         this.clearErrors();
@@ -574,11 +617,15 @@ const CourseSubjects = {
         const lectureHoursVal = document.getElementById('lecture_hours').value;
         const labHoursVal = document.getElementById('lab_hours').value;
 
+        // Get all selected subject checkboxes
+        const selectedSubjects = Array.from(document.querySelectorAll('input[name="subject"]:checked'))
+            .map(cb => cb.value);
+
         const formData = {
 
             course_year: document.getElementById('course_year').value || null,
 
-            subject: document.getElementById('subject').value || null,
+            subject: selectedSubjects.length > 0 ? selectedSubjects[0] : null,
 
             is_elective: document.getElementById('is_elective').checked,
 
@@ -600,9 +647,9 @@ const CourseSubjects = {
 
         }
 
-        if (!formData.subject) {
+        if (selectedSubjects.length === 0) {
 
-            this.showError('subject', 'Subject is required');
+            this.showError('subject', 'At least one subject must be selected');
 
             return;
 
@@ -623,17 +670,20 @@ const CourseSubjects = {
 
 
             if (this.state.editingId) {
-
+                // Editing - only update the single subject
                 await Api.patch(`/academic/course-subjects/${this.state.editingId}/`, formData);
-
                 Utils.showToast('Course subject updated successfully', 'success');
-
             } else {
+                // Creating - create multiple course-subjects, one for each selected subject
+                const promises = selectedSubjects.map(subjectId => {
+                    return Api.post('/academic/course-subjects/', {
+                        ...formData,
+                        subject: subjectId
+                    });
+                });
 
-                await Api.post('/academic/course-subjects/', formData);
-
-                Utils.showToast('Course subject created successfully', 'success');
-
+                await Promise.all(promises);
+                Utils.showToast(`${selectedSubjects.length} course subject(s) created successfully`, 'success');
             }
 
 

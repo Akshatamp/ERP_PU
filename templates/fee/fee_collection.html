@@ -117,22 +117,6 @@
         </div>
     </div>
 
-    <!-- Finance Summary Cards -->
-    <div class="finance-summary-grid no-print">
-        <div class="finance-card">
-            <span class="finance-card-label">Total Assigned (This Year)</span>
-            <span class="finance-card-value" id="totalAssigned">₹0</span>
-        </div>
-        <div class="finance-card success">
-            <span class="finance-card-label">Total Paid</span>
-            <span class="finance-card-value" id="totalPaid">₹0</span>
-        </div>
-        <div class="finance-card warning">
-            <span class="finance-card-label">Total Balance</span>
-            <span class="finance-card-value" id="totalBalance">₹0</span>
-        </div>
-    </div>
-
     <!-- Fee Breakdown List -->
     <div class="card">
         <div class="card-header d-flex justify-between align-center">
@@ -147,25 +131,13 @@
         </div>
     </div>
 
-    <!-- Past Payments -->
-    <div class="card">
+    <!-- Payment History -->
+    <div class="card" style="margin-top: 20px;">
         <div class="card-header">
             <h3 class="card-title">Payment History</h3>
         </div>
-        <div class="table-container">
-            <table class="table">
-                <thead>
-                    <tr>
-                        <th>Receipt No</th>
-                        <th>Date</th>
-                        <th>Amount</th>
-                        <th>Mode</th>
-                        <th>Actions</th>
-                    </tr>
-                </thead>
-                <tbody id="paymentHistoryBody">
-                </tbody>
-            </table>
+        <div class="card-body" id="paymentHistoryContainer">
+            <!-- Payment history table will be rendered here -->
         </div>
     </div>
 
@@ -187,51 +159,84 @@
         </div>
         <div class="modal-body">
             <form id="paymentForm">
-                <!-- Fee Components List -->
-                <div class="alert alert-info">
-                    <i class="fas fa-info-circle"></i>
-                    Select the fee components to pay. You can also set individual payment amounts for each component.
-                </div>
-                <div class="form-group">
-                    <label>
-                        <input type="checkbox" id="selectAllFees" checked>
-                        <strong>Select All Due Fees</strong>
-                    </label>
-                </div>
-                <div class="fee-components-list" id="paymentFeeComponentsList">
-                    <!-- Fee components will be rendered here -->
-                </div>
-                <div class="bulk-assign-summary mt-3">
-                    <div class="summary-row">
-                        <span>Total Due Amount:</span>
-                        <span id="totalDueAmount">₹0</span>
+                <!-- Fee Components Section -->
+                <div class="section-card" style="margin-bottom: 20px;">
+                    <div class="section-card-header">
+                        <h3 class="section-card-title">
+                            <i class="fas fa-list-check"></i>
+                            Fee Components
+                        </h3>
                     </div>
-                    <div class="summary-row">
-                        <span>Total Paying Amount:</span>
-                        <strong id="totalPayingAmount">₹0</strong>
+                    <div class="section-card-body">
+                        <div class="alert alert-info" style="margin-bottom: 16px;">
+                            <i class="fas fa-info-circle"></i>
+                            Select the fee components to pay. You can also set individual payment amounts for each component.
+                        </div>
+                        <div class="form-group" style="margin-bottom: 16px;">
+                            <label class="checkbox-label">
+                                <input type="checkbox" id="selectAllFees" checked>
+                                <strong>Select All Due Fees</strong>
+                            </label>
+                        </div>
+                        <div class="fee-components-list" id="paymentFeeComponentsList">
+                            <!-- Fee components will be rendered here -->
+                        </div>
                     </div>
                 </div>
 
-                <!-- Payment Details -->
-                <div class="form-grid mt-4">
-                    <div class="form-group">
-                        <label>Payment Mode *</label>
-                        <select id="paymentMode" class="form-control" required>
-                            <option value="">Select Mode</option>
-                            <option value="cash">Cash</option>
-                            <option value="online">Online</option>
-                            <option value="upi">UPI</option>
-                            <option value="cheque">Cheque</option>
-                            <option value="dd">Demand Draft</option>
-                        </select>
+                <!-- Payment Summary Section -->
+                <div class="section-card" style="margin-bottom: 20px;">
+                    <div class="section-card-header">
+                        <h3 class="section-card-title">
+                            <i class="fas fa-calculator"></i>
+                            Payment Summary
+                        </h3>
                     </div>
-                    <div class="form-group">
-                        <label>Transaction ID / Reference</label>
-                        <input type="text" id="paymentTransactionId" class="form-control" placeholder="Optional">
+                    <div class="section-card-body">
+                        <div class="summary-table">
+                            <div class="summary-row">
+                                <span>Total Due Amount:</span>
+                                <span id="totalDueAmount">₹0</span>
+                            </div>
+                            <div class="summary-row-divider"></div>
+                            <div class="summary-row summary-row-total">
+                                <strong>Total Paying Amount:</strong>
+                                <strong class="summary-highlight" id="totalPayingAmount">₹0</strong>
+                            </div>
+                        </div>
                     </div>
-                    <div class="form-group full-width">
-                        <label>Remarks</label>
-                        <textarea id="paymentRemarks" class="form-control" rows="2" placeholder="Optional remarks"></textarea>
+                </div>
+
+                <!-- Payment Details Section -->
+                <div class="section-card">
+                    <div class="section-card-header">
+                        <h3 class="section-card-title">
+                            <i class="fas fa-credit-card"></i>
+                            Payment Details
+                        </h3>
+                    </div>
+                    <div class="section-card-body">
+                        <div class="form-grid">
+                            <div class="form-group">
+                                <label>Payment Mode *</label>
+                                <select id="paymentMode" class="form-control" required>
+                                    <option value="">Select Mode</option>
+                                    <option value="cash">Cash</option>
+                                    <option value="online">Online</option>
+                                    <option value="upi">UPI</option>
+                                    <option value="cheque">Cheque</option>
+                                    <option value="dd">Demand Draft</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>Transaction ID / Reference</label>
+                                <input type="text" id="paymentTransactionId" class="form-control" placeholder="Optional">
+                            </div>
+                            <div class="form-group full-width">
+                                <label>Remarks</label>
+                                <textarea id="paymentRemarks" class="form-control" rows="2" placeholder="Optional remarks"></textarea>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </form>

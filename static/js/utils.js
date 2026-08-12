@@ -78,6 +78,60 @@ const Utils = {
         }, 4000);
     },
 
+    // Show centered popup modal (for important messages)
+    showPopup(title, message, details = null, type = 'info') {
+        const modal = document.getElementById('globalPopupModal');
+        const icon = document.getElementById('globalPopupIcon');
+        const heading = document.getElementById('globalPopupHeading');
+        const msg = document.getElementById('globalPopupMessage');
+        const detailsDiv = document.getElementById('globalPopupDetails');
+        const closeBtn = document.getElementById('globalPopupCloseBtn');
+
+        // Set icon based on type
+        const icons = {
+            'success': '<i class="fas fa-check-circle" style="color: #10b981;"></i>',
+            'error': '<i class="fas fa-times-circle" style="color: #ef4444;"></i>',
+            'warning': '<i class="fas fa-exclamation-triangle" style="color: #f59e0b;"></i>',
+            'danger': '<i class="fas fa-exclamation-circle" style="color: #ef4444;"></i>',
+            'info': '<i class="fas fa-info-circle" style="color: #3b82f6;"></i>'
+        };
+        icon.innerHTML = icons[type] || icons['info'];
+
+        // Set heading and message
+        heading.textContent = title;
+        msg.textContent = message;
+
+        // Handle details
+        if (details) {
+            if (typeof details === 'string') {
+                detailsDiv.innerHTML = details;
+            } else if (Array.isArray(details)) {
+                let html = '<ul style="margin: 10px 0 0 20px; padding: 0; max-height: 150px; overflow-y: auto;">';
+                details.slice(0, 10).forEach(item => {
+                    html += `<li style="margin-bottom: 4px;">${item}</li>`;
+                });
+                html += '</ul>';
+                if (details.length > 10) {
+                    html += `<p style="margin-top: 8px; color: var(--text-secondary); font-size: 12px;">... and ${details.length - 10} more</p>`;
+                }
+                detailsDiv.innerHTML = html;
+            } else {
+                detailsDiv.innerHTML = '';
+            }
+            detailsDiv.style.display = 'block';
+        } else {
+            detailsDiv.style.display = 'none';
+        }
+
+        // Show modal
+        modal.classList.add('active');
+    },
+
+    // Close global popup modal
+    closePopup() {
+        document.getElementById('globalPopupModal').classList.remove('active');
+    },
+
     // Show confirmation dialog
     confirm(message) {
         return new Promise((resolve) => {
@@ -141,10 +195,10 @@ const Utils = {
             'paid': 'success', 'pass': 'success', 'promoted': 'success', 'evaluated': 'success',
             'in_progress': 'primary', 'submitted': 'primary', 'verified': 'primary', 'processed': 'primary',
             'scheduled': 'primary', 'draft': 'secondary', 'pending': 'warning', 'upcoming': 'warning',
-            'partially_paid': 'warning', 'atkt': 'warning', 'applied': 'warning',
+            'partially_paid': 'warning', 'partial': 'warning', 'atkt': 'warning', 'applied': 'warning',
             'inactive': 'secondary', 'cancelled': 'secondary', 'rejected': 'danger', 'failed': 'danger',
             'detained': 'danger', 'withdrawn': 'danger', 'terminated': 'danger', 'resigned': 'danger',
-            'not_submitted': 'danger', 'absent': 'danger',
+            'not_submitted': 'danger', 'absent': 'danger', 'not_assigned': 'secondary',
             'late': 'info', 'open': 'info', 'on_hold': 'info',
         };
         const color = statusColors[status] || 'secondary';
@@ -232,5 +286,25 @@ const Utils = {
             const modal = document.getElementById('enrollmentSuccessModal');
             if (modal) modal.remove();
         }, 5000);
+    },
+
+    // Set max date to today for date inputs (for DOB, join dates, etc.)
+    setMaxDateForPastDates(inputIdsOrSelectors = []) {
+        const today = new Date().toISOString().split('T')[0];
+
+        // Default selectors for common DOB fields
+        const defaultSelectors = [
+            '#date_of_birth',
+            '#convertDob',
+            'input[name="date_of_birth"]'
+        ];
+
+        const selectors = [...defaultSelectors, ...inputIdsOrSelectors];
+
+        selectors.forEach(selector => {
+            document.querySelectorAll(selector).forEach(input => {
+                input.setAttribute('max', today);
+            });
+        });
     }
 };

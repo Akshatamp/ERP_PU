@@ -122,6 +122,10 @@ const Employees = {
 
         console.log('[Employees] User found, proceeding with initialization');
         // Proceed with initialization regardless of role
+
+        // Set max date for DOB and other past dates
+        Utils.setMaxDateForPastDates();
+
         this.bindEvents();
         this.loadInitialData();
     },

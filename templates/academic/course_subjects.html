@@ -74,11 +74,10 @@
                         <span class="error-text" id="course_year-error"></span>
                     </div>
                     <div class="form-group full-width">
-                        <label for="subject">Subject *</label>
-                        <select id="subject" name="subject" required>
-                            <option value="">-- Select Subject --</option>
-                            <option value="" disabled>Loading...</option>
-                        </select>
+                        <label>Subject *</label>
+                        <div id="subject-checkboxes" class="checkbox-group" style="display: none; max-height: 200px; overflow-y: auto; border: 1px solid var(--border-color); border-radius: 6px; padding: 12px; background: var(--input-bg);">
+                            <div class="text-secondary text-center">Loading...</div>
+                        </div>
                         <span class="error-text" id="subject-error"></span>
                     </div>
                     <div class="form-group">
