@@ -164,12 +164,29 @@ class ElectiveSelectionCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = ElectiveSelection
         fields = [
-            'student', 'course_year', 'chosen_elective_subject', 'remarks'
+            'id', 'student', 'course_year', 'chosen_elective_subject', 'is_approved', 'remarks'
         ]
-        read_only_fields = ['institution']
+        read_only_fields = ['institution', 'student', 'is_approved']
+
+    def get_validators(self):
+        from rest_framework.validators import UniqueTogetherValidator
+        return [v for v in super().get_validators() if not isinstance(v, UniqueTogetherValidator)]
 
     def validate(self, data):
-        student = data['student']
+        request = self.context.get('request')
+        user = request.user if request else None
+        student = None
+        if user is not None and user.is_authenticated:
+            if user.role.name == 'student':
+                student = getattr(user, 'student_profile', None)
+            elif user.role.name in ['super_admin', 'admin_staff', 'hod']:
+                student_id = request.data.get('student') if request else None
+                if student_id:
+                    student = Student.objects.filter(pk=student_id).first()
+        if not student:
+            raise serializers.ValidationError({"student": "A student must be specified."})
+        data['student'] = student
+
         course_year = data['course_year']
         chosen_subject = data['chosen_elective_subject']
 
@@ -181,10 +198,9 @@ class ElectiveSelectionCreateSerializer(serializers.ModelSerializer):
         existing = ElectiveSelection.objects.filter(
             student=student,
             course_year=course_year,
-            is_approved=True
         ).exists()
         if existing:
-            raise serializers.ValidationError("Student already has an approved elective selection for this year.")
+            raise serializers.ValidationError("Student already has an elective selection for this year.")
 
         return data
 

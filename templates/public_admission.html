@@ -383,6 +383,17 @@
                     <div class="hint">Choose your preferred program of study</div>
                 </div>
 
+                <!-- Elective Language -->
+                <div class="form-group">
+                    <label for="elective_language">
+                        Elective Language <span class="required">*</span>
+                    </label>
+                    <select id="elective_language" name="elective_language" required disabled>
+                        <option value="">Select an admission cycle and program first</option>
+                    </select>
+                    <div class="hint">Choose the optional language you wish to study</div>
+                </div>
+
                 <!-- Previous School Details -->
                 <div class="form-row">
                     <div class="form-group">
@@ -456,10 +467,12 @@
     const applicationNumberEl = document.getElementById('applicationNumber');
     const cycleSelect = document.getElementById('cycle');
     const programSelect = document.getElementById('program_preference');
+    const electiveLanguageSelect = document.getElementById('elective_language');
 
     // Store all cycles and programs globally for filtering
     let allCycles = [];
     let allPrograms = [];
+    let allElectiveLanguages = {};
 
     // Hide error function
     function hideError() {
@@ -482,6 +495,7 @@
             'phone': 'phone',
             'admission_cycle': 'cycle',
             'program_preference_1': 'program_preference',
+            'chosen_elective_subject': 'elective_language',
             'previous_qualification_percentage': 'previous_qualification_percentage'
         };
 
@@ -518,7 +532,7 @@
 
     // Clear all field errors
     function clearFieldErrors() {
-        const fieldIds = ['email', 'first_name', 'last_name', 'phone', 'cycle', 'program_preference'];
+        const fieldIds = ['email', 'first_name', 'last_name', 'phone', 'cycle', 'program_preference', 'elective_language'];
         fieldIds.forEach(id => {
             const inputElement = document.getElementById(id);
             if (inputElement) {
@@ -578,16 +592,23 @@
             }
 
             allPrograms = data.programs || [];
+            allElectiveLanguages = data.elective_languages || {};
 
             // Initially disable program select until a cycle is selected
             programSelect.innerHTML = '<option value="">Please select an admission cycle first</option>';
             programSelect.disabled = true;
+
+            // Elective language dropdown is populated when a program is selected
+            electiveLanguageSelect.innerHTML = '<option value="">Select an admission cycle and program first</option>';
+            electiveLanguageSelect.disabled = true;
         } catch (error) {
             console.error('Error fetching admission data:', error);
             cycleSelect.innerHTML = '<option value="">Failed to load cycles</option>';
             cycleSelect.disabled = true;
             programSelect.innerHTML = '<option value="">Failed to load programs</option>';
             programSelect.disabled = true;
+            electiveLanguageSelect.innerHTML = '<option value="">Failed to load elective languages</option>';
+            electiveLanguageSelect.disabled = true;
         }
     }
 
@@ -612,6 +633,13 @@
                 showFieldError('category_other', 'Please specify your category');
                 return;
             }
+        }
+
+        // Validate elective language is selected
+        const electiveLanguage = document.getElementById('elective_language').value;
+        if (!electiveLanguage) {
+            showFieldError('chosen_elective_subject', 'Please select an elective language');
+            return;
         }
 
         // Validate previous qualification percentage (if provided)
@@ -640,6 +668,7 @@
                 ? document.getElementById('category_other').value.trim()
                 : document.getElementById('category').value,
             program_preference_1: parseInt(document.getElementById('program_preference').value) || null,
+            chosen_elective_subject: parseInt(document.getElementById('elective_language').value) || null,
             previous_school: document.getElementById('previous_school').value.trim(),
             previous_board: document.getElementById('previous_board').value.trim(),
             previous_percentage: parseFloat(document.getElementById('previous_qualification_percentage').value) || null
@@ -733,6 +762,8 @@
         if (!selectedCycleId) {
             programSelect.innerHTML = '<option value="">Please select an admission cycle first</option>';
             programSelect.disabled = true;
+            electiveLanguageSelect.innerHTML = '<option value="">Select an admission cycle and program first</option>';
+            electiveLanguageSelect.disabled = true;
             return;
         }
 
@@ -742,6 +773,8 @@
         if (!selectedCycle) {
             programSelect.innerHTML = '<option value="">Cycle not found</option>';
             programSelect.disabled = true;
+            electiveLanguageSelect.innerHTML = '<option value="">Cycle not found</option>';
+            electiveLanguageSelect.disabled = true;
             return;
         }
 
@@ -768,6 +801,36 @@
             programSelect.innerHTML = '<option value="">No program available for this cycle</option>';
             programSelect.disabled = true;
         }
+
+        // Populate the elective language dropdown for this program
+        populateElectiveLanguages(program ? program.id : null);
+    }
+
+    // Populate elective language options for the given program
+    function populateElectiveLanguages(programId) {
+        electiveLanguageSelect.innerHTML = '';
+
+        const languages = programId ? (allElectiveLanguages[programId] || []) : [];
+
+        if (!languages.length) {
+            electiveLanguageSelect.innerHTML = '<option value="">No optional language subjects available</option>';
+            electiveLanguageSelect.disabled = true;
+            return;
+        }
+
+        const placeholder = document.createElement('option');
+        placeholder.value = '';
+        placeholder.textContent = '-- Select Language --';
+        electiveLanguageSelect.appendChild(placeholder);
+
+        languages.forEach(lang => {
+            const langOption = document.createElement('option');
+            langOption.value = lang.id;
+            langOption.textContent = `${lang.subject_name} (${lang.subject_code || ''})`;
+            electiveLanguageSelect.appendChild(langOption);
+        });
+
+        electiveLanguageSelect.disabled = false;
     }
 
     // Initialize on page load
@@ -851,27 +914,9 @@
                     const numValue = parseFloat(value);
                     if (!isNaN(numValue)) {
                         if (numValue > 100) {
-                            // Create error message element
-                            const errorElement = document.createElement('div');
-                            errorElement.className = 'field-error';
-                            errorElement.style.color = 'var(--danger)';
-                            errorElement.style.fontSize = '12px';
-                            errorElement.style.marginTop = '4px';
-                            errorElement.textContent = 'Percentage must be 100 or less';
-
-                            group.appendChild(errorElement);
-                            input.style.borderColor = 'var(--danger)';
+                            input.value = '100';
                         } else if (numValue < 0) {
-                            // Create error message element
-                            const errorElement = document.createElement('div');
-                            errorElement.className = 'field-error';
-                            errorElement.style.color = 'var(--danger)';
-                            errorElement.style.fontSize = '12px';
-                            errorElement.style.marginTop = '4px';
-                            errorElement.textContent = 'Percentage cannot be negative';
-
-                            group.appendChild(errorElement);
-                            input.style.borderColor = 'var(--danger)';
+                            input.value = '0';
                         }
                     }
                 }

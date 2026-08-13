@@ -52,11 +52,9 @@ const TimetableCreate = {
 
         this.bindEvents();
 
-        this.loadAcademicYears();
-
-        this.loadTimeSlots();
-
         this.loadRoomsAndLabs();
+
+        this.applyPreset();
 
     },
 
@@ -247,6 +245,124 @@ const TimetableCreate = {
             }
 
         });
+
+    },
+
+
+
+    async applyPreset() {
+
+        const params = new URLSearchParams(window.location.search);
+
+        const academicYear = params.get('academic_year');
+
+        const program = params.get('program');
+
+        const courseYear = params.get('course_year');
+
+        const section = params.get('section');
+
+        const day = params.get('day');
+
+        const timeSlot = params.get('time_slot');
+
+
+
+        await this.loadAcademicYears();
+
+        await this.loadTimeSlots();
+
+
+
+        if (academicYear) {
+
+            const aySelect = document.getElementById('academic_year');
+
+            aySelect.value = academicYear;
+
+            if (!aySelect.value) {
+
+                Utils.showToast('Academic year from link not found', 'warning');
+
+            } else {
+
+                await this.loadPrograms(academicYear);
+
+                if (program) {
+
+                    const progSelect = document.getElementById('program');
+
+                    progSelect.value = program;
+
+                    if (!progSelect.value) {
+
+                        Utils.showToast('Program from link not found', 'warning');
+
+                    } else {
+
+                        await this.loadyears(program);
+
+                        if (courseYear) {
+
+                            const yearSelect = document.getElementById('year');
+
+                            yearSelect.value = courseYear;
+
+                            if (!yearSelect.value) {
+
+                                Utils.showToast('Year from link not found', 'warning');
+
+                            } else {
+
+                                await Promise.all([
+
+                                    this.loadSections(courseYear),
+
+                                    this.loadFacultyAllocations(courseYear)
+
+                                ]);
+
+                                if (section) {
+
+                                    document.getElementById('section').value = section;
+
+                                }
+
+                            }
+
+                        }
+
+                    }
+
+                }
+
+            }
+
+        }
+
+
+
+        if (day) {
+
+            document.getElementById('day').value = day;
+
+        }
+
+
+
+        if (timeSlot) {
+
+            const tsSelect = document.getElementById('time_slot');
+
+            tsSelect.value = timeSlot;
+
+            if (!tsSelect.value) {
+
+                Utils.showToast('Time slot from link not found', 'warning');
+
+            }
+
+        }
 
     },
 

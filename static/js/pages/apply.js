@@ -99,31 +99,9 @@ const Apply = {
                     const numValue = parseFloat(value);
                     if (!isNaN(numValue)) {
                         if (numValue > 100) {
-                            // Create error message element
-                            const errorElement = document.createElement('div');
-                            errorElement.className = 'field-error';
-                            errorElement.style.color = '#dc2626';
-                            errorElement.style.fontSize = '12px';
-                            errorElement.style.marginTop = '4px';
-                            errorElement.textContent = 'Percentage must be 100 or less';
-
-                            if (group) {
-                                group.appendChild(errorElement);
-                                input.style.borderColor = '#dc2626';
-                            }
+                            input.value = '100';
                         } else if (numValue < 0) {
-                            // Create error message element
-                            const errorElement = document.createElement('div');
-                            errorElement.className = 'field-error';
-                            errorElement.style.color = '#dc2626';
-                            errorElement.style.fontSize = '12px';
-                            errorElement.style.marginTop = '4px';
-                            errorElement.textContent = 'Percentage cannot be negative';
-
-                            if (group) {
-                                group.appendChild(errorElement);
-                                input.style.borderColor = '#dc2626';
-                            }
+                            input.value = '0';
                         }
                     }
                 }

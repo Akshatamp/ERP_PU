@@ -11,16 +11,18 @@ from datetime import timedelta
 from .models import ParentInfo, Student, StudentAcademicRecord, StudentSubjectRegistration, Document, StudentLeave
 from .serializers import (
     StudentListSerializer, StudentDetailSerializer, StudentCreateSerializer, StudentUpdateSerializer,
-    StudentAcademicRecordSerializer, StudentSubjectRegistrationSerializer,
+    StudentAcademicRecordSerializer, StudentSubjectRegistrationSerializer, StudentSubjectRegistrationManageSerializer,
     DocumentSerializer, DocumentUploadSerializer, StudentAdmissionCancelSerializer,
     StudentLeaveSerializer
 )
 from accounts.permissions import (
     IsSuperAdmin, IsAdminStaff, IsHOD, IsFaculty, IsStudent, IsHRManager,
-    IsSuperAdminOrAdminStaff
+    IsSuperAdminOrAdminStaff, IsSuperAdminOrHODOrAdminStaff
 )
 from audit.utils import create_audit_log
-from academic.models import FacultySubjectAllocation, CourseSubject
+from academic.models import FacultySubjectAllocation, CourseSubject, AcademicYear
+from timetable.models import TimetableEntry
+from enrollment.models import ElectiveSelection
 import os
 
 class StudentListCreateView(generics.ListCreateAPIView):
@@ -297,14 +299,25 @@ class StudentAcademicRecordDetailView(generics.RetrieveUpdateAPIView):
             new_value=serializer.data
         )
 
-class StudentSubjectRegistrationListView(generics.ListAPIView):
-    serializer_class = StudentSubjectRegistrationSerializer
+class StudentSubjectRegistrationListView(generics.ListCreateAPIView):
     filter_backends = [DjangoFilterBackend]
     filterset_fields = ['student', 'course_subject', 'status']
 
+    def get_serializer_class(self):
+        if self.request.method == 'POST':
+            return StudentSubjectRegistrationManageSerializer
+        return StudentSubjectRegistrationSerializer
+
+    def get_permissions(self):
+        if self.request.method == 'POST':
+            return [permissions.IsAuthenticated(), IsSuperAdminOrHODOrAdminStaff()]
+        return [permissions.IsAuthenticated()]
+
     def get_queryset(self):
         user = self.request.user
-        queryset = StudentSubjectRegistration.objects.all()
+        queryset = StudentSubjectRegistration.objects.select_related(
+            'student', 'student__user', 'course_subject__subject'
+        )
 
         if user.role.name in ['super_admin', 'admin_staff']:
             return queryset
@@ -322,6 +335,108 @@ class StudentSubjectRegistrationListView(generics.ListAPIView):
                 return queryset.filter(student__department=dept)
             return queryset.none()
         return StudentSubjectRegistration.objects.none()
+
+    def perform_create(self, serializer):
+        registration = serializer.save()
+        create_audit_log(
+            user=self.request.user,
+            action='CREATE',
+            module='student_subject_registration',
+            description=f"Registered {registration.course_subject} for {registration.student.student_id}",
+            request=self.request,
+            new_value=StudentSubjectRegistrationSerializer(registration).data
+        )
+
+
+class StudentSubjectRegistrationDetailView(generics.RetrieveDestroyAPIView):
+    serializer_class = StudentSubjectRegistrationSerializer
+
+    def get_permissions(self):
+        if self.request.method == 'DELETE':
+            return [permissions.IsAuthenticated(), IsSuperAdminOrHODOrAdminStaff()]
+        return [permissions.IsAuthenticated()]
+
+    def get_queryset(self):
+        user = self.request.user
+        queryset = StudentSubjectRegistration.objects.select_related(
+            'student', 'student__user', 'course_subject__subject'
+        )
+
+        if user.role.name in ['super_admin', 'admin_staff']:
+            return queryset
+        if user.role.name == 'student':
+            return queryset.filter(student__user=user)
+        if user.role.name == 'hod':
+            dept = None
+            if hasattr(user, 'employee_profile') and user.employee_profile:
+                dept = user.employee_profile.department
+            if not dept and hasattr(user, 'headed_department'):
+                dept = user.headed_department
+            if dept:
+                return queryset.filter(student__department=dept)
+            return queryset.none()
+        return StudentSubjectRegistration.objects.none()
+
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        create_audit_log(
+            user=request.user,
+            action='DELETE',
+            module='student_subject_registration',
+            description=f"Unregistered {instance.course_subject} for {instance.student.student_id}",
+            request=request
+        )
+        return super().destroy(request, *args, **kwargs)
+
+class MySubjectsListView(APIView):
+    """
+    GET: For the logged-in student, the subjects allocated to their section
+    (derived from the section's published timetable) plus the approved elective.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request, *args, **kwargs):
+        user = request.user
+        subjects = []
+
+        if user.role.name == 'student' and hasattr(user, 'student_profile') and user.student_profile:
+            profile = user.student_profile
+            subject_ids = set()
+
+            if profile.current_section:
+                te_qs = TimetableEntry.objects.filter(
+                    section=profile.current_section,
+                    is_published=True,
+                    course_subject__is_elective=False,
+                )
+                academic_year = profile.academic_year or AcademicYear.objects.filter(is_current=True).first()
+                if academic_year:
+                    te_qs = te_qs.filter(academic_year=academic_year)
+                subject_ids.update(te_qs.values_list('course_subject_id', flat=True).distinct())
+
+            elective = profile.elective_selections.filter(
+                is_approved=True
+            ).select_related('chosen_elective_subject__subject').first()
+            if elective:
+                subject_ids.add(elective.chosen_elective_subject_id)
+
+            course_subjects = CourseSubject.objects.filter(
+                id__in=subject_ids
+            ).select_related('subject').order_by('subject__code')
+
+            for cs in course_subjects:
+                if cs.is_elective and (not elective or elective.chosen_elective_subject_id != cs.id):
+                    continue
+                subjects.append({
+                    'id': cs.id,
+                    'course_subject': cs.id,
+                    'subject_code': cs.subject.code,
+                    'subject_name': cs.subject.name,
+                    'is_elective': cs.is_elective,
+                    'status': 'approved' if cs.is_elective else 'registered',
+                })
+
+        return Response(subjects)
 
 class DocumentListCreateView(generics.ListCreateAPIView):
     filter_backends = [DjangoFilterBackend, filters.SearchFilter]

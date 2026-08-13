@@ -10,9 +10,10 @@ from django.db import transaction
 from django.utils import timezone
 from django.core.exceptions import ValidationError
 
-from student.models import Student, ParentInfo
+from student.models import Student, ParentInfo, StudentSubjectRegistration
 from accounts.models import CustomUser, Role
 from academic.models import Department, Program, CourseYear, AcademicYear, Section
+from enrollment.models import ElectiveSelection
 
 logger = logging.getLogger(__name__)
 
@@ -263,6 +264,27 @@ class EnrollmentService:
             )
             student.parent_info = parent_info
             student.save()
+
+            # 8.5. Register the elective language chosen at admission
+            chosen_elective = application.chosen_elective_subject
+            if chosen_elective and chosen_elective.is_elective:
+                course_year = chosen_elective.course_year
+                ElectiveSelection.objects.get_or_create(
+                    student=student,
+                    course_year=course_year,
+                    defaults={
+                        'chosen_elective_subject': chosen_elective,
+                        'is_approved': True,
+                        'approved_by': application.created_by,
+                        'approved_at': timezone.now(),
+                        'institution_id': student.institution_id,
+                    }
+                )
+                StudentSubjectRegistration.objects.get_or_create(
+                    student=student,
+                    course_subject=chosen_elective,
+                    defaults={'status': 'registered', 'institution_id': student.institution_id}
+                )
 
             logger.info(
                 f"Successfully enrolled application {application.application_number} "
