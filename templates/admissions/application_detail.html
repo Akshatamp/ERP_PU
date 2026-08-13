@@ -92,31 +92,6 @@
                     <p id="remarksText">-</p>
                 </div>
             </div>
-
-            <div class="card mt-3 js-admin-only" id="statusChangeCard" style="display:none;">
-                <div class="card-header">
-                    <h5><i class="fas fa-exchange-alt"></i> Change Status</h5>
-                </div>
-                <div class="card-body">
-                    <div class="form-group">
-                        <label for="newStatusSelect">New Status</label>
-                        <select id="newStatusSelect" class="form-control">
-                            <option value="">Select new status...</option>
-                            <option value="shortlisted">Shortlisted</option>
-                            <option value="waitlisted">Waitlisted</option>
-                            <option value="offered">Offered</option>
-                            <option value="accepted">Accepted</option>
-                            <option value="rejected">Rejected</option>
-                            <option value="cancelled">Cancelled</option>
-                            <option value="enrolled">Enrolled</option>
-                        </select>
-                        <small class="text-muted" id="statusTransitionHint"></small>
-                    </div>
-                    <button class="btn btn-success btn-block" id="updateStatusBtn">
-                        <i class="fas fa-check"></i> Update Status
-                    </button>
-                </div>
-            </div>
         </div>
     </div>
 </div>
@@ -210,110 +185,9 @@
 
             // Show admin-only elements
             const role = typeof Auth !== 'undefined' ? Auth.getRole() : localStorage.getItem('userRole');
-            if (role === 'super_admin' || role === 'admin_staff' || role === 'principal') {
+            if (role === 'platform_admin' || role === 'super_admin' || role === 'admin_staff' || role === 'principal') {
                 document.querySelectorAll('.js-admin-only').forEach(el => el.style.display = '');
             }
-
-            // Set up status change functionality
-            const currentStatus = item.status;
-
-            // Define status order for forward transitions
-            const statusOrder = ['applied', 'shortlisted', 'waitlisted', 'offered', 'accepted', 'enrolled'];
-            const terminalStatuses = ['rejected', 'cancelled'];
-
-            // Build valid transitions - allow any forward movement or terminal
-            const validTransitions = {};
-            statusOrder.forEach((status, index) => {
-                // Can move to any status that comes after current (forward)
-                // Or can move to terminal statuses
-                validTransitions[status] = [
-                    ...statusOrder.slice(index + 1), // All forward statuses
-                    ...terminalStatuses // Can always go to terminal
-                ];
-            });
-
-            // Terminal statuses cannot be changed
-            terminalStatuses.forEach(status => {
-                validTransitions[status] = [];
-            });
-
-            // Populate status dropdown based on valid transitions
-            const statusSelect = document.getElementById('newStatusSelect');
-            const statusHint = document.getElementById('statusTransitionHint');
-
-            // Disable terminal statuses
-            if (validTransitions[currentStatus]?.length === 0) {
-                statusSelect.disabled = true;
-                statusHint.textContent = 'Current status is terminal and cannot be changed';
-                statusHint.className = 'text-warning';
-            } else {
-                // Update hint when selection changes
-                statusSelect.addEventListener('change', () => {
-                    const newStatus = statusSelect.value;
-                    if (newStatus && validTransitions[currentStatus]?.includes(newStatus)) {
-                        statusHint.textContent = '✓ Valid status transition';
-                        statusHint.className = 'text-success';
-                    } else if (newStatus) {
-                        statusHint.textContent = '⚠ Invalid status transition';
-                        statusHint.className = 'text-danger';
-                    } else {
-                        statusHint.textContent = '';
-                    }
-                });
-            }
-
-            // Handle status update button
-            document.getElementById('updateStatusBtn').addEventListener('click', async () => {
-                const newStatus = statusSelect.value;
-                if (!newStatus) {
-                    alert('Please select a new status');
-                    return;
-                }
-
-                if (!validTransitions[currentStatus]?.includes(newStatus)) {
-                    alert(`Cannot transition from "${currentStatus}" to "${newStatus}"`);
-                    return;
-                }
-
-                if (!confirm(`Change status from "${currentStatus}" to "${newStatus}"?`)) {
-                    return;
-                }
-
-                try {
-                    // Special handling for 'enrolled' status - use the enroll endpoint
-                    if (newStatus === 'enrolled') {
-                        try {
-                            const result = await Api.post('/admissions/applications/' + id + '/enroll/', {});
-                            alert('Student enrolled successfully!\nStudent ID: ' + result.student_id + '\nEmail: ' + result.student_email);
-                            window.location.reload();
-                        } catch (enrollError) {
-                            console.error('Failed to enroll:', enrollError);
-                            // If enroll fails due to status already being 'enrolled', try update-status
-                            if (enrollError.message && enrollError.message.includes('already enrolled')) {
-                                await Api.post('/admissions/applications/update-status/', {
-                                    application_ids: [parseInt(id)],
-                                    new_status: newStatus
-                                });
-                                alert('Status updated to enrolled (student record may already exist)');
-                                window.location.reload();
-                            } else {
-                                throw enrollError;
-                            }
-                        }
-                    } else {
-                        // For other statuses, use the regular update-status endpoint
-                        await Api.post('/admissions/applications/update-status/', {
-                            application_ids: [parseInt(id)],
-                            new_status: newStatus
-                        });
-                        alert('Status updated successfully');
-                        window.location.reload();
-                    }
-                } catch (error) {
-                    console.error('Failed to update status:', error);
-                    alert('Failed to update status: ' + (error.message || 'Unknown error'));
-                }
-            });
         } catch (error) {
             console.error('Failed to load application details:', error);
             document.getElementById('appDetailContent').innerHTML =

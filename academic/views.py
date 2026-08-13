@@ -563,7 +563,7 @@ class CourseSubjectListCreateView(generics.ListCreateAPIView):
     serializer_class = CourseSubjectSerializer
     permission_classes = [permissions.IsAuthenticated]
     filter_backends = [DjangoFilterBackend]
-    filterset_fields = ['course_year']
+    filterset_fields = ['course_year', 'is_elective', 'is_practical']
 
     def get_queryset(self):
         queryset = CourseSubject.objects.all()

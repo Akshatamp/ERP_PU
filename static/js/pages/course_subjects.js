@@ -115,9 +115,9 @@ const CourseSubjects = {
 
             const [csResp, subResp] = await Promise.all([
 
-                Api.get('/academic/course-years/'),
+                Api.get('/academic/course-years/', { page_size: 100 }),
 
-                Api.get('/academic/subject-masters/')
+                Api.get('/academic/subject-masters/', { page_size: 100 })
 
             ]);
 

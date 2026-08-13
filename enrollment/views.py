@@ -1,12 +1,13 @@
 from django.shortcuts import render
 from django.db.models import Count
 from django.db import transaction
-from rest_framework import viewsets, status
+from rest_framework import viewsets, status, generics, filters
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, IsAdminUser
+from django_filters.rest_framework import DjangoFilterBackend
 
-from student.models import Student
+from student.models import Student, StudentSubjectRegistration
 from academic.models import Department, Program, AcademicYear
 from .models import EnrollmentSession, CourseEnrollment, ElectiveSelection, EnrollmentFeePayment, EnrollmentDocument
 from .serializers import (
@@ -17,7 +18,13 @@ from .serializers import (
     CourseEnrollmentListSerializer,
     CourseEnrollmentDetailSerializer,
     EnrollStudentSerializer,
+    ElectiveSelectionListSerializer,
+    ElectiveSelectionCreateSerializer,
+    ElectiveSelectionUpdateSerializer,
 )
+from accounts.permissions import IsSuperAdmin, IsHOD, IsAdminStaff, IsStudent, IsSuperAdminOrHODOrAdminStaff
+from audit.utils import create_audit_log
+from django.utils import timezone
 
 def enrollment_dashboard(request):
     # Get enrollment statistics
@@ -183,4 +190,171 @@ class EnrollStudentsView(APIView):
             'errors': errors,
             'message': f'Successfully enrolled {enrolled_count} students',
         }, status=status.HTTP_200_OK)
+
+
+class ElectiveSelectionListCreateView(generics.ListCreateAPIView):
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter]
+    filterset_fields = ['student', 'course_year', 'is_approved']
+    search_fields = ['student__student_id', 'student__user__first_name', 'student__user__last_name']
+
+    def get_serializer_class(self):
+        if self.request.method == 'POST':
+            return ElectiveSelectionCreateSerializer
+        return ElectiveSelectionListSerializer
+
+    def get_permissions(self):
+        if self.request.method == 'POST':
+            return [IsAuthenticated()]
+        return [IsAuthenticated()]
+
+    def get_queryset(self):
+        user = self.request.user
+        queryset = ElectiveSelection.objects.select_related(
+            'student', 'student__user', 'course_year',
+            'chosen_elective_subject__subject', 'approved_by'
+        ).all()
+
+        if user.role.name in ['super_admin', 'admin_staff', 'principal']:
+            return queryset
+
+        if user.role.name == 'hod':
+            dept = None
+            if hasattr(user, 'employee_profile') and user.employee_profile:
+                dept = user.employee_profile.department
+            if not dept and hasattr(user, 'headed_department'):
+                dept = user.headed_department
+            if dept:
+                return queryset.filter(student__department=dept)
+            return queryset.none()
+
+        if user.role.name == 'student':
+            if hasattr(user, 'student_profile'):
+                return queryset.filter(student=user.student_profile)
+            return queryset.none()
+
+        if user.role.name == 'faculty':
+            return queryset.filter(student__current_section__faculty_allocations__faculty=user).distinct()
+
+        return queryset.none()
+
+    def perform_create(self, serializer):
+        user = self.request.user
+        if user.role.name == 'student':
+            if not hasattr(user, 'student_profile'):
+                from rest_framework.exceptions import ValidationError
+                raise ValidationError("Student profile not found.")
+        elif user.role.name not in ['super_admin', 'admin_staff', 'hod']:
+            from rest_framework.exceptions import ValidationError
+            raise ValidationError("You do not have permission to create elective selections.")
+        selection = serializer.save()
+
+        create_audit_log(
+            user=user,
+            action='CREATE',
+            module='elective_selection',
+            description=f"{selection.student.student_id} chose {selection.chosen_elective_subject.subject.name}",
+            request=self.request,
+            new_value=ElectiveSelectionListSerializer(selection).data
+        )
+
+
+class ElectiveSelectionDetailView(generics.RetrieveDestroyAPIView):
+    serializer_class = ElectiveSelectionListSerializer
+
+    def get_queryset(self):
+        user = self.request.user
+        queryset = ElectiveSelection.objects.select_related(
+            'student', 'student__user', 'course_year',
+            'chosen_elective_subject__subject', 'approved_by'
+        ).all()
+
+        if user.role.name in ['super_admin', 'admin_staff', 'principal']:
+            return queryset
+        if user.role.name == 'hod':
+            dept = None
+            if hasattr(user, 'employee_profile') and user.employee_profile:
+                dept = user.employee_profile.department
+            if not dept and hasattr(user, 'headed_department'):
+                dept = user.headed_department
+            if dept:
+                return queryset.filter(student__department=dept)
+            return queryset.none()
+        if user.role.name == 'student':
+            if hasattr(user, 'student_profile'):
+                return queryset.filter(student=user.student_profile)
+            return queryset.none()
+        return queryset.none()
+
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        user = request.user
+        if user.role.name == 'student' and instance.is_approved:
+            return Response({"error": "An approved selection cannot be deleted. Contact your HOD."}, status=status.HTTP_403_FORBIDDEN)
+        if user.role.name not in ['super_admin', 'admin_staff', 'hod', 'student']:
+            return Response({"error": "You do not have permission to delete this selection."}, status=status.HTTP_403_FORBIDDEN)
+        create_audit_log(
+            user=user,
+            action='DELETE',
+            module='elective_selection',
+            description=f"Deleted elective selection for {instance.student.student_id}",
+            request=request
+        )
+        return super().destroy(request, *args, **kwargs)
+
+
+class ElectiveSelectionApproveView(APIView):
+    permission_classes = [IsAuthenticated, IsSuperAdminOrHODOrAdminStaff]
+
+    def patch(self, request, pk):
+        selection = ElectiveSelection.objects.filter(pk=pk).first()
+        if not selection:
+            return Response({"error": "Elective selection not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        user = request.user
+        if 'is_approved' not in request.data:
+            return Response({"error": "is_approved is required."}, status=status.HTTP_400_BAD_REQUEST)
+        is_approved = request.data.get('is_approved')
+
+        if user.role.name == 'hod':
+            dept = None
+            if hasattr(user, 'employee_profile') and user.employee_profile:
+                dept = user.employee_profile.department
+            if not dept and hasattr(user, 'headed_department'):
+                dept = user.headed_department
+            if not dept or selection.student.department != dept:
+                return Response({"error": "You can only approve selections for your department."}, status=status.HTTP_403_FORBIDDEN)
+
+        serializer = ElectiveSelectionUpdateSerializer(
+            selection,
+            data={'is_approved': is_approved, 'remarks': request.data.get('remarks', selection.remarks)},
+            partial=True,
+            context={'request': request}
+        )
+        serializer.is_valid(raise_exception=True)
+        selection.approved_by = user
+        selection.approved_at = timezone.now()
+        serializer.save()
+
+        if selection.is_approved:
+            StudentSubjectRegistration.objects.get_or_create(
+                student=selection.student,
+                course_subject=selection.chosen_elective_subject,
+                defaults={'status': 'registered', 'institution_id': selection.institution_id}
+            )
+        else:
+            StudentSubjectRegistration.objects.filter(
+                student=selection.student,
+                course_subject=selection.chosen_elective_subject
+            ).delete()
+
+        create_audit_log(
+            user=user,
+            action='UPDATE',
+            module='elective_selection',
+            description=f"{'Approved' if selection.is_approved else 'Rejected'} {selection.chosen_elective_subject.subject.name} for {selection.student.student_id}",
+            request=request,
+            new_value=ElectiveSelectionListSerializer(selection).data
+        )
+
+        return Response(ElectiveSelectionListSerializer(selection).data)
 

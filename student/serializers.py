@@ -280,7 +280,7 @@ class StudentCreateSerializer(serializers.ModelSerializer):
             )
 
         if student.current_year:
-            subjects = CourseSubject.objects.filter(course_year=student.current_year)
+            subjects = CourseSubject.objects.filter(course_year=student.current_year, is_elective=False)
             registrations = [
                 StudentSubjectRegistration(
                     student=student,
@@ -367,6 +367,29 @@ class StudentSubjectRegistrationSerializer(serializers.ModelSerializer):
         model = StudentSubjectRegistration
         fields = '__all__'
         read_only_fields = ['institution']
+
+class StudentSubjectRegistrationManageSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = StudentSubjectRegistration
+        fields = ['id', 'student', 'course_subject', 'status']
+        read_only_fields = ['institution']
+
+    def validate(self, data):
+        student = data['student']
+        course_subject = data['course_subject']
+
+        if student.current_year and course_subject.course_year != student.current_year:
+            raise serializers.ValidationError(
+                f"The subject {course_subject} does not belong to the student's current year ({student.current_year})."
+            )
+        if course_subject.is_elective and not student.elective_selections.filter(
+            chosen_elective_subject=course_subject,
+            is_approved=True
+        ).exists():
+            raise serializers.ValidationError(
+                "An elective can only be registered after the student's choice is approved by HOD/Super Admin."
+            )
+        return data
 
 class DocumentSerializer(serializers.ModelSerializer):
     uploaded_by_name = serializers.CharField(source='verified_by.full_name', read_only=True)

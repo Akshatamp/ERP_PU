@@ -59,7 +59,7 @@ const Applications = {
 
     checkPermissions() {
         const role = typeof Auth !== 'undefined' ? Auth.getRole() : localStorage.getItem('userRole');
-        if (role === 'super_admin' || role === 'admin_staff' || role === 'principal') {
+        if (role === 'platform_admin' || role === 'super_admin' || role === 'admin_staff' || role === 'principal') {
             document.getElementById('addBtn').style.display = 'inline-flex';
             document.getElementById('generateMeritBtn').style.display = 'inline-flex';
             document.getElementById('bulkActionsBar').style.display = 'none';
@@ -156,15 +156,12 @@ const Applications = {
             const data = await Api.get('/academic/programs/');
 
             const pref1Select = document.getElementById('program_preference_1');
-            const pref2Select = document.getElementById('program_preference_2');
 
             pref1Select.innerHTML = '<option value="">Select Program</option>';
-            pref2Select.innerHTML = '<option value="">Select Program</option>';
 
             data.results.forEach(program => {
                 const option = `<option value="${program.id}">${program.short_name} - ${program.name}</option>`;
                 pref1Select.innerHTML += option;
-                pref2Select.innerHTML += option;
             });
         } catch (error) {
             console.error('Failed to load programs:', error);
@@ -218,8 +215,7 @@ const Applications = {
                     <td>${this.escapeHtml(app.full_name || `${app.first_name || ''} ${app.last_name || ''}`)}</td>
                     <td>${this.escapeHtml(app.cycle_name || '-')}</td>
                     <td>
-                        <div class="text-sm"><strong>1st:</strong> ${this.escapeHtml(app.program_preference_1_name || '-')}</div>
-                        <div class="text-sm text-secondary"><strong>2nd:</strong> ${this.escapeHtml(app.program_preference_2_name || '-')}</div>
+                        <div class="text-sm">${this.escapeHtml(app.program_preference_1_name || '-')}</div>
                     </td>
                     <td>${app.category_display || app.category || '-'}</td>
                     <td><span class="badge ${statusClass}">${app.status_display || app.status}</span></td>
@@ -236,6 +232,10 @@ const Applications = {
                         <button class="btn btn-sm btn-primary js-admin-only" onclick="Applications.editItem(${app.id})" style="display: none;">
                             <i class="fas fa-edit"></i>
                         </button>
+                        ${this.canEnroll(app.status) ? `
+                        <button class="btn btn-sm btn-success js-admin-only" onclick="Applications.convertToEnrolled(${app.id})" style="display: none;" title="Convert to Enrolled">
+                            <i class="fas fa-user-graduate"></i> Enroll
+                        </button>` : ''}
                     </td>
                 </tr>
             `;
@@ -243,7 +243,7 @@ const Applications = {
 
         // Show admin-only buttons
         const role = typeof Auth !== 'undefined' ? Auth.getRole() : localStorage.getItem('userRole');
-        if (role === 'super_admin' || role === 'admin_staff' || role === 'principal') {
+        if (role === 'platform_admin' || role === 'super_admin' || role === 'admin_staff' || role === 'principal') {
             document.querySelectorAll('.js-admin-only').forEach(btn => btn.style.display = 'inline-flex');
         }
     },
@@ -351,6 +351,37 @@ const Applications = {
         }
     },
 
+    canEnroll(status) {
+        return ['applied', 'shortlisted', 'waitlisted', 'offered', 'accepted'].includes(status);
+    },
+
+    async convertToEnrolled(id) {
+        const app = this.data.find(a => a.id === id);
+        const label = app ? app.application_number : `application #${id}`;
+
+        if (!confirm(`Convert ${label} to Enrolled and create the student record?`)) {
+            return;
+        }
+
+        try {
+            const response = await Api.post('/admissions/applications/update-status/', {
+                application_ids: [id],
+                new_status: 'enrolled'
+            });
+
+            this.loadData();
+
+            if (response.enrolled_count > 0) {
+                Utils.showEnrollmentSuccessModal(response.enrolled_count);
+            } else {
+                this.showAlert(response.message || 'Application converted to Enrolled');
+            }
+        } catch (error) {
+            console.error('Failed to convert to enrolled:', error);
+            alert(error.data?.detail || error.data?.error || 'Failed to convert application');
+        }
+    },
+
     openModal(id = null) {
         const modal = document.getElementById('applicationModal');
         const title = document.getElementById('modalTitle');
@@ -416,7 +447,6 @@ const Applications = {
             document.getElementById('gender').value = item.gender || '';
             document.getElementById('category').value = item.category || '';
             document.getElementById('program_preference_1').value = item.program_preference_1 || '';
-            document.getElementById('program_preference_2').value = item.program_preference_2 || '';
             document.getElementById('entrance_exam_name').value = item.entrance_exam_name || '';
             document.getElementById('entrance_exam_rank').value = item.entrance_exam_rank || '';
             document.getElementById('previous_qualification').value = item.previous_qualification || '';
@@ -443,8 +473,6 @@ const Applications = {
             gender: document.getElementById('gender').value,
             category: document.getElementById('category').value,
             program_preference_1: parseInt(document.getElementById('program_preference_1').value),
-            program_preference_2: document.getElementById('program_preference_2').value ?
-                parseInt(document.getElementById('program_preference_2').value) : null,
             entrance_exam_name: document.getElementById('entrance_exam_name').value,
             entrance_exam_rank: document.getElementById('entrance_exam_rank').value ?
                 parseInt(document.getElementById('entrance_exam_rank').value) : null,
@@ -564,8 +592,7 @@ const Applications = {
                     <td>${this.escapeHtml(app.full_name || `${app.first_name || ''} ${app.last_name || ''}`)}</td>
                     <td>${this.escapeHtml(app.cycle_name || '-')}</td>
                     <td>
-                        <div class="text-sm"><strong>1st:</strong> ${this.escapeHtml(app.program_preference_1_name || '-')}</div>
-                        <div class="text-sm text-secondary"><strong>2nd:</strong> ${this.escapeHtml(app.program_preference_2_name || '-')}</div>
+                        <div class="text-sm">${this.escapeHtml(app.program_preference_1_name || '-')}</div>
                     </td>
                     <td>${app.category_display || app.category || '-'}</td>
                     <td><span class="badge ${statusClass}">${app.status_display || app.status}</span></td>

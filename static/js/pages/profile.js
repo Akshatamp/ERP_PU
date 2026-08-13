@@ -94,6 +94,7 @@ const Profile = {
         // Student links
         if (role === 'student') {
             links.push(
+                { href: '/my-subjects/', icon: 'fa-book', text: 'My Subjects' },
                 { href: '/attendance/my-attendance/', icon: 'fa-calendar-check', text: 'My Attendance' },
                 { href: '/fee/my-fees/', icon: 'fa-rupee-sign', text: 'My Fees' },
                 { href: '/result/my-grade-cards/', icon: 'fa-chart-line', text: 'My Results' }
