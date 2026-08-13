@@ -208,6 +208,8 @@ const Dashboard = {
         }
 
         const isMobile = window.innerWidth < 768;
+        const isTablet = window.innerWidth < 1024;
+        const hasManyLabels = labels.length > 8;
 
         try {
             requestAnimationFrame(() => {
@@ -234,7 +236,12 @@ const Dashboard = {
                                 enabled: true,
                                 titleFont: { size: isMobile ? 12 : 14 },
                                 bodyFont: { size: isMobile ? 11 : 13 },
-                                padding: isMobile ? 8 : 12
+                                padding: isMobile ? 8 : 12,
+                                callbacks: {
+                                    label: function(context) {
+                                        return `${context.dataset.label || ''}: ${context.raw || 0}`;
+                                    }
+                                }
                             }
                         },
                         scales: {
@@ -244,22 +251,40 @@ const Dashboard = {
                                 },
                                 ticks: {
                                     font: {
-                                        size: isMobile ? 10 : 12
+                                        size: isMobile ? 9 : (isTablet ? 10 : 11),
+                                        family: "'Inter', sans-serif"
                                     },
-                                    maxRotation: isMobile ? 45 : 0,
-                                    minRotation: isMobile ? 45 : 0,
-                                    autoSkip: isMobile
+                                    // Allow rotation to prevent overlapping
+                                    maxRotation: isMobile ? 45 : (hasManyLabels ? 35 : 0),
+                                    minRotation: isMobile ? 45 : (hasManyLabels ? 35 : 0),
+                                    // Enable autoSkip to skip labels when there are too many
+                                    autoSkip: true,
+                                    autoSkipPadding: 15,
+                                    // Truncate long labels
+                                    callback: function(value, index, values) {
+                                        const label = this.getLabelForValue(value);
+                                        if (label.length > 15 && !isMobile) {
+                                            return label.substring(0, 12) + '...';
+                                        }
+                                        if (label.length > 10 && isMobile) {
+                                            return label.substring(0, 8) + '...';
+                                        }
+                                        return label;
+                                    }
                                 }
                             },
                             y: {
                                 beginAtZero: true,
                                 grid: {
-                                    color: '#f0f0f0'
+                                    color: '#f0f0f0',
+                                    drawBorder: false
                                 },
                                 ticks: {
                                     font: {
-                                        size: isMobile ? 10 : 12
-                                    }
+                                        size: isMobile ? 10 : 11,
+                                        family: "'Inter', sans-serif"
+                                    },
+                                    padding: 8
                                 }
                             }
                         }
@@ -277,6 +302,8 @@ const Dashboard = {
         if (!ctx) return;
 
         const isMobile = window.innerWidth < 768;
+        const isTablet = window.innerWidth < 1024;
+        const hasManyLabels = labels.length > 8;
 
         this.chartInstances[canvasId] = new Chart(ctx, {
             type: 'line',
@@ -300,22 +327,30 @@ const Dashboard = {
                 scales: {
                     y: {
                         beginAtZero: true,
-                        grid: { color: '#f0f0f0' },
+                        grid: { color: '#f0f0f0', drawBorder: false },
                         ticks: {
-                            font: {
-                                size: isMobile ? 10 : 12
-                            }
+                            font: { size: isMobile ? 10 : 11, family: "'Inter', sans-serif" },
+                            padding: 8
                         }
                     },
                     x: {
                         grid: { display: false },
                         ticks: {
-                            font: {
-                                size: isMobile ? 10 : 12
-                            },
-                            maxRotation: isMobile ? 45 : 0,
-                            minRotation: isMobile ? 45 : 0,
-                            autoSkip: isMobile
+                            font: { size: isMobile ? 9 : (isTablet ? 10 : 11), family: "'Inter', sans-serif" },
+                            maxRotation: isMobile ? 45 : (hasManyLabels ? 35 : 0),
+                            minRotation: isMobile ? 45 : (hasManyLabels ? 35 : 0),
+                            autoSkip: true,
+                            autoSkipPadding: 15,
+                            callback: function(value, index, values) {
+                                const label = this.getLabelForValue(value);
+                                if (label.length > 12 && !isMobile) {
+                                    return label.substring(0, 9) + '...';
+                                }
+                                if (label.length > 8 && isMobile) {
+                                    return label.substring(0, 6) + '...';
+                                }
+                                return label;
+                            }
                         }
                     }
                 },
@@ -324,7 +359,12 @@ const Dashboard = {
                     tooltip: {
                         titleFont: { size: isMobile ? 12 : 14 },
                         bodyFont: { size: isMobile ? 11 : 13 },
-                        padding: isMobile ? 8 : 12
+                        padding: isMobile ? 8 : 12,
+                        callbacks: {
+                            label: function(context) {
+                                return `${context.dataset.label || ''}: ${context.raw || 0}`;
+                            }
+                        }
                     }
                 }
             }
