@@ -148,6 +148,13 @@ class AdmissionApplicationCreateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("An application with this email already exists.")
         return value
 
+    def validate_previous_percentage(self, value):
+        """Validate that previous percentage is between 0 and 100"""
+        if value is not None:
+            if value < 0 or value > 100:
+                raise serializers.ValidationError("Previous percentage must be between 0 and 100.")
+        return value
+
     def create(self, validated_data):
         user = self.context['request'].user
         validated_data['created_by'] = user if user.is_authenticated else None

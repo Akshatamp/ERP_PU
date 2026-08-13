@@ -13,7 +13,10 @@ const Sections = {
         courseYears: [],
         employees: [],
 
-        sectionStudentCounts: []
+        sectionStudentCounts: [],
+
+        // Default filter settings - will be set after course years load
+        defaultCourseYearName: 'PCMB'
 
     },
 
@@ -139,6 +142,9 @@ const Sections = {
 
             this.populateCourseYearSelect(document.getElementById('courseYearFilter'));
 
+            // Set default course year filter to PCMB Year 1 if found
+            this.setDefaultCourseYearFilter();
+
         } catch (error) {
 
             console.error('Failed to load course years:', error);
@@ -227,6 +233,55 @@ const Sections = {
         if (currentValue) select.value = currentValue;
     },
 
+    setDefaultCourseYearFilter() {
+        // Find PCMB Year 1 course year and set it as default filter
+        const filterSelect = document.getElementById('courseYearFilter');
+        if (!filterSelect) return;
+
+        // Log available course years for debugging
+        console.log('Available course years:', this.state.courseYears.map(cy => ({
+            id: cy.id,
+            program_name: cy.program_name,
+            name: cy.name,
+            year_number: cy.year_number
+        })));
+
+        // Look for a course year with multiple possible PCMB variations and year_number === 1
+        // Also check if program name or course year name contains PCMB (case-insensitive)
+        const defaultYear = this.state.courseYears.find(cy => {
+            if (cy.year_number !== 1) return false;
+
+            const programName = (cy.program_name || '').toLowerCase();
+            const courseYearName = (cy.name || '').toLowerCase();
+
+            // Check for multiple PCMB variations
+            const isPCMB = programName.includes('pcmb') ||
+                          programName.includes('physics chemistry') ||
+                          programName.includes('p.c.m.b') ||
+                          courseYearName.includes('pcmb') ||
+                          courseYearName.includes('physics chemistry');
+
+            console.log(`Course Year ${cy.id}: program="${programName}", name="${courseYearName}", isPCMB=${isPCMB}`);
+            return isPCMB;
+        });
+
+        if (defaultYear) {
+            console.log('Setting default course year filter to:', defaultYear);
+            this.state.courseYearFilter = defaultYear.id;
+            filterSelect.value = defaultYear.id;
+        } else {
+            console.warn('PCMB Year 1 not found in course years');
+            // Fallback: use the first available Year 1 course year
+            const firstYear1 = this.state.courseYears.find(cy => cy.year_number === 1);
+            if (firstYear1) {
+                console.log('Using fallback course year:', firstYear1);
+                this.state.courseYearFilter = firstYear1.id;
+                filterSelect.value = firstYear1.id;
+            } else {
+                console.warn('No Year 1 course years found');
+            }
+        }
+    },
 
     async loadData() {
 
@@ -297,12 +352,53 @@ const Sections = {
         const container = document.getElementById('sectionCards');
         if (!container) return;
 
+        console.log('renderSectionCards - courseYearFilter:', this.state.courseYearFilter);
+        console.log('renderSectionCards - total sections:', sections.length);
+
         if (!sections || sections.length === 0) {
             container.innerHTML = '<div class="text-center text-secondary">No sections found</div>';
             return;
         }
 
-        container.innerHTML = sections.map(section => {
+        // Log first section structure for debugging
+        if (sections.length > 0) {
+            console.log('Sample section structure:', sections[0]);
+        }
+
+        // Apply filters to section cards
+        let filteredSections = sections;
+
+        // Apply course year filter
+        if (this.state.courseYearFilter) {
+            console.log('Applying course year filter:', this.state.courseYearFilter);
+            filteredSections = filteredSections.filter(section => {
+                const courseYearId = section.course_year;
+                const matches = String(courseYearId) === String(this.state.courseYearFilter);
+                console.log(`Section ${section.id}: course_year=${courseYearId}, matches=${matches}`);
+                return matches;
+            });
+            console.log('After course year filter:', filteredSections.length);
+        }
+
+        // Apply search filter (by section name, program name, or course year name)
+        if (this.state.search) {
+            const searchLower = this.state.search.toLowerCase();
+            filteredSections = filteredSections.filter(section => {
+                const name = (section.name || '').toLowerCase();
+                const programName = (section.course_year_program || section.program_name || '').toLowerCase();
+                const courseYearName = (section.course_year_name || '').toLowerCase();
+                return name.includes(searchLower) ||
+                       programName.includes(searchLower) ||
+                       courseYearName.includes(searchLower);
+            });
+        }
+
+        if (filteredSections.length === 0) {
+            container.innerHTML = '<div class="text-center text-secondary">No sections match the current filters</div>';
+            return;
+        }
+
+        container.innerHTML = filteredSections.map(section => {
             const isActive = section.is_active !== false;
             const studentCount = section.student_count || 0;
             const capacity = section.capacity || 0;

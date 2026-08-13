@@ -165,6 +165,15 @@ class AdmissionApplication(InstitutionAwareModel):
         verbose_name_plural = 'Admission Applications'
         ordering = ['-created_at']
 
+    def clean(self):
+        from django.core.exceptions import ValidationError
+        # Validate previous_percentage is between 0 and 100
+        if self.previous_percentage is not None:
+            if self.previous_percentage < 0 or self.previous_percentage > 100:
+                raise ValidationError({
+                    'previous_percentage': 'Previous percentage must be between 0 and 100.'
+                })
+
     def __str__(self):
         return f"{self.application_number} - {self.get_full_name()}"
 
@@ -176,6 +185,9 @@ class AdmissionApplication(InstitutionAwareModel):
         return ' '.join(parts)
 
     def save(self, *args, **kwargs):
+        # Validate the model before saving (triggers clean() method)
+        self.full_clean()
+
         if not self.application_number:
             from django.db import IntegrityError, transaction
             import time

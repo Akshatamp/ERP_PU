@@ -400,6 +400,42 @@ class SectionListCreateView(generics.ListCreateAPIView):
 
         return queryset.select_related('course_year', 'class_teacher')
 
+    def list(self, request, *args, **kwargs):
+        """
+        Override list method to include current student count for each section
+        """
+        from student.models import Student
+
+        queryset = self.get_queryset()
+        queryset = self.filter_queryset(queryset)
+
+        # Get serialized data
+        serializer = self.get_serializer(queryset, many=True)
+        sections_data = serializer.data
+
+        # Add current_count and is_full to each section
+        for section_data in sections_data:
+            section_id = section_data.get('id')
+            try:
+                current_count = Student.objects.filter(
+                    current_section_id=section_id
+                ).count()
+                capacity = section_data.get('capacity', 0)
+
+                section_data['current_count'] = current_count
+                section_data['available_seats'] = capacity - current_count
+                section_data['is_full'] = current_count >= capacity
+            except Exception as e:
+                # In case of any error, set default values
+                section_data['current_count'] = 0
+                section_data['available_seats'] = section_data.get('capacity', 0)
+                section_data['is_full'] = False
+
+        return Response({
+            'results': sections_data,
+            'count': len(sections_data)
+        })
+
     def get_permissions(self):
         if self.request.method == 'POST':
             return [IsSuperAdminOrAdminStaff()]
@@ -820,11 +856,14 @@ class FacultyAllocatedSectionsView(APIView):
         user = request.user
         academic_year_id = request.query_params.get('academic_year')
         program_id = request.query_params.get('program')
+        course_year_id = request.query_params.get('course_year')
 
         # Get sections based on user role
         if user.role.name in ['super_admin', 'admin_staff', 'principal']:
             # Admins can see all sections
             sections_query = Section.objects.filter(is_active=True)
+            if course_year_id:
+                sections_query = sections_query.filter(course_year_id=course_year_id)
             if academic_year_id:
                 sections_query = sections_query.filter(course_year__academic_year_id=academic_year_id)
             if program_id:
@@ -842,6 +881,8 @@ class FacultyAllocatedSectionsView(APIView):
                     is_active=True,
                     course_year__program__department=dept
                 )
+                if course_year_id:
+                    sections_query = sections_query.filter(course_year_id=course_year_id)
                 if academic_year_id:
                     sections_query = sections_query.filter(course_year__academic_year_id=academic_year_id)
                 if program_id:
@@ -859,6 +900,8 @@ class FacultyAllocatedSectionsView(APIView):
                 id__in=allocated_sections,
                 is_active=True
             )
+            if course_year_id:
+                sections_query = sections_query.filter(course_year_id=course_year_id)
             if academic_year_id:
                 sections_query = sections_query.filter(course_year__academic_year_id=academic_year_id)
             if program_id:
@@ -871,13 +914,23 @@ class FacultyAllocatedSectionsView(APIView):
             'course_year__program'
         ).order_by('course_year__program__name', 'course_year__year_number', 'name')
 
-        # Build response
+        # Build response with current student count
+        from student.models import Student
         results = []
         for section in sections:
+            # Get current student count for this section (all students, not just active)
+            # Capacity should consider all enrolled students
+            current_count = Student.objects.filter(
+                current_section=section
+            ).count()
+
             results.append({
                 'id': section.id,
                 'name': section.name,
                 'capacity': section.capacity,
+                'current_count': current_count,
+                'available_seats': section.capacity - current_count,
+                'is_full': current_count >= section.capacity,
                 'is_active': section.is_active,
                 'course_year_id': section.course_year.id,
                 'course_year_name': section.course_year.name,

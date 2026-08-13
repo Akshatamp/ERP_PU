@@ -204,6 +204,39 @@ class StudentCreateSerializer(serializers.ModelSerializer):
             if admission_date > timezone.now().date():
                 raise serializers.ValidationError("Admission date cannot be in the future.")
 
+        # Validate section capacity
+        current_section = validated_data.get('current_section')
+        if current_section:
+            # Count existing students in this section
+            current_count = Student.objects.filter(
+                current_section=current_section,
+                is_active=True
+            ).count()
+            if current_count >= current_section.capacity:
+                # Find available sections for the same course year
+                from academic.models import Section
+                available_sections = Section.objects.filter(
+                    course_year=current_section.course_year,
+                    is_active=True
+                ).exclude(id=current_section.id)
+
+                # Check capacity for each section
+                has_capacity = False
+                for section in available_sections:
+                    section_count = Student.objects.filter(
+                        current_section=section,
+                        is_active=True
+                    ).count()
+                    if section_count < section.capacity:
+                        has_capacity = True
+                        break
+
+                if not has_capacity:
+                    raise serializers.ValidationError(
+                        f"All sections for {current_section.course_year} are at full capacity. "
+                        f"Cannot assign more students."
+                    )
+
         # Set institution for student
         validated_data['institution'] = institution
         student = Student.objects.create(

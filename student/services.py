@@ -219,11 +219,20 @@ class EnrollmentService:
                         default_section = section
                         break
 
-                if not default_section and sections.exists():
-                    # If all sections are at capacity, assign to the first one anyway
-                    default_section = sections.first()
-                    logger.warning(f"All sections for {program.code} Year 1 are at capacity. "
-                                 f"Assigning to section {default_section.name} anyway.")
+                if not default_section:
+                    # No section with available capacity - show error instead of assigning to full section
+                    if sections.exists():
+                        section_names = ', '.join([f"{s.name} (capacity: {s.capacity})" for s in sections])
+                        raise ValidationError(
+                            f"All sections for {program.code} Year 1 are at capacity. "
+                            f"Available sections: {section_names}. "
+                            f"Please increase section capacity or create a new section before enrolling more students."
+                        )
+                    else:
+                        raise ValidationError(
+                            f"No active sections found for {program.code} Year 1. "
+                            f"Please create a section before enrolling students."
+                        )
 
             # 7. Create Student record
             student = Student.objects.create(

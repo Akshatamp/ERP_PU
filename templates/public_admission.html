@@ -410,8 +410,8 @@
                     <label for="previous_qualification_percentage">
                         Previous Qualification Percentage (%)
                     </label>
-                    <input type="number" step="0.01" id="previous_qualification_percentage" name="previous_qualification_percentage" placeholder="e.g., 85.50">
-                    <div class="hint">Percentage from your last qualifying examination</div>
+                    <input type="number" step="0.01" min="0" max="100" id="previous_qualification_percentage" name="previous_qualification_percentage" placeholder="e.g., 85.50">
+                    <div class="hint">Percentage from your last qualifying examination (0-100)</div>
                 </div>
 
                 <!-- Submit Button -->
@@ -481,7 +481,8 @@
             'last_name': 'last_name',
             'phone': 'phone',
             'admission_cycle': 'cycle',
-            'program_preference_1': 'program_preference'
+            'program_preference_1': 'program_preference',
+            'previous_qualification_percentage': 'previous_qualification_percentage'
         };
 
         const inputId = fieldMap[fieldName];
@@ -613,6 +614,17 @@
             }
         }
 
+        // Validate previous qualification percentage (if provided)
+        const percentageInput = document.getElementById('previous_qualification_percentage');
+        const percentageValue = percentageInput.value.trim();
+        if (percentageValue) {
+            const percentage = parseFloat(percentageValue);
+            if (isNaN(percentage) || percentage < 0 || percentage > 100) {
+                showFieldError('previous_qualification_percentage', 'Percentage must be between 0 and 100');
+                return;
+            }
+        }
+
         setLoading(true);
 
         const formData = {
@@ -642,14 +654,16 @@
             successContainer.classList.add('show');
         } catch (error) {
             // Show field-specific errors below inputs
-            if (error && error.data && error.data.errors) {
-                for (const [key, value] of Object.entries(error.data.errors)) {
+            // Handle both error.data.errors (direct) and nested error structure
+            const errors = error?.data?.errors || (error?.data?.success === false ? error.data : null);
+            if (errors) {
+                for (const [key, value] of Object.entries(errors)) {
                     const errorMessage = Array.isArray(value) ? value.join(', ') : value;
                     showFieldError(key, errorMessage);
                 }
             } else {
                 // Show general error at top
-                showError((error && error.data && error.data.message) || 'Submission failed');
+                showError((error && error.data && (error.data.detail || error.data.message)) || 'Submission failed');
             }
             setLoading(false);
         }
@@ -816,6 +830,53 @@
                 phoneInput.style.borderColor = 'var(--success)';
             }
         });
+
+        // Add percentage validation on input (real-time)
+        const percentageInput = document.getElementById('previous_qualification_percentage');
+        if (percentageInput) {
+            percentageInput.addEventListener('input', function(e) {
+                const input = e.target;
+                const value = input.value.trim();
+                const group = input.closest('.form-group');
+
+                // Remove existing error
+                const existingError = group.querySelector('.field-error');
+                if (existingError) {
+                    existingError.remove();
+                }
+                input.style.borderColor = '';
+
+                // Validate if value is not empty
+                if (value) {
+                    const numValue = parseFloat(value);
+                    if (!isNaN(numValue)) {
+                        if (numValue > 100) {
+                            // Create error message element
+                            const errorElement = document.createElement('div');
+                            errorElement.className = 'field-error';
+                            errorElement.style.color = 'var(--danger)';
+                            errorElement.style.fontSize = '12px';
+                            errorElement.style.marginTop = '4px';
+                            errorElement.textContent = 'Percentage must be 100 or less';
+
+                            group.appendChild(errorElement);
+                            input.style.borderColor = 'var(--danger)';
+                        } else if (numValue < 0) {
+                            // Create error message element
+                            const errorElement = document.createElement('div');
+                            errorElement.className = 'field-error';
+                            errorElement.style.color = 'var(--danger)';
+                            errorElement.style.fontSize = '12px';
+                            errorElement.style.marginTop = '4px';
+                            errorElement.textContent = 'Percentage cannot be negative';
+
+                            group.appendChild(errorElement);
+                            input.style.borderColor = 'var(--danger)';
+                        }
+                    }
+                }
+            });
+        }
 
         // Add category change listener to show/hide "Other" input
         document.getElementById('category').addEventListener('change', function(e) {

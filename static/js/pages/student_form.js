@@ -413,17 +413,36 @@ const StudentForm = {
 
                         secSelect.innerHTML = '<option value="">-- Select Section --</option>';
 
+                        let hasAvailableSection = false;
+
                         this.state.sections.forEach(sec => {
 
                             const option = document.createElement('option');
 
                             option.value = sec.id;
 
-                            option.textContent = `Section ${Utils.escapeHtml(sec.name)}`;
+                            // Check if section is at full capacity (enrolled >= capacity)
+                            const currentCount = sec.current_count || 0;
+                            const capacity = sec.capacity || 0;
+
+                            if (currentCount >= capacity) {
+                                // Section is full - disable it
+                                option.disabled = true;
+                                option.textContent = `Section ${Utils.escapeHtml(sec.name)} (Full)`;
+                                option.style.color = '#9ca3af';
+                            } else {
+                                // Section has available seats
+                                option.textContent = `Section ${Utils.escapeHtml(sec.name)}`;
+                                hasAvailableSection = true;
+                            }
 
                             secSelect.appendChild(option);
-
                         });
+
+                        // Show warning if all sections are full
+                        if (!hasAvailableSection && this.state.sections.length > 0) {
+                            Utils.showToast('All sections for this year are at full capacity', 'warning');
+                        }
 
                     } catch (error) {
 
@@ -768,7 +787,7 @@ const StudentForm = {
 
         try {
 
-            const secResp = await Api.get(`/academic/sections/?course_semester=${semId}`);
+            const secResp = await Api.get(`/academic/sections/?course_year=${semId}`);
 
             this.state.sections = secResp.results || secResp;
 
@@ -786,10 +805,24 @@ const StudentForm = {
 
                     option.value = sec.id;
 
-                    option.textContent = `Section ${Utils.escapeHtml(sec.name)}`;
+                    // Check if section is at full capacity
+                    const currentCount = sec.current_count || 0;
+                    const capacity = sec.capacity || 0;
+
+                    // If editing and this is the student's current section, allow it even if full
+                    const isCurrentSection = data.current_section === sec.id;
+
+                    if (currentCount >= capacity && !isCurrentSection) {
+                        option.disabled = true;
+                        option.textContent = `Section ${Utils.escapeHtml(sec.name)} (Full)`;
+                        option.style.color = '#9ca3af';
+                    } else if (currentCount >= capacity && isCurrentSection) {
+                        option.textContent = `Section ${Utils.escapeHtml(sec.name)} (Current - Full)`;
+                    } else {
+                        option.textContent = `Section ${Utils.escapeHtml(sec.name)}`;
+                    }
 
                     secSelect.appendChild(option);
-
                 });
 
             }
@@ -1141,6 +1174,11 @@ const StudentForm = {
                 await Api.patch(`/student/students/${this.state.editId}/`, formData);
 
                 Utils.showToast('Student updated successfully', 'success');
+
+                // Redirect after a short delay
+                setTimeout(() => {
+                    window.location.href = '/students/';
+                }, 1500);
 
             } else {
 
