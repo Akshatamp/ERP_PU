@@ -80,9 +80,16 @@ class Command(BaseCommand):
                     assigned_section = section
                     break
 
-            # If all sections are at capacity, assign to the first one anyway
+            # If all sections are at capacity, skip this student
             if not assigned_section:
-                assigned_section = sections.first()
+                self.stdout.write(
+                    self.style.WARNING(
+                        f"  Skipping {student.student_id} - {student.user.get_full_name()} "
+                        f"(All sections for {course_year} are at full capacity)"
+                    )
+                )
+                skipped_count += 1
+                continue
 
             if dry_run:
                 self.stdout.write(

@@ -79,6 +79,57 @@ const Apply = {
             });
         }
 
+        // Real-time validation for previous percentage
+        const percentageInput = document.getElementById('previous_percentage');
+        if (percentageInput) {
+            percentageInput.addEventListener('input', (e) => {
+                const input = e.target;
+                const value = input.value.trim();
+                const group = input.closest('.form-group') || input.closest('.col-md-6');
+
+                // Remove existing error
+                const existingError = group.querySelector('.field-error');
+                if (existingError) {
+                    existingError.remove();
+                }
+                input.style.borderColor = '';
+
+                // Validate if value is not empty
+                if (value) {
+                    const numValue = parseFloat(value);
+                    if (!isNaN(numValue)) {
+                        if (numValue > 100) {
+                            // Create error message element
+                            const errorElement = document.createElement('div');
+                            errorElement.className = 'field-error';
+                            errorElement.style.color = '#dc2626';
+                            errorElement.style.fontSize = '12px';
+                            errorElement.style.marginTop = '4px';
+                            errorElement.textContent = 'Percentage must be 100 or less';
+
+                            if (group) {
+                                group.appendChild(errorElement);
+                                input.style.borderColor = '#dc2626';
+                            }
+                        } else if (numValue < 0) {
+                            // Create error message element
+                            const errorElement = document.createElement('div');
+                            errorElement.className = 'field-error';
+                            errorElement.style.color = '#dc2626';
+                            errorElement.style.fontSize = '12px';
+                            errorElement.style.marginTop = '4px';
+                            errorElement.textContent = 'Percentage cannot be negative';
+
+                            if (group) {
+                                group.appendChild(errorElement);
+                                input.style.borderColor = '#dc2626';
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
         if (form && submitBtn) {
             submitBtn.addEventListener('click', (e) => {
                 e.preventDefault();
@@ -202,6 +253,17 @@ const Apply = {
             errorDiv.style.display = 'block';
             document.getElementById('previous_board_other').focus();
             return;
+        }
+
+        // Validate previous percentage (if provided)
+        if (previousPercentage) {
+            const percentageValue = parseFloat(previousPercentage);
+            if (isNaN(percentageValue) || percentageValue < 0 || percentageValue > 100) {
+                errorDiv.textContent = 'Previous percentage must be between 0 and 100';
+                errorDiv.style.display = 'block';
+                document.getElementById('previous_percentage').focus();
+                return;
+            }
         }
 
         // Validate email format

@@ -231,10 +231,6 @@ const LeaveTypes = {
             Utils.showToast('Name is required', 'danger');
             return;
         }
-        if (formData.total_days < 1) {
-            Utils.showToast('Total days must be at least 1', 'danger');
-            return;
-        }
 
         try {
             const btn = document.querySelector('#leaveTypeForm button[type="submit"]');

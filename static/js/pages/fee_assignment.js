@@ -1169,57 +1169,52 @@ const FeeAssignment = {
 
 
 
-        let html = '';
+        let html = `
+            <table class="table table-fee-components">
+                <thead>
+                    <tr>
+                        <th style="width: 50px;"><input type="checkbox" id="selectAllFeesTable" checked></th>
+                        <th>Fee Component</th>
+                        <th style="width: 120px;">Original (₹)</th>
+                        <th style="width: 120px;">Concession (₹)</th>
+                        <th style="width: 120px;">Final (₹)</th>
+                    </tr>
+                </thead>
+                <tbody>
+        `;
 
         this.state.feeStructures.forEach(struct => {
 
+            const componentName = Utils.escapeHtml(struct.component_name || struct.fee_component?.name || 'Fee');
+
             html += `
-
-                <div class="fee-component-item">
-
-                    <div class="fee-component-checkbox">
-
+                <tr class="fee-component-row" data-structure-id="${struct.id}">
+                    <td>
                         <input type="checkbox" class="fee-checkbox" value="${struct.id}" data-amount="${struct.amount}" checked>
-
-                        <label>${Utils.escapeHtml(struct.component_name || struct.fee_component?.name || 'Fee')}</label>
-
-                    </div>
-
-                    <div class="fee-component-amounts">
-
-                        <div class="amount-field">
-
-                            <label>Original (₹)</label>
-
-                            <span class="amount-original">${Utils.formatCurrency(struct.amount)}</span>
-
-                        </div>
-
-                        <div class="amount-field">
-
-                            <label>Concession (₹)</label>
-
-                            <input type="number" class="form-control concession-input" data-structure-id="${struct.id}" min="0" value="0" step="0.01">
-
-                        </div>
-
-                        <div class="amount-field">
-
-                            <label>Final (₹)</label>
-
-                            <span class="amount-final">${Utils.formatCurrency(struct.amount)}</span>
-
-                        </div>
-
-                    </div>
-
-                </div>
-
+                    </td>
+                    <td><strong>${componentName}</strong></td>
+                    <td class="text-end">
+                        <span class="amount-original">${Utils.formatCurrency(struct.amount)}</span>
+                    </td>
+                    <td>
+                        <input type="number" class="form-control form-control-sm concession-input"
+                               data-structure-id="${struct.id}" min="0" value="0" step="0.01"
+                               style="width: 100px;">
+                    </td>
+                    <td class="text-end">
+                        <span class="amount-final font-weight-bold">${Utils.formatCurrency(struct.amount)}</span>
+                    </td>
+                </tr>
             `;
 
         });
 
 
+
+        html += `
+                </tbody>
+            </table>
+        `;
 
         list.innerHTML = html;
 
@@ -1227,19 +1222,61 @@ const FeeAssignment = {
 
         // Bind events
 
-        document.getElementById('selectAllFees').addEventListener('change', (e) => {
+        const selectAllCb = document.getElementById('selectAllFeesTable');
+        const selectAllLabel = document.getElementById('selectAllFees');
 
-            document.querySelectorAll('.fee-checkbox').forEach(cb => cb.checked = e.target.checked);
+        // Sync both checkboxes (one in table header, one in label)
+        if (selectAllCb && selectAllLabel) {
+            selectAllCb.addEventListener('change', (e) => {
+                selectAllLabel.checked = e.target.checked;
+                document.querySelectorAll('.fee-checkbox').forEach(cb => {
+                    cb.checked = e.target.checked;
+                    // Enable/disable concession input
+                    const row = cb.closest('tr');
+                    const concessionInput = row.querySelector('.concession-input');
+                    if (concessionInput) {
+                        concessionInput.disabled = !e.target.checked;
+                        if (!e.target.checked) {
+                            concessionInput.value = 0;
+                        }
+                    }
+                });
+                this.updateAllFeeSummary();
+            });
 
-            this.updateAllFeeSummary();
-
-        });
-
-
+            selectAllLabel.addEventListener('change', (e) => {
+                selectAllCb.checked = e.target.checked;
+                document.querySelectorAll('.fee-checkbox').forEach(cb => {
+                    cb.checked = e.target.checked;
+                    // Enable/disable concession input
+                    const row = cb.closest('tr');
+                    const concessionInput = row.querySelector('.concession-input');
+                    if (concessionInput) {
+                        concessionInput.disabled = !e.target.checked;
+                        if (!e.target.checked) {
+                            concessionInput.value = 0;
+                        }
+                    }
+                });
+                this.updateAllFeeSummary();
+            });
+        }
 
         document.querySelectorAll('.fee-checkbox').forEach(cb => {
 
-            cb.addEventListener('change', () => this.updateAllFeeSummary());
+            cb.addEventListener('change', (e) => {
+                // Enable/disable concession input based on checkbox state
+                const row = e.target.closest('tr');
+                const concessionInput = row.querySelector('.concession-input');
+                if (concessionInput) {
+                    concessionInput.disabled = !e.target.checked;
+                    // Reset concession if unchecked
+                    if (!e.target.checked) {
+                        concessionInput.value = 0;
+                    }
+                }
+                this.updateAllFeeSummary();
+            });
 
         });
 

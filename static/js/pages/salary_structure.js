@@ -106,6 +106,12 @@ const SalaryStructure = {
             structureBasic.addEventListener('input', () => this.calculateSalaryPreview());
         }
 
+        // Add designation change listener to auto-fill basic pay
+        const structureDesignation = document.getElementById('structureDesignation');
+        if (structureDesignation) {
+            structureDesignation.addEventListener('change', (e) => this.onDesignationChange(e));
+        }
+
         console.log('[SalaryStructure.bindEvents] Events bound successfully');
     },
 
@@ -390,6 +396,21 @@ const SalaryStructure = {
 
 
 
+    onDesignationChange(event) {
+        const selectedOption = event.target.options[event.target.selectedIndex];
+        const minSalary = selectedOption.dataset.minSalary || 0;
+        const basicPayInput = document.getElementById('structureBasic');
+
+        // Auto-fill basic pay with min_salary from designation
+        if (minSalary > 0 && basicPayInput) {
+            basicPayInput.value = minSalary;
+            // Recalculate salary preview with the new basic pay
+            this.calculateSalaryPreview();
+        }
+    },
+
+
+
     async loadDesignations() {
         try {
             const response = await Api.get('/hr/designations/');
@@ -430,6 +451,8 @@ const SalaryStructure = {
         this.state.designations.forEach(d => {
             const option = document.createElement('option');
             option.value = d.id;
+            // Store min_salary in data attribute for auto-fill
+            option.dataset.minSalary = d.min_salary || 0;
             // Use 'name' or 'title' depending on what the API returns
             option.textContent = Utils.escapeHtml(d.name || d.title || d.id);
             desigSelect.appendChild(option);

@@ -6122,3 +6122,106 @@ tr.late-submission-row:hover td {
     cursor: pointer;
     accent-color: var(--primary);
 }
+
+/* === FEE COMPONENTS TABLE STYLES === */
+.table-fee-components {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 0;
+    font-size: 14px;
+}
+
+.table-fee-components thead {
+    background: var(--body-bg-2);
+    border-bottom: 2px solid var(--border-color);
+}
+
+.table-fee-components thead th {
+    padding: 12px 16px;
+    text-align: left;
+    font-weight: 600;
+    color: var(--text-secondary);
+    font-size: 13px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.table-fee-components thead th.text-end {
+    text-align: right;
+}
+
+.table-fee-components tbody {
+    background: white;
+}
+
+.table-fee-components tbody tr {
+    border-bottom: 1px solid var(--border-soft);
+    transition: background-color 0.2s ease;
+}
+
+.table-fee-components tbody tr:hover {
+    background: var(--body-bg);
+}
+
+.table-fee-components tbody tr:last-child {
+    border-bottom: none;
+}
+
+.table-fee-components tbody td {
+    padding: 14px 16px;
+    vertical-align: middle;
+}
+
+.table-fee-components tbody td.text-end {
+    text-align: right;
+}
+
+.table-fee-components .amount-original {
+    color: var(--text-secondary);
+}
+
+.table-fee-components .amount-final {
+    color: var(--primary);
+}
+
+.table-fee-components .form-control-sm {
+    padding: 6px 10px;
+    font-size: 13px;
+    border-radius: 6px;
+}
+
+.table-fee-components .form-control-sm:focus {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
+}
+
+.table-fee-components input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+    cursor: pointer;
+    accent-color: var(--primary);
+}
+
+.table-fee-components .font-weight-bold {
+    font-weight: 600;
+}
+
+/* Responsive table */
+@media (max-width: 768px) {
+    .table-fee-components {
+        font-size: 13px;
+    }
+
+    .table-fee-components thead th,
+    .table-fee-components tbody td {
+        padding: 10px 12px;
+    }
+}
+
+/* Disabled input styling for fee components */
+.table-fee-components .form-control-sm:disabled {
+    background-color: var(--body-bg);
+    color: var(--text-secondary);
+    cursor: not-allowed;
+    opacity: 0.6;
+}

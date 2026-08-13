@@ -705,50 +705,57 @@ const FeeCollection = {
             return;
         }
 
-        // Render all fee components with checkboxes and payment inputs
+        // Render all fee components with checkboxes and payment inputs in table format
         const componentsList = document.getElementById('paymentFeeComponentsList');
-        componentsList.innerHTML = pendingAssignments.map(assignment => {
+        const tableRows = pendingAssignments.map(assignment => {
             const finalAmount = parseFloat(assignment.amount) || 0;
             const paidAmount = parseFloat(assignment.paid_amount) || 0;
             const balance = finalAmount - paidAmount;
+            const componentName = Utils.escapeHtml(assignment.component_name || 'Fee');
 
             return `
-                <div class="fee-component-item" data-assignment-id="${assignment.id}" data-balance="${balance}">
-                    <div class="fee-component-header">
-                        <label class="checkbox-label">
-                            <input type="checkbox" class="fee-checkbox" checked data-amount="${balance}">
-                            <strong>${Utils.escapeHtml(assignment.component_name || 'Fee')}</strong>
-                        </label>
-                    </div>
-                    <div class="fee-component-details">
-                        <div class="fee-detail-row">
-                            <span>Original Amount:</span>
-                            <span>${Utils.formatCurrency(finalAmount)}</span>
-                        </div>
-                        <div class="fee-detail-row">
-                            <span>Paid Amount:</span>
-                            <span>${Utils.formatCurrency(paidAmount)}</span>
-                        </div>
-                        <div class="fee-detail-row">
-                            <span class="text-danger">Due Amount:</span>
-                            <span class="text-danger font-weight-bold">${Utils.formatCurrency(balance)}</span>
-                        </div>
-                        <div class="fee-detail-row">
-                            <label>Paying Amount (₹):</label>
-                            <input type="number" class="form-control paying-amount-input" 
-                                   value="${balance}" min="0" max="${balance}" 
-                                   data-balance="${balance}" style="width: 120px;">
-                        </div>
-                    </div>
-                </div>
+                <tr class="fee-component-row" data-assignment-id="${assignment.id}" data-balance="${balance}">
+                    <td style="width: 50px;">
+                        <input type="checkbox" class="fee-checkbox" checked data-amount="${balance}">
+                    </td>
+                    <td><strong>${componentName}</strong></td>
+                    <td class="text-end">${Utils.formatCurrency(finalAmount)}</td>
+                    <td class="text-end">${Utils.formatCurrency(paidAmount)}</td>
+                    <td class="text-end text-danger font-weight-bold">${Utils.formatCurrency(balance)}</td>
+                    <td style="width: 130px;">
+                        <input type="number" class="form-control form-control-sm paying-amount-input"
+                               value="${balance}" min="0" max="${balance}"
+                               data-balance="${balance}" style="width: 100px;">
+                    </td>
+                </tr>
             `;
         }).join('');
+
+        componentsList.innerHTML = `
+            <table class="table table-fee-components">
+                <thead>
+                    <tr>
+                        <th style="width: 50px;"><input type="checkbox" id="selectAllFeesPaymentTable" checked></th>
+                        <th>Fee Component</th>
+                        <th class="text-end" style="width: 120px;">Original (₹)</th>
+                        <th class="text-end" style="width: 120px;">Paid (₹)</th>
+                        <th class="text-end" style="width: 120px;">Due (₹)</th>
+                        <th style="width: 130px;">Paying (₹)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${tableRows}
+                </tbody>
+            </table>
+        `;
 
         // Add event listeners for checkboxes and amount inputs
         this.setupPaymentComponentListeners();
 
-        // Calculate initial totals
-        this.calculatePaymentTotals();
+        // Calculate initial totals after DOM is updated
+        requestAnimationFrame(() => {
+            this.calculatePaymentTotals();
+        });
 
         // Show modal
         const modal = document.getElementById('collectPaymentModal');
@@ -771,24 +778,44 @@ const FeeCollection = {
     },
 
     setupPaymentComponentListeners() {
-        // Select all checkbox
-        document.getElementById('selectAllFees').addEventListener('change', (e) => {
-            const checkboxes = document.querySelectorAll('.fee-checkbox');
-            checkboxes.forEach(cb => {
-                cb.checked = e.target.checked;
-                const payingInput = cb.closest('.fee-component-item').querySelector('.paying-amount-input');
-                if (payingInput) {
-                    payingInput.value = e.target.checked ? payingInput.dataset.balance : 0;
-                    payingInput.disabled = !e.target.checked;
-                }
+        // Sync table header checkbox with label checkbox
+        const selectAllTable = document.getElementById('selectAllFeesPaymentTable');
+        const selectAllLabel = document.getElementById('selectAllFees');
+
+        if (selectAllTable && selectAllLabel) {
+            selectAllTable.addEventListener('change', (e) => {
+                selectAllLabel.checked = e.target.checked;
+                const checkboxes = document.querySelectorAll('.fee-checkbox');
+                checkboxes.forEach(cb => {
+                    cb.checked = e.target.checked;
+                    const payingInput = cb.closest('tr').querySelector('.paying-amount-input');
+                    if (payingInput) {
+                        payingInput.value = e.target.checked ? payingInput.dataset.balance : 0;
+                        payingInput.disabled = !e.target.checked;
+                    }
+                });
+                this.calculatePaymentTotals();
             });
-            this.calculatePaymentTotals();
-        });
+
+            selectAllLabel.addEventListener('change', (e) => {
+                selectAllTable.checked = e.target.checked;
+                const checkboxes = document.querySelectorAll('.fee-checkbox');
+                checkboxes.forEach(cb => {
+                    cb.checked = e.target.checked;
+                    const payingInput = cb.closest('tr').querySelector('.paying-amount-input');
+                    if (payingInput) {
+                        payingInput.value = e.target.checked ? payingInput.dataset.balance : 0;
+                        payingInput.disabled = !e.target.checked;
+                    }
+                });
+                this.calculatePaymentTotals();
+            });
+        }
 
         // Individual checkboxes
         document.querySelectorAll('.fee-checkbox').forEach(checkbox => {
             checkbox.addEventListener('change', (e) => {
-                const payingInput = e.target.closest('.fee-component-item').querySelector('.paying-amount-input');
+                const payingInput = e.target.closest('tr').querySelector('.paying-amount-input');
                 if (payingInput) {
                     payingInput.value = e.target.checked ? payingInput.dataset.balance : 0;
                     payingInput.disabled = !e.target.checked;
@@ -814,11 +841,16 @@ const FeeCollection = {
         let totalDue = 0;
         let totalPaying = 0;
 
-        document.querySelectorAll('.fee-component-item').forEach(item => {
-            const checkbox = item.querySelector('.fee-checkbox');
-            const payingInput = item.querySelector('.paying-amount-input');
-            const balance = parseFloat(item.dataset.balance) || 0;
+        const rows = document.querySelectorAll('tr.fee-component-row');
+        console.log('Fee component rows found:', rows.length);
+
+        rows.forEach(row => {
+            const checkbox = row.querySelector('.fee-checkbox');
+            const payingInput = row.querySelector('.paying-amount-input');
+            const balance = parseFloat(row.dataset.balance) || 0;
             const paying = parseFloat(payingInput?.value) || 0;
+
+            console.log('Row - checkbox checked:', checkbox?.checked, 'balance:', balance, 'paying:', paying);
 
             if (checkbox?.checked) {
                 totalDue += balance;
@@ -826,8 +858,22 @@ const FeeCollection = {
             }
         });
 
-        document.getElementById('totalDueAmount').textContent = Utils.formatCurrency(totalDue);
-        document.getElementById('totalPayingAmount').textContent = Utils.formatCurrency(totalPaying);
+        console.log('Final totals - Due:', totalDue, 'Paying:', totalPaying);
+
+        const totalDueEl = document.getElementById('totalDueAmount');
+        const totalPayingEl = document.getElementById('totalPayingAmount');
+
+        if (totalDueEl) {
+            totalDueEl.textContent = Utils.formatCurrency(totalDue);
+        } else {
+            console.error('totalDueAmount element not found');
+        }
+
+        if (totalPayingEl) {
+            totalPayingEl.textContent = Utils.formatCurrency(totalPaying);
+        } else {
+            console.error('totalPayingAmount element not found');
+        }
     },
 
 
@@ -845,14 +891,14 @@ const FeeCollection = {
         const selectedComponents = [];
         let totalPaying = 0;
 
-        document.querySelectorAll('.fee-component-item').forEach(item => {
-            const checkbox = item.querySelector('.fee-checkbox');
-            const payingInput = item.querySelector('.paying-amount-input');
-            
+        document.querySelectorAll('tr.fee-component-row').forEach(row => {
+            const checkbox = row.querySelector('.fee-checkbox');
+            const payingInput = row.querySelector('.paying-amount-input');
+
             if (checkbox?.checked) {
-                const assignmentId = item.dataset.assignmentId;
+                const assignmentId = row.dataset.assignmentId;
                 const payingAmount = parseFloat(payingInput?.value) || 0;
-                
+
                 if (payingAmount > 0) {
                     selectedComponents.push({
                         fee_assignment: assignmentId,

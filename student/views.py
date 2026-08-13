@@ -1,6 +1,7 @@
 from rest_framework import generics, permissions, status, filters, views
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from rest_framework.exceptions import ValidationError
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.db.models import Q
@@ -75,15 +76,22 @@ class StudentListCreateView(generics.ListCreateAPIView):
         return Student.objects.none()
 
     def perform_create(self, serializer):
+        # Get program and academic year for student_id generation
+        program = serializer.validated_data.get('program')
+        academic_year = serializer.validated_data.get('academic_year')
+
+        if not program or not academic_year:
+            raise ValidationError("Program and Academic Year are required for student_id generation")
+
         if not serializer.validated_data.get('student_id'):
-            serializer.validated_data['student_id'] = self.generate_student_id()
+            serializer.validated_data['student_id'] = self.generate_student_id(program, academic_year)
 
         try:
             student = serializer.save(created_by=self.request.user)
         except IntegrityError:
-            serializer.validated_data['student_id'] = self.generate_student_id()
+            serializer.validated_data['student_id'] = self.generate_student_id(program, academic_year)
             student = serializer.save(created_by=self.request.user)
-        
+
         create_audit_log(
             user=self.request.user,
             action='CREATE',
@@ -93,19 +101,47 @@ class StudentListCreateView(generics.ListCreateAPIView):
             new_value=serializer.data
         )
 
-    def generate_student_id(self):
-        year = timezone.now().year
-        prefix = f"STU{year}"
-        used = set()
-        for student_id in Student.objects.filter(student_id__startswith=prefix).values_list('student_id', flat=True):
+    def generate_student_id(self, program, academic_year):
+        """
+        Generate a unique student_id.
+
+        Format: {program_short_name}{year_last_2_digits}{sequence:04d}
+        Example: BCA260001 for BCA program, 2026, first student
+        """
+        from django.db import connection
+
+        year_suffix = str(academic_year.year)[-2:]
+        program_code = program.short_name[:3].upper().strip()
+        prefix = f"{program_code}{year_suffix}"
+
+        # Use raw SQL to get all existing student_ids with this prefix
+        existing_sequences = []
+        with connection.cursor() as cursor:
+            cursor.execute('''
+                SELECT student_id
+                FROM student_student
+                WHERE student_id LIKE %s
+            ''', [f'{prefix}%'])
+            results = cursor.fetchall()
+
+        for result in results:
+            student_id = result[0]
+            # Extract the sequence number (last 4 digits)
             try:
-                used.add(int(student_id[len(prefix):]))
+                sequence = int(student_id[-4:])
+                existing_sequences.append(sequence)
             except (ValueError, IndexError):
                 continue
-        seq = 1
-        while seq in used:
-            seq += 1
-        return f"{prefix}{seq:03d}"
+
+        # Find the next available sequence
+        sequence = 1
+        while sequence in existing_sequences:
+            sequence += 1
+            # Safety check to prevent infinite loop
+            if sequence > 10000:
+                raise ValidationError("Unable to generate unique student_id after many attempts")
+
+        return f"{prefix}{sequence:04d}"
 
 class StudentDetailView(generics.RetrieveUpdateDestroyAPIView):
     """

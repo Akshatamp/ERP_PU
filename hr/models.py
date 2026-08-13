@@ -6,13 +6,16 @@ from institution.models import InstitutionAwareModel
 
 class Designation(InstitutionAwareModel):
     title = models.CharField(max_length=200)
-    code = models.CharField(max_length=30, unique=True)
+    code = models.CharField(max_length=30)
     department = models.ForeignKey(Department, on_delete=models.SET_NULL, null=True, blank=True, related_name='designations')
     description = models.TextField(blank=True)
     min_salary = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     max_salary = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = [['code', 'institution']]
 
     def __str__(self):
         return self.title
@@ -100,7 +103,7 @@ class Recruitment(InstitutionAwareModel):
 class LeaveType(InstitutionAwareModel):
     APP_CHOICES = [('all', 'All'), ('faculty', 'Faculty'), ('non_faculty', 'Non-Faculty')]
     name = models.CharField(max_length=100)
-    code = models.CharField(max_length=20, unique=True)
+    code = models.CharField(max_length=20)
     total_days = models.IntegerField(default=0)
     is_carry_forward = models.BooleanField(default=False)
     max_carry_forward_days = models.IntegerField(default=0)
@@ -110,6 +113,9 @@ class LeaveType(InstitutionAwareModel):
     description = models.TextField(blank=True)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = [['code', 'institution']]
 
     def __str__(self):
         return f"{self.code} - {self.name}"

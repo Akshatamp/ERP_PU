@@ -50,7 +50,8 @@
                 </div>
                 <div class="form-group">
                     <label for="phone">Phone</label>
-                    <input type="tel" id="phone" name="phone" placeholder="+91 9876543210">
+                    <input type="tel" id="phone" name="phone" maxlength="10" pattern="[0-9]{10}" placeholder="9876543210">
+                    <small style="color: var(--text-secondary); font-size: 12px; margin-top: 4px; display: block;">10-digit mobile number</small>
                 </div>
                 <div class="form-group">
                     <label for="first_name">First Name *</label>
@@ -177,8 +178,8 @@
                     </select>
                 </div>
                 <div class="form-group">
-                    <label for="academic_year">Academic Year</label>
-                    <select id="academic_year" name="academic_year">
+                    <label for="academic_year">Academic Year *</label>
+                    <select id="academic_year" name="academic_year" required>
                         <option value="">-- Select Academic Year --</option>
                         <option value="" disabled>Loading...</option>
                     </select>
@@ -215,7 +216,7 @@
                 </div>
                 <div class="form-group">
                     <label for="father_phone">Father Phone</label>
-                    <input type="tel" id="father_phone" name="father_phone" placeholder="+91 9876543210">
+                    <input type="tel" id="father_phone" name="father_phone" maxlength="10" pattern="[0-9]{10}" placeholder="9876543210">
                 </div>
                 <div class="form-group">
                     <label for="father_email">Father Email</label>
@@ -231,7 +232,7 @@
                 </div>
                 <div class="form-group">
                     <label for="mother_phone">Mother Phone</label>
-                    <input type="tel" id="mother_phone" name="mother_phone" placeholder="+91 9876543210">
+                    <input type="tel" id="mother_phone" name="mother_phone" maxlength="10" pattern="[0-9]{10}" placeholder="9876543210">
                 </div>
                 <div class="form-group">
                     <label for="guardian_name">Guardian Name</label>
@@ -239,7 +240,7 @@
                 </div>
                 <div class="form-group">
                     <label for="guardian_phone">Guardian Phone</label>
-                    <input type="tel" id="guardian_phone" name="guardian_phone" placeholder="+91 9876543210">
+                    <input type="tel" id="guardian_phone" name="guardian_phone" maxlength="10" pattern="[0-9]{10}" placeholder="9876543210">
                 </div>
                 <div class="form-group">
                     <label for="annual_income">Annual Income (₹)</label>
@@ -255,7 +256,7 @@
                 </div>
                 <div class="form-group">
                     <label for="emergency_contact_phone">Emergency Contact Phone</label>
-                    <input type="tel" id="emergency_contact_phone" name="emergency_contact_phone" placeholder="+91 9876543210">
+                    <input type="tel" id="emergency_contact_phone" name="emergency_contact_phone" maxlength="10" pattern="[0-9]{10}" placeholder="9876543210">
                 </div>
             </div>
             <div style="margin-top: 24px; display: flex; justify-content: space-between;">
