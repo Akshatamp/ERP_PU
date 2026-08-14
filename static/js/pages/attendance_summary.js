@@ -106,6 +106,19 @@ const AttendanceSummary = {
             });
         }
 
+        // Language filter handler
+        const languageFilter = document.getElementById('languageFilter');
+        if (languageFilter) {
+            languageFilter.addEventListener('change', () => {
+                this.state.currentPage = 1;
+                if (this.state.viewMode === 'list') {
+                    this.loadAllStudentsSummary();
+                } else if (this.state.studentId) {
+                    this.loadSummary();
+                }
+            });
+        }
+
         const backToListBtn = document.getElementById('backToListBtn');
         if (backToListBtn) {
             backToListBtn.addEventListener('click', () => this.showStudentList());
@@ -310,6 +323,7 @@ const AttendanceSummary = {
         document.getElementById('academicYearFilter').value = '';
         document.getElementById('dateFromFilter').value = '';
         document.getElementById('dateToFilter').value = '';
+        document.getElementById('languageFilter').value = '';
 
         if (this.state.isStudent) {
             this.loadSummary();
@@ -337,12 +351,14 @@ const AttendanceSummary = {
             const academicYearId = document.getElementById('academicYearFilter')?.value;
             const departmentId = document.getElementById('departmentFilter')?.value;
             const programId = document.getElementById('programFilter')?.value;
+            const language = document.getElementById('languageFilter')?.value;
             const dateFrom = document.getElementById('dateFromFilter')?.value;
             const dateTo = document.getElementById('dateToFilter')?.value;
 
             if (academicYearId) params.academic_year_id = academicYearId;
             if (departmentId) params.department_id = departmentId;
             if (programId) params.program_id = programId;
+            if (language) params.language = language;
             if (dateFrom) params.date_from = dateFrom;
             if (dateTo) params.date_to = dateTo;
 

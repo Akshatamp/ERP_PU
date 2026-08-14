@@ -2,7 +2,7 @@ from rest_framework import serializers
 from django.db import transaction
 from django.contrib.auth.hashers import make_password
 from accounts.models import CustomUser, Role
-from academic.models import Department, Program, CourseYear, Section, AcademicYear, CourseSubject
+from academic.models import Department, Program, CourseYear, Section, AcademicYear
 from .models import ParentInfo, Student, StudentAcademicRecord, StudentSubjectRegistration, Document, StudentLeave
 
 class ParentInfoSerializer(serializers.ModelSerializer):
@@ -269,27 +269,8 @@ class StudentCreateSerializer(serializers.ModelSerializer):
                     created_by=validated_data.get('created_by')
                 )
 
-        if student.current_year and student.academic_year:
-            StudentAcademicRecord.objects.create(
-                student=student,
-                course_year=student.current_year,
-                section=student.current_section,
-                academic_year=student.academic_year,
-                result_status='in_progress',
-                institution=institution
-            )
-
-        if student.current_year:
-            subjects = CourseSubject.objects.filter(course_year=student.current_year, is_elective=False)
-            registrations = [
-                StudentSubjectRegistration(
-                    student=student,
-                    course_subject=subject,
-                    status='registered',
-                    institution=institution
-                ) for subject in subjects
-            ]
-            StudentSubjectRegistration.objects.bulk_create(registrations)
+        from .services import ensure_student_academic_setup
+        ensure_student_academic_setup(student)
 
         return student
 
@@ -362,6 +343,7 @@ class StudentAcademicRecordSerializer(serializers.ModelSerializer):
 class StudentSubjectRegistrationSerializer(serializers.ModelSerializer):
     subject_code = serializers.CharField(source='course_subject.subject.code', read_only=True)
     subject_name = serializers.CharField(source='course_subject.subject.name', read_only=True)
+    credits = serializers.IntegerField(source='course_subject.subject.credit', read_only=True)
 
     class Meta:
         model = StudentSubjectRegistration

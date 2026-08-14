@@ -30,6 +30,12 @@
     <select id="academicYearFilter">
         <option value="">All Academic Years</option>
     </select>
+    <select id="languageFilter">
+        <option value="">All Languages</option>
+        <option value="HIN">Hindi</option>
+        <option value="KAN">Kannada</option>
+        <option value="SAN">Sanskrit</option>
+    </select>
     <button class="btn btn-secondary" onclick="Enrollment.loadData()">
         <i class="fas fa-redo"></i>
         Refresh
@@ -150,7 +156,7 @@
     </div>
 </div>
 
-<script src="{% static 'js/pages/enrollment.js' %}?v=1"></script>
+<script src="{% static 'js/pages/enrollment.js' %}?v=2"></script>
 <script>
     document.addEventListener('DOMContentLoaded', () => {
         Enrollment.init();

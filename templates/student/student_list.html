@@ -6,10 +6,13 @@
 {% block content %}
 <div class="page-header">
     <h1>Students</h1>
-    <button class="btn btn-primary" id="addBtn" style="display: none;">
-        <i class="fas fa-plus"></i>
-        <span>Add Student</span>
-    </button>
+    <div style="display: flex; gap: 10px;">
+        <button class="btn btn-primary" id="addBtn" style="display: none;">
+            <i class="fas fa-plus"></i>
+            <span>Add Student</span>
+        </button>
+        {% include "partials/import_modal.html" %}
+    </div>
 </div>
 
 {% include "print_export_buttons.html" %}
@@ -37,6 +40,12 @@
         <option value="withdrawn">Withdrawn</option>
         <option value="graduated">Graduated</option>
         <option value="on_leave">On Leave</option>
+    </select>
+    <select id="languageFilter">
+        <option value="">All Languages</option>
+        <option value="HIN">Hindi</option>
+        <option value="KAN">Kannada</option>
+        <option value="SAN">Sanskrit</option>
     </select>
     <button class="btn btn-secondary" id="resetFilters">
         <i class="fas fa-redo"></i>
@@ -72,7 +81,7 @@
 <!-- Pagination -->
 <div id="pagination-container"></div>
 
-<script src="{% static 'js/pages/students.js' %}?v=5"></script>
+<script src="{% static 'js/pages/students.js' %}?v=6"></script>
 <script>
     document.addEventListener('DOMContentLoaded', () => Students.init());
 </script>

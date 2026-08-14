@@ -11,6 +11,7 @@ from .views import (
     FacultyAllocatedSectionsView,
     StudyMaterialListCreateView, StudyMaterialDetailView, StudyMaterialViewOnlyView
 )
+from .imports import SubjectMasterImportView, CourseSubjectImportView
 
 urlpatterns = [
     path('academic-years/', AcademicYearListCreateView.as_view(), name='academic-year-list-create'),
@@ -26,8 +27,12 @@ urlpatterns = [
     path('course-semesters/<int:pk>/', CourseYearDetailView.as_view(), name='course-semester-detail'),
     path('sections/', SectionListCreateView.as_view(), name='section-list-create'),
     path('sections/<int:pk>/', SectionDetailView.as_view(), name='section-detail'),
+    path('subject-masters/import/template/', SubjectMasterImportView.as_view(), name='subject-master-import-template'),
+    path('subject-masters/import/', SubjectMasterImportView.as_view(), name='subject-master-import'),
     path('subject-masters/', SubjectMasterListCreateView.as_view(), name='subject-master-list-create'),
     path('subject-masters/<int:pk>/', SubjectMasterDetailView.as_view(), name='subject-master-detail'),
+    path('course-subjects/import/template/', CourseSubjectImportView.as_view(), name='course-subject-import-template'),
+    path('course-subjects/import/', CourseSubjectImportView.as_view(), name='course-subject-import'),
     path('course-subjects/', CourseSubjectListCreateView.as_view(), name='course-subject-list-create'),
     path('course-subjects/<int:pk>/', CourseSubjectDetailView.as_view(), name='course-subject-detail'),
     path('faculty-subject-allocations/', FacultySubjectAllocationListCreateView.as_view(), name='faculty-allocation-list-create'),

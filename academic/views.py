@@ -1,8 +1,10 @@
 from rest_framework import generics, status, permissions, views
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from rest_framework.exceptions import ValidationError
 from django_filters.rest_framework import DjangoFilterBackend
 from django.db.models import Q
+from django.db import IntegrityError
 from config.pagination import CustomPageNumberPagination
 
 from .models import (
@@ -40,7 +42,10 @@ class AcademicYearListCreateView(generics.ListCreateAPIView):
         return [permissions.IsAuthenticated()]
     
     def perform_create(self, serializer):
-        academic_year = serializer.save(created_by=self.request.user)
+        try:
+            academic_year = serializer.save(created_by=self.request.user)
+        except IntegrityError:
+            raise ValidationError({'year': 'An academic year with this name already exists.'})
         create_audit_log(
             user=self.request.user,
             action='CREATE',
@@ -119,7 +124,10 @@ class DepartmentListCreateView(generics.ListCreateAPIView):
             raise
 
     def perform_create(self, serializer):
-        department = serializer.save(created_by=self.request.user)
+        try:
+            department = serializer.save(created_by=self.request.user)
+        except IntegrityError:
+            raise ValidationError({'code': 'A department with this code already exists.'})
         create_audit_log(
             user=self.request.user,
             action='CREATE',
@@ -512,7 +520,10 @@ class SubjectMasterListCreateView(generics.ListCreateAPIView):
         return [permissions.IsAuthenticated()]
 
     def perform_create(self, serializer):
-        subject = serializer.save()
+        try:
+            subject = serializer.save()
+        except IntegrityError:
+            raise ValidationError({'code': 'A subject with this code already exists.'})
         create_audit_log(
             user=self.request.user,
             action='CREATE',

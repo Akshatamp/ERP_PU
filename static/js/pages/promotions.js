@@ -30,7 +30,13 @@ const Promotions = {
 
         page: 1,
 
-        scienceDepartmentId: null
+        scienceDepartmentId: null,
+
+        languageFilter: '',
+
+        approvalLanguageFilter: '',
+
+        historyLanguageFilter: ''
 
     },
 
@@ -246,6 +252,16 @@ const Promotions = {
 
 
 
+        document.getElementById('languageFilter').addEventListener('change', (e) => {
+
+            this.state.languageFilter = e.target.value;
+
+            this.loadStudents();
+
+        });
+
+
+
         // Select all checkbox
 
         document.getElementById('selectAllCheckbox').addEventListener('change', (e) => {
@@ -274,6 +290,8 @@ const Promotions = {
 
         document.getElementById('loadApprovalsBtn').addEventListener('click', () => this.loadApprovals());
 
+        document.getElementById('approvalLanguageFilter').addEventListener('change', () => this.loadApprovals());
+
         document.getElementById('approveSelectedBtn').addEventListener('click', () => this.approveSelected());
 
         document.getElementById('approvalHeaderCheckbox').addEventListener('change', (e) => {
@@ -291,6 +309,8 @@ const Promotions = {
         // History tab
 
         document.getElementById('loadHistoryBtn').addEventListener('click', () => this.loadHistory());
+
+        document.getElementById('historyLanguageFilter').addEventListener('change', () => this.loadHistory());
 
     },
 
@@ -555,7 +575,9 @@ const Promotions = {
 
                 current_year: this.state.selectedFromYear,
 
-                is_active: true
+                is_active: true,
+
+                language: this.state.languageFilter
 
             });
 
@@ -915,6 +937,8 @@ const Promotions = {
 
             if (deptFilter) params.department = deptFilter;
 
+            if (this.state.approvalLanguageFilter) params.language = this.state.approvalLanguageFilter;
+
 
 
             const response = await Api.get('/result/promotions/', params);
@@ -1084,6 +1108,8 @@ const Promotions = {
             if (fromDate) params.from_date = fromDate;
 
             if (toDate) params.to_date = toDate;
+
+            if (this.state.historyLanguageFilter) params.language = this.state.historyLanguageFilter;
 
 
 

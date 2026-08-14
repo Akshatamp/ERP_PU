@@ -48,6 +48,14 @@ class StudentListCreateView(generics.ListCreateAPIView):
         user = self.request.user
         queryset = Student.objects.all()
 
+        # Optional language (elective) filter by subject code, e.g. HIN/KAN/SAN
+        language = self.request.query_params.get('language')
+        if language:
+            queryset = queryset.filter(
+                subject_registrations__course_subject__is_elective=True,
+                subject_registrations__course_subject__subject__code=language,
+            ).distinct()
+
         if user.role.name == 'super_admin' or user.role.name == 'admin_staff' or user.role.name == 'platform_admin':
             return queryset
 
@@ -316,25 +324,38 @@ class StudentSubjectRegistrationListView(generics.ListCreateAPIView):
     def get_queryset(self):
         user = self.request.user
         queryset = StudentSubjectRegistration.objects.select_related(
-            'student', 'student__user', 'course_subject__subject'
+            'student', 'student__user', 'course_subject__subject', 'course_subject__course_year__program'
         )
 
         if user.role.name in ['super_admin', 'admin_staff']:
-            return queryset
-        if user.role.name == 'student':
-            return queryset.filter(student__user=user)
-        if user.role.name == 'faculty':
-            return queryset.filter(course_subject__faculty_allocations__faculty=user)
-        if user.role.name == 'hod':
+            pass
+        elif user.role.name == 'student':
+            queryset = queryset.filter(student__user=user)
+        elif user.role.name == 'faculty':
+            queryset = queryset.filter(course_subject__faculty_allocations__faculty=user)
+        elif user.role.name == 'hod':
             dept = None
             if hasattr(user, 'employee_profile') and user.employee_profile:
                 dept = user.employee_profile.department
             if not dept and hasattr(user, 'headed_department'):
                 dept = user.headed_department
             if dept:
-                return queryset.filter(student__department=dept)
-            return queryset.none()
-        return StudentSubjectRegistration.objects.none()
+                queryset = queryset.filter(student__department=dept)
+            else:
+                return StudentSubjectRegistration.objects.none()
+        else:
+            return StudentSubjectRegistration.objects.none()
+
+        student_param = self.request.query_params.get('student_id') or self.request.query_params.get('student')
+        if student_param:
+            queryset = queryset.filter(student_id=student_param)
+            student = Student.objects.filter(pk=student_param).first()
+            if student:
+                queryset = queryset.filter(course_subject__course_year__program=student.program)
+            else:
+                return StudentSubjectRegistration.objects.none()
+
+        return queryset.order_by('course_subject__subject__code')
 
     def perform_create(self, serializer):
         registration = serializer.save()

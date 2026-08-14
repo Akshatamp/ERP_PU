@@ -29,6 +29,15 @@ const CourseSubjects = {
             document.getElementById('addBtn').style.display = 'inline-flex';
         }
 
+        // Excel bulk import
+        ImportHelper.init({
+            importUrl: '/academic/course-subjects/import/',
+            templateUrl: '/academic/course-subjects/import/template/',
+            filename: 'course_subjects_import_template.xlsx',
+            roles: ['super_admin', 'admin_staff'],
+            onComplete: () => this.loadData(),
+        });
+
 
 
         this.bindEvents();

@@ -4,6 +4,7 @@ const DailyAttendanceSummary = {
         selectedSection: null,
         selectedDepartment: null,
         selectedProgram: null,
+        selectedLanguage: '',
         sections: [],
         departments: [],
         programs: [],
@@ -140,6 +141,26 @@ const DailyAttendanceSummary = {
         if (programFilterMonth) {
             programFilterMonth.addEventListener('change', (e) => {
                 this.state.selectedProgram = e.target.value;
+                this.state.currentPage = 1;
+                this.loadMonthlyReport();
+            });
+        }
+
+        // Language filter change (daily)
+        const languageFilter = document.getElementById('languageFilter');
+        if (languageFilter) {
+            languageFilter.addEventListener('change', (e) => {
+                this.state.selectedLanguage = e.target.value;
+                this.state.currentPage = 1;
+                this.loadDailySummary();
+            });
+        }
+
+        // Language filter change (monthly)
+        const languageFilterMonth = document.getElementById('languageFilterMonth');
+        if (languageFilterMonth) {
+            languageFilterMonth.addEventListener('change', (e) => {
+                this.state.selectedLanguage = e.target.value;
                 this.state.currentPage = 1;
                 this.loadMonthlyReport();
             });
@@ -374,6 +395,10 @@ const DailyAttendanceSummary = {
 
             if (this.state.selectedProgram) {
                 params.program_id = this.state.selectedProgram;
+            }
+
+            if (this.state.selectedLanguage) {
+                params.language = this.state.selectedLanguage;
             }
 
             const academicYearId = document.getElementById('academicYearFilter')?.value;
@@ -737,6 +762,13 @@ const DailyAttendanceSummary = {
             monthlySectionFilter.value = dailySectionFilter.value;
         }
 
+        // Sync language filter
+        const dailyLanguageFilter = document.getElementById('languageFilter');
+        const monthlyLanguageFilter = document.getElementById('languageFilterMonth');
+        if (dailyLanguageFilter && monthlyLanguageFilter) {
+            monthlyLanguageFilter.value = dailyLanguageFilter.value;
+        }
+
         console.log('Initializing month/year selectors');
         this.initMonthYearSelectors();
 
@@ -808,6 +840,11 @@ const DailyAttendanceSummary = {
             const programFilter = document.getElementById('programFilterMonth')?.value;
             if (programFilter) {
                 params.program_id = programFilter;
+            }
+
+            const languageFilter = document.getElementById('languageFilterMonth')?.value;
+            if (languageFilter) {
+                params.language = languageFilter;
             }
 
             const academicYearId = document.getElementById('academicYearFilterMonth')?.value;
