@@ -7,10 +7,13 @@
 {% block content %}
 <div class="page-header">
     <h1>Subjects (Master Catalog)</h1>
-    <button class="btn btn-primary" id="addBtn" style="display: none;">
-        <i class="fas fa-plus"></i>
-        <span>Add Subject</span>
-    </button>
+    <div style="display: flex; gap: 10px;">
+        <button class="btn btn-primary" id="addBtn" style="display: none;">
+            <i class="fas fa-plus"></i>
+            <span>Add Subject</span>
+        </button>
+        {% include "partials/import_modal.html" %}
+    </div>
 </div>
 
 {% include "print_export_buttons.html" %}

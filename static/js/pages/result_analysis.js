@@ -18,6 +18,8 @@ const ResultAnalysis = {
 
         selectedSemester: null,
 
+        languageFilter: '',
+
         analysisData: null,
 
         chartInstances: {},
@@ -158,6 +160,11 @@ const ResultAnalysis = {
 
 
         document.getElementById('analyzeBtn').addEventListener('click', () => this.loadAnalysis());
+
+        document.getElementById('languageFilter').addEventListener('change', (e) => {
+            this.state.languageFilter = e.target.value || '';
+            this.hideAnalysis();
+        });
 
     },
 
@@ -372,7 +379,9 @@ const ResultAnalysis = {
 
                 course_semester_id: this.state.selectedSemester,
 
-                academic_year_id: ayId
+                academic_year_id: ayId,
+
+                language: this.state.languageFilter
 
             });
 

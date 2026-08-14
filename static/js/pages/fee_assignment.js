@@ -26,7 +26,9 @@ const FeeAssignment = {
 
         searchQuery: '',
 
-        scienceDepartmentId: null
+        scienceDepartmentId: null,
+
+        languageFilter: ''
 
     },
 
@@ -143,6 +145,14 @@ const FeeAssignment = {
         document.getElementById('yearFilter').addEventListener('change', (e) => {
 
             this.state.selectedSemester = e.target.value || null;
+
+        });
+
+
+
+        document.getElementById('languageFilter').addEventListener('change', (e) => {
+
+            this.state.languageFilter = e.target.value;
 
         });
 
@@ -284,6 +294,10 @@ const FeeAssignment = {
         document.getElementById('yearFilter').innerHTML = '<option value="">Year</option>';
 
         document.getElementById('yearFilter').disabled = true;
+
+        document.getElementById('languageFilter').value = '';
+
+        this.state.languageFilter = '';
 
         this.hideStudentsCard();
 
@@ -523,6 +537,16 @@ const FeeAssignment = {
             if (this.state.searchQuery) {
 
                 params.search = this.state.searchQuery;
+
+            }
+
+
+
+            // Add language filter if selected
+
+            if (this.state.languageFilter) {
+
+                params.language = this.state.languageFilter;
 
             }
 

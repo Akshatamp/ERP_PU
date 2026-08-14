@@ -397,6 +397,17 @@ class StudentPromotionListAPIView(generics.ListAPIView):
     filter_backends = [DjangoFilterBackend]
     filterset_fields = ['student', 'from_year', 'to_year', 'promotion_status', 'status']
 
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        # Apply language (elective) filter by subject code, e.g. HIN/KAN/SAN
+        language = self.request.query_params.get('language')
+        if language:
+            queryset = queryset.filter(
+                student__subject_registrations__course_subject__is_elective=True,
+                student__subject_registrations__course_subject__subject__code=language,
+            ).distinct()
+        return queryset
+
 class StudentPromotionApproveView(APIView):
     permission_classes = [IsSuperAdmin | IsAdminStaff | IsHOD | IsPrincipal]
 
@@ -544,6 +555,14 @@ class StudentResultsView(APIView):
         course_year = get_object_or_404(CourseYear, id=course_year_id)
         
         students = Student.objects.filter(current_section__course_year=course_year)
+        
+        # Apply language (elective) filter by subject code, e.g. HIN/KAN/SAN
+        language = request.query_params.get('language')
+        if language:
+            students = students.filter(
+                subject_registrations__course_subject__is_elective=True,
+                subject_registrations__course_subject__subject__code=language,
+            ).distinct()
         
         results_data = []
         for student in students:

@@ -29,6 +29,15 @@ const CourseSubjects = {
             document.getElementById('addBtn').style.display = 'inline-flex';
         }
 
+        // Excel bulk import
+        ImportHelper.init({
+            importUrl: '/academic/course-subjects/import/',
+            templateUrl: '/academic/course-subjects/import/template/',
+            filename: 'course_subjects_import_template.xlsx',
+            roles: ['super_admin', 'admin_staff'],
+            onComplete: () => this.loadData(),
+        });
+
 
 
         this.bindEvents();
@@ -115,9 +124,9 @@ const CourseSubjects = {
 
             const [csResp, subResp] = await Promise.all([
 
-                Api.get('/academic/course-years/'),
+                Api.get('/academic/course-years/', { page_size: 100 }),
 
-                Api.get('/academic/subject-masters/')
+                Api.get('/academic/subject-masters/', { page_size: 100 })
 
             ]);
 

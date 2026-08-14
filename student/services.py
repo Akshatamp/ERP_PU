@@ -10,11 +10,70 @@ from django.db import transaction
 from django.utils import timezone
 from django.core.exceptions import ValidationError
 
-from student.models import Student, ParentInfo
+from student.models import (
+    Student, ParentInfo, StudentAcademicRecord, StudentSubjectRegistration
+)
 from accounts.models import CustomUser, Role
-from academic.models import Department, Program, CourseYear, AcademicYear, Section
+from academic.models import Department, Program, CourseYear, AcademicYear, Section, CourseSubject
+from enrollment.models import ElectiveSelection
 
 logger = logging.getLogger(__name__)
+
+
+def ensure_student_academic_setup(student):
+    """
+    Idempotently ensure a student's academic setup is complete:
+
+    1. A StudentAcademicRecord for their current course year (if an academic
+       year can be resolved from the student or their course year).
+    2. Registrations for every core (non-elective) subject of the current year.
+
+    Shared by all enrollment paths (admission conversion, manual creation,
+    import, bulk enrollment) so every enrolled student is set up identically
+    regardless of how they were created.
+
+    Raises:
+        ValidationError: If the student has no current year assigned, so that
+            enrollment never silently produces a student without subjects.
+    """
+    if not student.current_year:
+        raise ValidationError(
+            f"Student {student.student_id} has no current year assigned. "
+            "Please assign a course year before enrolling."
+        )
+
+    academic_year = student.academic_year or student.current_year.academic_year
+    if academic_year:
+        StudentAcademicRecord.objects.get_or_create(
+            student=student,
+            course_year=student.current_year,
+            defaults={
+                'section': student.current_section,
+                'academic_year': academic_year,
+                'result_status': 'in_progress',
+                'institution_id': student.institution_id,
+            }
+        )
+
+    core_subjects = CourseSubject.objects.filter(
+        course_year=student.current_year,
+        is_elective=False,
+    )
+    existing_ids = set(
+        StudentSubjectRegistration.objects.filter(student=student)
+        .values_list('course_subject_id', flat=True)
+    )
+    missing = [cs for cs in core_subjects if cs.id not in existing_ids]
+    if missing:
+        StudentSubjectRegistration.objects.bulk_create([
+            StudentSubjectRegistration(
+                student=student,
+                course_subject=cs,
+                status='registered',
+                institution_id=student.institution_id,
+            )
+            for cs in missing
+        ])
 
 
 class EnrollmentService:
@@ -197,8 +256,10 @@ class EnrollmentService:
             ).first()
 
             if not first_year:
-                logger.warning(f"No first year found for program {program.id}. "
-                             "Student created without year assignment.")
+                raise ValidationError(
+                    f"No Year 1 course year found for program {program.code}. "
+                    "Please create a course year before enrolling students."
+                )
 
             # 6.5. Get an available section for the student (first section with capacity)
             default_section = None
@@ -263,6 +324,30 @@ class EnrollmentService:
             )
             student.parent_info = parent_info
             student.save()
+
+            # 8.25. Ensure academic record and core subject registrations exist
+            ensure_student_academic_setup(student)
+
+            # 8.5. Register the elective language chosen at admission
+            chosen_elective = application.chosen_elective_subject
+            if chosen_elective and chosen_elective.is_elective:
+                course_year = chosen_elective.course_year
+                ElectiveSelection.objects.get_or_create(
+                    student=student,
+                    course_year=course_year,
+                    defaults={
+                        'chosen_elective_subject': chosen_elective,
+                        'is_approved': True,
+                        'approved_by': application.created_by,
+                        'approved_at': timezone.now(),
+                        'institution_id': student.institution_id,
+                    }
+                )
+                StudentSubjectRegistration.objects.get_or_create(
+                    student=student,
+                    course_subject=chosen_elective,
+                    defaults={'status': 'registered', 'institution_id': student.institution_id}
+                )
 
             logger.info(
                 f"Successfully enrolled application {application.application_number} "

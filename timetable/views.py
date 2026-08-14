@@ -12,6 +12,7 @@ from .serializers import (
 )
 from accounts.permissions import IsSuperAdmin, IsAdminStaff, IsHOD, IsFaculty, IsStudent, IsPrincipal, IsSuperAdminOrHODOrPrincipal
 from audit.utils import create_audit_log
+from enrollment.models import ElectiveSelection
 
 class ClassroomListCreateView(generics.ListCreateAPIView):
     serializer_class = ClassroomSerializer
@@ -150,7 +151,7 @@ class TimetableEntryListCreateView(generics.ListCreateAPIView):
             'academic_year'
         )
 
-        if user.role.name in ['super_admin', 'admin_staff', 'principal']:
+        if user.role.name in ['platform_admin', 'super_admin', 'admin_staff', 'principal']:
             return queryset
 
         if user.role.name == 'hod':
@@ -169,10 +170,15 @@ class TimetableEntryListCreateView(generics.ListCreateAPIView):
             return queryset.filter(Q(faculty=user) | Q(section__faculty_allocations__faculty=user)).distinct()
 
         if user.role.name == 'student':
-            # See only their section's published entries
+            # See only their section's published entries for their registered subjects
             student_profile = getattr(user, 'student_profile', None)
             if student_profile:
-                return queryset.filter(section=student_profile.current_section, is_published=True)
+                registered_subject_ids = student_profile.subject_registrations.values_list('course_subject_id', flat=True)
+                return queryset.filter(
+                    section=student_profile.current_section,
+                    is_published=True,
+                    course_subject_id__in=registered_subject_ids
+                )
 
         return TimetableEntry.objects.none()
 
@@ -195,7 +201,7 @@ class TimetableEntryListCreateView(generics.ListCreateAPIView):
                 raise permissions.exceptions.PermissionDenied("Invalid course year.")
             if not hasattr(course_year.program, 'department') or course_year.program.department != dept:
                 raise permissions.exceptions.PermissionDenied("You can only create timetable entries for your department.")
-        elif user.role.name != 'super_admin':
+        elif user.role.name not in ['super_admin', 'platform_admin']:
             raise permissions.exceptions.PermissionDenied("You do not have permission to create timetable entries.")
 
         entry = serializer.save(created_by=user)
@@ -244,7 +250,7 @@ class TimetableEntryDetailView(generics.RetrieveUpdateDestroyAPIView):
                 dept = user.headed_department
             if instance.course_year.program.department != dept:
                 return Response({"error": "You can only update entries for your department"}, status=status.HTTP_403_FORBIDDEN)
-        elif user.role.name != 'super_admin':
+        elif user.role.name not in ['super_admin', 'platform_admin']:
             return Response({"error": "You do not have permission to update entries"}, status=status.HTTP_403_FORBIDDEN)
             
         old_value = TimetableEntryListSerializer(instance).data
@@ -273,7 +279,7 @@ class TimetableEntryDetailView(generics.RetrieveUpdateDestroyAPIView):
                 dept = user.headed_department
             if instance.course_year.program.department != dept:
                 return Response({"error": "You can only delete entries for your department"}, status=status.HTTP_403_FORBIDDEN)
-        elif user.role.name != 'super_admin':
+        elif user.role.name not in ['super_admin', 'platform_admin']:
             return Response({"error": "You do not have permission to delete entries"}, status=status.HTTP_403_FORBIDDEN)
             
         create_audit_log(
@@ -341,6 +347,35 @@ class TimetableViewBySection(APIView):
             academic_year_id=academic_year_id,
             is_published=True
         ).select_related('course_subject__subject', 'faculty', 'classroom', 'laboratory', 'time_slot')
+
+        # Per-student filtering: a student only sees entries for their registered
+        # subjects, so at the elective slot they see only their own language entry.
+        student = None
+        if request.user.role.name == 'student' and hasattr(request.user, 'student_profile') and request.user.student_profile:
+            student = request.user.student_profile
+        elif request.query_params.get('student_id'):
+            from student.models import Student
+            student = get_object_or_404(Student, pk=request.query_params.get('student_id'))
+
+        if student:
+            # A student's subjects are the non-elective subjects on their
+            # section's published timetable plus their approved elective.
+            subject_ids = set()
+            if student.current_section:
+                te_qs = TimetableEntry.objects.filter(
+                    section=student.current_section,
+                    is_published=True,
+                    course_subject__is_elective=False,
+                )
+                if academic_year_id:
+                    te_qs = te_qs.filter(academic_year_id=academic_year_id)
+                subject_ids.update(te_qs.values_list('course_subject_id', flat=True).distinct())
+            subject_ids.update(
+                ElectiveSelection.objects.filter(
+                    student=student, is_approved=True
+                ).values_list('chosen_elective_subject_id', flat=True)
+            )
+            entries = entries.filter(course_subject_id__in=subject_ids)
 
         data = {}
         for day_code, day_name in TimetableEntry.DAY_CHOICES:

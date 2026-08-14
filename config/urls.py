@@ -46,6 +46,7 @@ urlpatterns = [
     path("students/", TemplateView.as_view(template_name='student/student_list.html'), name='students'),
     path("students/create/", TemplateView.as_view(template_name='student/student_form.html'), name='student_create'),
     path("students/<int:id>/", TemplateView.as_view(template_name='student/student_detail.html'), name='student_detail'),
+    path("my-subjects/", TemplateView.as_view(template_name='student/my_subjects.html'), name='my_subjects'),
     path("documents/", TemplateView.as_view(template_name='student/documents.html'), name='documents'),
     path("promotions/", TemplateView.as_view(template_name='result/promotions.html'), name='promotions'),
     path("timetable/", TemplateView.as_view(template_name='timetable/timetable_list.html'), name='timetable'),
@@ -105,6 +106,7 @@ urlpatterns = [
     path("institutions/", TemplateView.as_view(template_name='institution/institutions.html'), name='institutions'),
     path("reports/", TemplateView.as_view(template_name='reports/reports.html'), name='reports'),
     path("profile/", TemplateView.as_view(template_name='profile.html'), name='profile'),
+    path("enrollment/elective-selections/", TemplateView.as_view(template_name='enrollment/elective_selections.html'), name='elective_selections'),
     path("enrollment/status/", TemplateView.as_view(template_name='student/enrollment_status.html'), name='enrollment_status_page'),
     path("enrollment/", include("enrollment.urls")),
     # Specific admission template routes (must come before include to avoid matching API routes)

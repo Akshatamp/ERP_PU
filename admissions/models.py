@@ -1,7 +1,7 @@
 from django.db import models
 from django.core.exceptions import ValidationError
 from django.utils import timezone
-from academic.models import AcademicYear, Program
+from academic.models import AcademicYear, Program, CourseSubject
 from accounts.models import CustomUser
 from institution.models import InstitutionAwareModel
 from student.models import Student
@@ -141,6 +141,14 @@ class AdmissionApplication(InstitutionAwareModel):
         null=True,
         blank=True
     )
+    chosen_elective_subject = models.ForeignKey(
+        CourseSubject,
+        on_delete=models.PROTECT,
+        related_name='admission_applications',
+        null=True,
+        blank=True,
+        help_text='Optional language elective chosen at admission'
+    )
     previous_school = models.CharField(max_length=200, blank=True)
     previous_board = models.CharField(max_length=20, choices=BOARD_CHOICES, blank=True)
     previous_qualification = models.CharField(max_length=200, blank=True)
@@ -155,6 +163,7 @@ class AdmissionApplication(InstitutionAwareModel):
         CustomUser,
         on_delete=models.SET_NULL,
         null=True,
+        blank=True,
         related_name='created_applications'
     )
     created_at = models.DateTimeField(auto_now_add=True)

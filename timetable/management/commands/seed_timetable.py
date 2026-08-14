@@ -16,8 +16,10 @@ class Command(BaseCommand):
         for i in range(101, 110):
             _, created = Classroom.objects.get_or_create(
                 room_number=str(i),
-                building="Main Block",
-                defaults={'floor': 1, 'capacity': 60, 'room_type': 'lecture', 'has_projector': True}
+                defaults={
+                    'building': 'Main Block',
+                    'floor': 1, 'capacity': 60, 'room_type': 'lecture', 'has_projector': True
+                }
             )
             if created:
                 classrooms_created += 1

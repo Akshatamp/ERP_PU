@@ -35,6 +35,12 @@
             <option value="">All Programs</option>
             <option value="" disabled>Select Department First</option>
         </select>
+        <select id="languageFilter">
+            <option value="">All Languages</option>
+            <option value="HIN">Hindi</option>
+            <option value="KAN">Kannada</option>
+            <option value="SAN">Sanskrit</option>
+        </select>
         <button class="btn btn-secondary" id="resetPendingFilters">
             <i class="fas fa-redo"></i>
             Reset
@@ -88,6 +94,12 @@
         <select id="enrolledSessionFilter">
             <option value="">All Sessions</option>
             <option value="" disabled>Loading...</option>
+        </select>
+        <select id="enrolledLanguageFilter">
+            <option value="">All Languages</option>
+            <option value="HIN">Hindi</option>
+            <option value="KAN">Kannada</option>
+            <option value="SAN">Sanskrit</option>
         </select>
         <button class="btn btn-secondary" id="resetEnrolledFilters">
             <i class="fas fa-redo"></i>
@@ -236,7 +248,7 @@
     </div>
 </div>
 
-<script src="{% static 'js/pages/enrollments.js' %}?v=1"></script>
+<script src="{% static 'js/pages/enrollments.js' %}?v=2"></script>
 <script>
     document.addEventListener('DOMContentLoaded', () => Enrollment.init());
 </script>

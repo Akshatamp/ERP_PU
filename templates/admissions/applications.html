@@ -6,6 +6,9 @@
 {% block content %}
 <div class="page-header">
     <h1>Admission Applications</h1>
+    <div style="display: flex; gap: 10px;">
+        {% include "partials/import_modal.html" %}
+    </div>
 </div>
 
 {% include "print_export_buttons.html" %}
@@ -170,12 +173,6 @@
                                 <option value="">Select Program</option>
                             </select>
                         </div>
-                        <div class="form-group">
-                            <label for="program_preference_2">Second Preference (Optional)</label>
-                            <select id="program_preference_2" class="form-control">
-                                <option value="">Select Program</option>
-                            </select>
-                        </div>
                     </div>
                 </fieldset>
                 <fieldset>
@@ -243,5 +240,20 @@
 <script src="{% static 'js/pages/applications.js' %}?v=1"></script>
 <script>
     document.addEventListener('DOMContentLoaded', () => Applications.init());
+</script>
+<script>
+    // Restrict previous percentage to 0-100
+    document.addEventListener('DOMContentLoaded', () => {
+        const pctInput = document.getElementById('previous_percentage');
+        if (pctInput) {
+            pctInput.addEventListener('input', function() {
+                const value = parseFloat(this.value);
+                if (!isNaN(value)) {
+                    if (value > 100) this.value = '100';
+                    else if (value < 0) this.value = '0';
+                }
+            });
+        }
+    });
 </script>
 {% endblock %}

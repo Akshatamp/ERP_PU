@@ -433,6 +433,17 @@
                             </select>
                         </div>
 
+                        <!-- Language Filter -->
+                        <div class="filter-group">
+                            <label for="languageFilter" class="form-label text-muted">Language</label>
+                            <select class="form-select" id="languageFilter">
+                                <option value="">All Languages</option>
+                                <option value="HIN">Hindi</option>
+                                <option value="KAN">Kannada</option>
+                                <option value="SAN">Sanskrit</option>
+                            </select>
+                        </div>
+
                         <!-- Search -->
                         <div class="filter-group">
                             <label for="searchInput" class="form-label text-muted">Search Student</label>
@@ -489,6 +500,17 @@
                             <label for="academicYearFilterMonth" class="form-label text-muted">Academic Year</label>
                             <select class="form-select" id="academicYearFilterMonth">
                                 <option value="">Academic Year</option>
+                            </select>
+                        </div>
+
+                        <!-- Language Filter -->
+                        <div class="filter-group">
+                            <label for="languageFilterMonth" class="form-label text-muted">Language</label>
+                            <select class="form-select" id="languageFilterMonth">
+                                <option value="">All Languages</option>
+                                <option value="HIN">Hindi</option>
+                                <option value="KAN">Kannada</option>
+                                <option value="SAN">Sanskrit</option>
                             </select>
                         </div>
                     </div>
@@ -565,5 +587,5 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="{% static 'js/pages/daily_attendance_summary.js' %}?v=9"></script>
+<script src="{% static 'js/pages/daily_attendance_summary.js' %}?v=10"></script>
 {% endblock %}

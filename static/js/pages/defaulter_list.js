@@ -14,6 +14,8 @@ const DefaultersList = {
 
         subjectFilter: '',
 
+        languageFilter: '',
+
         threshold: 75,
 
         academicYears: [],
@@ -157,6 +159,14 @@ const DefaultersList = {
         document.getElementById('subjectFilter').addEventListener('change', (e) => {
 
             this.state.subjectFilter = e.target.value;
+
+        });
+
+
+
+        document.getElementById('languageFilter').addEventListener('change', (e) => {
+
+            this.state.languageFilter = e.target.value;
 
         });
 
@@ -482,6 +492,8 @@ const DefaultersList = {
 
             if (this.state.subjectFilter) params.course_subject_id = this.state.subjectFilter;
 
+            if (this.state.languageFilter) params.language = this.state.languageFilter;
+
 
 
             const response = await Api.get('/attendance/defaulter-list/', params);
@@ -716,6 +728,8 @@ const DefaultersList = {
 
         document.getElementById('subjectFilter').innerHTML = '<option value="">All Subjects</option>';
 
+        document.getElementById('languageFilter').value = '';
+
         document.getElementById('threshold').value = 75;
 
 
@@ -731,6 +745,8 @@ const DefaultersList = {
         this.state.sectionFilter = '';
 
         this.state.subjectFilter = '';
+
+        this.state.languageFilter = '';
 
         this.state.threshold = 75;
 

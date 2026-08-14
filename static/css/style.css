@@ -2596,6 +2596,30 @@ select.form-control {
     color: #ccc;
     font-size: 12px;
 }
+.tt-empty-cell {
+    text-align: center;
+    vertical-align: middle;
+}
+.tt-empty.tt-add {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    border: 1px dashed #cbd5e1;
+    color: var(--primary);
+    font-size: 12px;
+    text-decoration: none;
+    transition: all 0.2s ease;
+    cursor: pointer;
+}
+.tt-empty.tt-add:hover {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: #fff;
+    transform: scale(1.1);
+}
 
 /* ============================================
    ATTENDANCE STYLES
