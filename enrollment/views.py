@@ -8,6 +8,7 @@ from rest_framework.permissions import IsAuthenticated, IsAdminUser
 from django_filters.rest_framework import DjangoFilterBackend
 
 from student.models import Student, StudentSubjectRegistration
+from student.services import ensure_student_academic_setup
 from academic.models import Department, Program, AcademicYear
 from .models import EnrollmentSession, CourseEnrollment, ElectiveSelection, EnrollmentFeePayment, EnrollmentDocument
 from .serializers import (
@@ -138,6 +139,16 @@ class CourseEnrollmentViewSet(viewsets.ReadOnlyModelViewSet):
             return CourseEnrollmentDetailSerializer
         return CourseEnrollmentListSerializer
 
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        language = self.request.query_params.get('language')
+        if language:
+            queryset = queryset.filter(
+                student__subject_registrations__course_subject__is_elective=True,
+                student__subject_registrations__course_subject__subject__code=language,
+            ).distinct()
+        return queryset
+
 
 class EnrollStudentsView(APIView):
     permission_classes = [IsAdminUser]
@@ -158,6 +169,10 @@ class EnrollStudentsView(APIView):
             for student_id in student_ids:
                 try:
                     student = Student.objects.get(id=student_id, status='admitted')
+
+                    # Ensure academic record and core subject registrations exist
+                    # before marking the student enrolled.
+                    ensure_student_academic_setup(student)
 
                     enrollment, created = CourseEnrollment.objects.get_or_create(
                         student=student,

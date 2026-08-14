@@ -27,6 +27,15 @@ const SubjectMasters = {
             document.getElementById('addBtn').style.display = 'inline-flex';
         }
 
+        // Excel bulk import
+        ImportHelper.init({
+            importUrl: '/academic/subject-masters/import/',
+            templateUrl: '/academic/subject-masters/import/template/',
+            filename: 'subject_masters_import_template.xlsx',
+            roles: ['super_admin', 'hod', 'admin_staff'],
+            onComplete: () => this.loadData(),
+        });
+
 
 
         this.bindEvents();

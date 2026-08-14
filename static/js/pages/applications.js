@@ -23,6 +23,15 @@ const Applications = {
         // Set max date for DOB and other past dates
         Utils.setMaxDateForPastDates();
 
+        // Excel bulk import
+        ImportHelper.init({
+            importUrl: '/admissions/applications/import/',
+            templateUrl: '/admissions/applications/import/template/',
+            filename: 'admission_applications_import_template.xlsx',
+            roles: ['super_admin', 'admin_staff'],
+            onComplete: () => this.loadData(),
+        });
+
         this.setupEventListeners();
         this.setupPrintListeners();
         this.loadCycles();

@@ -126,6 +126,15 @@ const Employees = {
         // Set max date for DOB and other past dates
         Utils.setMaxDateForPastDates();
 
+        // Excel bulk import
+        ImportHelper.init({
+            importUrl: '/hr/employees/import/',
+            templateUrl: '/hr/employees/import/template/',
+            filename: 'employees_import_template.xlsx',
+            roles: ['super_admin', 'hr_manager', 'principal'],
+            onComplete: () => this.loadEmployees(),
+        });
+
         this.bindEvents();
         this.loadInitialData();
     },

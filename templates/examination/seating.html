@@ -40,6 +40,12 @@
     <select id="examScheduleFilter">
         <option value="">Select Exam</option>
     </select>
+    <select id="languageFilter">
+        <option value="">All Languages</option>
+        <option value="HIN">Hindi</option>
+        <option value="KAN">Kannada</option>
+        <option value="SAN">Sanskrit</option>
+    </select>
     <button class="btn btn-secondary" id="resetFilters">
         <i class="fas fa-redo"></i>
         Reset
@@ -201,7 +207,7 @@
     </div>
 </div>
 
-<script src="{% static 'js/pages/seating.js' %}?v=4"></script>
+<script src="{% static 'js/pages/seating.js' %}?v=5"></script>
 <script>
     document.addEventListener('DOMContentLoaded', () => SeatingArrangement.init());
 </script>

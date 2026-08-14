@@ -132,6 +132,7 @@ class StudentFeeAssignmentListView(APIView):
         course_year = request.query_params.get('course_year')
         academic_year = request.query_params.get('academic_year')
         search = request.query_params.get('search', '').strip()
+        language = request.query_params.get('language')
 
         # Get students with academic records
         records = StudentAcademicRecord.objects.select_related(
@@ -141,6 +142,11 @@ class StudentFeeAssignmentListView(APIView):
             records = records.filter(course_year_id=course_year)
         if academic_year:
             records = records.filter(academic_year_id=academic_year)
+        if language:
+            records = records.filter(
+                student__subject_registrations__course_subject__is_elective=True,
+                student__subject_registrations__course_subject__subject__code=language,
+            ).distinct()
 
         # Get student IDs from academic records
         student_ids_with_records = records.values_list('student_id', flat=True)
@@ -155,6 +161,11 @@ class StudentFeeAssignmentListView(APIView):
             students_without_records = students_without_records.filter(current_year_id=course_year)
         if academic_year:
             students_without_records = students_without_records.filter(academic_year_id=academic_year)
+        if language:
+            students_without_records = students_without_records.filter(
+                subject_registrations__course_subject__is_elective=True,
+                subject_registrations__course_subject__subject__code=language,
+            ).distinct()
 
         data = []
 

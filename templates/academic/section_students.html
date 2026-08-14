@@ -51,6 +51,12 @@
         <option value="graduated">Graduated</option>
         <option value="on_leave">On Leave</option>
     </select>
+    <select id="languageFilter">
+        <option value="">All Languages</option>
+        <option value="HIN">Hindi</option>
+        <option value="KAN">Kannada</option>
+        <option value="SAN">Sanskrit</option>
+    </select>
     <button class="btn btn-secondary" id="resetFilters">
         <i class="fas fa-redo"></i>
         Reset
@@ -85,7 +91,7 @@
 <!-- Pagination -->
 <div id="pagination-container"></div>
 
-<script src="{% static 'js/pages/students.js' %}?v=5"></script>
+<script src="{% static 'js/pages/students.js' %}?v=6"></script>
 <script>
     document.addEventListener('DOMContentLoaded', () => Students.init());
 </script>

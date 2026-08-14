@@ -10,7 +10,7 @@ class AcademicYear(InstitutionAwareModel):
         ('completed', 'Completed'),
     ]
 
-    year = models.CharField(max_length=20, unique=True)
+    year = models.CharField(max_length=20)
     start_date = models.DateField()
     end_date = models.DateField()
     is_current = models.BooleanField(default=False)
@@ -20,6 +20,7 @@ class AcademicYear(InstitutionAwareModel):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
+        unique_together = ('institution', 'year')
         ordering = ['-is_current', '-start_date']
         verbose_name = 'Academic Year'
         verbose_name_plural = 'Academic Years'
@@ -34,7 +35,7 @@ class AcademicYear(InstitutionAwareModel):
 
 
 class Department(InstitutionAwareModel):
-    code = models.CharField(max_length=20, unique=True)
+    code = models.CharField(max_length=20)
     name = models.CharField(max_length=200)
     short_name = models.CharField(max_length=50)
     description = models.TextField(blank=True)
@@ -45,6 +46,7 @@ class Department(InstitutionAwareModel):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
+        unique_together = ('institution', 'code')
         ordering = ['code']
         verbose_name = 'Stream'
         verbose_name_plural = 'Streams'
@@ -128,7 +130,7 @@ class SubjectMaster(InstitutionAwareModel):
         ('practical', 'Practical'),
     ]
 
-    code = models.CharField(max_length=30, unique=True)
+    code = models.CharField(max_length=30)
     name = models.CharField(max_length=200)
     short_name = models.CharField(max_length=50, blank=True)
     description = models.TextField(blank=True)
@@ -138,6 +140,7 @@ class SubjectMaster(InstitutionAwareModel):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
+        unique_together = ('institution', 'code')
         ordering = ['code']
         verbose_name = 'Subject Master'
         verbose_name_plural = 'Subject Masters'

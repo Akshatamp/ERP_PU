@@ -41,6 +41,12 @@
         <select id="toSemesterFilter" disabled>
             <option value="">To Year</option>
         </select>
+        <select id="languageFilter">
+            <option value="">All Languages</option>
+            <option value="HIN">Hindi</option>
+            <option value="KAN">Kannada</option>
+            <option value="SAN">Sanskrit</option>
+        </select>
         <button class="btn btn-primary" id="loadStudentsBtn">
             <i class="fas fa-users"></i>
             <span>Load Students</span>
@@ -127,6 +133,12 @@
             <option value="approved">Approved</option>
             <option value="rejected">Rejected</option>
         </select>
+        <select id="approvalLanguageFilter">
+            <option value="">All Languages</option>
+            <option value="HIN">Hindi</option>
+            <option value="KAN">Kannada</option>
+            <option value="SAN">Sanskrit</option>
+        </select>
         <button class="btn btn-primary" id="loadApprovalsBtn">
             <i class="fas fa-search"></i>
             <span>Load</span>
@@ -180,6 +192,12 @@
         </select>
         <input type="date" id="historyFromDate" placeholder="From Date">
         <input type="date" id="historyToDate" placeholder="To Date">
+        <select id="historyLanguageFilter">
+            <option value="">All Languages</option>
+            <option value="HIN">Hindi</option>
+            <option value="KAN">Kannada</option>
+            <option value="SAN">Sanskrit</option>
+        </select>
         <button class="btn btn-primary" id="loadHistoryBtn">
             <i class="fas fa-search"></i>
             <span>Load History</span>
@@ -234,7 +252,7 @@
     </div>
 </div>
 
-<script src="{% static 'js/pages/promotions.js' %}?v=5"></script>
+<script src="{% static 'js/pages/promotions.js' %}?v=6"></script>
 <script>
     document.addEventListener('DOMContentLoaded', () => Promotions.init());
 </script>

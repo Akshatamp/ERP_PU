@@ -216,6 +216,8 @@ const StudentDetail = {
 
             this.renderStudentInfo(student);
 
+        this.loadSubjectRegistrations();
+
 
 
             console.log("After render");
@@ -240,7 +242,7 @@ const StudentDetail = {
 
         try {
 
-            const response = await Api.get(`/student-subject-registrations/?student_id=${this.state.studentId}`);
+            const response = await Api.get(`/student/student-subject-registrations/?student_id=${this.state.studentId}`);
 
             this.state.subjectRegistrations = response.results || response;
 

@@ -1,6 +1,7 @@
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 from . import views
+from .imports import AdmissionApplicationImportView
 
 # Template view routes - serve HTML pages
 template_urlpatterns = [
@@ -27,6 +28,9 @@ api_urlpatterns = [
     # Duplicate check endpoints (no authentication required for public form)
     path('check-email/', views.check_email_exists, name='check_email_exists'),
     path('check-phone/', views.check_phone_exists, name='check_phone_exists'),
+    # Excel bulk import
+    path('applications/import/template/', AdmissionApplicationImportView.as_view(), name='admission-application-import-template'),
+    path('applications/import/', AdmissionApplicationImportView.as_view(), name='admission-application-import'),
 ]
 
 # Include router URLs

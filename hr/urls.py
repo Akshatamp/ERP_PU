@@ -29,10 +29,13 @@ from .views import (
     PerformanceCycleListCreateView, PerformanceCycleDetailView,
     PerformanceReviewListCreateView, PerformanceReviewDetailView, PerformanceReviewSubmitView
 )
+from .imports import EmployeeImportView
 
 urlpatterns = [
     path('designations/', DesignationListCreateView.as_view(), name='designation-list-create'),
     path('designations/<int:pk>/', DesignationDetailView.as_view(), name='designation-detail'),
+    path('employees/import/template/', EmployeeImportView.as_view(), name='employee-import-template'),
+    path('employees/import/', EmployeeImportView.as_view(), name='employee-import'),
     path('employees/', EmployeeListCreateView.as_view(), name='employee-list-create'),
     path('employees/<int:pk>/', EmployeeDetailView.as_view(), name='employee-detail'),
     path('employees/<int:pk>/leave-balance/', EmployeeLeaveBalanceView.as_view(), name='employee-leave-balance'),

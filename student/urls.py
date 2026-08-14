@@ -8,9 +8,12 @@ from .views import (
     StudentLeaveListCreateView, StudentLeaveDetailView,
     StudentLeavePendingListView, StudentLeaveApproveView, StudentLeaveRejectView
 )
+from .imports import StudentImportView
 
 urlpatterns = [
     path('students/', StudentListCreateView.as_view(), name='student-list-create'),
+    path('students/import/template/', StudentImportView.as_view(), name='student-import-template'),
+    path('students/import/', StudentImportView.as_view(), name='student-import'),
     path('students/<int:pk>/', StudentDetailView.as_view(), name='student-detail'),
     # path('students/<int:student_id>/cancel-admission/', StudentAdmissionCancelView.as_view(), name='student-cancel-admission'),  # TODO: Implement view
     # path('students/<int:student_id>/refund-eligibility/', StudentRefundEligibilityView.as_view(), name='student-refund-eligibility'),  # TODO: Implement view

@@ -426,12 +426,20 @@ class SeatingArrangementListView(generics.ListAPIView):
 
     def get_queryset(self):
         user = self.request.user
+        language = self.request.query_params.get('language')
         if user.role.name == 'student':
-            return SeatingArrangement.objects.filter(student__user=user)
-        return SeatingArrangement.objects.select_related(
-            'student__user', 'classroom', 'exam_schedule__exam_type',
-            'exam_schedule__course_subject__subject', 'exam_schedule__section'
-        ).all()
+            queryset = SeatingArrangement.objects.filter(student__user=user)
+        else:
+            queryset = SeatingArrangement.objects.select_related(
+                'student__user', 'classroom', 'exam_schedule__exam_type',
+                'exam_schedule__course_subject__subject', 'exam_schedule__section'
+            ).all()
+        if language:
+            queryset = queryset.filter(
+                student__subject_registrations__course_subject__is_elective=True,
+                student__subject_registrations__course_subject__subject__code=language,
+            ).distinct()
+        return queryset
 
     def paginate_queryset(self, queryset):
         if self.paginator is None:

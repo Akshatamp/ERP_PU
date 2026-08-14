@@ -25,7 +25,7 @@ const MENU_CONFIG = {
             { label: 'Students', icon: 'fas fa-user-graduate', url: '/students/' },
             { label: 'Documents', icon: 'fas fa-file-alt', url: '/documents/' },
             { label: 'Promotions', icon: 'fas fa-arrow-up', url: '/promotions/' },
-            { label: 'Language Approvals', icon: 'fas fa-language', url: '/enrollment/elective-selections/' },
+            // { label: 'Language Approvals', icon: 'fas fa-language', url: '/enrollment/elective-selections/' },
         ]},
         { group: 'Timetable', items: [
             { label: 'Timetable', icon: 'fas fa-clock', url: '/timetable/' },
@@ -168,7 +168,7 @@ const MENU_CONFIG = {
         ]},
         { group: 'Students', items: [
             { label: 'Students', icon: 'fas fa-user-graduate', url: '/students/' },
-            { label: 'Language Approvals', icon: 'fas fa-language', url: '/enrollment/elective-selections/' },
+            // { label: 'Language Approvals', icon: 'fas fa-language', url: '/enrollment/elective-selections/' },
         ]},
         { group: 'Timetable', items: [
             { label: 'Timetable', icon: 'fas fa-clock', url: '/timetable/' },
@@ -288,7 +288,7 @@ const MENU_CONFIG = {
             { label: 'Create Student', icon: 'fas fa-user-plus', url: '/students/create/' },
             { label: 'Documents', icon: 'fas fa-file-alt', url: '/documents/' },
             { label: 'Promotions', icon: 'fas fa-arrow-up', url: '/promotions/' },
-            { label: 'Language Approvals', icon: 'fas fa-language', url: '/enrollment/elective-selections/' },
+            // { label: 'Language Approvals', icon: 'fas fa-language', url: '/enrollment/elective-selections/' },
         ]},
         { group: 'Timetable', items: [
             { label: 'Timetable', icon: 'fas fa-clock', url: '/timetable/' },

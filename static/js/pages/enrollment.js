@@ -5,6 +5,7 @@ const Enrollment = {
         statusFilter: '',
         departmentFilter: '',
         academicYearFilter: '',
+        languageFilter: '',
         students: [],
         departments: [],
         academicYears: [],
@@ -48,6 +49,12 @@ const Enrollment = {
 
         document.getElementById('academicYearFilter').addEventListener('change', (e) => {
             this.state.academicYearFilter = e.target.value;
+            this.state.page = 1;
+            this.loadData();
+        });
+
+        document.getElementById('languageFilter').addEventListener('change', (e) => {
+            this.state.languageFilter = e.target.value;
             this.state.page = 1;
             this.loadData();
         });
@@ -108,7 +115,8 @@ const Enrollment = {
                 search: this.state.search,
                 status: this.state.statusFilter,
                 department: this.state.departmentFilter,
-                academic_year: this.state.academicYearFilter
+                academic_year: this.state.academicYearFilter,
+                language: this.state.languageFilter
             };
 
             const response = await Api.get('/student/students/', params);

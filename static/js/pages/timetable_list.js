@@ -54,6 +54,22 @@ const TimetableList = {
 
         }
 
+        // Excel bulk import
+
+        ImportHelper.init({
+
+            importUrl: '/timetable/timetable-entries/import/',
+
+            templateUrl: '/timetable/timetable-entries/import/template/',
+
+            filename: 'timetable_entries_import_template.xlsx',
+
+            roles: ['super_admin', 'platform_admin', 'hod'],
+
+            onComplete: () => this.loadData(),
+
+        });
+
 
 
         this.bindEvents();

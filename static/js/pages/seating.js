@@ -6,6 +6,7 @@ const SeatingArrangement = {
         programFilter: '',
         yearFilter: '',
         examScheduleFilter: '',
+        languageFilter: '',
         editingId: null,
         academicYears: [],
         examTypes: [],
@@ -99,6 +100,12 @@ const SeatingArrangement = {
 
         document.getElementById('examScheduleFilter').addEventListener('change', (e) => {
             this.state.examScheduleFilter = e.target.value;
+            this.page = 1;
+            this.loadData();
+        });
+
+        document.getElementById('languageFilter').addEventListener('change', (e) => {
+            this.state.languageFilter = e.target.value;
             this.page = 1;
             this.loadData();
         });
@@ -445,6 +452,7 @@ const SeatingArrangement = {
             if (this.state.programFilter) params.program = this.state.programFilter;
             if (this.state.yearFilter) params.course_year = this.state.yearFilter;
             if (this.state.examScheduleFilter) params.exam_schedule = this.state.examScheduleFilter;
+            if (this.state.languageFilter) params.language = this.state.languageFilter;
 
             const response = await Api.get('/examination/seating-arrangements/', params);
             this.state.arrangements = response.results || [];
@@ -523,12 +531,14 @@ const SeatingArrangement = {
         document.getElementById('programFilter').innerHTML = '<option value="">Program</option>';
         document.getElementById('yearFilter').innerHTML = '<option value="">Year</option>';
         document.getElementById('examScheduleFilter').innerHTML = '<option value="">Select Exam</option>';
+        document.getElementById('languageFilter').value = '';
 
         this.state.academicYearFilter = '';
         this.state.examTypeFilter = '';
         this.state.programFilter = '';
         this.state.yearFilter = '';
         this.state.examScheduleFilter = '';
+        this.state.languageFilter = '';
         this.state.page = 1;
 
         this.loadData();

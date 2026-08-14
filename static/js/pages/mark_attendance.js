@@ -12,6 +12,8 @@ const MarkAttendance = {
 
         students: [],
 
+        languageFilter: '',
+
         records: {}, // student_id -> status
 
         editingId: null
@@ -148,6 +150,18 @@ const MarkAttendance = {
             if (programId && yearId) {
                 this.loadSections(yearId, programId);
             }
+
+        });
+
+
+
+        // Language change -> Reset grid
+
+        document.getElementById('languageFilter').addEventListener('change', (e) => {
+
+            this.state.languageFilter = e.target.value;
+
+            this.resetGrid();
 
         });
 
@@ -574,7 +588,9 @@ const MarkAttendance = {
             // Load students
 
             console.log('[MarkAttendance] Fetching students for section:', section);
-            const studentsResponse = await Api.get(`/student/students/?current_section=${section}&is_active=true`);
+            const studentsParams = { current_section: section, is_active: true };
+            if (this.state.languageFilter) studentsParams.language = this.state.languageFilter;
+            const studentsResponse = await Api.get('/student/students/', studentsParams);
 
             console.log('[MarkAttendance] Students response:', studentsResponse);
             this.state.students = studentsResponse.results || studentsResponse;
