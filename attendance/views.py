@@ -297,6 +297,14 @@ class AttendanceDefaulterListView(APIView):
         if section_id:
             students_query = students_query.filter(current_section_id=section_id)
 
+        # Apply language (elective) filter by subject code, e.g. HIN/KAN/SAN
+        language = request.query_params.get('language')
+        if language:
+            students_query = students_query.filter(
+                subject_registrations__course_subject__is_elective=True,
+                subject_registrations__course_subject__subject__code=language,
+            )
+
         students = students_query.select_related('user', 'current_section').distinct()
 
         defaulters = []
@@ -400,6 +408,14 @@ class AllStudentsAttendanceSummaryView(APIView):
                 Q(student_id__icontains=search_query) |
                 Q(user__email__icontains=search_query)
             )
+
+        # Apply language (elective) filter by subject code, e.g. HIN/KAN/SAN
+        language = request.query_params.get('language')
+        if language:
+            students_query = students_query.filter(
+                subject_registrations__course_subject__is_elective=True,
+                subject_registrations__course_subject__subject__code=language,
+            ).distinct()
 
         # Apply role-based filtering
         if user.role.name == 'student':
@@ -754,6 +770,14 @@ class DailyAttendanceSummaryView(APIView):
         if section_id:
             students_query = students_query.filter(current_section_id=section_id)
 
+        # Apply language (elective) filter by subject code, e.g. HIN/KAN/SAN
+        language = request.query_params.get('language')
+        if language:
+            students_query = students_query.filter(
+                subject_registrations__course_subject__is_elective=True,
+                subject_registrations__course_subject__subject__code=language,
+            ).distinct()
+
         # Role-based filtering
         if user.role.name == 'student':
             students_query = students_query.filter(user=user)
@@ -884,6 +908,14 @@ class MonthlyAttendanceReportView(APIView):
         # Apply section filter
         if section_id:
             students_query = students_query.filter(current_section_id=section_id)
+
+        # Apply language (elective) filter by subject code, e.g. HIN/KAN/SAN
+        language = request.query_params.get('language')
+        if language:
+            students_query = students_query.filter(
+                subject_registrations__course_subject__is_elective=True,
+                subject_registrations__course_subject__subject__code=language,
+            ).distinct()
 
         # Role-based filtering
         if user.role.name == 'student':

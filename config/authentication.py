@@ -24,3 +24,16 @@ class InstitutionAwareJWTAuthentication(JWTAuthentication):
                 # Platform admin (institution is NULL) — allow all data
                 set_allow_all(True)
         return result
+
+
+class QueryParamsJWTAuthentication(InstitutionAwareJWTAuthentication):
+    """Institution-aware JWT auth that also accepts a ``?token=<access>`` query
+    parameter. Used for direct file-download links (e.g. Excel import templates)
+    where the Authorization header cannot be sent.
+    """
+
+    def get_header(self, request):
+        token = request.query_params.get('token')
+        if token:
+            return ('Bearer ' + token).encode('utf-8')
+        return super().get_header(request)

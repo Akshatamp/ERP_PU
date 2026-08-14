@@ -8,7 +8,7 @@ from accounts.serializers import UserListSerializer
 
 class AcademicYearSerializer(serializers.ModelSerializer):
     created_by_name = serializers.CharField(source='created_by.full_name', read_only=True, allow_null=True)
-    
+
     class Meta:
         model = AcademicYear
         fields = [
@@ -16,6 +16,14 @@ class AcademicYearSerializer(serializers.ModelSerializer):
             'created_by', 'created_by_name', 'created_at', 'updated_at'
         ]
         read_only_fields = ['id', 'created_at', 'updated_at', 'created_by']
+
+    def validate_year(self, value):
+        queryset = AcademicYear.objects.filter(year=value)
+        if self.instance:
+            queryset = queryset.exclude(id=self.instance.id)
+        if queryset.exists():
+            raise serializers.ValidationError("An academic year with this name already exists in this institution.")
+        return value
 
 
 class DepartmentSerializer(serializers.ModelSerializer):
@@ -30,6 +38,14 @@ class DepartmentSerializer(serializers.ModelSerializer):
             'created_at', 'updated_at'
         ]
         read_only_fields = ['id', 'created_at', 'updated_at', 'created_by', 'created_by_name']
+
+    def validate_code(self, value):
+        queryset = Department.objects.filter(code=value)
+        if self.instance:
+            queryset = queryset.exclude(id=self.instance.id)
+        if queryset.exists():
+            raise serializers.ValidationError("A department with this code already exists in this institution.")
+        return value
 
     def validate_hod(self, value):
         import logging
@@ -166,6 +182,14 @@ class SubjectMasterSerializer(serializers.ModelSerializer):
             'subject_type', 'is_active', 'created_at'
         ]
         read_only_fields = ['id', 'created_at']
+
+    def validate_code(self, value):
+        queryset = SubjectMaster.objects.filter(code=value)
+        if self.instance:
+            queryset = queryset.exclude(id=self.instance.id)
+        if queryset.exists():
+            raise serializers.ValidationError("A subject with this code already exists in this institution.")
+        return value
 
 
 class CourseSubjectSerializer(serializers.ModelSerializer):

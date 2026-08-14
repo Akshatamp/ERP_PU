@@ -200,7 +200,7 @@ class AdmissionCycleViewSet(viewsets.ModelViewSet):
         elif self.action in ['create', 'update', 'partial_update', 'destroy']:
             permission_classes = [IsAuthenticated]
             # Check if user has admin role (only if authenticated)
-            if self.request.user.is_authenticated and self.request.user.role.name not in ['super_admin', 'admin_staff', 'principal']:
+            if self.request.user.is_authenticated and self.request.user.role.name not in ['platform_admin', 'super_admin', 'admin_staff', 'principal']:
                 raise PermissionDenied("Only admins can manage admission cycles.")
         else:
             permission_classes = [IsAuthenticated]
@@ -285,7 +285,7 @@ class AdmissionApplicationViewSet(viewsets.ModelViewSet):
         remarks = serializer.validated_data.get('remarks', '')
 
         # Check permissions
-        if not request.user.is_authenticated or request.user.role.name not in ['super_admin', 'admin_staff', 'principal']:
+        if not request.user.is_authenticated or request.user.role.name not in ['platform_admin', 'super_admin', 'admin_staff', 'principal']:
             raise PermissionDenied("Only admins can update application status.")
 
         # Validate state transitions - allow forward movement and terminal statuses
@@ -381,7 +381,7 @@ class AdmissionApplicationViewSet(viewsets.ModelViewSet):
         application = self.get_object()
 
         # Check permissions
-        if not request.user.is_authenticated or request.user.role.name not in ['super_admin', 'admin_staff', 'principal']:
+        if not request.user.is_authenticated or request.user.role.name not in ['platform_admin', 'super_admin', 'admin_staff', 'principal']:
             raise PermissionDenied("Only admins can enroll applications.")
 
         # Check if student record already exists for this application
@@ -451,7 +451,7 @@ class AdmissionApplicationViewSet(viewsets.ModelViewSet):
             permission_classes = [IsAuthenticated]
             if self.request.user.is_authenticated:
                 user_role = getattr(self.request.user, 'role', None)
-                if not user_role or user_role.name not in ['super_admin', 'admin_staff', 'principal']:
+                if not user_role or user_role.name not in ['platform_admin', 'super_admin', 'admin_staff', 'principal']:
                     raise PermissionDenied("Only admins can modify applications.")
         else:
             permission_classes = [IsAuthenticated]
@@ -477,7 +477,7 @@ class AdmissionDocumentViewSet(viewsets.ModelViewSet):
         document = self.get_object()
 
         # Check permissions
-        if not request.user.is_authenticated or request.user.role.name not in ['super_admin', 'admin_staff', 'principal']:
+        if not request.user.is_authenticated or request.user.role.name not in ['platform_admin', 'super_admin', 'admin_staff', 'principal']:
             raise PermissionDenied("Only admins can verify documents.")
 
         document.is_verified = True
@@ -494,7 +494,7 @@ class AdmissionDocumentViewSet(viewsets.ModelViewSet):
             permission_classes = [AllowAny]
         elif self.action in ['update', 'partial_update', 'destroy', 'verify_document']:
             permission_classes = [IsAuthenticated]
-            if self.request.user.is_authenticated and self.request.user.role.name not in ['super_admin', 'admin_staff', 'principal']:
+            if self.request.user.is_authenticated and self.request.user.role.name not in ['platform_admin', 'super_admin', 'admin_staff', 'principal']:
                 raise PermissionDenied("Only admins can modify documents.")
         else:
             permission_classes = [IsAuthenticated]
@@ -520,7 +520,7 @@ class MeritListViewSet(viewsets.ReadOnlyModelViewSet):
         cycle_id = serializer.validated_data['cycle_id']
 
         # Check permissions
-        if not request.user.is_authenticated or request.user.role.name not in ['super_admin', 'admin_staff', 'principal']:
+        if not request.user.is_authenticated or request.user.role.name not in ['platform_admin', 'super_admin', 'admin_staff', 'principal']:
             raise PermissionDenied("Only admins can generate merit lists.")
 
         try:
@@ -750,8 +750,8 @@ def public_admission_lookup(request, short_name):
     while the institution context is temporarily set to the resolved institute.
     This keeps per-institute scoping: College A never sees College B's data.
     """
-    from academic.models import Program
-    from academic.serializers import ProgramSerializer
+    from academic.models import Program, CourseSubject
+    from academic.serializers import ProgramSerializer, CourseSubjectSerializer
     from institution.models import Institution, set_current_institution, clear_institution
 
     institution = _resolve_institution_from_path(short_name)
@@ -769,6 +769,18 @@ def public_admission_lookup(request, short_name):
 
         programs = Program.objects.filter(is_active=True)
 
+        # Optional language electives grouped by program, so the application
+        # form can present the right choices for the selected cycle.
+        elective_languages = {}
+        elective_subjects = CourseSubject.objects.filter(
+            is_elective=True
+        ).select_related('subject', 'course_year__program').order_by('subject__name')
+        for course_subject in elective_subjects:
+            program_id = course_subject.course_year.program_id
+            elective_languages.setdefault(program_id, []).append(
+                CourseSubjectSerializer(course_subject).data
+            )
+
         return Response({
             'institution': {
                 'id': institution.id,
@@ -777,6 +789,7 @@ def public_admission_lookup(request, short_name):
             },
             'cycles': AdmissionCycleListSerializer(cycles, many=True).data,
             'programs': ProgramSerializer(programs, many=True).data,
+            'elective_languages': elective_languages,
         })
     finally:
         clear_institution()

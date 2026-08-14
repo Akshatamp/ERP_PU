@@ -1018,6 +1018,7 @@ class ResultAnalysisReportView(APIView):
     def get(self, request):
         course_year_id = request.query_params.get('course_year_id')
         academic_year_id = request.query_params.get('academic_year_id')
+        language = request.query_params.get('language')
 
         # Filter results by semester if provided
         # Result model doesn't have course_year directly, need to filter through course_subject
@@ -1026,6 +1027,11 @@ class ResultAnalysisReportView(APIView):
             results = results.filter(course_subject__course_year_id=course_year_id)
         if academic_year_id:
             results = results.filter(course_subject__course_year__academic_year_id=academic_year_id)
+        if language:
+            results = results.filter(
+                student__subject_registrations__course_subject__is_elective=True,
+                student__subject_registrations__course_subject__subject__code=language,
+            ).distinct()
 
         # Calculate statistics
         total_students = results.values('student').distinct().count()
@@ -1042,7 +1048,13 @@ class ResultAnalysisReportView(APIView):
         # Get toppers (students with highest percentage from GradeCard)
         toppers = []
         if course_year_id:
-            grade_cards = GradeCard.objects.filter(course_year_id=course_year_id).order_by('-percentage')[:10]
+            grade_cards = GradeCard.objects.filter(course_year_id=course_year_id)
+            if language:
+                grade_cards = grade_cards.filter(
+                    student__subject_registrations__course_subject__is_elective=True,
+                    student__subject_registrations__course_subject__subject__code=language,
+                ).distinct()
+            grade_cards = grade_cards.order_by('-percentage')[:10]
             toppers = [
                 {
                     'student_id': gc.student.id,

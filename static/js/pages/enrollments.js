@@ -13,6 +13,8 @@ const Enrollment = {
     selectedPendingIds: [],
     currentTab: 'pending',
     scienceDepartmentId: null,
+    languageFilter: '',
+    enrolledLanguageFilter: '',
 
     init() {
         this.setupEventListeners();
@@ -50,6 +52,16 @@ const Enrollment = {
 
         document.getElementById('programFilter').addEventListener('change', (e) => {
             this.filterPendingStudentsByProgram(e.target.value);
+        });
+
+        document.getElementById('languageFilter').addEventListener('change', (e) => {
+            this.languageFilter = e.target.value;
+            this.loadPendingStudents();
+        });
+
+        document.getElementById('enrolledLanguageFilter').addEventListener('change', (e) => {
+            this.enrolledLanguageFilter = e.target.value;
+            this.loadEnrolledStudents();
         });
 
         // Select all pending
@@ -221,7 +233,13 @@ const Enrollment = {
 
     async loadPendingStudents() {
         try {
-            const data = await Api.get(`${this.studentsUrl}?status=admitted&is_active=true`);
+            const params = {
+                status: 'admitted',
+                is_active: true
+            };
+            if (this.languageFilter) params.language = this.languageFilter;
+
+            const data = await Api.get(`${this.studentsUrl}`, params);
 
             this.pendingStudents = data.results || data || [];
             this.renderPendingStudents();
@@ -234,7 +252,10 @@ const Enrollment = {
 
     async loadEnrolledStudents() {
         try {
-            const data = await Api.get(this.enrollmentsUrl);
+            const params = {};
+            if (this.enrolledLanguageFilter) params.language = this.enrolledLanguageFilter;
+
+            const data = await Api.get(this.enrollmentsUrl, params);
 
             this.enrolledStudents = data.results || data || [];
             this.renderEnrolledStudents();

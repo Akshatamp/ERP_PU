@@ -16,7 +16,13 @@ const TimetableView = {
 
         timeSlots: [],
 
-        timetableData: null
+        timetableData: null,
+
+        sectionContext: null,
+
+        facultyContext: null,
+
+        canAddEntry: false
 
     },
 
@@ -26,7 +32,10 @@ const TimetableView = {
 
         if (!Auth.requireAuth()) return;
 
-
+        if (Auth.getRole() === 'student') {
+            this.initStudentMode();
+            return;
+        }
 
         this.bindEvents();
 
@@ -36,6 +45,50 @@ const TimetableView = {
 
         this.checkPermissions();
 
+    },
+
+    initStudentMode() {
+        // Hide the filter controls; students only see their own timetable
+        const controls = document.querySelector('.timetable-controls');
+        if (controls && controls.closest('.card')) {
+            controls.closest('.card').style.display = 'none';
+        }
+
+        const printBtn = document.getElementById('printBtn');
+        if (printBtn) {
+            printBtn.addEventListener('click', () => window.print());
+        }
+
+        this.loadTimeSlots().then(() => this.loadStudentTimetable());
+    },
+
+    async loadStudentTimetable() {
+        const user = Api.getUser();
+        if (!user || !user.student_profile) {
+            Utils.showToast('Student profile not found', 'danger');
+            return;
+        }
+
+        const sp = user.student_profile;
+        const tbody = document.getElementById('grid-body');
+
+        if (!sp.current_section || !sp.academic_year) {
+            tbody.innerHTML = '<tr><td colspan="7" class="text-center text-secondary">Your section or academic year is not assigned yet.</td></tr>';
+            return;
+        }
+
+        tbody.innerHTML = '<tr><td colspan="7" class="text-center text-secondary">Loading timetable...</td></tr>';
+
+        try {
+            const response = await Api.get('/timetable/timetable/by-section/', {
+                section_id: sp.current_section,
+                academic_year_id: sp.academic_year
+            });
+            this.state.timetableData = response;
+            this.renderGrid();
+        } catch (error) {
+            Utils.showError('grid-body', 'Failed to load timetable. ' + (error.data?.detail || 'Please try again.'), () => this.loadStudentTimetable());
+        }
     },
 
 
@@ -558,6 +611,24 @@ const TimetableView = {
 
 
 
+        const programId = document.getElementById('program').value || '';
+
+        const sectionObj = (this.state.sections || []).find(s => String(s.id) === String(sectionId));
+
+        this.state.sectionContext = {
+
+            academic_year: academicYearId,
+
+            program: programId,
+
+            course_year: sectionObj ? sectionObj.course_year : '',
+
+            section: sectionId
+
+        };
+
+
+
         const tbody = document.getElementById('grid-body');
 
         tbody.innerHTML = '<tr><td colspan="7" class="text-center text-secondary">Loading timetable...</td></tr>';
@@ -618,15 +689,23 @@ const TimetableView = {
 
         try {
 
-            const params = {
+        const params = {
 
-                faculty_id: facultyId,
+            faculty_id: facultyId,
 
-                academic_year_id: academicYearId
+            academic_year_id: academicYearId
 
-            };
+        };
 
-            console.log('Fetching faculty timetable with params:', params);
+        console.log('Fetching faculty timetable with params:', params);
+
+        this.state.facultyContext = {
+
+            academic_year: academicYearId,
+
+            faculty: facultyId
+
+        };
 
 
             const response = await Api.get('/timetable/timetable/by-faculty/', params);
@@ -715,7 +794,12 @@ const TimetableView = {
                     });
                     html += '</td>';
                 } else {
-                    html += '<td><span class="tt-empty">-</span></td>';
+                    if (this.state.canAddEntry) {
+                        const url = this.buildCreateUrl(day, slot);
+                        html += `<td class="tt-empty-cell"><a class="tt-empty tt-add" href="${url}" title="Add timetable entry in this slot"><i class="fas fa-plus"></i></a></td>`;
+                    } else {
+                        html += '<td><span class="tt-empty">-</span></td>';
+                    }
                 }
 
             });
@@ -779,6 +863,29 @@ const TimetableView = {
 
 
 
+    buildCreateUrl(day, slot) {
+
+        const ctx = this.state.viewType === 'section' ? this.state.sectionContext : this.state.facultyContext;
+
+        const params = new URLSearchParams();
+
+        if (ctx) {
+            if (ctx.academic_year) params.set('academic_year', ctx.academic_year);
+            if (ctx.program) params.set('program', ctx.program);
+            if (ctx.course_year) params.set('course_year', ctx.course_year);
+            if (ctx.section) params.set('section', ctx.section);
+        }
+
+        params.set('day', day);
+
+        if (slot && slot.id) params.set('time_slot', slot.id);
+
+        return `/timetable/create/?${params.toString()}`;
+
+    },
+
+
+
     clearGrid() {
 
         const tbody = document.getElementById('grid-body');
@@ -790,7 +897,8 @@ const TimetableView = {
 
 
     checkPermissions() {
-        // No permission checks needed for view page
+        // Super Admin / Platform Admin / HOD can add entries by clicking empty slots
+        this.state.canAddEntry = Auth.hasRole('super_admin') || Auth.hasRole('platform_admin') || Auth.hasRole('hod');
     },
 
 

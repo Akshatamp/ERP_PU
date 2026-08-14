@@ -99,6 +99,8 @@ class TimetableEntry(InstitutionAwareModel):
         return f"{self.day} - {self.time_slot} - {self.course_subject} - {self.section}"
 
     def clean(self):
+        is_elective = getattr(self.course_subject, 'is_elective', False)
+
         faculty_conflict = TimetableEntry.objects.filter(
             faculty=self.faculty,
             day=self.day,
@@ -128,14 +130,19 @@ class TimetableEntry(InstitutionAwareModel):
             if lab_conflict.exists():
                 raise ValidationError(f"Laboratory {self.laboratory.lab_code} is already occupied on {self.day} at {self.time_slot}")
 
-        section_conflict = TimetableEntry.objects.filter(
-            section=self.section,
-            day=self.day,
-            time_slot=self.time_slot,
-            academic_year=self.academic_year
-        ).exclude(pk=self.pk)
-        if section_conflict.exists():
-            raise ValidationError(f"Section {self.section.name} already has another entry on {self.day} at {self.time_slot}")
+        # Optional language / elective entries run in parallel within a section
+        # (e.g. Kannada, Hindi, Sanskrit in the same slot), each in its own room.
+        # Skip the section-conflict check only for electives; non-elective subjects
+        # still cannot have two entries for the same section at the same time.
+        if not is_elective:
+            section_conflict = TimetableEntry.objects.filter(
+                section=self.section,
+                day=self.day,
+                time_slot=self.time_slot,
+                academic_year=self.academic_year
+            ).exclude(pk=self.pk)
+            if section_conflict.exists():
+                raise ValidationError(f"Section {self.section.name} already has another entry on {self.day} at {self.time_slot}")
 
         if not self.classroom and not self.laboratory:
             raise ValidationError("At least one of Classroom or Laboratory must be set")

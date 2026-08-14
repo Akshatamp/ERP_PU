@@ -2,7 +2,7 @@ from rest_framework import serializers
 from django.db import transaction
 from django.contrib.auth.hashers import make_password
 from accounts.models import CustomUser, Role
-from academic.models import Department, Program, CourseYear, Section, AcademicYear, CourseSubject
+from academic.models import Department, Program, CourseYear, Section, AcademicYear
 from .models import ParentInfo, Student, StudentAcademicRecord, StudentSubjectRegistration, Document, StudentLeave
 
 class ParentInfoSerializer(serializers.ModelSerializer):
@@ -269,27 +269,8 @@ class StudentCreateSerializer(serializers.ModelSerializer):
                     created_by=validated_data.get('created_by')
                 )
 
-        if student.current_year and student.academic_year:
-            StudentAcademicRecord.objects.create(
-                student=student,
-                course_year=student.current_year,
-                section=student.current_section,
-                academic_year=student.academic_year,
-                result_status='in_progress',
-                institution=institution
-            )
-
-        if student.current_year:
-            subjects = CourseSubject.objects.filter(course_year=student.current_year)
-            registrations = [
-                StudentSubjectRegistration(
-                    student=student,
-                    course_subject=subject,
-                    status='registered',
-                    institution=institution
-                ) for subject in subjects
-            ]
-            StudentSubjectRegistration.objects.bulk_create(registrations)
+        from .services import ensure_student_academic_setup
+        ensure_student_academic_setup(student)
 
         return student
 
@@ -362,11 +343,35 @@ class StudentAcademicRecordSerializer(serializers.ModelSerializer):
 class StudentSubjectRegistrationSerializer(serializers.ModelSerializer):
     subject_code = serializers.CharField(source='course_subject.subject.code', read_only=True)
     subject_name = serializers.CharField(source='course_subject.subject.name', read_only=True)
+    credits = serializers.IntegerField(source='course_subject.subject.credit', read_only=True)
 
     class Meta:
         model = StudentSubjectRegistration
         fields = '__all__'
         read_only_fields = ['institution']
+
+class StudentSubjectRegistrationManageSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = StudentSubjectRegistration
+        fields = ['id', 'student', 'course_subject', 'status']
+        read_only_fields = ['institution']
+
+    def validate(self, data):
+        student = data['student']
+        course_subject = data['course_subject']
+
+        if student.current_year and course_subject.course_year != student.current_year:
+            raise serializers.ValidationError(
+                f"The subject {course_subject} does not belong to the student's current year ({student.current_year})."
+            )
+        if course_subject.is_elective and not student.elective_selections.filter(
+            chosen_elective_subject=course_subject,
+            is_approved=True
+        ).exists():
+            raise serializers.ValidationError(
+                "An elective can only be registered after the student's choice is approved by HOD/Super Admin."
+            )
+        return data
 
 class DocumentSerializer(serializers.ModelSerializer):
     uploaded_by_name = serializers.CharField(source='verified_by.full_name', read_only=True)

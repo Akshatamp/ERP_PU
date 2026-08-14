@@ -16,6 +16,8 @@ const Students = {
 
         sectionFilter: '',
 
+        languageFilter: '',
+
         departments: [],
 
         programs: [],
@@ -41,6 +43,22 @@ const Students = {
             document.getElementById('addBtn').style.display = 'inline-flex';
 
         }
+
+        // Excel bulk import
+
+        ImportHelper.init({
+
+            importUrl: '/student/students/import/',
+
+            templateUrl: '/student/students/import/template/',
+
+            filename: 'students_import_template.xlsx',
+
+            roles: ['super_admin', 'admin_staff'],
+
+            onComplete: () => this.loadData(),
+
+        });
 
 
 
@@ -204,6 +222,18 @@ const Students = {
 
 
 
+        document.getElementById('languageFilter').addEventListener('change', (e) => {
+
+            this.state.languageFilter = e.target.value;
+
+            this.state.page = 1;
+
+            this.loadData();
+
+        });
+
+
+
         document.getElementById('resetFilters').addEventListener('click', () => {
 
             document.getElementById('searchInput').value = '';
@@ -213,6 +243,8 @@ const Students = {
             document.getElementById('yearFilter').innerHTML = '<option value="">All Years</option>';
 
             document.getElementById('statusFilter').value = '';
+
+            document.getElementById('languageFilter').value = '';
 
 
 
@@ -233,6 +265,8 @@ const Students = {
             this.state.yearFilter = '';
 
             this.state.statusFilter = '';
+
+            this.state.languageFilter = '';
 
             this.state.page = 1;
 
@@ -430,6 +464,8 @@ const Students = {
                 }
                 params.status = statusValue;
             }
+
+            if (this.state.languageFilter) params.language = this.state.languageFilter;
 
 
 

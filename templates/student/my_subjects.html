@@ -1,0 +1,80 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}My Subjects - Haegl CampusOS{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>My Subjects</h1>
+        <p class="text-secondary" id="studentInfo">Subjects allocated to you</p>
+    </div>
+</div>
+
+<div id="accessDenied" class="card" style="display: none;">
+    <div class="card-body text-center">
+        <p class="text-secondary">This page is only available to students.</p>
+    </div>
+</div>
+
+<div id="subjectsSection" style="display: none;">
+    <!-- Optional Language Selection -->
+    <div class="card" style="margin-bottom: 24px;">
+        <div class="card-header">
+            <h3>Optional Language</h3>
+        </div>
+        <div class="card-body">
+            <div id="electiveStatus" style="display: none;"></div>
+            <div id="electiveForm" style="display: none;">
+                <p class="text-secondary" style="margin-bottom: 16px;">
+                    Choose your optional language subject. Your choice will be sent to your HOD for approval.
+                </p>
+                <div class="form-group">
+                    <label for="elective_subject">Optional Language *</label>
+                    <select id="elective_subject" name="elective_subject" required>
+                        <option value="">-- Select Language --</option>
+                    </select>
+                    <span class="error-text" id="elective_subject-error"></span>
+                </div>
+                <button type="button" class="btn btn-primary" id="submitElectiveBtn">
+                    <i class="fas fa-paper-plane"></i>
+                    <span>Submit Choice</span>
+                </button>
+            </div>
+            <div id="electiveLoading" class="text-secondary">Loading elective options...</div>
+        </div>
+    </div>
+
+    <!-- Registered Subjects -->
+    <div class="card">
+        <div class="card-header">
+            <h3>Registered Subjects</h3>
+        </div>
+        <div class="card-body">
+            <div class="table-container">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>Code</th>
+                            <th>Subject</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody id="subjectsBody">
+                        <tr>
+                            <td colspan="3" class="text-center text-secondary">Loading...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/pages/my_subjects.js' %}"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => MySubjects.init());
+</script>
+{% endblock %}

@@ -28,7 +28,9 @@ const GradeCards = {
 
         performanceData: null,
 
-        scienceDepartmentId: null
+        scienceDepartmentId: null,
+
+        languageFilter: ''
 
     },
 
@@ -193,6 +195,20 @@ const GradeCards = {
             }
 
             this.loadStudentsForYear();
+
+        });
+
+
+
+        document.getElementById('languageFilter').addEventListener('change', (e) => {
+
+            this.state.languageFilter = e.target.value;
+
+            if (this.state.selectedYear) {
+
+                this.loadStudentsForYear();
+
+            }
 
         });
 
@@ -732,7 +748,15 @@ const GradeCards = {
 
         try {
 
-            const response = await Api.get(`/result/grade-cards/student-results/?course_year=${this.state.selectedYear}`);
+            const params = {
+
+                course_year: this.state.selectedYear
+
+            };
+
+            if (this.state.languageFilter) params.language = this.state.languageFilter;
+
+            const response = await Api.get('/result/grade-cards/student-results/', params);
 
             this.state.studentResults = response.results || response;
 

@@ -27,6 +27,12 @@
     <select id="yearFilter" disabled>
         <option value="">Year</option>
     </select>
+    <select id="languageFilter">
+        <option value="">All Languages</option>
+        <option value="HIN">Hindi</option>
+        <option value="KAN">Kannada</option>
+        <option value="SAN">Sanskrit</option>
+    </select>
     <button class="btn btn-primary" id="analyzeBtn">
         <i class="fas fa-chart-bar"></i>
         <span>Analyze Results</span>
@@ -106,7 +112,7 @@
     </div>
 </div>
 
-<script src="{% static 'js/pages/result_analysis.js' %}"></script>
+<script src="{% static 'js/pages/result_analysis.js' %}?v=2"></script>
 <script>
     document.addEventListener('DOMContentLoaded', () => ResultAnalysis.init());
 </script>
