@@ -750,26 +750,54 @@ const CourseSubjects = {
             return;
         }
 
-
-
-        const confirmed = await Utils.confirm('Are you sure you want to delete this course subject?');
-
-        if (!confirmed) return;
-
-
-
         try {
+            // Get course subject info for the modal
+            const subjectData = await Api.get(`/academic/course-subjects/${id}/`);
+            const subjectName = subjectData.subject?.code || 'this course subject';
 
-            await Api.delete(`/academic/course-subjects/${id}/`);
+            // Show dual-option delete modal
+            const deleteType = await Utils.confirmDeleteType(subjectName, 'Course Subject');
 
-            Utils.showToast('Course subject deleted successfully', 'success');
+            if (!deleteType) return; // User cancelled
 
+            let endpoint;
+            let successMessage;
+            let errorMessage;
+
+            if (deleteType === 'temporary') {
+                // Temporary delete (soft delete)
+                endpoint = `/academic/course-subjects/${id}/`;
+                successMessage = 'Course Subject temporarily deleted (deactivated).';
+                errorMessage = 'Failed to delete course subject.';
+            } else if (deleteType === 'permanent') {
+                // Permanent delete (hard delete)
+                if (!Auth.hasRole('super_admin')) {
+                    Utils.showToast('Only Super Admin can permanently delete records', 'danger');
+                    return;
+                }
+                endpoint = `/academic/course-subjects/${id}/permanent-delete/`;
+                successMessage = 'Course Subject permanently deleted from database.';
+                errorMessage = 'Failed to permanently delete course subject.';
+            }
+
+            await Api.delete(endpoint);
+            Utils.showToast(successMessage, 'success');
             this.loadData();
 
         } catch (error) {
-
-            Utils.showToast('Failed to delete course subject. ' + (error.data?.detail || ''), 'danger');
-
+            let errorMsg = 'Failed to delete course subject. ';
+            if (error.data) {
+                if (error.data.error) {
+                    errorMsg = error.data.error;
+                } else if (error.data.detail) {
+                    errorMsg += error.data.detail;
+                } else if (typeof error.data === 'string') {
+                    errorMsg = error.data;
+                }
+            } else if (error.message) {
+                errorMsg = error.message;
+            }
+            Utils.showToast(errorMsg, 'danger');
         }
 
     }

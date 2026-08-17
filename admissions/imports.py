@@ -153,7 +153,7 @@ class AdmissionApplicationImportView(BaseExcelImportView):
             'gender': str(row.get('gender')).strip().lower(),
             'category': str(row.get('category')).strip().lower(),
             'program_preference_1': program_1.id,
-            'chosen_elective_subject': elective.id,
+            'chosen_elective_subjects': [elective.id] if elective else [],
         }
 
         middle_name = row.get('middle_name')

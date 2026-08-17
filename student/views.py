@@ -423,7 +423,9 @@ class MySubjectsListView(APIView):
         if user.role.name == 'student' and hasattr(user, 'student_profile') and user.student_profile:
             profile = user.student_profile
             subject_ids = set()
+            use_timetable = False
 
+            # Try to get subjects from published timetable
             if profile.current_section:
                 te_qs = TimetableEntry.objects.filter(
                     section=profile.current_section,
@@ -433,13 +435,27 @@ class MySubjectsListView(APIView):
                 academic_year = profile.academic_year or AcademicYear.objects.filter(is_current=True).first()
                 if academic_year:
                     te_qs = te_qs.filter(academic_year=academic_year)
-                subject_ids.update(te_qs.values_list('course_subject_id', flat=True).distinct())
+                timetable_count = te_qs.count()
 
+                if timetable_count > 0:
+                    use_timetable = True
+                    subject_ids.update(te_qs.values_list('course_subject_id', flat=True).distinct())
+
+            # Add elective selections
             elective = profile.elective_selections.filter(
                 is_approved=True
             ).select_related('chosen_elective_subject__subject').first()
             if elective:
                 subject_ids.add(elective.chosen_elective_subject_id)
+
+            # If timetable not published or no subjects, fall back to registered subjects
+            if not use_timetable or not subject_ids:
+                from student.models import StudentSubjectRegistration
+                registered_subjects = StudentSubjectRegistration.objects.filter(
+                    student=profile,
+                    course_subject__is_elective=False
+                ).values_list('course_subject_id', flat=True)
+                subject_ids.update(registered_subjects)
 
             course_subjects = CourseSubject.objects.filter(
                 id__in=subject_ids

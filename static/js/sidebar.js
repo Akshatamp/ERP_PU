@@ -7,7 +7,7 @@ const MENU_CONFIG = {
         { group: 'Admissions', items: [
             { label: 'Admission Applications', icon: 'fas fa-user-graduate', url: '/admissions/applications/' },
             { label: 'Admission Cycles', icon: 'fas fa-calendar-alt', url: '/admissions/cycles/' },
-            { label: 'Admission Statistics', icon: 'fas fa-chart-bar', url: '/admissions/statistics/' },
+            // { label: 'Admission Statistics', icon: 'fas fa-chart-bar', url: '/admissions/statistics/' },
             { label: 'Application Form', icon: 'fas fa-clipboard-check', url: '/apply-now/{institution}/' },
             { label: 'Application Form QR', icon: 'fas fa-qrcode', url: '/admissions/application-qr/' },
         ]},
@@ -42,6 +42,7 @@ const MENU_CONFIG = {
         ]},
         { group: 'Assignments', items: [
             { label: 'Assignments', icon: 'fas fa-tasks', url: '/assignments/' },
+            { label: 'Create Assignment', icon: 'fas fa-plus', url: '/assignments/create/' },
         ]},
         { group: 'Examinations', items: [
             { label: 'Exam Types', icon: 'fas fa-list-ol', url: '/exams/types/' },
