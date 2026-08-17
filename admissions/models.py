@@ -141,13 +141,11 @@ class AdmissionApplication(InstitutionAwareModel):
         null=True,
         blank=True
     )
-    chosen_elective_subject = models.ForeignKey(
+    chosen_elective_subjects = models.ManyToManyField(
         CourseSubject,
-        on_delete=models.PROTECT,
         related_name='admission_applications',
-        null=True,
         blank=True,
-        help_text='Optional language elective chosen at admission'
+        help_text='Optional language electives chosen at admission'
     )
     previous_school = models.CharField(max_length=200, blank=True)
     previous_board = models.CharField(max_length=20, choices=BOARD_CHOICES, blank=True)

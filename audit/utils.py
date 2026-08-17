@@ -1,5 +1,6 @@
 import json
 from audit.models import AuditLog
+from institution.models import get_current_institution
 
 
 def get_client_ip(request):
@@ -17,7 +18,7 @@ def get_client_ip(request):
 def create_audit_log(user, action, module, description='', request=None, old_value=None, new_value=None):
     """
     Create an audit log entry.
-    
+
     Args:
         user: The CustomUser instance who performed the action
         action: The action performed (e.g., 'LOGIN', 'CREATE', 'UPDATE', etc.)
@@ -26,24 +27,30 @@ def create_audit_log(user, action, module, description='', request=None, old_val
         request: Optional request object to extract IP address
         old_value: Optional old value (will be converted to JSON string if dict)
         new_value: Optional new value (will be converted to JSON string if dict)
-    
+
     Returns:
         AuditLog instance
     """
     ip_address = None
     if request:
         ip_address = get_client_ip(request)
-    
+
     # Convert dict values to JSON strings
     if old_value and isinstance(old_value, (dict, list)):
         old_value = json.dumps(old_value)
-    
+
     if new_value and isinstance(new_value, (dict, list)):
         new_value = json.dumps(new_value)
-    
+
+    # Use current institution from thread-local context for consistency
+    # Fallback to user.institution if context is not set
+    institution = get_current_institution()
+    if not institution and user:
+        institution = getattr(user, 'institution', None)
+
     audit_log = AuditLog.objects.create(
         user=user,
-        institution=getattr(user, 'institution', None),
+        institution=institution,
         action=action,
         module=module,
         description=description,
@@ -51,5 +58,5 @@ def create_audit_log(user, action, module, description='', request=None, old_val
         old_value=old_value,
         new_value=new_value
     )
-    
+
     return audit_log

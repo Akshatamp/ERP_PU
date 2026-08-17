@@ -481,26 +481,54 @@ const AcademicYears = {
             return;
         }
 
-
-
-        const confirmed = await Utils.confirm('Are you sure you want to delete this academic year?');
-
-        if (!confirmed) return;
-
-
-
         try {
+            // Get academic year info for the modal
+            const yearData = await Api.get(`/academic/academic-years/${id}/`);
+            const yearName = yearData.year || 'this academic year';
 
-            await Api.delete(`/academic/academic-years/${id}/`);
+            // Show dual-option delete modal
+            const deleteType = await Utils.confirmDeleteType(yearName, 'Academic Year');
 
-            Utils.showToast('Academic year deleted successfully', 'success');
+            if (!deleteType) return; // User cancelled
 
+            let endpoint;
+            let successMessage;
+            let errorMessage;
+
+            if (deleteType === 'temporary') {
+                // Temporary delete (soft delete)
+                endpoint = `/academic/academic-years/${id}/`;
+                successMessage = 'Academic year temporarily deleted (deactivated).';
+                errorMessage = 'Failed to delete academic year.';
+            } else if (deleteType === 'permanent') {
+                // Permanent delete (hard delete)
+                if (!Auth.hasRole('super_admin')) {
+                    Utils.showToast('Only Super Admin can permanently delete records', 'danger');
+                    return;
+                }
+                endpoint = `/academic/academic-years/${id}/permanent-delete/`;
+                successMessage = 'Academic year permanently deleted from database.';
+                errorMessage = 'Failed to permanently delete academic year.';
+            }
+
+            await Api.delete(endpoint);
+            Utils.showToast(successMessage, 'success');
             this.loadData();
 
         } catch (error) {
-
-            Utils.showToast('Failed to delete academic year. ' + (error.data?.detail || ''), 'danger');
-
+            let errorMsg = 'Failed to delete academic year. ';
+            if (error.data) {
+                if (error.data.error) {
+                    errorMsg = error.data.error;
+                } else if (error.data.detail) {
+                    errorMsg += error.data.detail;
+                } else if (typeof error.data === 'string') {
+                    errorMsg = error.data;
+                }
+            } else if (error.message) {
+                errorMsg = error.message;
+            }
+            Utils.showToast(errorMsg, 'danger');
         }
 
     }

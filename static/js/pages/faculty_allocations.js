@@ -1045,26 +1045,54 @@ const FacultyAllocations = {
 
         }
 
-
-
-        const confirmed = await Utils.confirm('Are you sure you want to delete this faculty allocation?');
-
-        if (!confirmed) return;
-
-
-
         try {
+            // Get faculty allocation info for the modal
+            const allocationData = await Api.get(`/academic/faculty-subject-allocations/${id}/`);
+            const allocationName = allocationData.faculty_name || allocationData.faculty_email || 'this allocation';
 
-            await Api.delete(`/academic/faculty-subject-allocations/${id}/`);
+            // Show dual-option delete modal
+            const deleteType = await Utils.confirmDeleteType(allocationName, 'Faculty Allocation');
 
-            Utils.showToast('Faculty allocation deleted successfully', 'success');
+            if (!deleteType) return; // User cancelled
 
+            let endpoint;
+            let successMessage;
+            let errorMessage;
+
+            if (deleteType === 'temporary') {
+                // Temporary delete (soft delete)
+                endpoint = `/academic/faculty-subject-allocations/${id}/`;
+                successMessage = 'Faculty Allocation temporarily deleted (deactivated).';
+                errorMessage = 'Failed to delete faculty allocation.';
+            } else if (deleteType === 'permanent') {
+                // Permanent delete (hard delete)
+                if (!Auth.hasRole('super_admin')) {
+                    Utils.showToast('Only Super Admin can permanently delete records', 'danger');
+                    return;
+                }
+                endpoint = `/academic/faculty-subject-allocations/${id}/permanent-delete/`;
+                successMessage = 'Faculty Allocation permanently deleted from database.';
+                errorMessage = 'Failed to permanently delete faculty allocation.';
+            }
+
+            await Api.delete(endpoint);
+            Utils.showToast(successMessage, 'success');
             this.loadData();
 
         } catch (error) {
-
-            Utils.showToast('Failed to delete faculty allocation. ' + (error.data?.detail || ''), 'danger');
-
+            let errorMsg = 'Failed to delete faculty allocation. ';
+            if (error.data) {
+                if (error.data.error) {
+                    errorMsg = error.data.error;
+                } else if (error.data.detail) {
+                    errorMsg += error.data.detail;
+                } else if (typeof error.data === 'string') {
+                    errorMsg = error.data;
+                }
+            } else if (error.message) {
+                errorMsg = error.message;
+            }
+            Utils.showToast(errorMsg, 'danger');
         }
 
     }

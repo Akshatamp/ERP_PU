@@ -20,6 +20,12 @@ class InstitutionAwareJWTAuthentication(JWTAuthentication):
             user, _token = result
             if hasattr(user, 'institution') and user.institution:
                 set_current_institution(user.institution)
+            elif hasattr(user, 'student_profile') and user.student_profile and user.student_profile.institution:
+                # Student users have institution on their student_profile
+                set_current_institution(user.student_profile.institution)
+            elif hasattr(user, 'employee_profile') and user.employee_profile and hasattr(user.employee_profile, 'institution') and user.employee_profile.institution:
+                # Employee users have institution on their employee_profile
+                set_current_institution(user.employee_profile.institution)
             else:
                 # Platform admin (institution is NULL) — allow all data
                 set_allow_all(True)
