@@ -48,6 +48,20 @@ class FeeComponentListCreateView(generics.ListCreateAPIView):
         serializer.save()
         create_audit_log(user=self.request.user, action='CREATE', module='fee_component', description=f"Created fee component {serializer.data['code']}", request=self.request)
 
+    def create(self, request, *args, **kwargs):
+        """Override create to handle IntegrityError gracefully"""
+        try:
+            return super().create(request, *args, **kwargs)
+        except Exception as e:
+            # Check if it's a unique constraint error (now per-institution)
+            if 'UNIQUE constraint failed' in str(e) or 'unique_fee_component_code_per_institution' in str(e):
+                return Response(
+                    {'detail': 'A fee component with this code already exists in your institution. Please use a unique code within your institution.'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            # Re-raise other exceptions
+            raise
+
 class FeeComponentDetailView(generics.RetrieveUpdateDestroyAPIView):
     queryset = FeeComponent.objects.all()
     serializer_class = FeeComponentSerializer

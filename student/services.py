@@ -26,7 +26,14 @@ def ensure_student_academic_setup(student):
 
     1. A StudentAcademicRecord for their current course year (if an academic
        year can be resolved from the student or their course year).
-    2. Registrations for every core (non-elective) subject of the current year.
+    2. Registration for English (mandatory) + program-specific core subjects.
+
+    Program-specific subjects are determined by common subject name patterns:
+    - PCMB/Science: Physics, Chemistry, Mathematics, Biology
+    - Commerce: Accountancy, Business Studies, Economics
+    - Arts: History, Political Science, Sociology, etc.
+
+    For a more robust solution, add a subject_group/stream field to CourseSubject.
 
     Shared by all enrollment paths (admission conversion, manual creation,
     import, bulk enrollment) so every enrolled student is set up identically
@@ -55,25 +62,58 @@ def ensure_student_academic_setup(student):
             }
         )
 
-    core_subjects = CourseSubject.objects.filter(
-        course_year=student.current_year,
-        is_elective=False,
-    )
+    # Define core subject patterns for different programs
+    # These are the subjects that should be registered based on the student's program
+    program_core_subjects = {
+        # Science/PCMB programs
+        'PCMB': ['Physics', 'Chemistry', 'Mathematics', 'Biology'],
+        'PCMC': ['Physics', 'Chemistry', 'Mathematics', 'Computer Science'],
+        'PCB': ['Physics', 'Chemistry', 'Biology'],
+
+        # Commerce programs
+        'CEBA': ['Accountancy', 'Business Studies', 'Economics', 'Computer Science'],
+        'CEBA': ['Accountancy', 'Business Studies', 'Economics', 'Basic Maths'],
+        'HEPS': ['History', 'Economics', 'Political Science', 'Sociology'],
+        'HEPP': ['History', 'Economics', 'Political Science', 'Psychology'],
+
+        # Common subjects for all programs
+        'COMMON': ['English']
+    }
+
+    # Determine which subjects to register based on student's program
+    program_code = student.program.short_name.upper()
+    subjects_to_register = set(program_core_subjects.get('COMMON', []))
+
+    # Add program-specific subjects
+    for prog_pattern, subject_names in program_core_subjects.items():
+        if prog_pattern == 'COMMON':
+            continue
+        if prog_pattern in program_code or program_code in prog_pattern:
+            subjects_to_register.update(subject_names)
+            break
+
+    # Get existing registrations
     existing_ids = set(
         StudentSubjectRegistration.objects.filter(student=student)
         .values_list('course_subject_id', flat=True)
     )
-    missing = [cs for cs in core_subjects if cs.id not in existing_ids]
-    if missing:
-        StudentSubjectRegistration.objects.bulk_create([
-            StudentSubjectRegistration(
+
+    # Register missing subjects
+    for subject_name in subjects_to_register:
+        course_subject = CourseSubject.objects.filter(
+            course_year=student.current_year,
+            is_elective=False,
+            subject__name=subject_name
+        ).first()
+
+        if course_subject and course_subject.id not in existing_ids:
+            StudentSubjectRegistration.objects.create(
                 student=student,
-                course_subject=cs,
+                course_subject=course_subject,
                 status='registered',
                 institution_id=student.institution_id,
             )
-            for cs in missing
-        ])
+            existing_ids.add(course_subject.id)
 
 
 class EnrollmentService:
@@ -328,26 +368,27 @@ class EnrollmentService:
             # 8.25. Ensure academic record and core subject registrations exist
             ensure_student_academic_setup(student)
 
-            # 8.5. Register the elective language chosen at admission
-            chosen_elective = application.chosen_elective_subject
-            if chosen_elective and chosen_elective.is_elective:
-                course_year = chosen_elective.course_year
-                ElectiveSelection.objects.get_or_create(
-                    student=student,
-                    course_year=course_year,
-                    defaults={
-                        'chosen_elective_subject': chosen_elective,
-                        'is_approved': True,
-                        'approved_by': application.created_by,
-                        'approved_at': timezone.now(),
-                        'institution_id': student.institution_id,
-                    }
-                )
-                StudentSubjectRegistration.objects.get_or_create(
-                    student=student,
-                    course_subject=chosen_elective,
-                    defaults={'status': 'registered', 'institution_id': student.institution_id}
-                )
+            # 8.5. Register the elective languages chosen at admission
+            chosen_electives = application.chosen_elective_subjects.all()
+            for chosen_elective in chosen_electives:
+                if chosen_elective and chosen_elective.is_elective:
+                    course_year = chosen_elective.course_year
+                    ElectiveSelection.objects.get_or_create(
+                        student=student,
+                        course_year=course_year,
+                        defaults={
+                            'chosen_elective_subject': chosen_elective,
+                            'is_approved': True,
+                            'approved_by': application.created_by,
+                            'approved_at': timezone.now(),
+                            'institution_id': student.institution_id,
+                        }
+                    )
+                    StudentSubjectRegistration.objects.get_or_create(
+                        student=student,
+                        course_subject=chosen_elective,
+                        defaults={'status': 'registered', 'institution_id': student.institution_id}
+                    )
 
             logger.info(
                 f"Successfully enrolled application {application.application_number} "

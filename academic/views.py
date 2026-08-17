@@ -26,6 +26,7 @@ from accounts.permissions import (
     IsFaculty
 )
 from audit.utils import create_audit_log
+from rest_framework.exceptions import PermissionDenied
 
 
 class AcademicYearListCreateView(generics.ListCreateAPIView):
@@ -79,7 +80,8 @@ class AcademicYearDetailView(generics.RetrieveUpdateDestroyAPIView):
         return academic_year
     
     def perform_destroy(self, instance):
-        # Soft delete by setting status to completed
+        # Soft delete (temporary delete) by setting status to completed
+        # This can be reactivated by updating status back
         instance.status = 'completed'
         instance.is_current = False
         instance.save()
@@ -87,11 +89,15 @@ class AcademicYearDetailView(generics.RetrieveUpdateDestroyAPIView):
             user=self.request.user,
             action='DELETE',
             module='academic_year',
-            description=f'Deactivated academic year {instance.year}',
+            description=f'Temporarily deleted (deactivated) academic year {instance.year}',
             request=self.request,
             old_value={'year': instance.year, 'status': instance.status}
         )
-        return Response({'message': 'Academic year deactivated successfully'}, status=status.HTTP_200_OK)
+        return Response({
+            'message': 'Academic year temporarily deleted (deactivated). It can be reactivated by updating the status.',
+            'delete_type': 'temporary',
+            'note': 'Use permanent-delete endpoint to remove from database entirely.'
+        }, status=status.HTTP_200_OK)
 
 
 class DepartmentListCreateView(generics.ListCreateAPIView):
@@ -161,17 +167,22 @@ class DepartmentDetailView(generics.RetrieveUpdateDestroyAPIView):
         return department
     
     def perform_destroy(self, instance):
-        # Soft delete
+        # Soft delete (temporary delete) - deactivates the record
+        # Can be reactivated by setting is_active=True
         instance.is_active = False
         instance.save()
         create_audit_log(
             user=self.request.user,
             action='DELETE',
             module='department',
-            description=f'Deactivated department {instance.code}',
+            description=f'Temporarily deleted (deactivated) department {instance.code}',
             request=self.request
         )
-        return Response({'message': 'Department deactivated successfully'}, status=status.HTTP_200_OK)
+        return Response({
+            'message': 'Department temporarily deleted (deactivated). It can be reactivated by setting is_active=True.',
+            'delete_type': 'temporary',
+            'note': 'Use permanent-delete endpoint to remove from database entirely.'
+        }, status=status.HTTP_200_OK)
 
 
 class ProgramListCreateView(generics.ListCreateAPIView):
@@ -265,17 +276,22 @@ class ProgramDetailView(generics.RetrieveUpdateDestroyAPIView):
         return program
     
     def perform_destroy(self, instance):
-        # Soft delete
+        # Soft delete (temporary delete) - deactivates the record
+        # Can be reactivated by setting is_active=True
         instance.is_active = False
         instance.save()
         create_audit_log(
             user=self.request.user,
             action='DELETE',
             module='program',
-            description=f'Deactivated program {instance.code}',
+            description=f'Temporarily deleted (deactivated) program {instance.code}',
             request=self.request
         )
-        return Response({'message': 'Program deactivated successfully'}, status=status.HTTP_200_OK)
+        return Response({
+            'message': 'Program temporarily deleted (deactivated). It can be reactivated by setting is_active=True.',
+            'delete_type': 'temporary',
+            'note': 'Use permanent-delete endpoint to remove from database entirely.'
+        }, status=status.HTTP_200_OK)
 
 
 class CourseYearListCreateView(generics.ListCreateAPIView):
@@ -484,17 +500,22 @@ class SectionDetailView(generics.RetrieveUpdateDestroyAPIView):
         return section
     
     def perform_destroy(self, instance):
-        # Soft delete
+        # Soft delete (temporary delete) - deactivates the record
+        # Can be reactivated by setting is_active=True
         instance.is_active = False
         instance.save()
         create_audit_log(
             user=self.request.user,
             action='DELETE',
             module='section',
-            description=f'Deactivated section {instance.name}',
+            description=f'Temporarily deleted (deactivated) section {instance.name}',
             request=self.request
         )
-        return Response({'message': 'Section deactivated successfully'}, status=status.HTTP_200_OK)
+        return Response({
+            'message': 'Section temporarily deleted (deactivated). It can be reactivated by setting is_active=True.',
+            'delete_type': 'temporary',
+            'note': 'Use permanent-delete endpoint to remove from database entirely.'
+        }, status=status.HTTP_200_OK)
 
 
 class SubjectMasterListCreateView(generics.ListCreateAPIView):
@@ -557,17 +578,22 @@ class SubjectMasterDetailView(generics.RetrieveUpdateDestroyAPIView):
         return subject
     
     def perform_destroy(self, instance):
-        # Soft delete
+        # Soft delete (temporary delete) - deactivates the record
+        # Can be reactivated by setting is_active=True
         instance.is_active = False
         instance.save()
         create_audit_log(
             user=self.request.user,
             action='DELETE',
             module='subject_master',
-            description=f'Deactivated subject {instance.code}',
+            description=f'Temporarily deleted (deactivated) subject {instance.code}',
             request=self.request
         )
-        return Response({'message': 'Subject deactivated successfully'}, status=status.HTTP_200_OK)
+        return Response({
+            'message': 'Subject temporarily deleted (deactivated). It can be reactivated by setting is_active=True.',
+            'delete_type': 'temporary',
+            'note': 'Use permanent-delete endpoint to remove from database entirely.'
+        }, status=status.HTTP_200_OK)
 
 
 class CourseSubjectListCreateView(generics.ListCreateAPIView):
@@ -842,17 +868,22 @@ class FacultySubjectAllocationDetailView(generics.RetrieveUpdateDestroyAPIView):
                     status=status.HTTP_403_FORBIDDEN
                 )
 
-        # Soft delete
+        # Soft delete (temporary delete) - deactivates the record
+        # Can be reactivated by setting is_active=True
         instance.is_active = False
         instance.save()
         create_audit_log(
             user=user,
             action='DELETE',
             module='faculty_allocation',
-            description=f'Deactivated allocation for {instance.faculty.email}',
+            description=f'Temporarily deleted (deactivated) allocation for {instance.faculty.email}',
             request=self.request
         )
-        return Response({'message': 'Allocation deactivated successfully'}, status=status.HTTP_200_OK)
+        return Response({
+            'message': 'Allocation temporarily deleted (deactivated). It can be reactivated by setting is_active=True.',
+            'delete_type': 'temporary',
+            'note': 'Use permanent-delete endpoint to remove from database entirely.'
+        }, status=status.HTTP_200_OK)
 
 
 class FacultyAllocatedSectionsView(APIView):
@@ -1050,14 +1081,380 @@ class StudyMaterialDetailView(generics.RetrieveUpdateDestroyAPIView):
         return material
 
     def perform_destroy(self, instance):
-        # Soft delete
+        # Soft delete (temporary delete) - deactivates the record
+        # Can be reactivated by setting is_active=True
         instance.is_active = False
         instance.save()
         create_audit_log(
             user=self.request.user,
             action='DELETE',
             module='study_material',
-            description=f'Deleted study material {instance.title}',
+            description=f'Temporarily deleted (deactivated) study material {instance.title}',
             request=self.request
         )
-        return Response({'message': 'Study material deleted successfully'}, status=status.HTTP_200_OK)
+        return Response({
+            'message': 'Study material temporarily deleted (deactivated). It can be reactivated by setting is_active=True.',
+            'delete_type': 'temporary',
+            'note': 'Use permanent-delete endpoint to remove from database entirely.'
+        }, status=status.HTTP_200_OK)
+
+
+# Permanent Delete Views - Only Super Admin can permanently delete records
+class AcademicYearPermanentDeleteView(generics.DestroyAPIView):
+    """
+    Permanently delete an academic year.
+    Only accessible by super admin.
+    This is a hard delete - the record will be removed from the database.
+    """
+    queryset = AcademicYear.objects.all()
+    permission_classes = [permissions.IsAuthenticated, IsSuperAdmin]
+
+    def destroy(self, request, *args, **kwargs):
+        try:
+            instance = self.get_object()
+            year = instance.year
+            instance_id = instance.id
+
+            # Check for dependencies before deleting
+            if instance.course_years.exists():
+                return Response(
+                    {'error': 'Cannot permanently delete academic year with existing course years. Delete course years first.'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            # Perform hard delete
+            instance.delete()
+
+            create_audit_log(
+                user=request.user,
+                action='PERMANENT_DELETE',
+                module='academic_year',
+                description=f'Permanently deleted academic year {year}',
+                request=request,
+                old_value={'id': instance_id, 'year': year}
+            )
+
+            return Response(
+                {'message': f'Academic year {year} has been permanently deleted from the database'},
+                status=status.HTTP_200_OK
+            )
+        except Exception as e:
+            return Response(
+                {'error': f'Error deleting academic year: {str(e)}'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+
+class DepartmentPermanentDeleteView(generics.DestroyAPIView):
+    """
+    Permanently delete a department.
+    Only accessible by super admin.
+    This is a hard delete - the record will be removed from the database.
+    """
+    queryset = Department.objects.all()
+    permission_classes = [permissions.IsAuthenticated, IsSuperAdmin]
+
+    def destroy(self, request, *args, **kwargs):
+        try:
+            instance = self.get_object()
+            code = instance.code
+            instance_id = instance.id
+
+            # Check for dependencies before deleting
+            if instance.programs.exists():
+                return Response(
+                    {'error': 'Cannot permanently delete department with existing programs. Delete programs first.'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            # Perform hard delete
+            instance.delete()
+
+            create_audit_log(
+                user=request.user,
+                action='PERMANENT_DELETE',
+                module='department',
+                description=f'Permanently deleted department {code}',
+                request=request,
+                old_value={'id': instance_id, 'code': code, 'name': instance.name}
+            )
+
+            return Response(
+                {'message': f'Department {code} has been permanently deleted from the database'},
+                status=status.HTTP_200_OK
+            )
+        except Exception as e:
+            return Response(
+                {'error': f'Error deleting department: {str(e)}'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+
+class ProgramPermanentDeleteView(generics.DestroyAPIView):
+    """
+    Permanently delete a program.
+    Only accessible by super admin.
+    This is a hard delete - the record will be removed from the database.
+    """
+    queryset = Program.objects.all()
+    permission_classes = [permissions.IsAuthenticated, IsSuperAdmin]
+
+    def destroy(self, request, *args, **kwargs):
+        try:
+            instance = self.get_object()
+            code = instance.code
+            instance_id = instance.id
+
+            # Check for dependencies before deleting
+            if instance.course_years.exists():
+                return Response(
+                    {'error': 'Cannot permanently delete program with existing course years. Delete course years first.'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            # Perform hard delete
+            instance.delete()
+
+            create_audit_log(
+                user=request.user,
+                action='PERMANENT_DELETE',
+                module='program',
+                description=f'Permanently deleted program {code}',
+                request=request,
+                old_value={'id': instance_id, 'code': code, 'name': instance.name}
+            )
+
+            return Response(
+                {'message': f'Program {code} has been permanently deleted from the database'},
+                status=status.HTTP_200_OK
+            )
+        except Exception as e:
+            return Response(
+                {'error': f'Error deleting program: {str(e)}'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+
+class CourseYearPermanentDeleteView(generics.DestroyAPIView):
+    """
+    Permanently delete a course year.
+    Only accessible by super admin.
+    This is a hard delete - the record will be removed from the database.
+    """
+    queryset = CourseYear.objects.all()
+    permission_classes = [permissions.IsAuthenticated, IsSuperAdmin]
+
+    def destroy(self, request, *args, **kwargs):
+        try:
+            instance = self.get_object()
+            name = instance.name
+            instance_id = instance.id
+
+            # Check for dependencies before deleting
+            if instance.sections.exists():
+                return Response(
+                    {'error': 'Cannot permanently delete course year with existing sections. Delete sections first.'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            if instance.subjects.exists():
+                return Response(
+                    {'error': 'Cannot permanently delete course year with existing subjects. Delete subjects first.'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            # Perform hard delete
+            instance.delete()
+
+            create_audit_log(
+                user=request.user,
+                action='PERMANENT_DELETE',
+                module='course_year',
+                description=f'Permanently deleted course year {name}',
+                request=request,
+                old_value={'id': instance_id, 'name': name}
+            )
+
+            return Response(
+                {'message': f'Course year {name} has been permanently deleted from the database'},
+                status=status.HTTP_200_OK
+            )
+        except Exception as e:
+            return Response(
+                {'error': f'Error deleting course year: {str(e)}'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+
+class SectionPermanentDeleteView(generics.DestroyAPIView):
+    """
+    Permanently delete a section.
+    Only accessible by super admin.
+    This is a hard delete - the record will be removed from the database.
+    """
+    queryset = Section.objects.all()
+    permission_classes = [permissions.IsAuthenticated, IsSuperAdmin]
+
+    def destroy(self, request, *args, **kwargs):
+        try:
+            instance = self.get_object()
+            name = instance.name
+            instance_id = instance.id
+
+            # Check for dependencies before deleting
+            from student.models import Student
+            if Student.objects.filter(current_section=instance).exists():
+                return Response(
+                    {'error': 'Cannot permanently delete section with existing students. Reassign students first.'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            # Perform hard delete
+            instance.delete()
+
+            create_audit_log(
+                user=request.user,
+                action='PERMANENT_DELETE',
+                module='section',
+                description=f'Permanently deleted section {name}',
+                request=request,
+                old_value={'id': instance_id, 'name': name}
+            )
+
+            return Response(
+                {'message': f'Section {name} has been permanently deleted from the database'},
+                status=status.HTTP_200_OK
+            )
+        except Exception as e:
+            return Response(
+                {'error': f'Error deleting section: {str(e)}'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+
+class SubjectMasterPermanentDeleteView(generics.DestroyAPIView):
+    """
+    Permanently delete a subject master.
+    Only accessible by super admin.
+    This is a hard delete - the record will be removed from the database.
+    """
+    queryset = SubjectMaster.objects.all()
+    permission_classes = [permissions.IsAuthenticated, IsSuperAdmin]
+
+    def destroy(self, request, *args, **kwargs):
+        try:
+            instance = self.get_object()
+            code = instance.code
+            instance_id = instance.id
+
+            # Check for dependencies before deleting
+            if instance.course_subjects.exists():
+                return Response(
+                    {'error': 'Cannot permanently delete subject with existing course subjects. Delete course subjects first.'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            # Perform hard delete
+            instance.delete()
+
+            create_audit_log(
+                user=request.user,
+                action='PERMANENT_DELETE',
+                module='subject_master',
+                description=f'Permanently deleted subject {code}',
+                request=request,
+                old_value={'id': instance_id, 'code': code, 'name': instance.name}
+            )
+
+            return Response(
+                {'message': f'Subject {code} has been permanently deleted from the database'},
+                status=status.HTTP_200_OK
+            )
+        except Exception as e:
+            return Response(
+                {'error': f'Error deleting subject: {str(e)}'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+
+class CourseSubjectPermanentDeleteView(generics.DestroyAPIView):
+    """
+    Permanently delete a course subject.
+    Only accessible by super admin.
+    This is a hard delete - the record will be removed from the database.
+    """
+    queryset = CourseSubject.objects.all()
+    permission_classes = [permissions.IsAuthenticated, IsSuperAdmin]
+
+    def destroy(self, request, *args, **kwargs):
+        try:
+            instance = self.get_object()
+            subject_code = instance.subject.code
+            instance_id = instance.id
+
+            # Check for dependencies before deleting
+            if instance.faculty_allocations.exists():
+                return Response(
+                    {'error': 'Cannot permanently delete course subject with existing faculty allocations. Delete allocations first.'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            # Perform hard delete
+            instance.delete()
+
+            create_audit_log(
+                user=request.user,
+                action='PERMANENT_DELETE',
+                module='course_subject',
+                description=f'Permanently deleted course subject {subject_code}',
+                request=request,
+                old_value={'id': instance_id, 'subject_code': subject_code}
+            )
+
+            return Response(
+                {'message': f'Course subject {subject_code} has been permanently deleted from the database'},
+                status=status.HTTP_200_OK
+            )
+        except Exception as e:
+            return Response(
+                {'error': f'Error deleting course subject: {str(e)}'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+
+class FacultySubjectAllocationPermanentDeleteView(generics.DestroyAPIView):
+    """
+    Permanently delete a faculty subject allocation.
+    Only accessible by super admin.
+    This is a hard delete - the record will be removed from the database.
+    """
+    queryset = FacultySubjectAllocation.objects.all()
+    permission_classes = [permissions.IsAuthenticated, IsSuperAdmin]
+
+    def destroy(self, request, *args, **kwargs):
+        try:
+            instance = self.get_object()
+            instance_id = instance.id
+            faculty_email = instance.faculty.email
+            subject_code = instance.course_subject.subject.code
+
+            # Perform hard delete
+            instance.delete()
+
+            create_audit_log(
+                user=request.user,
+                action='PERMANENT_DELETE',
+                module='faculty_allocation',
+                description=f'Permanently deleted allocation for {faculty_email} - {subject_code}',
+                request=request,
+                old_value={'id': instance_id, 'faculty': faculty_email, 'subject': subject_code}
+            )
+
+            return Response(
+                {'message': f'Faculty allocation for {faculty_email} - {subject_code} has been permanently deleted from the database'},
+                status=status.HTTP_200_OK
+            )
+        except Exception as e:
+            return Response(
+                {'error': f'Error deleting faculty allocation: {str(e)}'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
