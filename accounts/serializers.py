@@ -154,9 +154,12 @@ class UserDetailSerializer(serializers.ModelSerializer):
 
 
 class UserUpdateSerializer(serializers.ModelSerializer):
+    # Make role_id writable for updates
+    role_id = serializers.IntegerField(write_only=True, required=False)
+
     class Meta:
         model = CustomUser
-        fields = ['first_name', 'last_name', 'phone', 'profile_picture']
+        fields = ['first_name', 'last_name', 'email', 'username', 'phone', 'profile_picture', 'role_id']
 
     def validate_phone(self, value):
         """Allow empty phone or validate format, with clear error message"""
@@ -165,7 +168,37 @@ class UserUpdateSerializer(serializers.ModelSerializer):
         # If provided, the model's RegexValidator will handle format validation
         return value
 
+    def validate_email(self, value):
+        """Validate email is unique when updating"""
+        if not value or not value.strip():
+            raise serializers.ValidationError("Email is required")
+        # Check if email is already taken by another user
+        user_id = self.context.get('user_id')
+        if user_id:
+            if CustomUser.objects.filter(email__iexact=value.strip()).exclude(id=user_id).exists():
+                raise serializers.ValidationError("This email is already in use by another user")
+        return value.strip()
+
+    def validate_username(self, value):
+        """Validate username is unique when updating"""
+        if not value or not value.strip():
+            raise serializers.ValidationError("Username is required")
+        user_id = self.context.get('user_id')
+        if user_id:
+            if CustomUser.objects.filter(username__iexact=value.strip()).exclude(id=user_id).exists():
+                raise serializers.ValidationError("This username is already in use by another user")
+        return value.strip()
+
     def update(self, instance, validated_data):
+        # Handle role_id separately if provided
+        role_id = validated_data.pop('role_id', None)
+        if role_id:
+            try:
+                role = Role.objects.get(id=role_id)
+                instance.role = role
+            except Role.DoesNotExist:
+                pass
+
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
         instance.save()

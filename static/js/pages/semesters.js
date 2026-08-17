@@ -649,26 +649,54 @@ const CourseSemesters = {
             return;
         }
 
-
-
-        const confirmed = await Utils.confirm('Are you sure you want to delete this year?');
-
-        if (!confirmed) return;
-
-
-
         try {
+            // Get course year info for the modal
+            const yearData = await Api.get(`/academic/course-years/${id}/`);
+            const yearName = yearData.name || 'this year';
 
-            await Api.delete(`/academic/course-years/${id}/`);
+            // Show dual-option delete modal
+            const deleteType = await Utils.confirmDeleteType(yearName, 'Course Year');
 
-            Utils.showToast('Year deleted successfully', 'success');
+            if (!deleteType) return; // User cancelled
 
+            let endpoint;
+            let successMessage;
+            let errorMessage;
+
+            if (deleteType === 'temporary') {
+                // Temporary delete (soft delete)
+                endpoint = `/academic/course-years/${id}/`;
+                successMessage = 'Course Year temporarily deleted (deactivated).';
+                errorMessage = 'Failed to delete year.';
+            } else if (deleteType === 'permanent') {
+                // Permanent delete (hard delete)
+                if (!Auth.hasRole('super_admin')) {
+                    Utils.showToast('Only Super Admin can permanently delete records', 'danger');
+                    return;
+                }
+                endpoint = `/academic/course-years/${id}/permanent-delete/`;
+                successMessage = 'Course Year permanently deleted from database.';
+                errorMessage = 'Failed to permanently delete year.';
+            }
+
+            await Api.delete(endpoint);
+            Utils.showToast(successMessage, 'success');
             this.loadData();
 
         } catch (error) {
-
-            Utils.showToast('Failed to delete year. ' + (error.data?.detail || ''), 'danger');
-
+            let errorMsg = 'Failed to delete year. ';
+            if (error.data) {
+                if (error.data.error) {
+                    errorMsg = error.data.error;
+                } else if (error.data.detail) {
+                    errorMsg += error.data.detail;
+                } else if (typeof error.data === 'string') {
+                    errorMsg = error.data;
+                }
+            } else if (error.message) {
+                errorMsg = error.message;
+            }
+            Utils.showToast(errorMsg, 'danger');
         }
 
     }

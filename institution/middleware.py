@@ -18,15 +18,25 @@ class InstitutionMiddleware:
                         # Platform admin with no institution — allow all
                         set_allow_all(True)
                     else:
-                        # Other roles (super_admin, etc.) should have an institution
-                        # If they don't, use the first available institution as fallback
-                        from .models import Institution
-                        first_institution = Institution.objects.first()
-                        if first_institution:
-                            set_current_institution(first_institution)
+                        # Check student_profile or employee_profile for institution
+                        user_institution = None
+                        if hasattr(request.user, 'student_profile') and request.user.student_profile and request.user.student_profile.institution:
+                            user_institution = request.user.student_profile.institution
+                        elif hasattr(request.user, 'employee_profile') and request.user.employee_profile and hasattr(request.user.employee_profile, 'institution') and request.user.employee_profile.institution:
+                            user_institution = request.user.employee_profile.institution
+
+                        if user_institution:
+                            set_current_institution(user_institution)
                         else:
-                            # No institution exists at all - allow all
-                            set_allow_all(True)
+                            # Other roles (super_admin, etc.) should have an institution
+                            # If they don't, use the first available institution as fallback
+                            from .models import Institution
+                            first_institution = Institution.objects.first()
+                            if first_institution:
+                                set_current_institution(first_institution)
+                            else:
+                                # No institution exists at all - allow all
+                                set_allow_all(True)
                 else:
                     # User without role - allow all
                     set_allow_all(True)

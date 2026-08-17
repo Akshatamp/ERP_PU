@@ -12,11 +12,16 @@ class FeeComponent(InstitutionAwareModel):
     ]
 
     name = models.CharField(max_length=100)
-    code = models.CharField(max_length=30, unique=True)
+    code = models.CharField(max_length=30)  # Removed unique=True - now unique per institution
     fee_type = models.CharField(max_length=20, choices=TYPE_CHOICES, default='mandatory')
     description = models.TextField(blank=True)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['institution', 'code'], name='unique_fee_component_code_per_institution')
+        ]
 
     def __str__(self):
         return f"{self.code} - {self.name}"
@@ -135,7 +140,7 @@ class Scholarship(InstitutionAwareModel):
     ]
 
     name = models.CharField(max_length=200)
-    code = models.CharField(max_length=30, unique=True)
+    code = models.CharField(max_length=30)  # Removed unique=True - now unique per institution
     scholarship_type = models.CharField(max_length=20, choices=TYPE_CHOICES, default='government')
     description = models.TextField(blank=True)
     concession_percentage = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
@@ -146,6 +151,11 @@ class Scholarship(InstitutionAwareModel):
     valid_from = models.DateField(null=True, blank=True)
     valid_till = models.DateField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['institution', 'code'], name='unique_scholarship_code_per_institution')
+        ]
 
     def __str__(self):
         return f"{self.code} - {self.name}"
