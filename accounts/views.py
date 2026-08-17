@@ -465,8 +465,10 @@ class UserDetailView(generics.RetrieveUpdateDestroyAPIView):
         return CustomUser.objects.filter(id=user.id)
     
     def perform_update(self, serializer):
+        # Pass user_id to serializer context for email/username uniqueness validation
+        serializer.context['user_id'] = self.get_object().id
         user = serializer.save()
-        
+
         # Log audit
         create_audit_log(
             user=self.request.user,
@@ -475,7 +477,7 @@ class UserDetailView(generics.RetrieveUpdateDestroyAPIView):
             description=f'Updated user {user.email}',
             request=self.request
         )
-        
+
         return user
     
     def perform_destroy(self, instance):

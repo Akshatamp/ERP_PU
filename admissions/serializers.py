@@ -71,8 +71,7 @@ class AdmissionApplicationListSerializer(serializers.ModelSerializer):
     category_display = serializers.CharField(source='get_category_display', read_only=True)
     status_display = serializers.CharField(source='get_status_display', read_only=True)
     documents_count = serializers.SerializerMethodField()
-    elective_subject_name = serializers.CharField(source='chosen_elective_subject.subject.name', read_only=True)
-    elective_subject_code = serializers.CharField(source='chosen_elective_subject.subject.code', read_only=True)
+    elective_subjects = serializers.SerializerMethodField()
 
     class Meta:
         model = AdmissionApplication
@@ -80,9 +79,12 @@ class AdmissionApplicationListSerializer(serializers.ModelSerializer):
             'id', 'application_number', 'full_name', 'cycle_name', 'email', 'phone',
             'category', 'category_display', 'status', 'status_display', 'merit_score',
             'program_preference_1_name', 'program_preference_2_name',
-            'chosen_elective_subject', 'elective_subject_name', 'elective_subject_code',
-            'created_at', 'documents_count'
+            'elective_subjects', 'created_at', 'documents_count'
         ]
+
+    def get_elective_subjects(self, obj):
+        subjects = obj.chosen_elective_subjects.all()
+        return [{'id': s.id, 'name': s.subject.name, 'code': s.subject.code} for s in subjects]
 
     def get_full_name(self, obj):
         return obj.get_full_name()
@@ -129,11 +131,21 @@ class AdmissionApplicationDetailSerializer(serializers.ModelSerializer):
         return AdmissionDocumentSerializer(obj.documents.all(), many=True).data
 
 
+class DynamicInstitutionAwarePrimaryKeyRelatedField(serializers.PrimaryKeyRelatedField):
+    """PrimaryKeyRelatedField that respects dynamic institution context."""
+    def get_queryset(self):
+        # Get the queryset dynamically when needed (not at __init__ time)
+        from academic.models import CourseSubject
+        queryset = CourseSubject.objects.filter(is_elective=True)
+        # The InstitutionAwareManager will automatically filter by current institution
+        return queryset.select_related('subject', 'course_year__program')
+
+
 class AdmissionApplicationCreateSerializer(serializers.ModelSerializer):
     category = serializers.CharField(max_length=50, required=True)
-    chosen_elective_subject = serializers.PrimaryKeyRelatedField(
-        queryset=CourseSubject.objects.none(),
-        required=True,
+    chosen_elective_subjects = DynamicInstitutionAwarePrimaryKeyRelatedField(
+        many=True,
+        required=False,
         error_messages={'required': 'Please select an elective language.'}
     )
 
@@ -142,24 +154,19 @@ class AdmissionApplicationCreateSerializer(serializers.ModelSerializer):
         fields = [
             'admission_cycle', 'first_name', 'middle_name', 'last_name', 'email',
             'phone', 'date_of_birth', 'gender', 'category', 'program_preference_1',
-            'program_preference_2', 'chosen_elective_subject', 'previous_school',
+            'program_preference_2', 'chosen_elective_subjects', 'previous_school',
             'previous_board', 'previous_qualification', 'previous_percentage', 'remarks'
         ]
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.fields['chosen_elective_subject'].queryset = CourseSubject.objects.filter(
-            is_elective=True
-        ).select_related('subject', 'course_year__program')
 
     def validate_admission_cycle(self, value):
         if value.status not in ['upcoming', 'active']:
             raise serializers.ValidationError("Applications can only be submitted for active or upcoming cycles.")
         return value
 
-    def validate_chosen_elective_subject(self, value):
-        if not value.is_elective:
-            raise serializers.ValidationError("The selected subject is not an optional language elective.")
+    def validate_chosen_elective_subjects(self, value):
+        for subject in value:
+            if not subject.is_elective:
+                raise serializers.ValidationError("The selected subject is not an optional language elective.")
         return value
 
     def validate_email(self, value):
@@ -175,9 +182,20 @@ class AdmissionApplicationCreateSerializer(serializers.ModelSerializer):
         return value
 
     def create(self, validated_data):
+        # Extract ManyToMany fields before creating the instance
+        elective_subjects = validated_data.pop('chosen_elective_subjects', [])
+
         user = self.context['request'].user
         validated_data['created_by'] = user if user.is_authenticated else None
-        return super().create(validated_data)
+
+        # Create the application without the ManyToMany field
+        application = AdmissionApplication.objects.create(**validated_data)
+
+        # Set the ManyToMany field after the object is created
+        if elective_subjects:
+            application.chosen_elective_subjects.set(elective_subjects)
+
+        return application
 
 
 class AdmissionApplicationUpdateSerializer(serializers.ModelSerializer):

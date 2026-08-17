@@ -12,6 +12,31 @@ class FeeComponentSerializer(serializers.ModelSerializer):
         fields = '__all__'
         read_only_fields = ['institution']
 
+    def validate_code(self, value):
+        """Validate that the code is unique within the same institution"""
+        # Skip validation on updates (only validate on creation)
+        if self.instance:
+            return value
+
+        # Get current institution from request context
+        request = self.context.get('request')
+        institution = None
+        if request:
+            # Try to get institution from the request's user context
+            from institution.models import get_current_institution
+            institution = get_current_institution()
+
+        # Check if code already exists within the same institution
+        queryset = FeeComponent.objects.filter(code=value)
+        if institution:
+            queryset = queryset.filter(institution=institution)
+
+        if queryset.exists():
+            raise serializers.ValidationError(
+                f"A fee component with code '{value}' already exists in your institution. Please use a unique code."
+            )
+        return value
+
 class FeeStructureSerializer(serializers.ModelSerializer):
     component_name = serializers.CharField(source='fee_component.name', read_only=True)
     component_code = serializers.CharField(source='fee_component.code', read_only=True)
@@ -251,6 +276,31 @@ class ScholarshipSerializer(serializers.ModelSerializer):
         model = Scholarship
         fields = '__all__'
         read_only_fields = ['institution']
+
+    def validate_code(self, value):
+        """Validate that the code is unique within the same institution"""
+        # Skip validation on updates (only validate on creation)
+        if self.instance:
+            return value
+
+        # Get current institution from request context
+        request = self.context.get('request')
+        institution = None
+        if request:
+            # Try to get institution from the request's user context
+            from institution.models import get_current_institution
+            institution = get_current_institution()
+
+        # Check if code already exists within the same institution
+        queryset = Scholarship.objects.filter(code=value)
+        if institution:
+            queryset = queryset.filter(institution=institution)
+
+        if queryset.exists():
+            raise serializers.ValidationError(
+                f"A scholarship with code '{value}' already exists in your institution. Please use a unique code."
+            )
+        return value
 
 class StudentScholarshipSerializer(serializers.ModelSerializer):
     student_name = serializers.CharField(source='student.user.full_name', read_only=True)

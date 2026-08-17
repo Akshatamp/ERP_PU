@@ -634,6 +634,9 @@ const Promotions = {
                 feeBadge = '<span class="badge" style="background: #10b981; color: white;">Paid</span>';
             } else if (feeStatus === 'partial') {
                 feeBadge = `<span class="badge" style="background: #f59e0b; color: white;">Partial: ₹${pendingAmount.toFixed(0)}</span>`;
+            } else if (pendingAmount === 0 || pendingAmount === null || pendingAmount === undefined) {
+                // No fee assigned
+                feeBadge = '<span class="badge" style="background: #6b7280; color: white;">Not Assigned</span>';
             } else {
                 feeBadge = `<span class="badge" style="background: #ef4444; color: white;">Pending: ₹${pendingAmount.toFixed(0)}</span>`;
             }
@@ -786,7 +789,13 @@ const Promotions = {
                 const feeStatus = student.fee_status;
                 if (feeStatus && feeStatus !== 'paid') {
                     const pendingAmount = student.pending_fee_amount || 0;
-                    studentsWithPendingFees.push(`${student.first_name} ${student.last_name} (${student.student_id || studentId}) - ₹${pendingAmount.toFixed(0)}`);
+                    // Only include if there's actually a pending amount > 0
+                    if (pendingAmount > 0) {
+                        studentsWithPendingFees.push(`${student.first_name} ${student.last_name} (${student.student_id || studentId}) - ₹${pendingAmount.toFixed(0)}`);
+                    } else {
+                        // Show "Not Assigned" for students with no fee assignment
+                        studentsWithPendingFees.push(`${student.first_name} ${student.last_name} (${student.student_id || studentId}) - Not Assigned`);
+                    }
                 }
             }
         });

@@ -534,34 +534,60 @@ const Departments = {
 
 
     async handleDelete(id) {
-
         if (!Auth.hasAnyRole('super_admin', 'admin_staff')) {
             Utils.showToast('You do not have permission to perform this action', 'danger');
             return;
         }
 
-
-
-        const confirmed = await Utils.confirm('Are you sure you want to delete this department?');
-
-        if (!confirmed) return;
-
-
-
         try {
+            // Get department info for the modal
+            const deptData = await Api.get(`/academic/departments/${id}/`);
+            const deptName = deptData.code || 'this department';
 
-            await Api.delete(`/academic/departments/${id}/`);
+            // Show dual-option delete modal
+            const deleteType = await Utils.confirmDeleteType(deptName, 'Department');
 
-            Utils.showToast('Department deleted successfully', 'success');
+            if (!deleteType) return; // User cancelled
 
+            let endpoint;
+            let successMessage;
+            let errorMessage;
+
+            if (deleteType === 'temporary') {
+                // Temporary delete (soft delete)
+                endpoint = `/academic/departments/${id}/`;
+                successMessage = 'Department temporarily deleted (deactivated).';
+                errorMessage = 'Failed to delete department.';
+            } else if (deleteType === 'permanent') {
+                // Permanent delete (hard delete)
+                if (!Auth.hasRole('super_admin')) {
+                    Utils.showToast('Only Super Admin can permanently delete records', 'danger');
+                    return;
+                }
+                endpoint = `/academic/departments/${id}/permanent-delete/`;
+                successMessage = 'Department permanently deleted from database.';
+                errorMessage = 'Failed to permanently delete department.';
+            }
+
+            await Api.delete(endpoint);
+            Utils.showToast(successMessage, 'success');
             this.loadData();
 
         } catch (error) {
-
-            Utils.showToast('Failed to delete department. ' + (error.data?.detail || ''), 'danger');
-
+            let errorMsg = 'Failed to delete department. ';
+            if (error.data) {
+                if (error.data.error) {
+                    errorMsg = error.data.error;
+                } else if (error.data.detail) {
+                    errorMsg += error.data.detail;
+                } else if (typeof error.data === 'string') {
+                    errorMsg = error.data;
+                }
+            } else if (error.message) {
+                errorMsg = error.message;
+            }
+            Utils.showToast(errorMsg, 'danger');
         }
-
     },
 
     async viewDepartment(id) {

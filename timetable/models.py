@@ -12,7 +12,7 @@ class Classroom(InstitutionAwareModel):
         ('other', 'Other')
     ]
 
-    room_number = models.CharField(max_length=30, unique=True)
+    room_number = models.CharField(max_length=30)
     building = models.CharField(max_length=100, blank=True)
     floor = models.IntegerField(default=1)
     capacity = models.IntegerField(default=60)
@@ -25,12 +25,15 @@ class Classroom(InstitutionAwareModel):
 
     class Meta:
         ordering = ['building', 'room_number']
+        constraints = [
+            models.UniqueConstraint(fields=['institution', 'room_number'], name='unique_classroom_room_number_per_institution')
+        ]
 
     def __str__(self):
         return f"{self.building} - {self.room_number}" if self.building else self.room_number
 
 class Laboratory(InstitutionAwareModel):
-    lab_code = models.CharField(max_length=30, unique=True)
+    lab_code = models.CharField(max_length=30)
     name = models.CharField(max_length=200)
     building = models.CharField(max_length=100, blank=True)
     capacity = models.IntegerField(default=30)
@@ -43,6 +46,9 @@ class Laboratory(InstitutionAwareModel):
     class Meta:
         verbose_name_plural = 'Laboratories'
         ordering = ['lab_code']
+        constraints = [
+            models.UniqueConstraint(fields=['institution', 'lab_code'], name='unique_laboratory_lab_code_per_institution')
+        ]
 
     def __str__(self):
         return f"{self.lab_code} - {self.name}"

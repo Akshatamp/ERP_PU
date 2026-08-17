@@ -24,12 +24,29 @@ const MarksVerification = {
         if (!Auth.requireAuth()) return;
 
         // Check if user has permission - Super Admin, Admin Staff, Principal, and HOD
-        if (!Auth.hasAnyRole('super_admin', 'admin_staff', 'principal', 'hod')) {
+        const hasViewPermission = Auth.hasAnyRole('super_admin', 'admin_staff', 'principal', 'hod');
+        const canVerify = Auth.hasAnyRole('super_admin', 'hod', 'admin_staff', 'principal'); // All can verify except maybe some roles
+        const canApprove = Auth.hasAnyRole('super_admin', 'admin_staff', 'principal'); // HOD CANNOT approve
+
+        if (!hasViewPermission) {
             document.querySelector('.page-header').innerHTML = '<h1>Access Denied</h1><p>You do not have permission to view this page.</p>';
             document.querySelector('.filter-bar').style.display = 'none';
             document.querySelector('.stats-cards').style.display = 'none';
             document.querySelector('.card').style.display = 'none';
             return;
+        }
+
+        // Store permissions in state
+        this.state.canVerify = canVerify;
+        this.state.canApprove = canApprove;
+
+        // Hide verify button if user cannot verify
+        if (!canVerify) {
+            document.getElementById('verifySelectedBtn').style.display = 'none';
+        }
+        // Hide approve button if user cannot approve
+        if (!canApprove) {
+            document.getElementById('approveSelectedBtn').style.display = 'none';
         }
 
         this.bindEvents();
@@ -405,17 +422,17 @@ const MarksVerification = {
                     <td>${this.getStatusBadge(mark)}</td>
                     <td>${Utils.escapeHtml(mark.entered_by || 'System')}</td>
                     <td>
-                        ${mark.type === 'exam' && mark.status === 'entered' ? `
+                        ${mark.type === 'exam' && mark.status === 'entered' && this.state.canVerify ? `
                             <button class="btn btn-sm btn-info" onclick="MarksVerification.verifyOne('${mark.id}')">
                                 <i class="fas fa-clipboard-check"></i> Verify
                             </button>
                         ` : ''}
-                        ${canApprove ? `
+                        ${canApprove && this.state.canApprove ? `
                             <button class="btn btn-sm btn-success" onclick="MarksVerification.approveOne('${mark.id}', '${mark.type}')">
                                 <i class="fas fa-check"></i> Approve
                             </button>
                         ` : ''}
-                        ${mark.status === 'entered' || mark.status === 'verified' ? `
+                        ${(this.state.canVerify || this.state.canApprove) && (mark.status === 'entered' || mark.status === 'verified') ? `
                             <button class="btn btn-sm btn-warning" onclick="MarksVerification.rejectEntry('${mark.id}', '${mark.type}')">
                                 <i class="fas fa-times"></i> Reject
                             </button>
@@ -472,8 +489,12 @@ const MarksVerification = {
             return !isApproved && m.status === 'verified';
         });
 
-        verifyBtn.disabled = pendingVerifications.length === 0;
-        approveBtn.disabled = pendingApprovals.length === 0;
+        if (verifyBtn) {
+            verifyBtn.disabled = pendingVerifications.length === 0;
+        }
+        if (approveBtn) {
+            approveBtn.disabled = pendingApprovals.length === 0;
+        }
     },
 
     async verifyOne(id) {
