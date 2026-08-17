@@ -495,7 +495,7 @@
             'phone': 'phone',
             'admission_cycle': 'cycle',
             'program_preference_1': 'program_preference',
-            'chosen_elective_subject': 'elective_language',
+            'chosen_elective_subjects': 'elective_language',
             'previous_qualification_percentage': 'previous_qualification_percentage'
         };
 
@@ -638,7 +638,7 @@
         // Validate elective language is selected
         const electiveLanguage = document.getElementById('elective_language').value;
         if (!electiveLanguage) {
-            showFieldError('chosen_elective_subject', 'Please select an elective language');
+            showFieldError('chosen_elective_subjects', 'Please select an elective language');
             return;
         }
 
@@ -668,7 +668,7 @@
                 ? document.getElementById('category_other').value.trim()
                 : document.getElementById('category').value,
             program_preference_1: parseInt(document.getElementById('program_preference').value) || null,
-            chosen_elective_subject: parseInt(document.getElementById('elective_language').value) || null,
+            chosen_elective_subjects: [parseInt(document.getElementById('elective_language').value)].filter(id => id > 0),
             previous_school: document.getElementById('previous_school').value.trim(),
             previous_board: document.getElementById('previous_board').value.trim(),
             previous_percentage: parseFloat(document.getElementById('previous_qualification_percentage').value) || null

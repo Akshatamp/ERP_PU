@@ -77,7 +77,8 @@ class ExamScheduleListCreateView(generics.ListCreateAPIView):
         if user.role.name == 'student':
             student_profile = getattr(user, 'student_profile', None)
             if student_profile:
-                return queryset.filter(section=student_profile.current_section, course_year=student_profile.current_section.course_year)
+                # Filter by section only - course_year is implicit through section's relationship
+                return queryset.filter(section=student_profile.current_section)
         return ExamSchedule.objects.none()
 
     def perform_create(self, serializer):
@@ -499,6 +500,7 @@ class MarksEntryBulkUpdateView(APIView):
         return self.post(request)
 
 class MarksEntryVerifyView(APIView):
+    # HOD, AdminStaff, Principal, and Super Admin can verify
     permission_classes = [IsHOD | IsSuperAdmin | IsAdminStaff | IsPrincipal]
 
     def post(self, request):

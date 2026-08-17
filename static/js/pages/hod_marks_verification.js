@@ -24,13 +24,20 @@ const HODMarksVerification = {
             return;
         }
 
-        // Show appropriate button based on role
+        // Store role for later use
+        this.state.userRole = role;
+
+        // Show both buttons initially - will be enabled/disabled based on marks status
         const verifyBtn = document.getElementById('verifyBtn');
         const approveBtn = document.getElementById('approveBtn');
-        if (role === 'principal' || role === 'super_admin') {
-            approveBtn.style.display = 'inline-flex';
+
+        // HOD can only verify, Principal/SuperAdmin can approve
+        if (role === 'hod') {
+            approveBtn.style.display = 'none';
         } else {
+            // Principal and SuperAdmin can see both buttons
             verifyBtn.style.display = 'inline-flex';
+            approveBtn.style.display = 'inline-flex';
         }
 
         this.bindEvents();
@@ -162,8 +169,21 @@ const HODMarksVerification = {
         this.state.currentSchedule = schedule;
         this.state.currentEntries = schedule.entries;
 
+        // Check overall status to set appropriate title
+        const hasEntered = schedule.entries.some(e => e.status === 'entered');
+        const hasVerified = schedule.entries.some(e => e.status === 'verified');
+
+        let titleAction = 'Verify';
+        if (this.state.userRole === 'principal' || this.state.userRole === 'super_admin') {
+            if (hasVerified) {
+                titleAction = 'Approve';
+            } else if (hasEntered) {
+                titleAction = 'Verify';
+            }
+        }
+
         // Populate modal
-        document.getElementById('modalTitle').textContent = `Verify Marks - ${schedule.subject}`;
+        document.getElementById('modalTitle').textContent = `${titleAction} Marks - ${schedule.subject}`;
         document.getElementById('infoSubject').textContent = schedule.subject;
         document.getElementById('infoExamType').textContent = schedule.exam_type;
         document.getElementById('infoSection').textContent = schedule.section;
@@ -183,8 +203,28 @@ const HODMarksVerification = {
             return;
         }
 
+        // Check the status of entries to enable/disable buttons
+        const hasEnteredStatus = entries.some(e => e.status === 'entered');
+        const hasVerifiedStatus = entries.some(e => e.status === 'verified');
+
+        const verifyBtn = document.getElementById('verifyBtn');
+        const approveBtn = document.getElementById('approveBtn');
+
+        // Enable/disable verify button based on status and role
+        if (verifyBtn) {
+            verifyBtn.disabled = !hasEnteredStatus;
+            verifyBtn.style.opacity = hasEnteredStatus ? '1' : '0.5';
+        }
+
+        // Enable/disable approve button based on status and role
+        if (approveBtn) {
+            approveBtn.disabled = !hasVerifiedStatus;
+            approveBtn.style.opacity = hasVerifiedStatus ? '1' : '0.5';
+        }
+
         let html = '';
         entries.forEach(entry => {
+            const statusBadge = this.getStatusBadge(entry.status || 'pending');
             html += `
                 <tr>
                     <td>${Utils.escapeHtml(entry.student_name)}</td>
@@ -326,7 +366,8 @@ const HODMarksVerification = {
 
     getStatusBadge(status) {
         const badges = {
-            'pending': '<span class="badge badge-warning">Pending</span>',
+            'entered': '<span class="badge badge-warning">Entered</span>',
+            'pending': '<span class="badge badge-warning">Pending Verification</span>',
             'verified': '<span class="badge badge-info">Verified</span>',
             'approved': '<span class="badge badge-success">Approved</span>',
             'rejected': '<span class="badge badge-danger">Rejected</span>'

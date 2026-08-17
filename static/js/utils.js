@@ -306,5 +306,76 @@ const Utils = {
                 input.setAttribute('max', today);
             });
         });
+    },
+
+    // Show dual-option delete modal (Temporary vs Permanent delete)
+    // Returns: 'temporary', 'permanent', or null (cancelled)
+    confirmDeleteType(itemName, itemType = 'item') {
+        return new Promise((resolve) => {
+            // Remove existing modal if any
+            const existingModal = document.getElementById('deleteTypeModal');
+            if (existingModal) existingModal.remove();
+
+            // Check if user is super admin for permanent delete option
+            const isSuperAdmin = typeof Auth !== 'undefined' && Auth.hasRole('super_admin');
+
+            const overlay = document.createElement('div');
+            overlay.id = 'deleteTypeModal';
+            overlay.className = 'confirm-overlay';
+            overlay.innerHTML = `
+                <div class="confirm-box" style="max-width: 480px;">
+                    <h3 style="margin-bottom: 16px; color: var(--primary);">Delete ${itemType}</h3>
+                    <p style="margin-bottom: 20px;">Are you sure you want to delete <strong>${Utils.escapeHtml(itemName)}</strong>?</p>
+                    <p style="margin-bottom: 20px; color: var(--text-secondary);">Choose delete option:</p>
+                    <div style="display: flex; flex-direction: column; gap: 12px; margin-bottom: 20px;">
+                        <button class="btn btn-warning temp-delete-btn" style="width: 100%;">
+                            <i class="fas fa-pause"></i> Temporary Delete (Soft Delete)
+                        </button>
+                        <p style="font-size: 12px; color: var(--text-secondary); margin: 0;">Deactivates the record. Can be reactivated later.</p>
+                        ${isSuperAdmin ? `
+                        <button class="btn btn-danger perm-delete-btn" style="width: 100%;">
+                            <i class="fas fa-trash"></i> Permanent Delete (Hard Delete)
+                        </button>
+                        <p style="font-size: 12px; color: var(--text-secondary); margin: 0;">Completely removes the record. Cannot be undone.</p>
+                        ` : `
+                        <div style="text-align: center; padding: 10px; background: var(--hover-bg); border-radius: 4px; margin-top: 10px;">
+                            <span style="font-size: 12px; color: var(--text-secondary);">
+                                <i class="fas fa-lock"></i> Permanent delete is only available to Super Admin
+                            </span>
+                        </div>
+                        `}
+                    </div>
+                    <div class="confirm-actions">
+                        <button class="btn btn-secondary cancel-delete-btn">Cancel</button>
+                    </div>
+                </div>
+            `;
+            document.body.appendChild(overlay);
+
+            // Event listeners
+            overlay.querySelector('.cancel-delete-btn').onclick = () => {
+                overlay.remove();
+                resolve(null);
+            };
+
+            overlay.querySelector('.temp-delete-btn').onclick = () => {
+                overlay.remove();
+                resolve('temporary');
+            };
+
+            if (isSuperAdmin) {
+                overlay.querySelector('.perm-delete-btn').onclick = () => {
+                    overlay.remove();
+                    resolve('permanent');
+                };
+            }
+
+            overlay.onclick = (e) => {
+                if (e.target === overlay) {
+                    overlay.remove();
+                    resolve(null);
+                }
+            };
+        });
     }
 };

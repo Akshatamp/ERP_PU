@@ -337,7 +337,14 @@ class AdmissionApplicationViewSet(viewsets.ModelViewSet):
                     if not existing_student:
                         enrollment_service = EnrollmentService()
                         student = enrollment_service.convert_application_to_student(app)
+                        # Link the admission application to the created student
+                        app.student = student
+                        app.save()
                         enrolled_count += 1
+                    else:
+                        # Link the existing student to this application
+                        app.student = existing_student
+                        app.save()
                 except Exception as e:
                     import traceback
                     errors.append(
