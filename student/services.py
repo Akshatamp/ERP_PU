@@ -1,4 +1,5 @@
-from django.db import transaction
+from django.db import transaction, IntegrityError, connection
+from django.core.exceptions import ValidationError
 from django.utils import timezone
 from student.models import Student, StudentSubjectRegistration
 from academic.models import AcademicYear
@@ -9,6 +10,54 @@ logger = logging.getLogger(__name__)
 
 class EnrollmentService:
     """Service for handling student enrollment operations"""
+
+    def generate_student_id(self, program, academic_year):
+        """
+        Generate a unique student_id.
+
+        Format: {program_short_name}{year_last_2_digits}{sequence:04d}
+        Example: BCA260001 for BCA program, 2026, first student
+
+        Args:
+            program: Program instance
+            academic_year: AcademicYear instance
+
+        Returns:
+            str: Generated student_id
+        """
+        year_suffix = str(academic_year.year)[-2:]
+        program_code = program.short_name[:3].upper().strip()
+        prefix = f"{program_code}{year_suffix}"
+
+        # Use raw SQL to get all existing student_ids with this prefix
+        # (bypasses InstitutionAwareManager so uniqueness is checked across institutions)
+        existing_sequences = []
+        with connection.cursor() as cursor:
+            cursor.execute('''
+                SELECT student_id
+                FROM student_student
+                WHERE student_id LIKE %s
+            ''', [f'{prefix}%'])
+            results = cursor.fetchall()
+
+        for result in results:
+            student_id = result[0]
+            # Extract the sequence number (last 4 digits)
+            try:
+                sequence = int(student_id[-4:])
+                existing_sequences.append(sequence)
+            except (ValueError, IndexError):
+                continue
+
+        # Find the next available sequence
+        sequence = 1
+        while sequence in existing_sequences:
+            sequence += 1
+            # Safety check to prevent infinite loop
+            if sequence > 10000:
+                raise ValidationError("Unable to generate unique student_id after many attempts")
+
+        return f"{prefix}{sequence:04d}"
 
     def convert_application_to_student(self, application, admission_cycle=None):
         """Convert an admission application to a student record"""
@@ -29,7 +78,11 @@ class EnrollmentService:
                     student_role = Role.objects.filter(name='student').first()
                     if not student_role:
                         # Create student role if it doesn't exist
-                        student_role = Role.objects.create(name='student')
+                        student_role = Role.objects.create(
+                            name='student',
+                            display_name='Student',
+                            hierarchy_level=8
+                        )
 
                     # Generate username from email
                     username = application.email.split('@')[0]
@@ -49,6 +102,12 @@ class EnrollmentService:
                         'role': student_role,
                         'institution': application.institution
                     }
+
+                    # Generate initial password from date of birth (DDMMYYYY),
+                    # matching the convention used for admin-created students,
+                    # so converted students can log in immediately.
+                    if application.date_of_birth:
+                        user_data['password'] = application.date_of_birth.strftime('%d%m%Y')
 
                     user = CustomUser.objects.create_user(**user_data)
 
@@ -75,13 +134,24 @@ class EnrollmentService:
                     existing_student.academic_year = academic_year
                     existing_student.admission_cycle = admission_cycle_to_use
                     existing_student.status = 'admitted'
+                    if not existing_student.admission_date:
+                        existing_student.admission_date = application.created_at.date() if application.created_at else timezone.localdate()
                     existing_student.save()
+
+                    ensure_student_academic_setup(existing_student)
+                    register_application_subjects(existing_student, application)
                     return existing_student
 
                 # Create student record
-                student = Student.objects.create(
+                if not (program and academic_year):
+                    # Cannot generate a proper ID without program/academic year
+                    from django.core.exceptions import ValidationError
+                    raise ValidationError(
+                        "Program and academic year are required to generate a student_id for enrollment"
+                    )
+
+                student_kwargs = dict(
                     user=user,
-                    student_id=application.application_number,
                     department=program.department if program else None,
                     program=program,
                     current_year=course_year,
@@ -93,19 +163,94 @@ class EnrollmentService:
                     status='admitted',
                     academic_year=academic_year,
                     admission_cycle=admission_cycle_to_use,
+                    admission_date=application.created_at.date() if application.created_at else timezone.localdate(),
                     institution=application.institution
                 )
+
+                student_id = self.generate_student_id(program, academic_year)
+                try:
+                    # Savepoint so a student_id collision doesn't poison the outer transaction
+                    with transaction.atomic():
+                        student = Student.objects.create(student_id=student_id, **student_kwargs)
+                except IntegrityError:
+                    # student_id collision - retry with the next available sequence
+                    student_id = self.generate_student_id(program, academic_year)
+                    with transaction.atomic():
+                        student = Student.objects.create(student_id=student_id, **student_kwargs)
 
                 logger.info(f"Created student {student.student_id} from application {application.application_number}")
 
                 # Ensure section is assigned to the student
                 ensure_student_academic_setup(student)
+                register_application_subjects(student, application)
 
                 return student
 
         except Exception as e:
             logger.error(f"Error converting application to student: {str(e)}")
             raise
+
+
+def register_application_subjects(student, application):
+    """
+    Register the student for the core subjects of their course year and
+    auto-approve the elective language chosen in the admission application.
+
+    Creates the academic record for the entry year. Idempotent: safe to
+    call multiple times (existing records are left untouched).
+    """
+    from academic.models import CourseSubject
+    from student.models import StudentAcademicRecord
+    from enrollment.models import ElectiveSelection
+
+    if not student.current_year:
+        return
+
+    # Academic record for the course year
+    if student.academic_year:
+        StudentAcademicRecord.objects.get_or_create(
+            student=student,
+            course_year=student.current_year,
+            defaults={'academic_year': student.academic_year, 'institution': student.institution}
+        )
+
+    # Core (non-elective) subjects of the course year
+    core_subjects = CourseSubject.objects.filter(
+        course_year=student.current_year,
+        is_elective=False
+    )
+    for course_subject in core_subjects:
+        StudentSubjectRegistration.objects.get_or_create(
+            student=student,
+            course_subject=course_subject,
+            defaults={'status': 'registered', 'institution': student.institution}
+        )
+
+    # Elective chosen in the application (only if it belongs to the student's course year)
+    elective = application.chosen_elective_subjects.filter(
+        course_year=student.current_year
+    ).first()
+
+    if elective:
+        selection, _ = ElectiveSelection.objects.get_or_create(
+            student=student,
+            course_year=student.current_year,
+            defaults={
+                'chosen_elective_subject': elective,
+                'is_approved': True,
+                'approved_at': timezone.now(),
+                'institution': student.institution
+            }
+        )
+        if not selection.is_approved:
+            selection.is_approved = True
+            selection.approved_at = timezone.now()
+            selection.save()
+        StudentSubjectRegistration.objects.get_or_create(
+            student=student,
+            course_subject=elective,
+            defaults={'status': 'registered', 'institution': student.institution}
+        )
 
 
 def ensure_student_academic_setup(student):

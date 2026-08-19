@@ -84,3 +84,63 @@ class DefaulterListLanguageFilterTests(TestCase):
         self.assertEqual(response.status_code, 200, response.data)
         ids = [item['student_id'] for item in response.data['results']]
         self.assertNotIn(self.kannada_student.student_id, ids)
+
+
+class FacultyAttendanceSummaryInstitutionScopeTests(TestCase):
+    """Faculty attendance summaries must only show faculty of the
+    requesting user's institution."""
+
+    def setUp(self):
+        set_allow_all(True)
+        self.institution_a = Institution.objects.create(name='College A', short_name='CA')
+        self.institution_b = Institution.objects.create(name='College B', short_name='CB')
+        set_current_institution(self.institution_a)
+
+        self.super_admin_role = Role.objects.create(name='super_admin', hierarchy_level=1)
+        self.faculty_role = Role.objects.create(name='faculty', hierarchy_level=5)
+
+        self.super_admin = CustomUser.objects.create(
+            username='super', email='super@test.com', role=self.super_admin_role,
+            institution=self.institution_a, first_name='Super', last_name='Admin'
+        )
+
+        self.academic_year = AcademicYear.objects.create(
+            year='2026-27', start_date='2026-06-01', end_date='2027-03-31', is_current=True
+        )
+
+        def make_faculty(username, email, institution):
+            return CustomUser.objects.create(
+                username=username, email=email, role=self.faculty_role,
+                institution=institution, first_name='Fac', last_name=username.title()
+            )
+
+        self.faculty_a1 = make_faculty('fac_a1', 'fac_a1@test.com', self.institution_a)
+        self.faculty_a2 = make_faculty('fac_a2', 'fac_a2@test.com', self.institution_a)
+        self.faculty_b1 = make_faculty('fac_b1', 'fac_b1@test.com', self.institution_b)
+
+    def test_faculty_summary_only_returns_own_institution(self):
+        client = auth_client(self.super_admin)
+        response = client.get('/api/attendance/faculty-summary/')
+        self.assertEqual(response.status_code, 200, response.data)
+        emails = [item['email'] for item in response.data['results']]
+        self.assertIn(self.faculty_a1.email, emails)
+        self.assertIn(self.faculty_a2.email, emails)
+        self.assertNotIn(self.faculty_b1.email, emails)
+
+    def test_faculty_daily_summary_only_returns_own_institution(self):
+        client = auth_client(self.super_admin)
+        response = client.get('/api/attendance/faculty-daily-summary/', {'date': '2026-08-01'})
+        self.assertEqual(response.status_code, 200, response.data)
+        emails = [item['email'] for item in response.data['results']]
+        self.assertIn(self.faculty_a1.email, emails)
+        self.assertIn(self.faculty_a2.email, emails)
+        self.assertNotIn(self.faculty_b1.email, emails)
+
+    def test_faculty_monthly_report_only_returns_own_institution(self):
+        client = auth_client(self.super_admin)
+        response = client.get('/api/attendance/faculty-monthly-report/', {'year': 2026, 'month': 8})
+        self.assertEqual(response.status_code, 200, response.data)
+        names = [item['faculty_name'] for item in response.data['results']]
+        self.assertIn(self.faculty_a1.get_full_name(), names)
+        self.assertIn(self.faculty_a2.get_full_name(), names)
+        self.assertNotIn(self.faculty_b1.get_full_name(), names)
