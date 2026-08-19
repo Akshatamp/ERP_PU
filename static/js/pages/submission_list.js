@@ -252,6 +252,10 @@ const SubmissionList = {
         const initials = (submission.student_name || 'AA').split(' ').map(s => s[0]).join('').substring(0, 2).toUpperCase();
         const isEvaluated = submission.marks !== null && submission.marks !== undefined;
 
+        // Evaluators (faculty, super admin, admin staff, principal) can enter
+        // marks from this modal too; only non-evaluators (e.g. HOD) get read-only
+        const readOnly = !this.state.canEvaluate;
+
         // Populate modal (similar to evaluate modal but read-only)
         document.getElementById('evaluateSubmissionId').value = submissionId;
         document.getElementById('evaluateStudentAvatar').textContent = initials;
@@ -262,21 +266,21 @@ const SubmissionList = {
         // Set max attribute and hint
         const marksInput = document.getElementById('marksObtained');
         marksInput.max = this.state.maxMarks;
-        marksInput.disabled = true; // Disable editing
+        marksInput.disabled = readOnly;
         document.getElementById('maxMarksHint').textContent = this.state.maxMarks;
-        document.getElementById('feedback').disabled = true; // Disable editing
+        document.getElementById('feedback').disabled = readOnly;
 
         // Pre-fill if already evaluated
         if (isEvaluated) {
             marksInput.value = submission.marks;
         } else {
-            marksInput.value = 'Not evaluated yet';
+            marksInput.value = '';
         }
-        document.getElementById('feedback').value = submission.feedback || 'No feedback provided';
+        document.getElementById('feedback').value = submission.feedback || (readOnly ? 'No feedback provided' : '');
 
-        // Hide submit button for HOD view
-        document.getElementById('submitEvaluationBtn').style.display = 'none';
-        document.getElementById('cancelEvaluateBtn').textContent = 'Close';
+        // Hide submit button only for read-only viewers
+        document.getElementById('submitEvaluationBtn').style.display = readOnly ? 'none' : 'inline-flex';
+        document.getElementById('cancelEvaluateBtn').textContent = readOnly ? 'Close' : 'Cancel';
 
         // Render submission content
         const contentDiv = document.getElementById('evaluateSubmissionContent');
@@ -311,7 +315,9 @@ const SubmissionList = {
         this.clearEvaluateErrors();
 
         // Update modal title
-        document.querySelector('#evaluateModal .modal-header h2').textContent = 'View Submission (Read Only)';
+        document.querySelector('#evaluateModal .modal-header h2').textContent = readOnly
+            ? 'View Submission (Read Only)'
+            : (isEvaluated ? 'Edit Evaluation' : 'Evaluate Submission');
 
         document.getElementById('evaluateModal').classList.add('active');
     },

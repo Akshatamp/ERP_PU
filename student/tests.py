@@ -396,3 +396,184 @@ class StudentListLanguageFilterTests(TestCase):
         self.assertEqual(response.status_code, 200, response.data)
         ids = [item['id'] for item in response.data['results']]
         self.assertNotIn(self.kannada_student.id, ids)
+
+
+class EnrollmentServiceStudentIdTests(TestCase):
+    """Converting an application must generate a proper student_id
+    ({PROGRAM}{YY}{seq}) instead of reusing the application number."""
+
+    def setUp(self):
+        set_allow_all(True)
+        self.institution = Institution.objects.create(name='Test College', short_name='TC')
+        set_current_institution(self.institution)
+
+        self.super_admin_role = Role.objects.create(name='super_admin', hierarchy_level=1)
+        self.super_admin = CustomUser.objects.create(
+            username='super', email='super@test.com', role=self.super_admin_role,
+            institution=self.institution, first_name='Super', last_name='Admin'
+        )
+
+        self.academic_year = AcademicYear.objects.create(
+            year='2026-27', start_date='2026-06-01', end_date='2027-03-31', is_current=True
+        )
+        self.department = Department.objects.create(code='BCA', name='Computer Applications', short_name='BCA')
+        self.program = Program.objects.create(
+            department=self.department, code='BCA', name='BCA', short_name='BCA'
+        )
+        self.course_year = CourseYear.objects.create(
+            program=self.program, year_number=1, name='Year I',
+            academic_year=self.academic_year, is_current=True
+        )
+
+        from admissions.models import AdmissionCycle, AdmissionApplication
+
+        self.admission_cycle = AdmissionCycle.objects.create(
+            name='BCA 2026', academic_year=self.academic_year, program=self.program,
+            start_date='2026-05-01', end_date='2026-07-31', status='active',
+            institution=self.institution, created_by=self.super_admin
+        )
+        self.application = AdmissionApplication.objects.create(
+            admission_cycle=self.admission_cycle,
+            first_name='App', last_name='licant',
+            email='applicant@test.com', phone='9999999999',
+            date_of_birth='2008-01-01', gender='female', category='general',
+            program_preference_1=self.program, status='enrolled',
+            institution=self.institution
+        )
+
+    def test_convert_generates_distinct_student_id(self):
+        from student.services import EnrollmentService
+
+        student = EnrollmentService().convert_application_to_student(self.application)
+
+        self.assertNotEqual(student.student_id, self.application.application_number)
+        # Year suffix is the last 2 chars of the academic year string ('2026-27' -> '27')
+        self.assertTrue(student.student_id.startswith('BCA27'),
+                        f"unexpected student_id: {student.student_id}")
+        # Roll number follows the student_id, not the application number
+        self.assertEqual(student.roll_number, student.student_id)
+
+    def test_convert_two_applications_generates_unique_ids(self):
+        from student.services import EnrollmentService
+        from admissions.models import AdmissionApplication
+
+        second = AdmissionApplication.objects.create(
+            admission_cycle=self.admission_cycle,
+            first_name='Second', last_name='licant',
+            email='second@test.com', phone='8888888888',
+            date_of_birth='2008-02-01', gender='male', category='general',
+            program_preference_1=self.program, status='enrolled',
+            institution=self.institution
+        )
+
+        first_student = EnrollmentService().convert_application_to_student(self.application)
+        second_student = EnrollmentService().convert_application_to_student(second)
+
+        self.assertNotEqual(first_student.student_id, second_student.student_id)
+        self.assertEqual(first_student.student_id, 'BCA270001')
+        self.assertEqual(second_student.student_id, 'BCA270002')
+
+
+class YearScopedFeeStatusTests(TestCase):
+
+    def setUp(self):
+        set_allow_all(True)
+        self.institution = Institution.objects.create(name='Fee College', short_name='FC')
+        set_current_institution(self.institution)
+
+        self.super_admin_role = Role.objects.create(name='super_admin', hierarchy_level=1)
+        self.student_role = Role.objects.create(name='student', hierarchy_level=8)
+        self.super_admin = CustomUser.objects.create(
+            username='super', email='super@fee.com', role=self.super_admin_role,
+            institution=self.institution, first_name='Super', last_name='Admin'
+        )
+
+        self.academic_year = AcademicYear.objects.create(
+            year='2026-27', start_date='2026-06-01', end_date='2027-03-31', is_current=True
+        )
+        self.department = Department.objects.create(code='SCI', name='Science', short_name='SCI')
+        self.program = Program.objects.create(
+            department=self.department, code='PCMB', name='PCMB', short_name='PCMB'
+        )
+        self.year1 = CourseYear.objects.create(
+            program=self.program, year_number=1, name='Year I', academic_year=self.academic_year
+        )
+        self.year2 = CourseYear.objects.create(
+            program=self.program, year_number=2, name='Year II', academic_year=self.academic_year
+        )
+
+        from fees.models import FeeComponent, FeeStructure, FeeAssignment
+
+        self.tuition = FeeComponent.objects.create(name='Tuition Fee', code='TUT')
+        self.fs_year1 = FeeStructure.objects.create(
+            academic_year=self.academic_year, program=self.program, year_number=1,
+            fee_component=self.tuition, amount=50000
+        )
+        self.fs_year2 = FeeStructure.objects.create(
+            academic_year=self.academic_year, program=self.program, year_number=2,
+            fee_component=self.tuition, amount=50000
+        )
+
+        def make_student(username, email, sid, course_year):
+            user = CustomUser.objects.create(
+                username=username, email=email, role=self.student_role,
+                institution=self.institution, first_name='Fee', last_name='Test'
+            )
+            return Student.objects.create(
+                user=user, student_id=sid, department=self.department,
+                program=self.program, current_year=course_year,
+                academic_year=self.academic_year, admission_type='regular',
+                date_of_birth='2008-01-01', gender='female', institution=self.institution
+            )
+
+        # Promoted student: Year-1 fees paid, no Year-2 assignments yet
+        self.promoted_student = make_student('promoted', 'promoted@fee.com', 'FC2001', self.year2)
+        FeeAssignment.objects.create(
+            student=self.promoted_student, fee_structure=self.fs_year1,
+            amount=50000, original_amount=50000, status='paid',
+            institution=self.institution
+        )
+
+        # Student with pending Year-2 fees on top of paid Year-1 fees
+        self.pending_student = make_student('pending', 'pending@fee.com', 'FC2002', self.year2)
+        FeeAssignment.objects.create(
+            student=self.pending_student, fee_structure=self.fs_year1,
+            amount=50000, original_amount=50000, status='paid',
+            institution=self.institution
+        )
+        FeeAssignment.objects.create(
+            student=self.pending_student, fee_structure=self.fs_year2,
+            amount=50000, original_amount=50000, status='pending',
+            institution=self.institution
+        )
+
+    def _get_student_entry(self, response, student):
+        results = response.data['results'] if isinstance(response.data, dict) else response.data
+        return next(item for item in results if item['id'] == student.id)
+
+    def test_year2_student_without_year2_fees_shows_not_assigned_when_scoped(self):
+        client = auth_client(self.super_admin)
+        response = client.get('/api/student/students/', {'current_year': self.year2.id})
+        self.assertEqual(response.status_code, 200, response.data)
+
+        entry = self._get_student_entry(response, self.promoted_student)
+        self.assertEqual(entry['fee_status'], 'not_assigned')
+        self.assertEqual(float(entry['pending_fee_amount']), 0)
+
+    def test_unscoped_fee_status_still_reflects_all_years(self):
+        client = auth_client(self.super_admin)
+        response = client.get('/api/student/students/', {'search': 'FC2001'})
+        self.assertEqual(response.status_code, 200, response.data)
+
+        entry = self._get_student_entry(response, self.promoted_student)
+        # Without a year filter, paid Year-1 fees mean the student reads as paid
+        self.assertEqual(entry['fee_status'], 'paid')
+
+    def test_year_scoped_pending_shows_year2_amount_only(self):
+        client = auth_client(self.super_admin)
+        response = client.get('/api/student/students/', {'current_year': self.year2.id})
+        self.assertEqual(response.status_code, 200, response.data)
+
+        entry = self._get_student_entry(response, self.pending_student)
+        self.assertEqual(entry['fee_status'], 'pending')
+        self.assertEqual(float(entry['pending_fee_amount']), 50000)

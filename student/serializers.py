@@ -45,16 +45,46 @@ class StudentListSerializer(serializers.ModelSerializer):
             return float(sar.percentage)
         return None
 
+    def _get_fee_scope(self, obj):
+        """
+        Resolve year-scoped fee filtering when the request filters by current_year.
+
+        Returns a dict of FeeAssignment filter kwargs scoped to that course year
+        (year_number + program, matching the promotion validation logic), or None
+        when no year filter is present (all-years behavior).
+        """
+        if getattr(self, '_fee_scope_cache', None) is not None:
+            return self._fee_scope_cache.get('scope')
+
+        request = self.context.get('request') if self.context else None
+        year_id = request.query_params.get('current_year') if request else None
+
+        scope = None
+        if year_id:
+            from academic.models import CourseYear
+            course_year = CourseYear.objects.filter(pk=year_id).first()
+            if course_year:
+                scope = {
+                    'fee_structure__year_number': course_year.year_number,
+                    'fee_structure__program': course_year.program
+                }
+
+        # Cache per serializer instance (result: None or scope dict)
+        self._fee_scope_cache = {'scope': scope}
+        return scope
+
     def get_fee_status(self, obj):
         """Get fee status: 'not_assigned', 'paid', 'partial', or 'pending'"""
         from fees.models import FeeAssignment
-        # First check if any assignments exist at all
-        all_assignments = FeeAssignment.objects.filter(student=obj)
+        scope = self._get_fee_scope(obj)
+
+        # First check if any assignments exist (optionally year-scoped)
+        all_assignments = FeeAssignment.objects.filter(student=obj, **(scope or {}))
         if not all_assignments.exists():
             return 'not_assigned'
 
         # Check for active/unpaid assignments
-        assignments = FeeAssignment.objects.filter(student=obj).exclude(status__in=['paid', 'waived', 'refunded'])
+        assignments = all_assignments.exclude(status__in=['paid', 'waived', 'refunded'])
         if not assignments.exists():
             return 'paid'
         # Check if any payment has been made
@@ -64,10 +94,13 @@ class StudentListSerializer(serializers.ModelSerializer):
         return 'pending'
 
     def get_pending_fee_amount(self, obj):
-        """Get total pending fee amount"""
+        """Get total pending fee amount (year-scoped when a year filter is present)"""
         from fees.models import FeeAssignment
         from django.db.models import Sum
-        assignments = FeeAssignment.objects.filter(student=obj).exclude(status__in=['paid', 'waived', 'refunded'])
+        scope = self._get_fee_scope(obj)
+        assignments = FeeAssignment.objects.filter(student=obj, **(scope or {})).exclude(
+            status__in=['paid', 'waived', 'refunded']
+        )
         total_pending = sum(a.remaining_balance for a in assignments)
         return float(total_pending) if total_pending > 0 else 0
 
