@@ -382,6 +382,7 @@ class TimetableViewBySection(APIView):
             day_entries = entries.filter(day=day_code).order_by('time_slot__slot_number')
             data[day_code] = [
                 {
+                    "id": e.id,
                     "slot": f"{e.time_slot.start_time.strftime('%H:%M')}-{e.time_slot.end_time.strftime('%H:%M')}",
                     "subject": e.course_subject.subject.name,
                     "subject_code": e.course_subject.subject.code,
@@ -421,6 +422,7 @@ class TimetableViewByFaculty(APIView):
             day_entries = entries.filter(day=day_code).order_by('time_slot__slot_number')
             data[day_code] = [
                 {
+                    "id": e.id,
                     "slot": f"{e.time_slot.start_time.strftime('%H:%M')}-{e.time_slot.end_time.strftime('%H:%M')}",
                     "subject": e.course_subject.subject.name,
                     "subject_code": e.course_subject.subject.code,

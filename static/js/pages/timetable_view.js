@@ -781,7 +781,14 @@ const TimetableView = {
                                      entry.section && entry.room && entry.room.match(/^LAB-/i);
                         if (isLab) classes.push('lab');
 
-                        html += `<div class="${classes.join(' ')}">`;
+                        // Privileged roles (same gating as the "+" on empty cells) can click
+                        // an assigned slot to edit it
+                        if (this.state.canAddEntry && entry.id) {
+                            classes.push('tt-entry-editable');
+                            html += `<div class="${classes.join(' ')}" role="button" tabindex="0" title="Edit timetable entry" onclick="TimetableView.editEntry(${entry.id})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();TimetableView.editEntry(${entry.id})}">`;
+                        } else {
+                            html += `<div class="${classes.join(' ')}">`;
+                        }
                         html += `<span class="tt-subject">${Utils.escapeHtml(entry.subject_code || '')}</span>`;
                         // For section view, show faculty; for faculty view, show section
                         if (this.state.viewType === 'section') {
@@ -881,6 +888,14 @@ const TimetableView = {
         if (slot && slot.id) params.set('time_slot', slot.id);
 
         return `/timetable/create/?${params.toString()}`;
+
+    },
+
+
+
+    editEntry(entryId) {
+
+        window.location.href = `/timetable/create/?edit_id=${entryId}`;
 
     },
 
