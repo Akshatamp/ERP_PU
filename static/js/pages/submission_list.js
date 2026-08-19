@@ -22,6 +22,15 @@ const SubmissionList = {
         // Check if HOD for read-only access
         this.state.isHOD = Auth.hasRole('hod') && !Auth.hasRole('faculty');
         this.state.isAdmin = ['super_admin', 'admin_staff', 'principal'].includes(role);
+        this.state.canEvaluate = Auth.hasRole('faculty') || this.state.isAdmin;
+
+        // Update page subtitle based on permissions
+        const pageSubtitle = document.getElementById('pageSubtitle');
+        if (this.state.canEvaluate) {
+            pageSubtitle.textContent = 'Evaluate and grade student submissions';
+        } else {
+            pageSubtitle.textContent = 'View student submissions (Read Only)';
+        }
 
         // Extract assignment ID from URL
         const pathParts = window.location.pathname.split('/');
@@ -130,12 +139,12 @@ const SubmissionList = {
                         ` : `
                             <div class="marks-display">Not Evaluated</div>
                         `}
-                        ${Auth.hasRole('faculty') ? `
+                        ${Auth.hasRole('faculty') || this.state.isAdmin ? `
                         <button class="btn btn-sm btn-primary" onclick="SubmissionList.openEvaluateModal('${submission.id}')">
                             <i class="fas fa-edit"></i> ${isEvaluated ? 'Edit' : 'Evaluate'}
                         </button>
                         ` : ''}
-                        ${this.state.isHOD || this.state.isAdmin ? `
+                        ${this.state.isHOD ? `
                         <button class="btn btn-sm btn-secondary" onclick="SubmissionList.viewSubmission('${submission.id}')">
                             <i class="fas fa-eye"></i> View
                         </button>

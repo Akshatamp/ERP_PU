@@ -53,37 +53,6 @@
         </button>
     </div>
 
-    <!-- Summary Card -->
-    <div class="promotion-summary-card" id="promotionSummary" style="display: none;">
-        <div class="promotion-stat">
-            <span class="promotion-stat-value promo-pass" id="promotedCount">0</span>
-            <span class="promotion-stat-label">Promoted</span>
-        </div>
-        <div class="promotion-stat">
-            <span class="promotion-stat-value promo-atkt" id="atktCount">0</span>
-            <span class="promotion-stat-label">ATKT</span>
-        </div>
-        <div class="promotion-stat">
-            <span class="promotion-stat-value promo-fail" id="detainedCount">0</span>
-            <span class="promotion-stat-label">Detained</span>
-        </div>
-        <div class="promotion-stat">
-            <span class="promotion-stat-value" id="totalCount">0</span>
-            <span class="promotion-stat-label">Total</span>
-        </div>
-    </div>
-
-    <!-- Fee Warning Banner -->
-    <div class="alert alert-warning" id="feeWarningBanner" style="display: none; margin: 16px 0;">
-        <div style="display: flex; align-items: center; gap: 12px;">
-            <i class="fas fa-exclamation-triangle" style="font-size: 20px;"></i>
-            <div>
-                <strong>Pending Fees Alert:</strong>
-                <span id="feeWarningText"></span>
-            </div>
-        </div>
-    </div>
-
     <!-- Students Table -->
     <div class="card" id="studentsCard" style="display: none;">
         <div class="card-header d-flex justify-between align-center">
@@ -112,7 +81,17 @@
                 </tbody>
             </table>
         </div>
-        <div class="card-footer d-flex justify-end">
+        <div class="card-footer d-flex justify-between align-center">
+            <div class="pagination-info" id="studentsPaginationInfo">Showing 0 of 0 students</div>
+            <div class="pagination-controls" id="studentsPagination">
+                <button class="btn btn-secondary btn-sm" id="prevPageBtn" disabled>
+                    <i class="fas fa-chevron-left"></i>
+                </button>
+                <span class="pagination-text" id="paginationText">Page 1</span>
+                <button class="btn btn-secondary btn-sm" id="nextPageBtn" disabled>
+                    <i class="fas fa-chevron-right"></i>
+                </button>
+            </div>
             <button class="btn btn-success" id="submitPromotionsBtn">
                 <i class="fas fa-check"></i>
                 <span>Submit Promotions</span>

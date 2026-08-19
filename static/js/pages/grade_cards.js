@@ -80,8 +80,6 @@ const GradeCards = {
 
             document.getElementById('studentsCard').style.display = 'none';
 
-            document.getElementById('summaryStats').style.display = 'none';
-
             document.getElementById('selectedStudentGradeCard').style.display = 'none';
 
             if (currentDept) {
@@ -124,8 +122,6 @@ const GradeCards = {
 
             document.getElementById('studentsCard').style.display = 'none';
 
-            document.getElementById('summaryStats').style.display = 'none';
-
         });
 
 
@@ -156,8 +152,6 @@ const GradeCards = {
 
             document.getElementById('studentsCard').style.display = 'none';
 
-            document.getElementById('summaryStats').style.display = 'none';
-
         });
 
 
@@ -175,8 +169,6 @@ const GradeCards = {
                 document.getElementById('actionButtons').style.display = 'none';
 
                 document.getElementById('studentsCard').style.display = 'none';
-
-                document.getElementById('summaryStats').style.display = 'none';
 
             }
 
@@ -762,11 +754,7 @@ const GradeCards = {
 
             this.renderStudentsTable();
 
-            this.updateSummaryStats();
-
             document.getElementById('actionButtons').style.display = 'flex';
-
-            document.getElementById('summaryStats').style.display = 'grid';
 
             // Show appropriate action buttons based on result statuses
             this.updateActionButtons();
@@ -859,32 +847,6 @@ const GradeCards = {
 
 
 
-    updateSummaryStats() {
-
-        const total = this.state.studentResults.length;
-
-        const pass = this.state.studentResults.filter(sr => sr.result_status === 'pass' || sr.result_status === 'PASS').length;
-
-        const fail = this.state.studentResults.filter(sr => sr.result_status === 'fail' || sr.result_status === 'FAIL').length;
-
-        const atkt = this.state.studentResults.filter(sr => sr.result_status === 'compartment' || sr.result_status === 'COMPARTMENT').length;
-
-        const pending = this.state.studentResults.filter(sr => sr.result_status === 'pending' || sr.result_status === 'PENDING' || !sr.result_status).length;
-
-        document.getElementById('totalStudentsStat').textContent = total;
-
-        document.getElementById('passCountStat').textContent = pass;
-
-        document.getElementById('failCountStat').textContent = fail;
-
-        document.getElementById('atktCountStat').textContent = atkt;
-
-        const pendingCountStat = document.getElementById('pendingCountStat');
-        if (pendingCountStat) {
-            pendingCountStat.textContent = pending;
-        }
-
-    },
 
 
 

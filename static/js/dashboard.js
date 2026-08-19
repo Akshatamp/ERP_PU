@@ -395,7 +395,7 @@ const Dashboard = {
             ${this.createStatCard('Pending Document Verifications', d.pending_document_verifications || 0, 'fas fa-file-alt', 'warning', '', '/documents/')}
             ${this.createStatCard('Pending Fee Collections', d.pending_fee_collections || 0, 'fas fa-rupee-sign', 'danger', '', '/fees/collect/')}
             ${this.createStatCard('Total Notifications', d.total_notifications || 0, 'fas fa-bell', 'info', '', '/notifications/')}
-            ${this.createStatCard('Active Sections', d.active_sections || 0, 'fas fa-layer-group', 'success')}
+            ${this.createStatCard('Active Sections', d.active_sections || 0, 'fas fa-layer-group', 'success', '', '/sections/')}
             ${this.createStatCard('Running Recruitments', d.running_recruitments || 0, 'fas fa-briefcase', 'primary', '', '/hr/recruitments/')}
             ${this.createStatCard('Payroll Processed This Month', d.payroll_processed_this_month || 0, 'fas fa-wallet', 'success', '', '/hr/payroll/')}
             ${this.createStatCard('Assignments Pending', d.assignments_pending || 0, 'fas fa-tasks', 'warning', '', '/assignments/')}

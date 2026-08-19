@@ -45,11 +45,6 @@ class ExamScheduleListCreateView(generics.ListCreateAPIView):
     filter_backends = [DjangoFilterBackend]
     filterset_fields = ['exam_type', 'course_year', 'course_subject', 'section', 'academic_year', 'status']
 
-    def get_serializer_class(self):
-        if self.request.method == 'POST':
-            return ExamScheduleCreateUpdateSerializer
-        return ExamScheduleListSerializer
-
     def get_queryset(self):
         user = self.request.user
         queryset = ExamSchedule.objects.all().select_related(
@@ -62,24 +57,47 @@ class ExamScheduleListCreateView(generics.ListCreateAPIView):
         )
 
         if user.role.name in ['super_admin', 'admin_staff', 'principal']:
-            return queryset
-        if user.role.name == 'hod':
+            base_queryset = queryset
+        elif user.role.name == 'hod':
             dept = None
             if hasattr(user, 'employee_profile') and user.employee_profile:
                 dept = user.employee_profile.department
             if not dept and hasattr(user, 'headed_department'):
                 dept = user.headed_department
             if dept:
-                return queryset.filter(course_year__program__department=dept)
-            return queryset.none()
-        if user.role.name == 'faculty':
-            return queryset.filter(course_subject__faculty_allocations__faculty=user).distinct()
-        if user.role.name == 'student':
+                base_queryset = queryset.filter(course_year__program__department=dept)
+            else:
+                base_queryset = queryset.none()
+        elif user.role.name == 'faculty':
+            base_queryset = queryset.filter(course_subject__faculty_allocations__faculty=user).distinct()
+        elif user.role.name == 'student':
             student_profile = getattr(user, 'student_profile', None)
             if student_profile:
-                # Filter by section only - course_year is implicit through section's relationship
-                return queryset.filter(section=student_profile.current_section)
-        return ExamSchedule.objects.none()
+                # Filter by current section, but also include course_year as backup
+                # This handles cases where section might not be correctly set after promotion
+                if student_profile.current_section:
+                    base_queryset = queryset.filter(section=student_profile.current_section)
+                elif student_profile.current_year:
+                    # Fallback to current_year if section is not set
+                    base_queryset = queryset.filter(course_year=student_profile.current_year)
+                else:
+                    base_queryset = ExamSchedule.objects.none()
+            else:
+                base_queryset = ExamSchedule.objects.none()
+        else:
+            base_queryset = ExamSchedule.objects.none()
+
+        # Apply program filter from query params
+        program_id = self.request.query_params.get('program')
+        if program_id:
+            base_queryset = base_queryset.filter(course_year__program_id=program_id)
+
+        return base_queryset
+
+    def get_serializer_class(self):
+        if self.request.method == 'POST':
+            return ExamScheduleCreateUpdateSerializer
+        return ExamScheduleListSerializer
 
     def perform_create(self, serializer):
         user = self.request.user

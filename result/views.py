@@ -300,10 +300,27 @@ class StudentPromotionProcessView(APIView):
         students_with_pending_fees = []
 
         if students_data:
+            # Validation: Check for duplicate promotions and pending fees
+            already_promoted_students = []
+            students_with_pending_fees = []
+
             for sdata in students_data:
                 student = get_object_or_404(Student, pk=sdata['student_id'])
 
-                # Check: Must have no pending fee balance for the current year
+                # Check 1: Student already has a pending or approved promotion for this from_year
+                existing_promotion = StudentPromotion.objects.filter(
+                    student=student,
+                    from_year=from_year
+                ).exclude(status='rejected').first()
+
+                if existing_promotion:
+                    status_display = existing_promotion.get_promotion_status_display()
+                    already_promoted_students.append(
+                        f"{student.user.first_name} {student.user.last_name} ({student.student_id}) - Already {status_display} to {existing_promotion.to_year.name}"
+                    )
+                    continue  # Skip fee check if already promoted
+
+                # Check 2: Must have no pending fee balance for the current year
                 pending_fees = FeeAssignment.objects.filter(
                     student=student,
                     fee_structure__year_number=from_year.year_number,
@@ -317,6 +334,16 @@ class StudentPromotionProcessView(APIView):
                         f"{student.user.first_name} {student.user.last_name} ({student.student_id}) - ₹{total_pending:.2f} pending"
                     )
 
+            # Block promotion if any student is already promoted
+            if already_promoted_students:
+                error_msg = "Cannot promote students who already have a promotion record:\n• " + "\n• ".join(already_promoted_students[:10])
+                if len(already_promoted_students) > 10:
+                    error_msg += f"\n... and {len(already_promoted_students) - 10} more students"
+                return Response(
+                    {"detail": error_msg, "already_promoted_students": already_promoted_students},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
         # Block promotion if any student has pending fees
         if students_with_pending_fees:
             error_msg = "Cannot promote students with pending fee balance:\n• " + "\n• ".join(students_with_pending_fees[:10])
@@ -327,68 +354,90 @@ class StudentPromotionProcessView(APIView):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
-        if not students_data:
-            # Skip students without valid percentage/results
-            # Also exclude students with pending fee balance
-            from fees.models import FeeAssignment
+        # Filter out students who are already promoted when creating promotions
+        valid_students_data = []
+        for sdata in students_data:
+            student = Student.objects.get(pk=sdata['student_id'])
+            # Check again if student has existing promotion (should be caught above, but double-check)
+            if not StudentPromotion.objects.filter(
+                student=student,
+                from_year=from_year
+            ).exclude(status='rejected').exists():
+                valid_students_data.append(sdata)
 
-            grade_cards = GradeCard.objects.filter(
-                course_year=from_year,
-                is_published=True
-            ).exclude(percentage__isnull=True).exclude(result_status='pending')
+        if not valid_students_data:
+            return Response(
+                {"detail": "No valid students to promote. All selected students already have promotion records."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
 
-            # Filter out students with pending fee balance
-            valid_grade_cards = []
-            for gc in grade_cards:
-                pending_fees = FeeAssignment.objects.filter(
-                    student=gc.student,
-                    fee_structure__year_number=from_year.year_number,
-                    fee_structure__program=from_year.program,
-                    status__in=['pending', 'partially_paid']
+        valid_statuses = {choice[0] for choice in StudentPromotion.PROMOTION_STATUS_CHOICES}
+        for sdata in valid_students_data:
+            student = get_object_or_404(Student, pk=sdata['student_id'])
+            promotion_status = sdata.get('promotion_status', 'promoted')
+            # Normalize legacy/UI 'atkt' value to backend 'passed' (ATKT = promoted with backlogs)
+            if promotion_status == 'atkt':
+                promotion_status = 'passed'
+            if promotion_status not in valid_statuses:
+                return Response(
+                    {"detail": f"Invalid promotion status '{sdata.get('promotion_status')}' for student {student.student_id}."},
+                    status=status.HTTP_400_BAD_REQUEST
                 )
+            StudentPromotion.objects.create(
+                student=student,
+                from_year=from_year,
+                to_year=to_year,
+                academic_year_id=academic_year_id,
+                promotion_status=promotion_status,
+                failed_subjects=json.dumps(sdata.get('failed_subjects', [])),
+                remarks=sdata.get('remarks', '')
+            )
 
-                if not pending_fees.exists():
-                    valid_grade_cards.append(gc)
+        return Response({"message": f"{len(valid_students_data)} promotion record(s) created. Await approval."})
 
-            grade_cards = valid_grade_cards
+        # Auto-promotion: process all eligible students from grade cards (when no students_data provided)
+        from fees.models import FeeAssignment
 
-            for gc in grade_cards:
-                promotion_status = 'promoted'
-                if gc.result_status == 'fail':
-                     promotion_status = 'detained'
-                elif gc.result_status == 'compartment':
-                     promotion_status = 'passed'
+        grade_cards = GradeCard.objects.filter(
+            course_year=from_year,
+            is_published=True
+        ).exclude(percentage__isnull=True).exclude(result_status='pending')
 
-                StudentPromotion.objects.create(
-                    student=gc.student,
-                    from_year=from_year,
-                    to_year=to_year,
-                    academic_year_id=academic_year_id,
-                    promotion_status=promotion_status
-                )
-        else:
-            valid_statuses = {choice[0] for choice in StudentPromotion.PROMOTION_STATUS_CHOICES}
-            for sdata in students_data:
-                student = get_object_or_404(Student, pk=sdata['student_id'])
-                promotion_status = sdata.get('promotion_status', 'promoted')
-                # Normalize legacy/UI 'atkt' value to backend 'passed' (ATKT = promoted with backlogs)
-                if promotion_status == 'atkt':
-                    promotion_status = 'passed'
-                if promotion_status not in valid_statuses:
-                    return Response(
-                        {"detail": f"Invalid promotion status '{sdata.get('promotion_status')}' for student {student.student_id}."},
-                        status=status.HTTP_400_BAD_REQUEST
-                    )
-                StudentPromotion.objects.create(
-                    student=student,
-                    from_year=from_year,
-                    to_year=to_year,
-                    academic_year_id=academic_year_id,
-                    promotion_status=promotion_status,
-                    failed_subjects=json.dumps(sdata.get('failed_subjects', [])),
-                    remarks=sdata.get('remarks', '')
-                )
-                
+        # Filter out students with pending fee balance AND existing promotions
+        valid_grade_cards = []
+        for gc in grade_cards:
+            # Check for pending fees
+            pending_fees = FeeAssignment.objects.filter(
+                student=gc.student,
+                fee_structure__year_number=from_year.year_number,
+                fee_structure__program=from_year.program,
+                status__in=['pending', 'partially_paid']
+            )
+
+            # Check for existing promotions
+            existing_promotion = StudentPromotion.objects.filter(
+                student=gc.student,
+                from_year=from_year
+            ).exclude(status='rejected').first()
+
+            if not pending_fees.exists() and not existing_promotion:
+                valid_grade_cards.append(gc)
+
+        for gc in valid_grade_cards:
+            promotion_status = 'promoted'
+            if gc.result_status == 'fail':
+                 promotion_status = 'detained'
+            elif gc.result_status == 'compartment':
+                 promotion_status = 'passed'
+
+            StudentPromotion.objects.create(
+                student=gc.student,
+                from_year=from_year,
+                to_year=to_year,
+                academic_year_id=academic_year_id,
+                promotion_status=promotion_status
+            )
+
         return Response({"message": "Promotion records created. Await approval."})
 
 class StudentPromotionListAPIView(generics.ListAPIView):
@@ -416,12 +465,14 @@ class StudentPromotionApproveView(APIView):
         from fees.models import FeeAssignment, FeeStructure, FeePayment
         from notification.models import Notification
         from accounts.models import CustomUser
+        from student.services import CarryForwardService
         promotion_ids = request.data.get('promotion_ids', [])
         promotions = StudentPromotion.objects.filter(id__in=promotion_ids, status='pending')
 
         count = 0
         graduating_with_pending_fees = 0
         fees_carried_forward = 0
+        subjects_carried_forward = 0
 
         for promo in promotions:
             if promo.promotion_status in ['promoted', 'passed']:
@@ -441,6 +492,16 @@ class StudentPromotionApproveView(APIView):
                     course_year=to_year,
                     academic_year=promo.academic_year
                 )
+
+                # ✅ NEW: Carry forward failed subjects
+                # Automatically register student for failed subjects from previous year
+                carry_forward_results = CarryForwardService.carry_forward_all_failed_subjects(
+                    student=student,
+                    new_academic_year=promo.academic_year,
+                    dry_run=False
+                )
+                carried_forward_count = carry_forward_results.get('carried_forward', 0)
+                subjects_carried_forward += carried_forward_count
 
                 # Fee carry-forward logic for non-graduating students
                 if not is_graduating:
@@ -536,12 +597,14 @@ class StudentPromotionApproveView(APIView):
             count += 1
 
         message = f"Approved {count} promotions."
+        if subjects_carried_forward > 0:
+            message += f" Carried forward {subjects_carried_forward} failed subjects for students to retake."
         if fees_carried_forward > 0:
             message += f" Carried forward {fees_carried_forward} pending fee records."
         if graduating_with_pending_fees > 0:
             message += f" Sent {graduating_with_pending_fees} graduation alerts for students with pending fees."
 
-        return Response({"message": message})
+        return Response({"message": message, "subjects_carried_forward": subjects_carried_forward})
 
 class StudentResultsView(APIView):
     permission_classes = [permissions.IsAuthenticated]

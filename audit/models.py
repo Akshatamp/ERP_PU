@@ -1,8 +1,9 @@
 from django.db import models
 from accounts.models import CustomUser
+from institution.models import InstitutionAwareModel
 
 
-class AuditLog(models.Model):
+class AuditLog(InstitutionAwareModel):
     ACTION_CHOICES = [
         ('LOGIN', 'Login'),
         ('LOGOUT', 'Logout'),
@@ -13,9 +14,8 @@ class AuditLog(models.Model):
         ('EXPORT', 'Export'),
         ('PASSWORD_CHANGE', 'Password Change'),
     ]
-    
+
     user = models.ForeignKey(CustomUser, on_delete=models.SET_NULL, null=True, related_name='audit_logs')
-    institution = models.ForeignKey('institution.Institution', on_delete=models.CASCADE, null=True, blank=True)
     action = models.CharField(max_length=50, choices=ACTION_CHOICES)
     module = models.CharField(max_length=100)
     description = models.TextField(blank=True)

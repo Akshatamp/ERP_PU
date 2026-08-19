@@ -133,7 +133,7 @@ class RoleListView(generics.ListCreateAPIView):
 
     def perform_create(self, serializer):
         role = serializer.save()
-        if self.request.user.role.name in ('platform_admin', 'super_admin'):
+        if self.request.user.role.name == 'super_admin':
             self._create_default_module_permissions(role)
 
     def _create_default_module_permissions(self, role):
@@ -159,8 +159,8 @@ class RoleListView(generics.ListCreateAPIView):
             )
 
     def create(self, request, *args, **kwargs):
-        if request.user.role.name not in ('platform_admin', 'super_admin'):
-            return Response({'error': 'Only platform admin or super admin can create roles'},
+        if request.user.role.name != 'super_admin':
+            return Response({'error': 'Only super admin can create roles'},
                             status=status.HTTP_403_FORBIDDEN)
         return super().create(request, *args, **kwargs)
 
@@ -172,14 +172,14 @@ class RoleDetailView(generics.RetrieveUpdateDestroyAPIView):
     lookup_field = 'id'
 
     def update(self, request, *args, **kwargs):
-        if request.user.role.name not in ('platform_admin', 'super_admin'):
-            return Response({'error': 'Only platform admin or super admin can update roles'},
+        if request.user.role.name != 'super_admin':
+            return Response({'error': 'Only super admin can update roles'},
                             status=status.HTTP_403_FORBIDDEN)
         return super().update(request, *args, **kwargs)
 
     def destroy(self, request, *args, **kwargs):
-        if request.user.role.name not in ('platform_admin', 'super_admin'):
-            return Response({'error': 'Only platform admin or super admin can delete roles'},
+        if request.user.role.name != 'super_admin':
+            return Response({'error': 'Only super admin can delete roles'},
                             status=status.HTTP_403_FORBIDDEN)
         return super().destroy(request, *args, **kwargs)
 
@@ -196,8 +196,8 @@ class ModulePermissionUpdateView(APIView):
     permission_classes = [permissions.IsAuthenticated]
     
     def _check_permission(self, request):
-        if request.user.role.name not in ('platform_admin', 'super_admin'):
-            return Response({'error': 'Only platform admin or super admin can manage permissions'},
+        if request.user.role.name != 'super_admin':
+            return Response({'error': 'Only super admin can manage permissions'},
                             status=status.HTTP_403_FORBIDDEN)
         return None
     
@@ -319,35 +319,47 @@ class UserListCreateView(generics.ListCreateAPIView):
 
         # -------- Permissions --------
 
-        # Platform admin can see all users
-        if user.role.name == "platform_admin":
+        # Get current institution from thread-local context for filtering
+        from institution.models import get_current_institution
+        current_institution = get_current_institution()
+
+        # Super admin can see all users, but filter by current institution if set
+        if user.role.name == "super_admin":
+            if current_institution:
+                return queryset.filter(institution=current_institution)
             return queryset
 
-        # Super admin, admin_staff, principal can only see users from their institution
-        if user.role.name in ["super_admin", "admin_staff", "principal"]:
+        # Admin staff and principal can only see users from their institution
+        if user.role.name in ["admin_staff", "principal"]:
             if user.institution:
                 return queryset.filter(institution=user.institution)
             return queryset
 
-        # HOD can see faculty and students in their department (if filtering by role)
+        # HOD can see faculty and students from their institution
         if user.role.name == "hod":
+            if user.institution:
+                queryset = queryset.filter(institution=user.institution)
             if role or role__in:
                 # If filtering by specific role, allow it
                 return queryset
-            # Otherwise show faculty and students
+            # Otherwise show faculty and students from their institution
             return queryset.filter(role__name__in=["faculty", "student"])
 
-        # Faculty can see other faculty for timetable viewing
+        # Faculty can see other faculty from their institution for timetable viewing
         if user.role.name == "faculty":
             if role == "faculty" or (role__in and "faculty" in role__in):
-                # Allow faculty to see other faculty
+                # Allow faculty to see other faculty from their institution
+                if user.institution:
+                    return queryset.filter(role__name="faculty", institution=user.institution)
                 return queryset.filter(role__name="faculty")
             # Otherwise only see themselves
             return queryset.filter(id=user.id)
 
-        # Students can view faculty for timetable viewing
+        # Students can view faculty from their institution for timetable viewing
         if user.role.name == "student":
             if role == "faculty" or (role__in and "faculty" in role__in):
+                if user.institution:
+                    return queryset.filter(role__name="faculty", institution=user.institution)
                 return queryset.filter(role__name="faculty")
             return queryset.filter(id=user.id)
 
@@ -362,15 +374,21 @@ class UserListCreateView(generics.ListCreateAPIView):
                 status=status.HTTP_403_FORBIDDEN
             )
 
-        # Set institution from super admin if creating a user with institution field
+        # Set institution if creating a user with institution field
+        # Note: CustomUser doesn't use InstitutionAwareModel, so we need to set it manually
         user_data = serializer.validated_data
         if 'institution' not in user_data:
-            if hasattr(self.request.user, 'institution') and self.request.user.institution:
+            # Get institution from current context or request user
+            from institution.models import get_current_institution, Institution
+            current_institution = get_current_institution()
+
+            if current_institution:
+                serializer.validated_data['institution'] = current_institution.id
+            elif hasattr(self.request.user, 'institution') and self.request.user.institution:
                 serializer.validated_data['institution'] = self.request.user.institution.id
             else:
-                # Super admin without institution - use first available institution
-                from institution.models import Institution
-                first_institution = Institution.objects.first()
+                # Fallback to first available institution
+                first_institution = Institution.objects.filter(is_active=True).first()
                 if first_institution:
                     serializer.validated_data['institution'] = first_institution.id
 

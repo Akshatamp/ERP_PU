@@ -3,7 +3,8 @@ from .views import (
     AssignmentListCreateView, AssignmentDetailView, AssignmentPublishView,
     AssignmentSubmissionListCreateView, AssignmentSubmissionDetailView,
     AssignmentEvaluateView, AssignmentBulkEvaluateView, StudentAssignmentView,
-    AssignmentSubmissionApproveView, AssignmentSubmissionRejectView
+    AssignmentSubmissionApproveView, AssignmentSubmissionRejectView,
+    SuperAdminAssignmentStatsView, SuperAdminBulkAssignmentView, SuperAdminBulkSubmissionView
 )
 
 urlpatterns = [
@@ -16,8 +17,10 @@ urlpatterns = [
     path('assignment-submissions/bulk-evaluate/', AssignmentBulkEvaluateView.as_view(), name='assignment-bulk-evaluate'),
     path('submissions/<int:pk>/approve/', AssignmentSubmissionApproveView.as_view(), name='assignment-submission-approve'),
     path('submissions/<int:pk>/reject/', AssignmentSubmissionRejectView.as_view(), name='assignment-submission-reject'),
-    # path('assignment-submissions/approval/', AssignmentApprovalView.as_view(), name='assignment-approval'),  # TODO: Implement view
-    # path('assignment-submissions/approval/<int:pk>/', AssignmentApprovalView.as_view(), name='assignment-approval-detail'),  # TODO: Implement view
     path('my-assignments/', StudentAssignmentView.as_view(), name='student-assignments'),
-    # path('assignment-submissions/my-submissions/', StudentAssignmentSubmissionView.as_view(), name='student-submissions'),  # TODO: Implement view
+
+    # Super Admin specific endpoints
+    path('admin/assignments/stats/', SuperAdminAssignmentStatsView.as_view(), name='admin-assignment-stats'),
+    path('admin/assignments/bulk/', SuperAdminBulkAssignmentView.as_view(), name='admin-bulk-assignments'),
+    path('admin/submissions/bulk/', SuperAdminBulkSubmissionView.as_view(), name='admin-bulk-submissions'),
 ]

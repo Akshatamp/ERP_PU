@@ -72,10 +72,18 @@ class AssignmentListCreateView(generics.ListCreateAPIView):
     def perform_create(self, serializer):
         user = self.request.user
         faculty = serializer.validated_data.get('faculty')
-        if user.role.name in ['faculty', 'super_admin']:
+
+        # Handle faculty assignment for different roles
+        if user.role.name == 'super_admin':
+            # Super admin can create assignments for any faculty or themselves
             assignment = serializer.save(faculty=faculty or user)
+        elif user.role.name == 'faculty':
+            # Faculty can only create assignments for themselves
+            assignment = serializer.save(faculty=user)
         else:
-            assignment = serializer.save(faculty=faculty)
+            # Other roles (admin_staff, principal) can create assignments
+            assignment = serializer.save(faculty=faculty or user)
+
         create_audit_log(
             user=user,
             action='CREATE',
@@ -118,34 +126,47 @@ class AssignmentDetailView(generics.RetrieveUpdateDestroyAPIView):
 
     def update(self, request, *args, **kwargs):
         instance = self.get_object()
-        if request.user.role.name not in ['faculty', 'super_admin']:
+        # Super admin, admin staff, and faculty can update assignments
+        if request.user.role.name not in ['faculty', 'super_admin', 'admin_staff']:
             return Response({"error": "Access denied"}, status=status.HTTP_403_FORBIDDEN)
+
+        # Only super admin can modify closed or evaluated assignments
         if instance.status in ['closed', 'evaluated'] and request.user.role.name != 'super_admin':
-            return Response({"error": "Cannot update closed or evaluated assignment"}, ...)
+            return Response({"error": "Cannot update closed or evaluated assignment"}, status=status.HTTP_403_FORBIDDEN)
+
         return super().update(request, *args, **kwargs)
 
     def delete(self, request, *args, **kwargs):
         instance = self.get_object()
-        if request.user.role.name not in ['faculty', 'super_admin']:
+        # Super admin, admin staff, and faculty can delete assignments
+        if request.user.role.name not in ['faculty', 'super_admin', 'admin_staff']:
             return Response({"error": "Access denied"}, status=status.HTTP_403_FORBIDDEN)
+
+        # Only super admin can delete non-draft assignments
         if instance.status != 'draft' and request.user.role.name != 'super_admin':
-            return Response({"error": "Only draft assignments can be deleted"}, ...)
+            return Response({"error": "Only draft assignments can be deleted"}, status=status.HTTP_403_FORBIDDEN)
+
         return super().delete(request, *args, **kwargs)
 
 class AssignmentPublishView(APIView):
-    permission_classes = [IsFaculty | IsSuperAdmin]
+    permission_classes = [IsFaculty | IsSuperAdmin | IsAdminStaff | IsHOD | IsPrincipal]
 
     def post(self, request, pk):
         assignment = get_object_or_404(Assignment, pk=pk)
-        admin_roles = ['super_admin', 'admin_staff', 'principal', 'hr_manager', 'accountant']
-        if assignment.faculty != request.user and request.user.role.name not in admin_roles:
-            return Response({"error": "Access denied"}, status=status.HTTP_403_FORBIDDEN)
-        
+
+        # Super admin, admin staff, HOD, and Principal can publish any assignment
+        # Faculty can only publish their own assignments
+        if (request.user.role.name == 'faculty' and
+            assignment.faculty != request.user):
+            return Response({"error": "Access denied - you can only publish your own assignments"},
+                          status=status.HTTP_403_FORBIDDEN)
+
         assignment.is_published = True
         assignment.status = 'published'
         assignment.save()
-        
-        create_audit_log(user=request.user, action='UPDATE', module='assignment', description=f"Published assignment {pk}", request=request)
+
+        create_audit_log(user=request.user, action='UPDATE', module='assignment',
+                         description=f"Published assignment {assignment.title}", request=request)
         return Response({"message": "Assignment published successfully"})
 
 class AssignmentSubmissionListCreateView(generics.ListCreateAPIView):
@@ -214,42 +235,71 @@ class AssignmentSubmissionDetailView(generics.RetrieveAPIView):
         self.permission_denied(self.request)
 
 class AssignmentEvaluateView(APIView):
-    permission_classes = [IsFaculty | IsSuperAdmin]
+    permission_classes = [IsFaculty | IsSuperAdmin | IsAdminStaff | IsHOD | IsPrincipal]
 
     def post(self, request, pk):
         submission = get_object_or_404(AssignmentSubmission, pk=pk)
-        if submission.assignment.faculty != request.user and request.user.role.name != 'super_admin':
-            return Response({"error": "Access denied"}, status=status.HTTP_403_FORBIDDEN)
-            
+
+        # Super admin, admin staff, HOD, and Principal can evaluate any assignment
+        # Faculty can only evaluate their own assignments
+        if (request.user.role.name == 'faculty' and
+            submission.assignment.faculty != request.user):
+            return Response({"error": "Access denied - you can only evaluate your own assignments"},
+                          status=status.HTTP_403_FORBIDDEN)
+
         serializer = AssignmentSubmissionEvaluateSerializer(submission, data=request.data, partial=True, context={'request': request})
         serializer.is_valid(raise_exception=True)
         serializer.save()
-        
-        create_audit_log(user=request.user, action='UPDATE', module='assignment_submission', description=f"Evaluated submission {pk}", request=request)
+
+        create_audit_log(user=request.user, action='UPDATE', module='assignment_submission',
+                         description=f"Evaluated submission {pk} for {submission.student.student_id}", request=request)
         return Response(serializer.data)
 
 class AssignmentBulkEvaluateView(APIView):
-    permission_classes = [IsFaculty | IsSuperAdmin]
+    permission_classes = [IsFaculty | IsSuperAdmin | IsAdminStaff | IsHOD | IsPrincipal]
 
     def post(self, request):
         evaluations = request.data.get('evaluations', [])
         if not evaluations:
             return Response({"error": "evaluations list is required"}, status=status.HTTP_400_BAD_REQUEST)
-            
+
         results = []
+        skipped = []
+
         for eval_data in evaluations:
             submission_id = eval_data.get('submission_id')
             submission = get_object_or_404(AssignmentSubmission, pk=submission_id)
-            if submission.assignment.faculty != request.user and request.user.role.name != 'super_admin':
+
+            # Super admin, admin staff, HOD, and Principal can evaluate any assignment
+            # Faculty can only evaluate their own assignments
+            if (request.user.role.name == 'faculty' and
+                submission.assignment.faculty != request.user):
+                skipped.append({
+                    'submission_id': submission_id,
+                    'reason': 'Not authorized to evaluate this assignment'
+                })
                 continue
-                
+
             serializer = AssignmentSubmissionEvaluateSerializer(submission, data=eval_data, partial=True, context={'request': request})
             if serializer.is_valid():
                 serializer.save()
                 results.append(serializer.data)
-        
-        create_audit_log(user=request.user, action='UPDATE', module='assignment_submission', description=f"Bulk evaluated {len(results)} submissions", request=request)
-        return Response(results)
+            else:
+                skipped.append({
+                    'submission_id': submission_id,
+                    'reason': 'Validation failed',
+                    'errors': serializer.errors
+                })
+
+        create_audit_log(user=request.user, action='UPDATE', module='assignment_submission',
+                         description=f"Bulk evaluated {len(results)} submissions, {len(skipped)} skipped", request=request)
+
+        return Response({
+            'evaluated': len(results),
+            'skipped': len(skipped),
+            'results': results,
+            'skipped_items': skipped
+        })
 
 class StudentAssignmentView(APIView):
     permission_classes = [permissions.IsAuthenticated]
@@ -339,3 +389,232 @@ class AssignmentSubmissionRejectView(APIView):
 
         create_audit_log(user=request.user, action='UPDATE', module='assignment_submission', description=f"Rejected submission {pk}", request=request)
         return Response({"message": "Submission rejected successfully"})
+
+
+class SuperAdminAssignmentStatsView(APIView):
+    """
+    Super Admin specific endpoint for assignment statistics and overview
+    """
+    permission_classes = [IsSuperAdmin | IsAdminStaff | IsPrincipal]
+
+    def get(self, request):
+        from django.db.models import Count, Avg, Sum, Q
+        from django.utils import timezone
+
+        # Overall statistics
+        total_assignments = Assignment.objects.count()
+        published_assignments = Assignment.objects.filter(is_published=True).count()
+        draft_assignments = Assignment.objects.filter(status='draft').count()
+        closed_assignments = Assignment.objects.filter(status='closed').count()
+        evaluated_assignments = Assignment.objects.filter(status='evaluated').count()
+
+        # Submission statistics
+        total_submissions = AssignmentSubmission.objects.count()
+        submitted_count = AssignmentSubmission.objects.filter(status__in=['submitted', 'late', 'evaluated']).count()
+        evaluated_submissions = AssignmentSubmission.objects.filter(status='evaluated').count()
+        pending_evaluation = AssignmentSubmission.objects.filter(status__in=['submitted', 'late']).count()
+
+        # Average marks
+        avg_marks_data = AssignmentSubmission.objects.filter(
+            marks__isnull=False
+        ).aggregate(
+            avg_marks=Avg('marks'),
+            max_marks_obtained=Sum('marks'),
+            total_evaluated=Count('id')
+        )
+
+        # Recent assignments
+        recent_assignments = Assignment.objects.all().order_by('-created_at')[:10].values(
+            'id', 'title', 'course_subject__subject__name', 'section__name',
+            'faculty__first_name', 'faculty__last_name', 'status',
+            'due_date', 'max_marks', 'is_published'
+        )
+
+        # Pending evaluations (assignments with submitted but not evaluated submissions)
+        pending_evaluations = []
+        for assignment in Assignment.objects.filter(is_published=True):
+            pending_count = assignment.submissions.filter(
+                status__in=['submitted', 'late']
+            ).count()
+            if pending_count > 0:
+                pending_evaluations.append({
+                    'assignment_id': assignment.id,
+                    'title': assignment.title,
+                    'subject': assignment.course_subject.subject.name,
+                    'faculty': f"{assignment.faculty.first_name} {assignment.faculty.last_name}".strip(),
+                    'pending_count': pending_count,
+                    'due_date': assignment.due_date
+                })
+
+        # Assignments by status
+        assignments_by_status = Assignment.objects.values('status').annotate(
+            count=Count('id')
+        ).order_by('status')
+
+        # Submissions by status
+        submissions_by_status = AssignmentSubmission.objects.values('status').annotate(
+            count=Count('id')
+        ).order_by('status')
+
+        return Response({
+            'overview': {
+                'total_assignments': total_assignments,
+                'published_assignments': published_assignments,
+                'draft_assignments': draft_assignments,
+                'closed_assignments': closed_assignments,
+                'evaluated_assignments': evaluated_assignments
+            },
+            'submissions': {
+                'total_submissions': total_submissions,
+                'submitted_count': submitted_count,
+                'evaluated_submissions': evaluated_submissions,
+                'pending_evaluation': pending_evaluation,
+                'average_marks': round(avg_marks_data['avg_marks'] or 0, 2),
+                'max_marks_obtained': round(avg_marks_data['max_marks_obtained'] or 0, 2),
+                'total_evaluated_submissions': avg_marks_data['total_evaluated'] or 0
+            },
+            'recent_assignments': list(recent_assignments),
+            'pending_evaluations': pending_evaluations[:10],  # Top 10
+            'assignments_by_status': list(assignments_by_status),
+            'submissions_by_status': list(submissions_by_status)
+        })
+
+
+class SuperAdminBulkAssignmentView(APIView):
+    """
+    Super Admin specific endpoint for bulk assignment operations
+    """
+    permission_classes = [IsSuperAdmin | IsAdminStaff]
+
+    def post(self, request):
+        action = request.data.get('action')
+        assignment_ids = request.data.get('assignment_ids', [])
+
+        if not action:
+            return Response({"error": "action is required"}, status=status.HTTP_400_BAD_REQUEST)
+
+        if not assignment_ids:
+            return Response({"error": "assignment_ids is required"}, status=status.HTTP_400_BAD_REQUEST)
+
+        results = []
+        errors = []
+
+        for assignment_id in assignment_ids:
+            try:
+                assignment = Assignment.objects.get(id=assignment_id)
+
+                if action == 'publish':
+                    assignment.is_published = True
+                    assignment.status = 'published'
+                    assignment.save()
+                    results.append({'id': assignment_id, 'action': 'published', 'title': assignment.title})
+
+                elif action == 'unpublish':
+                    assignment.is_published = False
+                    assignment.status = 'draft'
+                    assignment.save()
+                    results.append({'id': assignment_id, 'action': 'unpublished', 'title': assignment.title})
+
+                elif action == 'close':
+                    assignment.status = 'closed'
+                    assignment.save()
+                    results.append({'id': assignment_id, 'action': 'closed', 'title': assignment.title})
+
+                elif action == 'delete':
+                    title = assignment.title
+                    assignment.delete()
+                    results.append({'id': assignment_id, 'action': 'deleted', 'title': title})
+
+                else:
+                    errors.append({'id': assignment_id, 'error': f'Unknown action: {action}'})
+
+            except Assignment.DoesNotExist:
+                errors.append({'id': assignment_id, 'error': 'Assignment not found'})
+            except Exception as e:
+                errors.append({'id': assignment_id, 'error': str(e)})
+
+        create_audit_log(user=request.user, action='BULK_OPERATION', module='assignment',
+                         description=f"Bulk {action} on {len(results)} assignments, {len(errors)} errors",
+                         request=request)
+
+        return Response({
+            'action': action,
+            'processed': len(results),
+            'errors': len(errors),
+            'results': results,
+            'error_details': errors
+        })
+
+
+class SuperAdminBulkSubmissionView(APIView):
+    """
+    Super Admin specific endpoint for bulk submission operations
+    """
+    permission_classes = [IsSuperAdmin | IsAdminStaff]
+
+    def post(self, request):
+        action = request.data.get('action')
+        submission_ids = request.data.get('submission_ids', [])
+
+        if not action:
+            return Response({"error": "action is required"}, status=status.HTTP_400_BAD_REQUEST)
+
+        if not submission_ids:
+            return Response({"error": "submission_ids is required"}, status=status.HTTP_400_BAD_REQUEST)
+
+        results = []
+        errors = []
+
+        for submission_id in submission_ids:
+            try:
+                submission = AssignmentSubmission.objects.get(id=submission_id)
+
+                if action == 'approve':
+                    submission.is_approved = True
+                    submission.approved_by = request.user
+                    submission.approved_at = timezone.now()
+                    submission.save()
+                    results.append({'id': submission_id, 'action': 'approved', 'student': submission.student.student_id})
+
+                elif action == 'reject':
+                    rejection_reason = request.data.get('rejection_reason', 'Bulk rejected')
+                    submission.is_approved = False
+                    submission.rejection_reason = rejection_reason
+                    submission.approved_by = request.user
+                    submission.approved_at = timezone.now()
+                    submission.save()
+                    results.append({'id': submission_id, 'action': 'rejected', 'student': submission.student.student_id})
+
+                elif action == 'revert':
+                    submission.status = 'reverted'
+                    submission.marks = None
+                    submission.feedback = ''
+                    submission.evaluated_by = None
+                    submission.evaluated_at = None
+                    submission.save()
+                    results.append({'id': submission_id, 'action': 'reverted', 'student': submission.student.student_id})
+
+                elif action == 'delete':
+                    student_id = submission.student.student_id
+                    submission.delete()
+                    results.append({'id': submission_id, 'action': 'deleted', 'student': student_id})
+
+                else:
+                    errors.append({'id': submission_id, 'error': f'Unknown action: {action}'})
+
+            except AssignmentSubmission.DoesNotExist:
+                errors.append({'id': submission_id, 'error': 'Submission not found'})
+            except Exception as e:
+                errors.append({'id': submission_id, 'error': str(e)})
+
+        create_audit_log(user=request.user, action='BULK_OPERATION', module='assignment_submission',
+                         description=f"Bulk {action} on {len(results)} submissions, {len(errors)} errors",
+                         request=request)
+
+        return Response({
+            'action': action,
+            'processed': len(results),
+            'errors': len(errors),
+            'results': results,
+            'error_details': errors
+        })

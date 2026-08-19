@@ -344,6 +344,9 @@ class StudentSubjectRegistrationSerializer(serializers.ModelSerializer):
     subject_code = serializers.CharField(source='course_subject.subject.code', read_only=True)
     subject_name = serializers.CharField(source='course_subject.subject.name', read_only=True)
     credits = serializers.IntegerField(source='course_subject.subject.credit', read_only=True)
+    academic_year_name = serializers.CharField(source='academic_year.year', read_only=True)
+    original_subject_name = serializers.CharField(source='original_registration.course_subject.subject.name', read_only=True)
+    original_academic_year = serializers.CharField(source='original_registration.academic_year.year', read_only=True)
 
     class Meta:
         model = StudentSubjectRegistration
@@ -353,14 +356,19 @@ class StudentSubjectRegistrationSerializer(serializers.ModelSerializer):
 class StudentSubjectRegistrationManageSerializer(serializers.ModelSerializer):
     class Meta:
         model = StudentSubjectRegistration
-        fields = ['id', 'student', 'course_subject', 'status']
-        read_only_fields = ['institution']
+        fields = ['id', 'student', 'course_subject', 'academic_year', 'status',
+                  'is_carry_forward', 'carry_forward_reason']
+        read_only_fields = ['institution', 'is_carry_forward', 'carry_forward_reason']
 
     def validate(self, data):
         student = data['student']
         course_subject = data['course_subject']
+        academic_year = data.get('academic_year')
 
-        if student.current_year and course_subject.course_year != student.current_year:
+        # Skip current year validation for carry-forward subjects
+        is_carry_forward = getattr(self.instance, 'is_carry_forward', False) if self.instance else False
+
+        if not is_carry_forward and student.current_year and course_subject.course_year != student.current_year:
             raise serializers.ValidationError(
                 f"The subject {course_subject} does not belong to the student's current year ({student.current_year})."
             )

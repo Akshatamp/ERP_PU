@@ -119,8 +119,8 @@ def convert_enquiry_to_application(request, pk):
     last_name = ' '.join(name_parts[1:]) if len(name_parts) > 1 else ''
 
     # Create admission application
+    # Note: AdmissionApplication uses InstitutionAwareModel so institution will be set automatically
     application = AdmissionApplication.objects.create(
-        institution=request.user.institution,
         admission_cycle=admission_cycle,
         first_name=first_name,
         last_name=last_name,

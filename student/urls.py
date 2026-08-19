@@ -3,7 +3,7 @@ from .views import (
     StudentListCreateView, StudentDetailView,
     StudentAcademicRecordListCreateView, StudentAcademicRecordDetailView,
     StudentSubjectRegistrationListView, StudentSubjectRegistrationDetailView,
-    MySubjectsListView,
+    MySubjectsListView, CarryForwardSubjectsView,
     DocumentListCreateView, DocumentDetailView, DocumentDownloadView,
     StudentLeaveListCreateView, StudentLeaveDetailView,
     StudentLeavePendingListView, StudentLeaveApproveView, StudentLeaveRejectView
@@ -21,6 +21,7 @@ urlpatterns = [
     path('student-academic-records/<int:pk>/', StudentAcademicRecordDetailView.as_view(), name='academic-record-detail'),
     path('student-subject-registrations/', StudentSubjectRegistrationListView.as_view(), name='subject-registration-list'),
     path('student-subject-registrations/<int:pk>/', StudentSubjectRegistrationDetailView.as_view(), name='subject-registration-detail'),
+    path('student-subject-registrations/carry-forward/', CarryForwardSubjectsView.as_view(), name='carry-forward-subjects'),
     path('my-subjects/', MySubjectsListView.as_view(), name='my-subjects'),
     path('documents/', DocumentListCreateView.as_view(), name='document-list-create'),
     path('documents/<int:pk>/download/', DocumentDownloadView.as_view(), name='document-download'),

@@ -334,6 +334,11 @@ const Applications = {
             return;
         }
 
+        if (this.selectedIds.length === 0) {
+            alert('Please select at least one application');
+            return;
+        }
+
         if (!confirm(`Change status of ${this.selectedIds.length} applications to ${newStatus}?`)) {
             return;
         }
@@ -356,7 +361,18 @@ const Applications = {
             }
         } catch (error) {
             console.error('Failed to update status:', error);
-            alert('Failed to update status');
+            // Show more detailed error message
+            let errorMsg = 'Failed to update status';
+            if (error.data) {
+                if (error.data.errors) {
+                    errorMsg = 'Some applications could not be updated:\n' + error.data.errors.join('\n');
+                } else if (error.data.error) {
+                    errorMsg = 'Error: ' + error.data.error;
+                } else if (error.data.detail) {
+                    errorMsg = 'Error: ' + error.data.detail;
+                }
+            }
+            alert(errorMsg);
         }
     },
 
@@ -387,6 +403,18 @@ const Applications = {
             }
         } catch (error) {
             console.error('Failed to convert to enrolled:', error);
+            // Show detailed error message
+            let errorMsg = 'Failed to convert to enrolled';
+            if (error.data) {
+                if (error.data.errors) {
+                    errorMsg = 'Conversion errors:\n' + error.data.errors.join('\n');
+                } else if (error.data.error) {
+                    errorMsg = 'Error: ' + error.data.error;
+                } else if (error.data.detail) {
+                    errorMsg = 'Error: ' + error.data.detail;
+                }
+            }
+            alert(errorMsg);
             alert(error.data?.detail || error.data?.error || 'Failed to convert application');
         }
     },

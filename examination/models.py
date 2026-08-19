@@ -7,12 +7,20 @@ from institution.models import InstitutionAwareModel
 
 class ExamType(InstitutionAwareModel):
     name = models.CharField(max_length=100)
-    code = models.CharField(max_length=30, unique=True)
+    code = models.CharField(max_length=30)
     max_marks = models.IntegerField(default=100)
     pass_marks = models.IntegerField(default=40)
     exam_duration_minutes = models.IntegerField(default=180)
     description = models.TextField(blank=True)
     is_active = models.BooleanField(default=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['code', 'institution'],
+                name='unique_exam_type_code_per_institution'
+            )
+        ]
 
     def __str__(self):
         return f"{self.code} - {self.name}"

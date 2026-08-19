@@ -4,7 +4,8 @@ const AssignmentForm = {
         editId: null,
         facultyAllocations: [],
         years: [],
-        selectedYear: null
+        selectedYear: null,
+        selectedAcademicYear: null
     },
 
     init() {
@@ -36,7 +37,18 @@ const AssignmentForm = {
         // Year selection change
         document.getElementById('yearSelect').addEventListener('change', (e) => {
             this.state.selectedYear = e.target.value;
+            // Store academic year from the selected option
+            const selectedOption = e.target.options[e.target.selectedIndex];
+            this.state.selectedAcademicYear = selectedOption?.dataset.academicYear;
             this.loadSubjectsByYear(e.target.value);
+            // Reset section dropdown when year changes
+            document.getElementById('sectionSelect').innerHTML = '<option value="">-- Select Subject First --</option>';
+            document.getElementById('sectionSelect').disabled = true;
+        });
+
+        // Subject selection change - load sections
+        document.getElementById('subjectSelect').addEventListener('change', (e) => {
+            this.loadSectionsBySubject(e.target.value);
         });
 
         // File upload handling
@@ -86,9 +98,10 @@ const AssignmentForm = {
             const response = await Api.get(url);
             this.state.facultyAllocations = response.results || response;
 
-            // For super_admin/admin_staff/principal, also load course years directly if no allocations
+            // For super_admin/admin_staff/principal, also load course years directly
             if (['super_admin', 'admin_staff', 'principal'].includes(role)) {
                 await this.loadCourseYears();
+                return; // loadCourseYears handles the dropdown population
             }
 
             // Extract unique years from allocations with program info
@@ -98,13 +111,15 @@ const AssignmentForm = {
                 const yearNumber = alloc.year_number;
                 const yearName = alloc.year_name;
                 const programName = alloc.program_name;
+                const academicYear = alloc.academic_year;
 
                 if (yearId && !yearsMap.has(yearId)) {
                     yearsMap.set(yearId, {
                         id: yearId,
                         number: yearNumber,
                         name: yearName,
-                        program: programName
+                        program: programName,
+                        academicYear: academicYear
                     });
                 }
             });
@@ -117,6 +132,7 @@ const AssignmentForm = {
             yearsArray.forEach(year => {
                 const option = document.createElement('option');
                 option.value = year.id;
+                option.dataset.academicYear = year.academicYear;
                 // Display: Year 1 - PCMB (Program name)
                 option.textContent = `Year ${year.number} - ${Utils.escapeHtml(year.program || year.name || '')}`;
                 yearSelect.appendChild(option);
@@ -135,7 +151,9 @@ const AssignmentForm = {
             const response = await Api.get('/academic/course-years/');
             const courseYears = response.results || response;
 
-            // Add to years map if not already present from allocations
+            console.log('Course years loaded:', courseYears.length, 'years');
+
+            // Create years map
             const yearsMap = new Map();
             courseYears.forEach(cy => {
                 if (!yearsMap.has(cy.id)) {
@@ -143,23 +161,27 @@ const AssignmentForm = {
                         id: cy.id,
                         number: cy.year_number,
                         name: cy.name,
-                        program: cy.program_short_name || cy.program_name
+                        program: cy.program_short_name || cy.program_name || cy.name,
+                        academicYear: cy.academic_year
                     });
                 }
             });
 
-            // Merge with existing years from allocations
-            const existingYearsMap = new Map();
-            this.state.years.forEach(year => existingYearsMap.set(year.id, year));
-
-            // Combine both maps
-            yearsMap.forEach((year, id) => {
-                if (!existingYearsMap.has(id)) {
-                    this.state.years.push(year);
+            // Also add years from faculty allocations for completeness
+            this.state.facultyAllocations.forEach(alloc => {
+                const yearId = alloc.course_year;
+                if (yearId && !yearsMap.has(yearId)) {
+                    yearsMap.set(yearId, {
+                        id: yearId,
+                        number: alloc.year_number,
+                        name: alloc.year_name,
+                        program: alloc.program_name || alloc.year_name,
+                        academicYear: alloc.academic_year
+                    });
                 }
             });
 
-            // Re-populate dropdown - always update for super admin to show all course years
+            // Populate dropdown
             const yearSelect = document.getElementById('yearSelect');
             yearSelect.innerHTML = '<option value="">-- Select Year --</option>';
 
@@ -167,114 +189,116 @@ const AssignmentForm = {
             yearsArray.forEach(year => {
                 const option = document.createElement('option');
                 option.value = year.id;
+                option.dataset.academicYear = year.academicYear;
                 option.textContent = `Year ${year.number} - ${Utils.escapeHtml(year.program || year.name || '')}`;
                 yearSelect.appendChild(option);
             });
 
             this.state.years = yearsArray;
+            console.log('Years dropdown populated with', yearsArray.length, 'years');
         } catch (error) {
             console.error('Failed to load course years:', error);
+            Utils.showToast('Failed to load years', 'danger');
         }
     },
 
     async loadSubjectsByYear(yearId) {
-        const select = document.getElementById('courseSubject');
+        const subjectSelect = document.getElementById('subjectSelect');
 
         if (!yearId) {
-            select.innerHTML = '<option value="">-- Select Year First --</option>';
-            select.disabled = true;
+            subjectSelect.innerHTML = '<option value="">-- Select Year First --</option>';
+            subjectSelect.disabled = true;
             return;
         }
 
-        // First, try to load from faculty allocations
-        const filteredAllocations = this.state.facultyAllocations.filter(
-            alloc => alloc.course_year == yearId
-        );
+        console.log('Loading subjects for year ID:', yearId);
 
-        select.innerHTML = '<option value="">-- Select Subject & Section --</option>';
-        select.disabled = false;
+        // Reset section dropdown
+        const sectionSelect = document.getElementById('sectionSelect');
+        sectionSelect.innerHTML = '<option value="">-- Select Subject First --</option>';
+        sectionSelect.disabled = true;
 
-        if (filteredAllocations.length > 0) {
-            // Use faculty allocations
-            filteredAllocations.forEach(alloc => {
-                const option = document.createElement('option');
-                option.value = alloc.id;
-                option.dataset.subjectId = alloc.course_subject;
-                option.dataset.sectionId = alloc.section;
-                option.dataset.sectionName = alloc.section_name || '';
-                option.dataset.academicYear = alloc.academic_year;
-                option.dataset.courseYearId = alloc.course_year;
-                option.textContent = `${Utils.escapeHtml(alloc.course_subject_code)} - ${Utils.escapeHtml(alloc.course_subject_name)} (Section ${Utils.escapeHtml(alloc.section_name || '')})`;
-                select.appendChild(option);
-            });
-        } else {
-            // For super admin, load course subjects directly
-            const role = Auth.getRole();
-            if (['super_admin', 'admin_staff', 'principal'].includes(role)) {
-                try {
-                    await this.loadCourseSubjectsByYear(yearId, select);
-                } catch (error) {
-                    console.error('Failed to load course subjects:', error);
-                    select.innerHTML = '<option value="">-- No subjects available --</option>';
-                }
-            } else {
-                select.innerHTML = '<option value="">-- No allocations found for this year --</option>';
-            }
-        }
-    },
-
-    async loadCourseSubjectsByYear(yearId, select) {
         try {
             // Load course subjects for the selected year
             const response = await Api.get(`/academic/course-subjects/?course_year=${yearId}`);
             const courseSubjects = response.results || response;
 
-            // Load sections for the selected year
-            const sectionsResponse = await Api.get(`/academic/sections/?course_year=${yearId}`);
-            const sections = sectionsResponse.results || sectionsResponse;
+            console.log('Course subjects loaded:', courseSubjects.length);
+
+            subjectSelect.innerHTML = '<option value="">-- Select Subject --</option>';
+            subjectSelect.disabled = false;
 
             if (courseSubjects.length === 0) {
-                select.innerHTML = '<option value="">-- No subjects found for this year --</option>';
+                subjectSelect.innerHTML = '<option value="">-- No subjects found for this year --</option>';
                 return;
             }
 
-            // Create options combining subjects with sections
+            // Populate subjects dropdown
             courseSubjects.forEach(cs => {
-                if (sections.length > 0) {
-                    // Create option for each section
-                    sections.forEach(section => {
-                        const option = document.createElement('option');
-                        option.value = `direct_${cs.id}_${section.id}`;
-                        option.dataset.subjectId = cs.subject;
-                        option.dataset.sectionId = section.id;
-                        option.dataset.sectionName = section.name || '';
-                        option.dataset.academicYear = section.academic_year || cs.academic_year;
-                        option.dataset.courseYearId = yearId;
-                        option.dataset.isDirect = 'true'; // Flag to indicate direct course subject
-                        option.textContent = `${Utils.escapeHtml(cs.subject_code)} - ${Utils.escapeHtml(cs.subject_name)} (Section ${Utils.escapeHtml(section.name || '')})`;
-                        select.appendChild(option);
-                    });
-                } else {
-                    // No sections - create option without section
-                    const option = document.createElement('option');
-                    option.value = `direct_${cs.id}_null`;
-                    option.dataset.subjectId = cs.subject;
-                    option.dataset.sectionId = '';
-                    option.dataset.sectionName = '';
-                    option.dataset.academicYear = cs.academic_year || '';
-                    option.dataset.courseYearId = yearId;
-                    option.dataset.isDirect = 'true';
-                    option.textContent = `${Utils.escapeHtml(cs.subject_code)} - ${Utils.escapeHtml(cs.subject_name)} (No Section)`;
-                    select.appendChild(option);
-                }
+                const option = document.createElement('option');
+                option.value = cs.id;
+                option.dataset.subjectCode = cs.subject_code;
+                option.dataset.subjectName = cs.subject_name;
+                option.dataset.academicYear = cs.academic_year;
+                option.textContent = `${Utils.escapeHtml(cs.subject_code)} - ${Utils.escapeHtml(cs.subject_name)}`;
+                subjectSelect.appendChild(option);
             });
 
-            if (select.options.length === 1) {
-                select.innerHTML = '<option value="">-- No subjects available --</option>';
-            }
+            console.log('Populated subjects dropdown with', courseSubjects.length, 'subjects');
+
         } catch (error) {
             console.error('Failed to load course subjects:', error);
-            select.innerHTML = '<option value="">-- Error loading subjects --</option>';
+            subjectSelect.innerHTML = '<option value="">-- Error loading subjects --</option>';
+            Utils.showToast('Failed to load subjects: ' + (error.data?.detail || error.message || 'Unknown error'), 'danger');
+        }
+    },
+
+    async loadSectionsBySubject(courseSubjectId) {
+        const sectionSelect = document.getElementById('sectionSelect');
+        const subjectSelect = document.getElementById('subjectSelect');
+
+        if (!courseSubjectId) {
+            sectionSelect.innerHTML = '<option value="">-- Select Subject First --</option>';
+            sectionSelect.disabled = true;
+            return;
+        }
+
+        console.log('Loading sections for course subject ID:', courseSubjectId);
+
+        try {
+            // Get the selected subject to find the course year
+            const selectedOption = subjectSelect.options[subjectSelect.selectedIndex];
+            const yearId = this.state.selectedYear;
+
+            // Load sections for the selected year
+            const response = await Api.get(`/academic/sections/?course_year=${yearId}`);
+            const sections = response.results || response;
+
+            console.log('Sections loaded:', sections.length);
+
+            sectionSelect.innerHTML = '<option value="">-- Select Section --</option>';
+            sectionSelect.disabled = false;
+
+            if (sections.length === 0) {
+                sectionSelect.innerHTML = '<option value="">-- No sections found --</option>';
+                return;
+            }
+
+            // Populate sections dropdown
+            sections.forEach(section => {
+                const option = document.createElement('option');
+                option.value = section.id;
+                option.dataset.sectionName = section.name;
+                option.textContent = `Section ${Utils.escapeHtml(section.name)}`;
+                sectionSelect.appendChild(option);
+            });
+
+            console.log('Populated sections dropdown with', sections.length, 'sections');
+
+        } catch (error) {
+            console.error('Failed to load sections:', error);
+            sectionSelect.innerHTML = '<option value="">-- Error loading sections --</option>';
+            Utils.showToast('Failed to load sections: ' + (error.data?.detail || error.message || 'Unknown error'), 'danger');
         }
     },
 
@@ -307,16 +331,17 @@ const AssignmentForm = {
 
         this.clearErrors();
 
-        // Get selected allocation data
-        const allocationSelect = document.getElementById('courseSubject');
-        const selectedOption = allocationSelect.options[allocationSelect.selectedIndex];
+        // Get selected data from separate dropdowns
+        const subjectSelect = document.getElementById('subjectSelect');
+        const sectionSelect = document.getElementById('sectionSelect');
+        const selectedSubjectOption = subjectSelect.options[subjectSelect.selectedIndex];
+        const selectedSectionOption = sectionSelect.options[sectionSelect.selectedIndex];
 
         const title = document.getElementById('title').value.trim();
         const description = document.getElementById('description').value.trim();
-        const courseSubject = selectedOption?.dataset.subjectId;
-        const section = selectedOption?.dataset.sectionId;
-        const academicYear = selectedOption?.dataset.academicYear;
-        const isDirect = selectedOption?.dataset.isDirect === 'true';
+        const courseSubject = selectedSubjectOption?.value; // CourseSubject ID
+        const section = selectedSectionOption?.value; // Section ID
+        const academicYear = parseInt(this.state.selectedAcademicYear) || null;
         const assignmentType = document.getElementById('assignmentType').value;
         const maxMarks = parseInt(document.getElementById('maxMarks').value);
         const dueDate = document.getElementById('dueDate').value;
@@ -333,7 +358,11 @@ const AssignmentForm = {
             return;
         }
         if (!courseSubject) {
-            this.showError('courseSubject', 'Please select a subject and section');
+            this.showError('subjectSelect', 'Please select a subject');
+            return;
+        }
+        if (!section) {
+            this.showError('sectionSelect', 'Please select a section');
             return;
         }
         if (!assignmentType) {
@@ -366,12 +395,13 @@ const AssignmentForm = {
             formData.append('description', description || '');
             formData.append('course_subject', courseSubject);
 
-            // Only append section if it's not empty/null
+            // Append section if it's not empty/null
             if (section && section !== 'null' && section !== '') {
                 formData.append('section', section);
             }
 
-            if (academicYear) {
+            // Only append academic_year if it's a valid integer
+            if (academicYear && !isNaN(academicYear)) {
                 formData.append('academic_year', academicYear);
             }
 

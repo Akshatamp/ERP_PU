@@ -30,6 +30,10 @@ const Promotions = {
 
         page: 1,
 
+        studentsPage: 1,
+
+        studentsPageSize: 10,
+
         scienceDepartmentId: null,
 
         languageFilter: '',
@@ -164,8 +168,6 @@ const Promotions = {
 
             document.getElementById('studentsCard').style.display = 'none';
 
-            document.getElementById('promotionSummary').style.display = 'none';
-
         });
 
 
@@ -202,8 +204,6 @@ const Promotions = {
 
             document.getElementById('studentsCard').style.display = 'none';
 
-            document.getElementById('promotionSummary').style.display = 'none';
-
         });
 
 
@@ -232,8 +232,6 @@ const Promotions = {
 
             document.getElementById('studentsCard').style.display = 'none';
 
-            document.getElementById('promotionSummary').style.display = 'none';
-
         });
 
 
@@ -249,6 +247,36 @@ const Promotions = {
         document.getElementById('loadStudentsBtn').addEventListener('click', () => this.loadStudents());
 
         document.getElementById('submitPromotionsBtn').addEventListener('click', () => this.submitPromotions());
+
+
+
+        // Pagination event handlers
+
+        document.getElementById('prevPageBtn').addEventListener('click', () => {
+
+            if (this.state.studentsPage > 1) {
+
+                this.state.studentsPage--;
+
+                this.renderStudentsTable();
+
+            }
+
+        });
+
+        document.getElementById('nextPageBtn').addEventListener('click', () => {
+
+            const totalPages = Math.ceil(this.state.students.length / this.state.studentsPageSize);
+
+            if (this.state.studentsPage < totalPages) {
+
+                this.state.studentsPage++;
+
+                this.renderStudentsTable();
+
+            }
+
+        });
 
 
 
@@ -333,8 +361,6 @@ const Promotions = {
         document.getElementById('toSemesterFilter').disabled = true;
 
         document.getElementById('studentsCard').style.display = 'none';
-
-        document.getElementById('promotionSummary').style.display = 'none';
 
     },
 
@@ -577,17 +603,19 @@ const Promotions = {
 
                 is_active: true,
 
-                language: this.state.languageFilter
+                language: this.state.languageFilter,
+
+                page_size: 1000 // Load all students at once for promotion
 
             });
 
             this.state.students = response.results || response;
 
+            this.state.studentsPage = 1; // Reset to first page when loading new data
+
 
 
             this.renderStudentsTable();
-
-            this.updatePromotionSummary();
 
         } catch (error) {
 
@@ -611,9 +639,7 @@ const Promotions = {
 
             tbody.innerHTML = '<tr><td colspan="7" class="text-center text-secondary">No students found</td></tr>';
 
-            document.getElementById('promotionSummary').style.display = 'none';
-
-            document.getElementById('feeWarningBanner').style.display = 'none';
+            this.updatePaginationControls();
 
             return;
 
@@ -621,7 +647,19 @@ const Promotions = {
 
 
 
-        tbody.innerHTML = this.state.students.map(student => {
+        // Calculate pagination
+
+        const totalPages = Math.ceil(this.state.students.length / this.state.studentsPageSize);
+
+        const startIndex = (this.state.studentsPage - 1) * this.state.studentsPageSize;
+
+        const endIndex = Math.min(startIndex + this.state.studentsPageSize, this.state.students.length);
+
+        const paginatedStudents = this.state.students.slice(startIndex, endIndex);
+
+
+
+        tbody.innerHTML = paginatedStudents.map(student => {
             const currentPct = student.current_percentage;
             const currentPctValue = currentPct === null || currentPct === undefined || currentPct === '' ? null : Number(currentPct);
 
@@ -685,71 +723,53 @@ const Promotions = {
 
 
 
-        document.getElementById('promotionSummary').style.display = 'flex';
-
-        this.updateFeeWarning();
+        this.updatePaginationControls();
 
     },
 
 
 
-    updatePromotionSummary() {
+    updatePaginationControls() {
 
-        const total = this.state.students.length;
+        const totalStudents = this.state.students.length;
 
-        const promoted = this.state.students.filter(s => !s.detained_status).length;
+        const totalPages = Math.ceil(totalStudents / this.state.studentsPageSize);
 
-        const atkt = 0; // Will be calculated based on selection
+        const currentPage = this.state.studentsPage;
 
-        const detained = this.state.students.filter(s => s.detained_status).length;
+        const startIndex = (currentPage - 1) * this.state.studentsPageSize + 1;
 
-
-
-        document.getElementById('totalCount').textContent = total;
-
-        document.getElementById('promotedCount').textContent = promoted;
-
-        document.getElementById('atktCount').textContent = atkt;
-
-        document.getElementById('detainedCount').textContent = detained;
-
-    },
+        const endIndex = Math.min(currentPage * this.state.studentsPageSize, totalStudents);
 
 
 
-    updateFeeWarning() {
+        // Update pagination info
 
-        const studentsWithPendingFees = this.state.students.filter(s => s.fee_status && s.fee_status !== 'paid');
+        const paginationInfo = document.getElementById('studentsPaginationInfo');
 
-        const graduatingWithPending = this.state.students.filter(s => s.is_final_year && s.pending_fee_amount > 0);
+        if (totalStudents === 0) {
 
-        const banner = document.getElementById('feeWarningBanner');
-
-        const bannerText = document.getElementById('feeWarningText');
-
-
-
-        if (studentsWithPendingFees.length > 0) {
-
-            const totalPending = studentsWithPendingFees.reduce((sum, s) => sum + (s.pending_fee_amount || 0), 0);
-
-            let message = `${studentsWithPendingFees.length} student(s) have pending fees totaling ₹${totalPending.toFixed(0)}.`;
-
-            if (graduatingWithPending.length > 0) {
-
-                message += ` ${graduatingWithPending.length} graduating student(s) with pending dues will receive alerts.`;
-
-            }
-
-            bannerText.textContent = message;
-
-            banner.style.display = 'flex';
+            paginationInfo.textContent = 'No students found';
 
         } else {
 
-            banner.style.display = 'none';
+            paginationInfo.textContent = `Showing ${startIndex}-${endIndex} of ${totalStudents} students`;
 
         }
+
+
+
+        // Update pagination text
+
+        document.getElementById('paginationText').textContent = `Page ${currentPage} of ${totalPages}`;
+
+
+
+        // Update button states
+
+        document.getElementById('prevPageBtn').disabled = currentPage <= 1;
+
+        document.getElementById('nextPageBtn').disabled = currentPage >= totalPages || totalPages === 0;
 
     },
 
@@ -899,8 +919,6 @@ const Promotions = {
             if (approvalTabBtn) approvalTabBtn.click();
 
             document.getElementById('studentsCard').style.display = 'none';
-
-            document.getElementById('promotionSummary').style.display = 'none';
 
             document.getElementById('fromSemesterFilter').value = '';
 

@@ -277,8 +277,30 @@ class AdmissionApplicationViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=['post'], url_path='update-status')
     def update_status(self, request):
         """Bulk update application status with state machine validation."""
-        serializer = UpdateApplicationStatusSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
+        try:
+            serializer = UpdateApplicationStatusSerializer(data=request.data)
+            serializer.is_valid(raise_exception=True)
+        except Exception as e:
+            # Better error handling for validation failures
+            error_detail = str(e)
+            if 'application_ids' in error_detail.lower():
+                return Response({
+                    'success': False,
+                    'error': 'Invalid application IDs provided',
+                    'detail': 'Please provide a valid list of application IDs'
+                }, status=status.HTTP_400_BAD_REQUEST)
+            elif 'new_status' in error_detail.lower():
+                return Response({
+                    'success': False,
+                    'error': 'Invalid status value',
+                    'detail': f'Valid statuses are: applied, shortlisted, waitlisted, offered, accepted, rejected, cancelled, enrolled'
+                }, status=status.HTTP_400_BAD_REQUEST)
+            else:
+                return Response({
+                    'success': False,
+                    'error': 'Validation failed',
+                    'detail': error_detail
+                }, status=status.HTTP_400_BAD_REQUEST)
 
         application_ids = serializer.validated_data['application_ids']
         new_status = serializer.validated_data['new_status']
@@ -347,9 +369,8 @@ class AdmissionApplicationViewSet(viewsets.ModelViewSet):
                         app.save()
                 except Exception as e:
                     import traceback
-                    errors.append(
-                        f"Application {app.application_number}: Failed to create student record - {str(e)}"
-                    )
+                    error_msg = f"Application {app.application_number}: Failed to create student record - {str(e)}"
+                    errors.append(error_msg)
                     # Log the full traceback for debugging
                     print(f"Enrollment error for application {app.application_number}:")
                     print(traceback.format_exc())
