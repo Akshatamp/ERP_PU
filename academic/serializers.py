@@ -127,6 +127,7 @@ class CourseYearSerializer(serializers.ModelSerializer):
     program_name = serializers.CharField(source='program.name', read_only=True)
     program_short_name = serializers.CharField(source='program.short_name', read_only=True)
     academic_year_year = serializers.CharField(source='academic_year.year', read_only=True)
+    academic_year = serializers.IntegerField(source='academic_year_id', read_only=True, allow_null=True)
 
     class Meta:
         model = CourseYear
@@ -157,6 +158,7 @@ class SectionSerializer(serializers.ModelSerializer):
     program_name = serializers.CharField(source='course_year.program.name', read_only=True)
     year_number = serializers.IntegerField(source='course_year.year_number', read_only=True)
     class_teacher_name = serializers.SerializerMethodField(read_only=True)
+    academic_year = serializers.IntegerField(source='course_year.academic_year_id', read_only=True, allow_null=True)
 
     class Meta:
         model = Section
@@ -164,7 +166,7 @@ class SectionSerializer(serializers.ModelSerializer):
             'id', 'course_year', 'course_year_name', 'course_year_program',
             'program_name', 'year_number',
             'name', 'capacity', 'class_teacher', 'class_teacher_name',
-            'is_active', 'created_at'
+            'is_active', 'academic_year', 'created_at'
         ]
         read_only_fields = ['id', 'created_at']
 
@@ -199,6 +201,7 @@ class CourseSubjectSerializer(serializers.ModelSerializer):
     course_year_name = serializers.CharField(source='course_year.name', read_only=True)
     course_year_program = serializers.CharField(source='course_year.program.short_name', read_only=True)
     year_number = serializers.IntegerField(source='course_year.year_number', read_only=True)
+    academic_year = serializers.IntegerField(source='course_year.academic_year_id', read_only=True, allow_null=True)
 
     class Meta:
         model = CourseSubject
@@ -206,7 +209,7 @@ class CourseSubjectSerializer(serializers.ModelSerializer):
             'id', 'course_year', 'course_year_name', 'course_year_program', 'year_number',
             'subject', 'subject_code', 'subject_name', 'subject_type',
             'is_elective', 'is_practical', 'lecture_hours_per_week', 'practical_hours_per_week',
-            'created_at'
+            'academic_year', 'created_at'
         ]
         read_only_fields = ['id', 'created_at']
 

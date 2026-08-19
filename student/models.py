@@ -133,14 +133,35 @@ class StudentSubjectRegistration(InstitutionAwareModel):
 
     student = models.ForeignKey(Student, on_delete=models.CASCADE, related_name='subject_registrations')
     course_subject = models.ForeignKey(CourseSubject, on_delete=models.CASCADE, related_name='student_registrations')
+    academic_year = models.ForeignKey(AcademicYear, on_delete=models.PROTECT, related_name='subject_registrations', null=True, blank=True)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='registered')
     registered_at = models.DateTimeField(auto_now_add=True)
 
+    # Carry-forward tracking
+    is_carry_forward = models.BooleanField(default=False, help_text="Whether this is a failed subject from previous year")
+    original_registration = models.ForeignKey('self', on_delete=models.SET_NULL, null=True, blank=True,
+                                              related_name='carry_forwards', help_text="Original failed registration")
+    carry_forward_reason = models.CharField(max_length=50, blank=True,
+                                           help_text="Reason for carry-forward (e.g., 'Failed', 'Withdrew')")
+
     class Meta:
-        unique_together = ('student', 'course_subject')
+        # Update unique constraint to be nullable-safe
+        constraints = [
+            models.UniqueConstraint(
+                fields=['student', 'course_subject', 'academic_year'],
+                name='unique_student_subject_year',
+                condition=models.Q(academic_year__isnull=False)
+            )
+        ]
+        indexes = [
+            models.Index(fields=['student', 'academic_year', 'status']),
+            models.Index(fields=['student', 'status']),
+        ]
 
     def __str__(self):
-        return f"{self.student.student_id} - {self.course_subject}"
+        year_info = f" ({self.academic_year.year})" if self.academic_year else ""
+        carry_info = " [Carry Forward]" if self.is_carry_forward else ""
+        return f"{self.student.student_id} - {self.course_subject}{year_info}{carry_info}"
 
 class Document(InstitutionAwareModel):
     DOC_FOR_CHOICES = [

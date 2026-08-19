@@ -8,6 +8,7 @@ from django.db.models import Q
 from django.db import IntegrityError
 from django_filters.rest_framework import DjangoFilterBackend
 from datetime import timedelta
+from academic.models import AcademicYear
 from .models import ParentInfo, Student, StudentAcademicRecord, StudentSubjectRegistration, Document, StudentLeave
 from .serializers import (
     StudentListSerializer, StudentDetailSerializer, StudentCreateSerializer, StudentUpdateSerializer,
@@ -407,6 +408,136 @@ class StudentSubjectRegistrationDetailView(generics.RetrieveDestroyAPIView):
             description=f"Unregistered {instance.course_subject} for {instance.student.student_id}",
             request=request
         )
+
+
+class CarryForwardSubjectsView(APIView):
+    """API endpoint to trigger carry-forward of failed subjects"""
+    permission_classes = [permissions.IsAuthenticated, IsSuperAdminOrHODOrAdminStaff]
+
+    def post(self, request):
+        """Trigger carry-forward process for students with failed subjects"""
+        from student.services import CarryForwardService
+
+        data = request.data
+        student_id = data.get('student_id')
+        academic_year_id = data.get('academic_year_id')
+        dry_run = data.get('dry_run', False)
+
+        # Get target academic year
+        if academic_year_id:
+            try:
+                academic_year = AcademicYear.objects.get(id=academic_year_id)
+            except AcademicYear.DoesNotExist:
+                return Response({'error': 'Academic year not found'}, status=status.HTTP_400_BAD_REQUEST)
+        else:
+            academic_year = AcademicYear.objects.filter(is_current=True).first()
+            if not academic_year:
+                return Response({'error': 'No current academic year found'}, status=status.HTTP_400_BAD_REQUEST)
+
+        # Process specific student or all students
+        if student_id:
+            try:
+                student = Student.objects.get(student_id=student_id)
+                results = CarryForwardService.carry_forward_all_failed_subjects(
+                    student, academic_year, dry_run
+                )
+
+                # Log the action
+                create_audit_log(
+                    user=request.user,
+                    action='CARRY_FORWARD',
+                    module='student_subject_registration',
+                    description=f"Carry-forward for student {student.student_id}: "
+                                f"{results.get('carried_forward', 0)} subjects carried forward",
+                    request=request
+                )
+
+                return Response({
+                    'student': student_id,
+                    'academic_year': academic_year.year,
+                    'dry_run': dry_run,
+                    'results': results
+                })
+
+            except Student.DoesNotExist:
+                return Response({'error': 'Student not found'}, status=status.HTTP_404_NOT_FOUND)
+        else:
+            # Process all students
+            results = CarryForwardService.process_all_students(academic_year, dry_run)
+
+            # Log the action
+            create_audit_log(
+                user=request.user,
+                action='CARRY_FORWARD_ALL',
+                module='student_subject_registration',
+                description=f"Bulk carry-forward for {results.get('total_students', 0)} students: "
+                            f"{results.get('total_carried_forward', 0)} subjects carried forward",
+                request=request
+            )
+
+            return Response({
+                'academic_year': academic_year.year,
+                'dry_run': dry_run,
+                'results': results
+            })
+
+    def get(self, request):
+        """Get carry-forward status for students"""
+        student_id = request.query_params.get('student_id')
+
+        if student_id:
+            try:
+                student = Student.objects.get(student_id=student_id)
+                failed_subjects = StudentSubjectRegistration.objects.filter(
+                    student=student,
+                    status__in=['failed', 'withdrew'],
+                    is_carry_forward=False
+                ).select_related('course_subject__subject', 'academic_year')
+
+                carry_forwards = StudentSubjectRegistration.objects.filter(
+                    student=student,
+                    is_carry_forward=True
+                ).select_related('course_subject__subject', 'academic_year', 'original_registration')
+
+                return Response({
+                    'student_id': student_id,
+                    'student_name': student.user.get_full_name(),
+                    'failed_subjects_count': failed_subjects.count(),
+                    'failed_subjects': StudentSubjectRegistrationSerializer(failed_subjects, many=True).data,
+                    'carry_forwards_count': carry_forwards.count(),
+                    'carry_forwards': StudentSubjectRegistrationSerializer(carry_forwards, many=True).data,
+                })
+
+            except Student.DoesNotExist:
+                return Response({'error': 'Student not found'}, status=status.HTTP_404_NOT_FOUND)
+        else:
+            # Get summary for all students
+            from django.db.models import Count, Q
+
+            students_with_failures = Student.objects.filter(
+                subject_registrations__status__in=['failed', 'withdrew'],
+                subject_registrations__is_carry_forward=False
+            ).annotate(
+                failed_count=Count('subject_registrations', filter=Q(
+                    subject_registrations__status__in=['failed', 'withdrew'],
+                    subject_registrations__is_carry_forward=False
+                ))
+            ).distinct()
+
+            summary = []
+            for student in students_with_failures:
+                summary.append({
+                    'student_id': student.student_id,
+                    'student_name': student.user.get_full_name(),
+                    'current_year': student.current_year.name if student.current_year else 'Not assigned',
+                    'academic_year': student.academic_year.year if student.academic_year else 'Not assigned',
+                    'failed_count': student.failed_count
+                })
+
+            return Response({
+                'total_students_with_failures': len(summary),
+                'students': summary
+            })
         return super().destroy(request, *args, **kwargs)
 
 class MySubjectsListView(APIView):

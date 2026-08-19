@@ -195,6 +195,10 @@ class ProgramListCreateView(generics.ListCreateAPIView):
         queryset = Program.objects.all()
         user = self.request.user
 
+        # Institution scoping - all roles except super admin see only their institution's data
+        if user.institution:
+            queryset = queryset.filter(institution=user.institution)
+
         # HOD sees only their department's programs
         if hasattr(user, 'role') and user.role and user.role.name == 'hod':
             dept = None
@@ -304,6 +308,10 @@ class CourseYearListCreateView(generics.ListCreateAPIView):
         queryset = CourseYear.objects.all()
         user = self.request.user
 
+        # Institution scoping - all roles except super admin see only their institution's data
+        if user.institution:
+            queryset = queryset.filter(institution=user.institution)
+
         # HOD sees only their department's course years
         if hasattr(user, 'role') and user.role and user.role.name == 'hod':
             dept = None
@@ -399,6 +407,10 @@ class SectionListCreateView(generics.ListCreateAPIView):
     def get_queryset(self):
         queryset = Section.objects.all()
         user = self.request.user
+
+        # Institution scoping - all roles except super admin see only their institution's data
+        if user.institution:
+            queryset = queryset.filter(institution=user.institution)
 
         # HOD sees only their department's sections
         if hasattr(user, 'role') and user.role and user.role.name == 'hod':
@@ -606,6 +618,10 @@ class CourseSubjectListCreateView(generics.ListCreateAPIView):
         queryset = CourseSubject.objects.all()
         user = self.request.user
 
+        # Institution scoping - all roles except super admin see only their institution's data
+        if user.institution:
+            queryset = queryset.filter(institution=user.institution)
+
         # HOD sees only their department's course subjects
         if hasattr(user, 'role') and user.role and user.role.name == 'hod':
             dept = None
@@ -679,7 +695,6 @@ class CourseSubjectDetailView(generics.RetrieveUpdateDestroyAPIView):
 
 
 class FacultySubjectAllocationListCreateView(generics.ListCreateAPIView):
-    queryset = FacultySubjectAllocation.objects.all()
     serializer_class = FacultySubjectAllocationSerializer
     permission_classes = [permissions.IsAuthenticated]
     filter_backends = [DjangoFilterBackend]
@@ -687,6 +702,7 @@ class FacultySubjectAllocationListCreateView(generics.ListCreateAPIView):
     pagination_class = CustomPageNumberPagination
 
     def get_queryset(self):
+        # Use the default manager (InstitutionAwareManager) which automatically filters by current institution
         queryset = FacultySubjectAllocation.objects.select_related(
             'course_subject',
             'course_subject__subject',

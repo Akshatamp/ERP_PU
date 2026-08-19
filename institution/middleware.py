@@ -29,17 +29,35 @@ class InstitutionMiddleware:
                             set_current_institution(user_institution)
                         else:
                             # Other roles (super_admin, etc.) should have an institution
-                            # If they don't, use the first available institution as fallback
+                            # If they don't, use the first available ACTIVE institution as fallback
                             from .models import Institution
-                            first_institution = Institution.objects.first()
+                            first_institution = Institution.objects.filter(is_active=True).first()
                             if first_institution:
                                 set_current_institution(first_institution)
                             else:
-                                # No institution exists at all - allow all
-                                set_allow_all(True)
+                                # No active institution exists - try any institution
+                                any_institution = Institution.objects.first()
+                                if any_institution:
+                                    set_current_institution(any_institution)
+                                else:
+                                    # No institution exists at all - allow all
+                                    set_allow_all(True)
                 else:
-                    # User without role - allow all
-                    set_allow_all(True)
+                    # User without role - try to set first active institution
+                    from .models import Institution
+                    first_institution = Institution.objects.filter(is_active=True).first()
+                    if first_institution:
+                        set_current_institution(first_institution)
+                    else:
+                        # No institution exists at all - allow all
+                        set_allow_all(True)
+        else:
+            # Not authenticated - set first active institution as default
+            from .models import Institution
+            first_institution = Institution.objects.filter(is_active=True).first()
+            if first_institution:
+                set_current_institution(first_institution)
+
         # NOTE: JWT-authenticated API users are handled by
         # InstitutionAwareJWTAuthentication which runs inside DRF's
         # dispatch() lifecycle, after this middleware has passed.

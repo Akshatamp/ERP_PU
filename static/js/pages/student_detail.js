@@ -56,6 +56,10 @@ const StudentDetail = {
 
                 this.switchTab(tabName);
 
+                // Smooth scroll to active tab on mobile
+
+                this.scrollToActiveTab(btn);
+
             });
 
         });
@@ -262,7 +266,7 @@ const StudentDetail = {
 
         try {
 
-            const response = await Api.get(`/student/documents/?doc_for=student&entity_id=${this.state.studentId}`);
+            const response = await Api.get(`/student/documents/?doc_for=student&student=${this.state.studentId}`);
 
             const documents = response.results || response;
 
@@ -811,6 +815,27 @@ const StudentDetail = {
 
         });
 
+        // Load documents when switching to documents tab
+        if (tabName === 'documents') {
+            this.loadDocuments();
+        }
+
+    },
+
+
+
+    scrollToActiveTab(activeTabBtn) {
+        // On mobile, scroll the active tab into view
+        if (window.innerWidth < 768 && activeTabBtn) {
+            const tabsNav = activeTabBtn.closest('.tabs-nav');
+            if (tabsNav) {
+                const scrollLeft = activeTabBtn.offsetLeft - (tabsNav.offsetWidth / 2) + (activeTabBtn.offsetWidth / 2);
+                tabsNav.scrollTo({
+                    left: scrollLeft,
+                    behavior: 'smooth'
+                });
+            }
+        }
     },
 
 
