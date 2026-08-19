@@ -2588,6 +2588,16 @@ select.form-control {
     border-left-color: var(--text-secondary);
     opacity: 0.7;
 }
+.tt-entry.tt-entry-editable {
+    cursor: pointer;
+    transition: background 0.2s ease, box-shadow 0.2s ease;
+}
+.tt-entry.tt-entry-editable:hover,
+.tt-entry.tt-entry-editable:focus {
+    background: #e0e7ff;
+    box-shadow: 0 0 0 2px var(--primary);
+    outline: none;
+}
 .tt-subject {
     font-weight: 700;
     color: var(--text-primary);

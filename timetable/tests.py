@@ -146,3 +146,74 @@ class TimetableImportTests(TestCase):
         self.assertEqual(response.data['created'], 0, response.data)
         self.assertEqual(len(response.data['errors']), 1)
         self.assertIn('only import timetable entries for your department', response.data['errors'][0]['message'])
+
+
+class TimetableGridApiTests(TestCase):
+
+    def setUp(self):
+        set_allow_all(True)
+        self.institution = Institution.objects.create(name='Grid College', short_name='GC')
+        set_current_institution(self.institution)
+
+        self.super_admin_role = Role.objects.create(name='super_admin', hierarchy_level=1)
+        self.super_admin = CustomUser.objects.create(
+            username='super', email='super@grid.com', role=self.super_admin_role,
+            institution=self.institution, first_name='Super', last_name='Admin'
+        )
+
+        self.academic_year = AcademicYear.objects.create(
+            year='2025-26', start_date='2025-06-01', end_date='2026-03-31', is_current=True
+        )
+        self.department = Department.objects.create(code='SCI', name='Science', short_name='SCI')
+        self.program = Program.objects.create(
+            department=self.department, code='PCMB', name='PCMB', short_name='PCMB'
+        )
+        self.course_year = CourseYear.objects.create(
+            program=self.program, year_number=1, name='Year I', academic_year=self.academic_year
+        )
+        self.section = Section.objects.create(course_year=self.course_year, name='A')
+
+        self.subject_master = SubjectMaster.objects.create(code='ENG', name='English')
+        self.course_subject = CourseSubject.objects.create(
+            course_year=self.course_year, subject=self.subject_master
+        )
+        self.classroom = Classroom.objects.create(room_number='R101', capacity=60)
+        self.time_slot = TimeSlot.objects.create(
+            slot_number=1, start_time='09:00', end_time='10:00'
+        )
+        self.entry = TimetableEntry.objects.create(
+            course_year=self.course_year,
+            section=self.section,
+            faculty=self.super_admin,
+            course_subject=self.course_subject,
+            classroom=self.classroom,
+            day='monday',
+            time_slot=self.time_slot,
+            academic_year=self.academic_year,
+            is_published=True,
+            institution=self.institution
+        )
+
+    def test_by_section_grid_includes_entry_id(self):
+        client = auth_client(self.super_admin)
+        response = client.get('/api/timetable/timetable/by-section/', {
+            'section_id': self.section.id,
+            'academic_year_id': self.academic_year.id
+        })
+        self.assertEqual(response.status_code, 200, response.data)
+        entries = response.data['monday']
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0]['id'], self.entry.id)
+        self.assertEqual(entries[0]['subject_code'], 'ENG')
+
+    def test_by_faculty_grid_includes_entry_id(self):
+        client = auth_client(self.super_admin)
+        response = client.get('/api/timetable/timetable/by-faculty/', {
+            'faculty_id': self.super_admin.id,
+            'academic_year_id': self.academic_year.id
+        })
+        self.assertEqual(response.status_code, 200, response.data)
+        entries = response.data['monday']
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0]['id'], self.entry.id)
+        self.assertEqual(entries[0]['section'], 'A')

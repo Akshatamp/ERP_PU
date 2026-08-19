@@ -16,6 +16,7 @@ from .serializers import (
 from accounts.models import CustomUser
 from accounts.permissions import IsSuperAdmin, IsAdminStaff, IsHOD, IsFaculty, IsStudent, IsPrincipal
 from audit.utils import create_audit_log
+from institution.models import get_current_institution
 from student.models import Student
 from academic.models import AcademicYear, CourseSubject, Section, Department
 
@@ -579,6 +580,12 @@ class FacultyAttendanceSummaryView(APIView):
             role__name='faculty', is_active=True
         ).select_related('employee_profile__department', 'employee_profile__designation')
 
+        # Scope to the current institution (platform admin with no
+        # institution context sees all institutions)
+        current_institution = get_current_institution()
+        if current_institution:
+            faculty_users = faculty_users.filter(institution=current_institution)
+
         if user.role.name == 'hod':
             dept = None
             if hasattr(user, 'employee_profile') and user.employee_profile:
@@ -1067,6 +1074,12 @@ class FacultyDailyAttendanceSummaryView(APIView):
             'employee_profile__designation'
         )
 
+        # Scope to the current institution (platform admin with no
+        # institution context sees all institutions)
+        current_institution = get_current_institution()
+        if current_institution:
+            faculty_query = faculty_query.filter(institution=current_institution)
+
         # Apply search filter
         if search_query and (user.role.name in ['super_admin', 'admin_staff', 'principal']):
             faculty_query = faculty_query.filter(
@@ -1194,6 +1207,12 @@ class FacultyMonthlyAttendanceReportView(APIView):
             'employee_profile__department',
             'employee_profile__designation'
         )
+
+        # Scope to the current institution (platform admin with no
+        # institution context sees all institutions)
+        current_institution = get_current_institution()
+        if current_institution:
+            faculty_query = faculty_query.filter(institution=current_institution)
 
         # Apply department filter
         if department_id and (user.role.name in ['super_admin', 'admin_staff', 'principal']):
