@@ -28,7 +28,13 @@ const FeeAssignment = {
 
         scienceDepartmentId: null,
 
-        languageFilter: ''
+        languageFilter: '',
+
+        breakdownAssignments: [],
+
+        breakdownStudent: null,
+
+        breakdownYear: 1
 
     },
 
@@ -240,11 +246,14 @@ const FeeAssignment = {
                     document.getElementById('assignmentOriginalAmount').value = amount;
                     // Update concession to 0 when structure changes
                     document.getElementById('assignmentConcession').value = 0;
+                    // Concession can never exceed the fee amount
+                    document.getElementById('assignmentConcession').max = amount;
                     this.updateFinalAmount();
                 } else {
                     document.getElementById('assignmentOriginalAmount').value = '';
                     document.getElementById('assignmentFinalAmount').value = '';
                     document.getElementById('assignmentConcession').value = 0;
+                    document.getElementById('assignmentConcession').removeAttribute('max');
                     // Clear displays
                     const displayOriginal = document.getElementById('assignmentOriginalAmountDisplay');
                     const displayFinal = document.getElementById('assignmentFinalAmountDisplay');
@@ -607,13 +616,36 @@ const FeeAssignment = {
 
 
 
+            // A student whose current year differs from the selected year has
+            // been promoted — fee assignment belongs to their current year
+            const isPromoted = student.current_year && this.state.selectedSemester &&
+                String(student.current_year) !== String(this.state.selectedSemester);
+
+            const promotedBadge = isPromoted
+                ? ' <span class="badge badge-secondary" title="Student promoted — assign fees in their current year">Promoted</span>'
+                : '';
+
+            const assignBtn = isPromoted
+                ? `<button class="btn btn-sm btn-secondary" disabled title="Student promoted — assign fees in their current year">
+
+                            <i class="fas fa-plus"></i>
+
+                        </button>`
+                : `<button class="btn btn-sm btn-secondary" onclick="FeeAssignment.openAssignmentModal('${student.id}')">
+
+                            <i class="fas fa-plus"></i>
+
+                        </button>`;
+
+
+
             return `
 
                 <tr>
 
                     <td>${Utils.escapeHtml(student.roll_number || student.student_id || '-')}</td>
 
-                    <td>${Utils.escapeHtml(student.first_name || '')} ${Utils.escapeHtml(student.last_name || '')}</td>
+                    <td>${Utils.escapeHtml(student.first_name || '')} ${Utils.escapeHtml(student.last_name || '')}${promotedBadge}</td>
 
                     <td>${Utils.formatCurrency(totalAssigned)}</td>
 
@@ -625,11 +657,7 @@ const FeeAssignment = {
 
                     <td>
 
-                        <button class="btn btn-sm btn-secondary" onclick="FeeAssignment.openAssignmentModal('${student.id}')">
-
-                            <i class="fas fa-plus"></i>
-
-                        </button>
+                        ${assignBtn}
 
                         <button class="btn btn-sm btn-primary" onclick="FeeAssignment.viewBreakdown('${student.id}')">
 
@@ -739,7 +767,7 @@ const FeeAssignment = {
                             </div>
                             <div class="amount-field">
                                 <label>Concession (₹)</label>
-                                <input type="number" class="form-control concession-input" data-structure-id="${struct.id}" min="0" value="0" step="0.01">
+                                <input type="number" class="form-control concession-input" data-structure-id="${struct.id}" min="0" max="${struct.amount}" value="0" step="0.01">
                             </div>
                             <div class="amount-field">
                                 <label>Final (₹)</label>
@@ -788,7 +816,12 @@ const FeeAssignment = {
                     const checkbox = document.querySelector(`.fee-checkbox[value="${structureId}"]`);
                     if (checkbox) {
                         const originalAmount = parseFloat(checkbox.dataset.amount) || 0;
-                        const concession = parseFloat(e.target.value) || 0;
+                        // Clamp concession to the fee amount (never negative final)
+                        let concession = parseFloat(e.target.value) || 0;
+                        if (concession > originalAmount) {
+                            concession = originalAmount;
+                            e.target.value = concession;
+                        }
                         const finalAmount = Math.max(0, originalAmount - concession);
                         const finalSpan = e.target.closest('.fee-component-amounts').querySelector('.amount-final');
                         finalSpan.textContent = Utils.formatCurrency(finalAmount);
@@ -893,11 +926,61 @@ const FeeAssignment = {
 
             const student = this.state.students.find(s => String(s.id) === String(studentId));
 
-            const studentName = student ? `${student.first_name || ''} ${student.last_name || ''}`.trim() : 'Student';
+
+
+            // Store for year-toggle re-rendering
+
+            this.state.breakdownAssignments = assignments;
+
+            this.state.breakdownStudent = student || null;
+
+            this.state.breakdownYear = parseInt(student?.current_year_number) || 1;
 
 
 
-            let html = `
+            this.renderBreakdownModal();
+
+            document.getElementById('breakdownModal').classList.add('active');
+
+        } catch (error) {
+
+            console.error('Failed to load fee breakdown:', error);
+
+            Utils.showToast('Failed to load fee breakdown. ' + (error.data?.detail || 'Please try again.'), 'danger');
+
+        }
+
+    },
+
+
+
+    setBreakdownYear(year) {
+
+        this.state.breakdownYear = parseInt(year) || 1;
+
+        this.renderBreakdownModal();
+
+    },
+
+
+
+    renderBreakdownModal() {
+
+        // Year toggle keeps Year 1 / Year 2 fees separate
+
+        const assignments = (this.state.breakdownAssignments || []).filter(
+
+            a => parseInt(a.year_number) === this.state.breakdownYear
+
+        );
+
+        const student = this.state.breakdownStudent;
+
+        const studentName = student ? `${student.first_name || ''} ${student.last_name || ''}`.trim() : 'Student';
+
+
+
+        let html = `
 
                 <div class="student-fee-summary">
 
@@ -909,7 +992,19 @@ const FeeAssignment = {
 
                     <div class="fee-breakdown-section">
 
-                        <h4>Fee Assignments</h4>
+                        <div class="d-flex justify-between align-center" style="margin-bottom: 8px;">
+
+                            <h4 style="margin: 0;">Fee Assignments</h4>
+
+                            <div class="d-flex gap-2">
+
+                                <button class="btn btn-sm ${this.state.breakdownYear === 1 ? 'btn-primary' : 'btn-secondary'}" onclick="FeeAssignment.setBreakdownYear(1)">Year 1</button>
+
+                                <button class="btn btn-sm ${this.state.breakdownYear === 2 ? 'btn-primary' : 'btn-secondary'}" onclick="FeeAssignment.setBreakdownYear(2)">Year 2</button>
+
+                            </div>
+
+                        </div>
 
             `;
 
@@ -917,7 +1012,7 @@ const FeeAssignment = {
 
             if (assignments.length === 0) {
 
-                html += '<p class="text-secondary">No fee assignments found</p>';
+                html += `<p class="text-secondary">No fee assignments found for Year ${this.state.breakdownYear}</p>`;
 
             } else {
 
@@ -1027,7 +1122,7 @@ const FeeAssignment = {
 
                         <div class="fee-breakdown-item">
 
-                            <span>Total Balance Due</span>
+                            <span>Total Balance Due (Year ${this.state.breakdownYear})</span>
 
                             <span class="${totalBalance > 0 ? 'text-danger' : 'text-success'}"><strong>${Utils.formatCurrency(totalBalance)}</strong></span>
 
@@ -1040,17 +1135,7 @@ const FeeAssignment = {
             `;
 
 
-
             document.getElementById('breakdownModalBody').innerHTML = html;
-
-            document.getElementById('breakdownModal').classList.add('active');
-
-        } catch (error) {
-
-            console.error('Failed to load fee breakdown:', error);
-            Utils.showToast('Failed to load fee breakdown. ' + (error.data?.detail || 'Please try again.'), 'danger');
-
-        }
 
     },
 
@@ -1068,7 +1153,15 @@ const FeeAssignment = {
 
         const original = parseFloat(document.getElementById('assignmentOriginalAmount').value) || 0;
 
-        const concession = parseFloat(document.getElementById('assignmentConcession').value) || 0;
+        const concessionInput = document.getElementById('assignmentConcession');
+
+        let concession = parseFloat(concessionInput.value) || 0;
+
+        // Clamp the concession to the fee amount (never negative final amount)
+        if (concession > original) {
+            concession = original;
+            concessionInput.value = original;
+        }
 
         const final = Math.max(0, original - concession);
 
@@ -1222,7 +1315,7 @@ const FeeAssignment = {
                     </td>
                     <td>
                         <input type="number" class="form-control form-control-sm concession-input"
-                               data-structure-id="${struct.id}" min="0" value="0" step="0.01"
+                               data-structure-id="${struct.id}" min="0" max="${struct.amount}" value="0" step="0.01"
                                style="width: 100px;">
                     </td>
                     <td class="text-end">
@@ -1318,11 +1411,22 @@ const FeeAssignment = {
 
                     const amount = parseFloat(checkbox.dataset.amount) || 0;
 
-                    const concession = parseFloat(e.target.value) || 0;
+                    // Clamp concession to the fee amount (never negative final)
+                    let concession = parseFloat(e.target.value) || 0;
+                    if (concession > amount) {
+                        concession = amount;
+                        e.target.value = concession;
+                    }
 
-                    const finalRow = checkbox.closest('.fee-component-item').querySelector('.amount-final');
+                    const row = checkbox.closest('tr');
 
-                    finalRow.textContent = Utils.formatCurrency(Math.max(0, amount - concession));
+                    const finalRow = row ? row.querySelector('.amount-final') : null;
+
+                    if (finalRow) {
+
+                        finalRow.textContent = Utils.formatCurrency(Math.max(0, amount - concession));
+
+                    }
 
                 }
 

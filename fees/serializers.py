@@ -55,6 +55,8 @@ class FeeAssignmentSerializer(serializers.ModelSerializer):
     student_name = serializers.SerializerMethodField(read_only=True)
     student_id_display = serializers.CharField(source='student.student_id', read_only=True)
     component_name = serializers.CharField(source='fee_structure.fee_component.name', read_only=True)
+    year_number = serializers.IntegerField(source='fee_structure.year_number', read_only=True)
+    year_label = serializers.CharField(source='fee_structure.year_label', read_only=True)
     paid_amount = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
     remaining_balance = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
 
@@ -68,6 +70,7 @@ class FeeAssignmentSerializer(serializers.ModelSerializer):
         model = FeeAssignment
         fields = [
             'id', 'student', 'student_id_display', 'student_name', 'fee_structure', 'component_name',
+            'year_number', 'year_label',
             'amount', 'original_amount', 'concession_amount', 'concession_reason',
             'due_date', 'status', 'paid_amount', 'remaining_balance'
         ]
@@ -79,11 +82,27 @@ class FeeAssignmentSerializer(serializers.ModelSerializer):
             return obj.student.user.get_full_name()
         return ""
 
+    def validate_concession_amount(self, value):
+        """Reject negative concessions; the upper bound is clamped in create/update."""
+        if value is not None and value < 0:
+            raise serializers.ValidationError("Concession amount cannot be negative.")
+        return value
+
+    @staticmethod
+    def _clamped_concession(concession_amount, fee_structure):
+        """Clamp the concession to the fee structure amount (amount never goes negative)."""
+        if concession_amount is None:
+            concession_amount = 0
+        return min(concession_amount, fee_structure.amount)
+
     def create(self, validated_data):
         """Create fee assignment with amounts calculated from fee_structure"""
         fee_structure = validated_data.get('fee_structure')
         student = validated_data.get('student')
-        concession_amount = validated_data.get('concession_amount', 0)
+        concession_amount = self._clamped_concession(
+            validated_data.get('concession_amount', 0), fee_structure
+        )
+        validated_data['concession_amount'] = concession_amount
 
         # Check if assignment already exists
         from .models import FeeAssignment
@@ -118,6 +137,32 @@ class FeeAssignmentSerializer(serializers.ModelSerializer):
         validated_data['amount'] = final_amount
 
         return super().create(validated_data)
+
+    def update(self, instance, validated_data):
+        """
+        Update a fee assignment, recomputing original/final amounts from the
+        (new or existing) fee structure minus the clamped concession.
+        Without this override the read-only amount fields were never
+        recomputed, so concession edits appeared to do nothing.
+        """
+        fee_structure = validated_data.get('fee_structure', instance.fee_structure)
+        concession_amount = self._clamped_concession(
+            validated_data.get('concession_amount', instance.concession_amount),
+            fee_structure
+        )
+
+        original_amount = fee_structure.amount
+        final_amount = original_amount - concession_amount
+
+        instance.fee_structure = fee_structure
+        instance.original_amount = original_amount
+        instance.amount = final_amount
+        instance.concession_amount = concession_amount
+        instance.concession_reason = validated_data.get('concession_reason', instance.concession_reason)
+        instance.due_date = validated_data.get('due_date', fee_structure.due_date)
+        instance.status = 'pending'  # Reset status when reassigned (matches create)
+        instance.save()
+        return instance
 
 class FeePaymentSerializer(serializers.ModelSerializer):
     student_name = serializers.SerializerMethodField(read_only=True)

@@ -118,6 +118,10 @@ const StudentForm = {
 
             this.state.editId = editId;
 
+            // Elective registration only happens at creation - hide it in edit mode
+            const electiveGroup = document.getElementById('electiveFormGroup');
+            if (electiveGroup) electiveGroup.style.display = 'none';
+
             await this.loadStudentData(editId);
 
         }
@@ -393,6 +397,9 @@ const StudentForm = {
                 const progId = document.getElementById('program').value;
 
                 const secSelect = document.getElementById('current_section');
+
+                // Load elective languages for the selected year
+                this.loadElectives(semId);
 
 
 
@@ -1035,6 +1042,76 @@ const StudentForm = {
 
 
 
+    async loadElectives(courseYearId) {
+
+        const electiveSelect = document.getElementById('elective');
+
+        if (!electiveSelect) return;
+
+
+
+        if (!courseYearId) {
+
+            electiveSelect.innerHTML = '<option value="">-- Select Year First --</option>';
+
+            return;
+
+        }
+
+
+
+        electiveSelect.innerHTML = '<option value="" disabled>Loading...</option>';
+
+        try {
+
+            const response = await Api.get('/academic/course-subjects/', {
+
+                course_year: courseYearId,
+
+                is_elective: true,
+
+                page_size: 100
+
+            });
+
+            const electives = response.results || response;
+
+
+
+            electiveSelect.innerHTML = '<option value="">-- Select Elective --</option>';
+
+            electives.forEach(cs => {
+
+                const option = document.createElement('option');
+
+                option.value = cs.id;
+
+                option.textContent = Utils.escapeHtml(cs.subject_name || cs.subject_code || `Subject ${cs.id}`);
+
+                electiveSelect.appendChild(option);
+
+            });
+
+
+
+            if (electives.length === 0) {
+
+                electiveSelect.innerHTML = '<option value="">-- No electives for this year --</option>';
+
+            }
+
+        } catch (error) {
+
+            console.error('Failed to load electives:', error);
+
+            electiveSelect.innerHTML = '<option value="">-- Failed to load electives --</option>';
+
+        }
+
+    },
+
+
+
     async handleSubmit() {
 
         const submitBtn = document.getElementById('submitBtn');
@@ -1083,6 +1160,15 @@ const StudentForm = {
             }
         }
 
+        // Elective is required when creating a student (registration happens at creation)
+        const electiveGroup = document.getElementById('electiveFormGroup');
+        const electiveVisible = electiveGroup && electiveGroup.style.display !== 'none';
+        const electiveValue = this.safeGetValue('elective');
+        if (!this.state.editId && electiveVisible && !electiveValue) {
+            Utils.showToast('Please select an elective (language) for the student', 'warning');
+            return;
+        }
+
         submitBtn.disabled = true;
 
         btnText.textContent = 'Submitting...';
@@ -1111,6 +1197,8 @@ const StudentForm = {
                 current_year: this.safeGetValue('current_year') || null,
 
                 current_section: this.safeGetValue('current_section') || null,
+
+                elective: this.state.editId ? null : (this.safeGetValue('elective') || null),
 
                 date_of_birth: this.safeGetValue('date_of_birth'),
 

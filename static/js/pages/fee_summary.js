@@ -16,7 +16,9 @@ const FeeSummary = {
 
         currentPaymentId: null,
 
-        currentReceiptNumber: null
+        currentReceiptNumber: null,
+
+        selectedFeeYear: 1
 
     },
 
@@ -49,9 +51,77 @@ const FeeSummary = {
             }
 
             this.bindReceiptModal();
+
+            this.bindYearToggles();
+
         } catch (error) {
+
             console.error('Error in FeeSummary.init():', error);
+
         }
+
+    },
+
+
+
+    bindYearToggles() {
+
+        // Year 1 / Year 2 toggle beside the Fee Components lists (both views)
+
+        ['feeYearToggle', 'viewFeeYearToggle'].forEach(id => {
+
+            const container = document.getElementById(id);
+
+            if (!container) return;
+
+            container.querySelectorAll('button[data-fee-year]').forEach(btn => {
+
+                btn.addEventListener('click', () => {
+
+                    this.state.selectedFeeYear = parseInt(btn.dataset.feeYear) || 1;
+
+                    this.updateYearToggleButtons();
+
+                    if (this.state.isStudent) {
+
+                        this.renderStudentSummary('totalAssigned', 'totalPaid', 'totalRefunded', 'feeComponentsList', 'paymentHistoryBody');
+
+                    } else if (this.state.viewedStudentSummary) {
+
+                        this.renderStudentSummary('viewTotalAssigned', 'viewTotalPaid', 'viewTotalRefunded', 'viewFeeComponentsList', 'viewPaymentHistoryBody');
+
+                    }
+
+                });
+
+            });
+
+        });
+
+    },
+
+
+
+    updateYearToggleButtons() {
+
+        ['feeYearToggle', 'viewFeeYearToggle'].forEach(id => {
+
+            const container = document.getElementById(id);
+
+            if (!container) return;
+
+            container.querySelectorAll('button[data-fee-year]').forEach(btn => {
+
+                const isActive = parseInt(btn.dataset.feeYear) === this.state.selectedFeeYear;
+
+                btn.classList.toggle('btn-primary', isActive);
+
+                btn.classList.toggle('btn-secondary', !isActive);
+
+            });
+
+        });
+
     },
 
 
@@ -101,6 +171,10 @@ const FeeSummary = {
             });
 
             this.state.studentSummary = response;
+
+            // Default the year toggle to the student's current year
+            this.state.selectedFeeYear = parseInt(response.current_year_number) || 1;
+            this.updateYearToggleButtons();
 
             this.renderStudentSummary('totalAssigned', 'totalPaid', 'totalRefunded', 'feeComponentsList', 'paymentHistoryBody');
 
@@ -372,6 +446,10 @@ const FeeSummary = {
 
             this.state.viewedStudentSummary = response;
 
+            // Default the year toggle to the student's current year
+            this.state.selectedFeeYear = parseInt(response.current_year_number) || 1;
+            this.updateYearToggleButtons();
+
             // Populate student info header
             console.log('FeeSummary - viewedStudentData:', this.state.viewedStudentData);
             console.log('FeeSummary - viewedStudentData fields:', this.state.viewedStudentData ? Object.keys(this.state.viewedStudentData) : 'null');
@@ -462,13 +540,21 @@ const FeeSummary = {
 
         const componentsContainer = document.getElementById(componentsId);
 
-        const assignments = summary.fee_assignments || [];
+        // Year toggle keeps Year 1 / Year 2 fees separate
+        const assignments = (summary.fee_assignments || []).filter(
+            a => parseInt(a.year_number) === this.state.selectedFeeYear
+        );
+
+        // Balance shown under the components reflects the selected year only
+        const yearBalance = assignments.reduce(
+            (sum, a) => sum + (parseFloat(a.amount) || 0) - (parseFloat(a.paid_amount) || 0), 0
+        );
 
 
 
         if (assignments.length === 0) {
 
-            componentsContainer.innerHTML = '<p class="text-center text-secondary">No fee assignments found</p>';
+            componentsContainer.innerHTML = `<p class="text-center text-secondary">No fee assignments found for Year ${this.state.selectedFeeYear}</p>`;
 
         } else {
 
@@ -564,9 +650,9 @@ const FeeSummary = {
 
                 <div class="fee-breakdown-item">
 
-                    <span><strong>Total Balance</strong></span>
+                    <span><strong>Total Balance (Year ${this.state.selectedFeeYear})</strong></span>
 
-                    <span class="${totalBalance > 0 ? 'text-danger' : 'text-success'}"><strong>${Utils.formatCurrency(totalBalance)}</strong></span>
+                    <span class="${yearBalance > 0 ? 'text-danger' : 'text-success'}"><strong>${Utils.formatCurrency(yearBalance)}</strong></span>
 
                 </div>
 
