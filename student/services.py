@@ -199,6 +199,24 @@ def register_application_subjects(student, application):
     Creates the academic record for the entry year. Idempotent: safe to
     call multiple times (existing records are left untouched).
     """
+    elective = None
+    if student.current_year:
+        elective = application.chosen_elective_subjects.filter(
+            course_year=student.current_year
+        ).first()
+
+    register_student_subjects(student, elective_course_subject=elective)
+
+
+def register_student_subjects(student, elective_course_subject=None):
+    """
+    Register the student for the core subjects of their course year and
+    (optionally) auto-approve the given elective language.
+
+    Creates the academic record for the course year. Used by admission
+    conversion, student creation and bulk import. Idempotent: safe to
+    call multiple times (existing records are left untouched).
+    """
     from academic.models import CourseSubject
     from student.models import StudentAcademicRecord
     from enrollment.models import ElectiveSelection
@@ -226,10 +244,10 @@ def register_application_subjects(student, application):
             defaults={'status': 'registered', 'institution': student.institution}
         )
 
-    # Elective chosen in the application (only if it belongs to the student's course year)
-    elective = application.chosen_elective_subjects.filter(
-        course_year=student.current_year
-    ).first()
+    # Elective language (only if it belongs to the student's course year)
+    elective = elective_course_subject
+    if elective is not None and elective.course_year_id != student.current_year_id:
+        elective = None
 
     if elective:
         selection, _ = ElectiveSelection.objects.get_or_create(

@@ -69,6 +69,23 @@ class AdmissionCycle(InstitutionAwareModel):
         if self.reserved_seats > self.total_seats:
             raise ValidationError("Reserved seats cannot exceed total seats.")
 
+        # Total seats cannot drop below the Year-1 section capacity already
+        # allocated for this program (sections and cycle must stay in sync).
+        from academic.services import get_program_year1_seat_status
+
+        status = get_program_year1_seat_status(self.program)
+        allocated = status['allocated']
+        if allocated > 0 and self.total_seats < allocated:
+            raise ValidationError(
+                {
+                    'total_seats': (
+                        f"Total seats ({self.total_seats}) cannot be less than the "
+                        f"Year-1 section capacity already allocated ({allocated}) "
+                        f"for this program."
+                    )
+                }
+            )
+
     def save(self, *args, **kwargs):
         self.full_clean()
         super().save(*args, **kwargs)
