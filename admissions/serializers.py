@@ -330,7 +330,7 @@ class UpdateApplicationStatusSerializer(serializers.Serializer):
 class AdmissionCycleUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = AdmissionCycle
-        fields = ['name', 'start_date', 'end_date', 'status', 'total_seats', 'reserved_seats']
+        fields = ['name', 'academic_year', 'program', 'start_date', 'end_date', 'status', 'total_seats', 'reserved_seats']
 
     def validate(self, data):
         if 'start_date' in data and 'end_date' in data and data['start_date'] > data['end_date']:
