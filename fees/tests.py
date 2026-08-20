@@ -84,3 +84,313 @@ class FeeAssignmentLanguageFilterTests(TestCase):
         self.assertEqual(response.status_code, 200, response.data)
         ids = [item['student_id'] for item in response.data]
         self.assertNotIn(self.kannada_student.student_id, ids)
+
+
+class PromotedStudentFeeAssignmentTests(TestCase):
+    """
+    Fee totals on the Fee Assignment page must be scoped to the selected
+    course year, and bulk assignment must skip promoted students.
+    """
+
+    def setUp(self):
+        from fees.models import FeeComponent, FeeStructure, FeeAssignment, FeePayment
+
+        set_allow_all(True)
+        self.institution = Institution.objects.create(name='Fee College', short_name='FC')
+        set_current_institution(self.institution)
+
+        self.super_admin_role = Role.objects.create(name='super_admin', hierarchy_level=1)
+        self.student_role = Role.objects.create(name='student', hierarchy_level=8)
+        self.super_admin = CustomUser.objects.create(
+            username='super', email='super@fee.com', role=self.super_admin_role,
+            institution=self.institution, first_name='Super', last_name='Admin'
+        )
+
+        self.academic_year = AcademicYear.objects.create(
+            year='2026-27', start_date='2026-06-01', end_date='2027-03-31', is_current=True
+        )
+        self.department = Department.objects.create(code='SCI', name='Science', short_name='SCI')
+        self.program = Program.objects.create(
+            department=self.department, code='PCMB', name='PCMB', short_name='PCMB'
+        )
+        self.year1 = CourseYear.objects.create(
+            program=self.program, year_number=1, name='Year I', academic_year=self.academic_year
+        )
+        self.year2 = CourseYear.objects.create(
+            program=self.program, year_number=2, name='Year II', academic_year=self.academic_year
+        )
+
+        self.tuition = FeeComponent.objects.create(name='Tuition Fee', code='TUT')
+        self.fs_year1 = FeeStructure.objects.create(
+            academic_year=self.academic_year, program=self.program, year_number=1,
+            fee_component=self.tuition, amount=50000
+        )
+        self.fs_year2 = FeeStructure.objects.create(
+            academic_year=self.academic_year, program=self.program, year_number=2,
+            fee_component=self.tuition, amount=55000
+        )
+
+        def make_student(username, email, sid, current_year):
+            user = CustomUser.objects.create(
+                username=username, email=email, role=self.student_role,
+                institution=self.institution, first_name='Fee', last_name='Test'
+            )
+            return Student.objects.create(
+                user=user, student_id=sid, department=self.department,
+                program=self.program, current_year=current_year,
+                academic_year=self.academic_year, admission_type='regular',
+                date_of_birth='2008-01-01', gender='female', institution=self.institution
+            )
+
+        # Promoted student: now in Year 2, Year-1 fees fully paid, no Year-2 fees
+        self.promoted_student = make_student('promoted', 'promoted@fee.com', 'FC2001', self.year2)
+        paid_assignment = FeeAssignment.objects.create(
+            student=self.promoted_student, fee_structure=self.fs_year1,
+            amount=50000, original_amount=50000, status='paid',
+            institution=self.institution
+        )
+        FeePayment.objects.create(
+            receipt_number='RCP-PROM-001', student=self.promoted_student,
+            fee_assignment=paid_assignment, amount_paid=50000,
+            institution=self.institution
+        )
+        # Promoted students keep their Year-1 academic record (and get a Year-2 one)
+        from student.models import StudentAcademicRecord
+        StudentAcademicRecord.objects.create(
+            student=self.promoted_student, course_year=self.year1,
+            academic_year=self.academic_year, institution=self.institution
+        )
+        StudentAcademicRecord.objects.create(
+            student=self.promoted_student, course_year=self.year2,
+            academic_year=self.academic_year, institution=self.institution
+        )
+
+        # Another promoted student with NO fees at all
+        self.promoted_no_fees = make_student('promoted2', 'promoted2@fee.com', 'FC2002', self.year2)
+
+        # Regular Year-1 student (control)
+        self.year1_student = make_student('regular', 'regular@fee.com', 'FC2003', self.year1)
+        StudentAcademicRecord.objects.create(
+            student=self.year1_student, course_year=self.year1,
+            academic_year=self.academic_year, institution=self.institution
+        )
+
+    def _get_row(self, response, student):
+        return next(item for item in response.data if item['id'] == student.id)
+
+    def test_year2_view_shows_promoted_student_as_not_assigned(self):
+        client = auth_client(self.super_admin)
+        response = client.get('/api/fees/fee-assignments/student-assignments/', {
+            'course_year': self.year2.id,
+            'academic_year': self.academic_year.id,
+        })
+        self.assertEqual(response.status_code, 200, response.data)
+
+        row = self._get_row(response, self.promoted_student)
+        # Year-1 totals must NOT leak into the Year-2 view
+        self.assertEqual(row['total_assigned'], 0)
+        self.assertEqual(row['total_paid'], 0)
+        self.assertEqual(row['current_year'], self.year2.id)
+
+    def test_year1_view_shows_scoped_year1_totals_for_promoted_student(self):
+        client = auth_client(self.super_admin)
+        response = client.get('/api/fees/fee-assignments/student-assignments/', {
+            'course_year': self.year1.id,
+            'academic_year': self.academic_year.id,
+        })
+        self.assertEqual(response.status_code, 200, response.data)
+
+        row = self._get_row(response, self.promoted_student)
+        self.assertEqual(row['total_assigned'], 50000)
+        self.assertEqual(row['total_paid'], 50000)
+        # current_year still Year 2 → frontend disables the assign button
+        self.assertEqual(row['current_year'], self.year2.id)
+
+    def test_bulk_year1_assign_skips_promoted_students(self):
+        from fees.models import FeeAssignment
+
+        client = auth_client(self.super_admin)
+        response = client.post('/api/fees/fee-assignments/bulk-assign/', {
+            'program_id': self.program.id,
+            'year_number': 1,
+            'academic_year_id': self.academic_year.id,
+        }, format='json')
+        self.assertEqual(response.status_code, 200, response.data)
+
+        # Regular Year-1 student gets the Year-1 fee
+        self.assertTrue(
+            FeeAssignment.objects.filter(
+                student=self.year1_student, fee_structure=self.fs_year1
+            ).exists()
+        )
+        # Promoted students (now in Year 2) are NOT targeted by Year-1 bulk assign
+        self.assertFalse(
+            FeeAssignment.objects.filter(
+                student=self.promoted_no_fees, fee_structure=self.fs_year1
+            ).exists()
+        )
+
+    def test_student_summary_includes_year_fields(self):
+        client = auth_client(self.super_admin)
+        response = client.get('/api/fees/fee-payments/student-summary/', {
+            'student_id': self.promoted_student.id
+        })
+        self.assertEqual(response.status_code, 200, response.data)
+
+        # Toggle default comes from the student's current year
+        self.assertEqual(response.data['current_year_number'], 2)
+
+        # Each assignment is tagged with its fee year
+        assignments = response.data['fee_assignments']
+        self.assertTrue(len(assignments) > 0)
+        self.assertEqual(assignments[0]['year_number'], 1)
+        self.assertEqual(assignments[0]['year_label'], 'Year I')
+
+    def test_fee_assignment_list_includes_year_fields(self):
+        client = auth_client(self.super_admin)
+        response = client.get('/api/fees/fee-assignments/', {'student': self.promoted_student.id})
+        self.assertEqual(response.status_code, 200, response.data)
+
+        results = response.data['results'] if isinstance(response.data, dict) else response.data
+        self.assertTrue(len(results) > 0)
+        for row in results:
+            self.assertIn('year_number', row)
+            self.assertIn('year_label', row)
+        self.assertEqual({row['year_number'] for row in results}, {1})
+
+
+class ConcessionClampTests(TestCase):
+    """
+    Concessions must reduce the fee amount on create AND edit, and can
+    never exceed the fee structure amount (clamped, never negative).
+    """
+
+    def setUp(self):
+        from fees.models import FeeComponent, FeeStructure
+
+        set_allow_all(True)
+        self.institution = Institution.objects.create(name='Clamp College', short_name='CL')
+        set_current_institution(self.institution)
+
+        self.super_admin_role = Role.objects.create(name='super_admin', hierarchy_level=1)
+        self.accountant_role = Role.objects.create(name='accountant', hierarchy_level=3)
+        self.student_role = Role.objects.create(name='student', hierarchy_level=8)
+        self.super_admin = CustomUser.objects.create(
+            username='super', email='super@clamp.com', role=self.super_admin_role,
+            institution=self.institution, first_name='Super', last_name='Admin'
+        )
+
+        self.academic_year = AcademicYear.objects.create(
+            year='2026-27', start_date='2026-06-01', end_date='2027-03-31', is_current=True
+        )
+        self.department = Department.objects.create(code='SCI', name='Science', short_name='SCI')
+        self.program = Program.objects.create(
+            department=self.department, code='PCMB', name='PCMB', short_name='PCMB'
+        )
+        self.course_year = CourseYear.objects.create(
+            program=self.program, year_number=1, name='Year I', academic_year=self.academic_year
+        )
+
+        tuition = FeeComponent.objects.create(name='Tuition Fee', code='TUT')
+        self.fs = FeeStructure.objects.create(
+            academic_year=self.academic_year, program=self.program, year_number=1,
+            fee_component=tuition, amount=50000
+        )
+
+        user = CustomUser.objects.create(
+            username='student', email='student@clamp.com', role=self.student_role,
+            institution=self.institution, first_name='Fee', last_name='Student'
+        )
+        self.student = Student.objects.create(
+            user=user, student_id='CL2001', department=self.department,
+            program=self.program, current_year=self.course_year,
+            academic_year=self.academic_year, admission_type='regular',
+            date_of_birth='2008-01-01', gender='female', institution=self.institution
+        )
+
+    def _payload(self, **overrides):
+        payload = {
+            'student': self.student.id,
+            'fee_structure': self.fs.id,
+            'concession_amount': 0,
+            'concession_reason': '',
+        }
+        payload.update(overrides)
+        return payload
+
+    def test_create_with_valid_concession_reduces_amount(self):
+        from fees.models import FeeAssignment
+
+        client = auth_client(self.super_admin)
+        response = client.post('/api/fees/fee-assignments/', self._payload(
+            concession_amount=10000, concession_reason='Merit scholarship'
+        ), format='json')
+        self.assertEqual(response.status_code, 201, response.data)
+
+        assignment = FeeAssignment.objects.get(student=self.student, fee_structure=self.fs)
+        self.assertEqual(float(assignment.original_amount), 50000)
+        self.assertEqual(float(assignment.concession_amount), 10000)
+        self.assertEqual(float(assignment.amount), 40000)
+
+    def test_create_clamps_concession_exceeding_fee_amount(self):
+        from fees.models import FeeAssignment
+
+        client = auth_client(self.super_admin)
+        response = client.post('/api/fees/fee-assignments/', self._payload(
+            concession_amount=60000
+        ), format='json')
+        self.assertEqual(response.status_code, 201, response.data)
+
+        assignment = FeeAssignment.objects.get(student=self.student, fee_structure=self.fs)
+        # Clamped to the fee amount; final amount floors at 0, never negative
+        self.assertEqual(float(assignment.concession_amount), 50000)
+        self.assertEqual(float(assignment.amount), 0)
+
+    def test_edit_concession_recomputes_amount(self):
+        """Regression: PUT edits used to save the concession without recomputing amount."""
+        from fees.models import FeeAssignment
+
+        FeeAssignment.objects.create(
+            student=self.student, fee_structure=self.fs,
+            amount=50000, original_amount=50000, status='paid',
+            institution=self.institution
+        )
+
+        client = auth_client(self.super_admin)
+        response = client.put(
+            f'/api/fees/fee-assignments/{FeeAssignment.objects.first().id}/',
+            self._payload(concession_amount=15000), format='json'
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+
+        assignment = FeeAssignment.objects.get(student=self.student, fee_structure=self.fs)
+        self.assertEqual(float(assignment.concession_amount), 15000)
+        self.assertEqual(float(assignment.amount), 35000)
+        # Status resets on re-assignment (matches create semantics)
+        self.assertEqual(assignment.status, 'pending')
+
+    def test_edit_clamps_over_limit_concession(self):
+        from fees.models import FeeAssignment
+
+        assignment = FeeAssignment.objects.create(
+            student=self.student, fee_structure=self.fs,
+            amount=50000, original_amount=50000,
+            institution=self.institution
+        )
+
+        client = auth_client(self.super_admin)
+        response = client.put(f'/api/fees/fee-assignments/{assignment.id}/',
+                              self._payload(concession_amount=80000), format='json')
+        self.assertEqual(response.status_code, 200, response.data)
+
+        assignment.refresh_from_db()
+        self.assertEqual(float(assignment.concession_amount), 50000)
+        self.assertEqual(float(assignment.amount), 0)
+
+    def test_negative_concession_rejected(self):
+        client = auth_client(self.super_admin)
+        response = client.post('/api/fees/fee-assignments/', self._payload(
+            concession_amount=-500
+        ), format='json')
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertIn('concession_amount', response.data)

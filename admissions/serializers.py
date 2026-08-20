@@ -338,3 +338,15 @@ class AdmissionCycleUpdateSerializer(serializers.ModelSerializer):
         if 'reserved_seats' in data and 'total_seats' in data and data['reserved_seats'] > data['total_seats']:
             raise serializers.ValidationError("Reserved seats cannot exceed total seats.")
         return data
+
+    def update(self, instance, validated_data):
+        """
+        Surface AdmissionCycle.clean() violations (e.g. total seats below the
+        allocated Year-1 section capacity) as a 400 instead of a 500.
+        """
+        from django.core.exceptions import ValidationError as DjangoValidationError
+
+        try:
+            return super().update(instance, validated_data)
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(exc.message_dict)

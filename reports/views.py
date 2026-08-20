@@ -13,6 +13,32 @@ from result.models import Result, GradeCard
 from fees.models import FeePayment, FeeAssignment
 from hr.models import Employee, LeaveApplication, Recruitment, Payroll, Designation
 from examination.models import ExamSchedule
+from institution.models import get_current_institution
+
+
+def _institution_scoped_users(role_name):
+    """
+    CustomUser is NOT an InstitutionAwareModel, so its querysets are never
+    scoped by the institution middleware. Scope role counts manually to the
+    current institution when one is set (no filter for platform admins /
+    allow-all context).
+    """
+    qs = CustomUser.objects.filter(role__name=role_name, is_active=True)
+    institution = get_current_institution()
+    if institution is not None:
+        return qs.filter(institution=institution)
+    return qs
+
+
+def _institution_scoped_faculty_count():
+    """
+    Count faculty via the institution-aware Employee model so dashboard cards
+    match the /hr/employees/?user_role=faculty list they link to.
+    """
+    return Employee.objects.filter(
+        user__role__name='faculty', user__is_active=True
+    ).count()
+
 
 class SuperAdminDashboardView(APIView):
     permission_classes = [permissions.IsAuthenticated]
@@ -33,12 +59,12 @@ class SuperAdminDashboardView(APIView):
         # SECTION 1 - KPI Cards
         # Note: All models except CustomUser use InstitutionAwareModel for automatic scoping
         active_students = Student.objects.filter(is_active=True).count()
-        active_faculty = CustomUser.objects.filter(role__name='faculty', is_active=True).count()
+        active_faculty = _institution_scoped_faculty_count()
         total_employees = Employee.objects.filter(status='active').count()
-        total_hods = CustomUser.objects.filter(role__name='hod', is_active=True).count()
-        total_admin_staff = CustomUser.objects.filter(role__name='admin_staff', is_active=True).count()
-        total_accountants = CustomUser.objects.filter(role__name='accountant', is_active=True).count()
-        total_hr_managers = CustomUser.objects.filter(role__name='hr_manager', is_active=True).count()
+        total_hods = _institution_scoped_users('hod').count()
+        total_admin_staff = _institution_scoped_users('admin_staff').count()
+        total_accountants = _institution_scoped_users('accountant').count()
+        total_hr_managers = _institution_scoped_users('hr_manager').count()
 
         revenue = FeePayment.objects.filter(status='successful', created_at__year=timezone.now().year).aggregate(Sum('amount_paid'))['amount_paid__sum'] or 0
         pending_fees = FeeAssignment.objects.filter(status__in=['pending', 'partially_paid']).aggregate(Sum('amount'))['amount__sum'] or 0
@@ -409,14 +435,14 @@ class PrincipalDashboardView(APIView):
         from result.models import Result
 
         dept_stats = []
-        faculty_count = CustomUser.objects.filter(role__name='faculty', is_active=True).count()
+        faculty_count = _institution_scoped_faculty_count()
         for dept in Department.objects.all():
             stats = {
                 "department_name": dept.name,
                 "department": dept.name,
                 "name": dept.name,
                 "students": Student.objects.filter(program__department=dept, is_active=True).count(),
-                "faculty": CustomUser.objects.filter(role__name='faculty', is_active=True).count(),
+                "faculty": faculty_count,
                 "avg_attendance": 85.5 # Mock as deep query is expensive
             }
             dept_stats.append(stats)
