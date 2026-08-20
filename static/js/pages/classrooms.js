@@ -163,6 +163,9 @@ const Classrooms = {
                         <button class="btn btn-sm btn-warning" onclick="Classrooms.editClassroom('${item.id}')" ${!canEdit ? 'disabled' : ''} title="Edit">
                             <i class="fas fa-edit"></i>
                         </button>
+                        <button class="btn btn-sm btn-danger" onclick="Classrooms.deleteClassroom('${item.id}')" ${!canEdit ? 'disabled' : ''} title="Delete">
+                            <i class="fas fa-trash"></i>
+                        </button>
                         <button class="btn btn-sm btn-${item.is_active ? 'danger' : 'success'}" onclick="Classrooms.toggleStatus('${item.id}', ${!item.is_active})" ${!canEdit ? 'disabled' : ''} title="${item.is_active ? 'Deactivate' : 'Activate'}">
                             <i class="fas fa-${item.is_active ? 'times' : 'check'}"></i>
                         </button>
@@ -361,6 +364,26 @@ const Classrooms = {
     goTo(page) {
         this.state.page = page;
         this.loadData();
+    },
+
+    async deleteClassroom(id) {
+        if (!Auth.hasRole('super_admin')) {
+            Utils.showToast('Only Super Admin can delete classrooms', 'danger');
+            return;
+        }
+
+        const confirmed = await Utils.confirm('Are you sure you want to delete this classroom? This action cannot be undone.');
+
+        if (!confirmed) return;
+
+        try {
+            await Api.delete(`/timetable/classrooms/${id}/`);
+            Utils.showToast('Classroom deleted successfully', 'success');
+            this.loadData();
+        } catch (error) {
+            console.error('Failed to delete classroom:', error);
+            Utils.showToast('Failed to delete classroom', 'danger');
+        }
     }
 };
 

@@ -43,6 +43,12 @@ class AdmissionCycle(InstitutionAwareModel):
         verbose_name = 'Admission Cycle'
         verbose_name_plural = 'Admission Cycles'
         ordering = ['-created_at']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['institution', 'name', 'academic_year', 'program'],
+                name='unique_admission_cycle_per_institution'
+            )
+        ]
 
     def __str__(self):
         return f"{self.name} - {self.program.short_name}"

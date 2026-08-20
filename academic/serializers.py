@@ -126,7 +126,7 @@ class CourseYearSerializer(serializers.ModelSerializer):
     program_code = serializers.CharField(source='program.code', read_only=True)
     program_name = serializers.CharField(source='program.name', read_only=True)
     program_short_name = serializers.CharField(source='program.short_name', read_only=True)
-    academic_year_year = serializers.CharField(source='academic_year.year', read_only=True)
+    academic_year_year = serializers.SerializerMethodField(read_only=True)
     academic_year = serializers.IntegerField(source='academic_year_id', read_only=True, allow_null=True)
 
     class Meta:
@@ -137,6 +137,12 @@ class CourseYearSerializer(serializers.ModelSerializer):
             'start_date', 'end_date', 'status', 'created_at'
         ]
         read_only_fields = ['id', 'created_at']
+
+    def get_academic_year_year(self, obj):
+        """Safely get academic year name, handling null values"""
+        if obj.academic_year:
+            return obj.academic_year.year
+        return None
 
 
 class CourseYearDetailSerializer(serializers.ModelSerializer):

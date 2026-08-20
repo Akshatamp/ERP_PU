@@ -47,6 +47,9 @@ class Department(InstitutionAwareModel):
 
     class Meta:
         unique_together = ('institution', 'code')
+        constraints = [
+            models.UniqueConstraint(fields=['institution', 'name'], name='unique_department_name_per_institution')
+        ]
         ordering = ['code']
         verbose_name = 'Stream'
         verbose_name_plural = 'Streams'
