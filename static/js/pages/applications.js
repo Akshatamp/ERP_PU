@@ -405,17 +405,36 @@ const Applications = {
             console.error('Failed to convert to enrolled:', error);
             // Show detailed error message
             let errorMsg = 'Failed to convert to enrolled';
+
+            // Log the full error object for debugging
+            console.log('Full error object:', JSON.stringify(error, null, 2));
+
             if (error.data) {
-                if (error.data.errors) {
+                console.log('Error data:', JSON.stringify(error.data, null, 2));
+
+                // Handle multi-status response (207) which has errors array
+                if (error.data.errors && Array.isArray(error.data.errors)) {
                     errorMsg = 'Conversion errors:\n' + error.data.errors.join('\n');
-                } else if (error.data.error) {
+                }
+                // Handle validation errors
+                else if (error.data.error) {
                     errorMsg = 'Error: ' + error.data.error;
-                } else if (error.data.detail) {
+                }
+                // Handle detailed errors
+                else if (error.data.detail) {
                     errorMsg = 'Error: ' + error.data.detail;
                 }
+                // Handle multi-status response with success but errors
+                else if (error.data.success === false) {
+                    errorMsg = 'Operation partially failed. Please check the following errors:\n';
+                    if (error.data.errors && Array.isArray(error.data.errors)) {
+                        errorMsg += error.data.errors.join('\n');
+                    }
+                }
             }
+
+            // Show alert with the error message
             alert(errorMsg);
-            alert(error.data?.detail || error.data?.error || 'Failed to convert application');
         }
     },
 

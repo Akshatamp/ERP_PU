@@ -85,6 +85,13 @@ const Api = {
             if (!response.ok) {
                 const error = await response.json().catch(() => ({}));
 
+                // Log the error for debugging
+                console.error('API Error:', {
+                    status: response.status,
+                    endpoint: endpoint,
+                    errorData: error
+                });
+
                 // Handle 403 Forbidden - Show access denied message
                 if (response.status === 403) {
                     const contentDiv = document.querySelector('.content');
