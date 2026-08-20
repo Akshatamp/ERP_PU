@@ -212,7 +212,7 @@ def _make_students_xlsx(rows):
     headers = [
         "First Name", "Last Name", "Email", "Student ID", "Roll Number",
         "Department Code", "Program Code", "Academic Year", "Year Number",
-        "Section Name", "Date of Birth", "Gender", "Admission Type",
+        "Section Name", "Elective Subject Code", "Date of Birth", "Gender", "Admission Type",
         "Admission Date", "Category", "Nationality", "Religion", "Blood Group",
         "Phone", "Address", "Permanent Address", "Emergency Contact Name",
         "Emergency Contact Phone", "Father Name", "Mother Name", "Father Phone",
@@ -256,6 +256,15 @@ class StudentImportTests(TestCase):
         )
         self.section = Section.objects.create(course_year=self.course_year, name='A')
 
+        english_master = SubjectMaster.objects.create(code='ENG', name='English')
+        kannada_master = SubjectMaster.objects.create(code='KAN', name='Kannada')
+        self.english = CourseSubject.objects.create(
+            course_year=self.course_year, subject=english_master, is_elective=False
+        )
+        self.kannada = CourseSubject.objects.create(
+            course_year=self.course_year, subject=kannada_master, is_elective=True
+        )
+
     def test_template_download(self):
         client = auth_client(self.super_admin)
         response = client.get('/api/student/students/import/template/')
@@ -268,7 +277,7 @@ class StudentImportTests(TestCase):
     def test_preview_reports_row_errors_without_saving(self):
         client = auth_client(self.super_admin)
         buf = _make_students_xlsx([
-            ["John", "Doe", "john@import.com", "", "", "NOPE", "PCMB", "2025-26", 1, "A",
+            ["John", "Doe", "john@import.com", "", "", "NOPE", "PCMB", "2025-26", 1, "A", "KAN",
              "2005-06-15", "male", "regular", "", "general", "Indian", "", "", "", "", "", "", "",
              "", "", "", "", ""],
         ])
@@ -282,10 +291,10 @@ class StudentImportTests(TestCase):
     def test_import_creates_students_with_generated_ids(self):
         client = auth_client(self.super_admin)
         buf = _make_students_xlsx([
-            ["John", "Doe", "john@import.com", "", "", "SCI", "PCMB", "2025-26", 1, "A",
+            ["John", "Doe", "john@import.com", "", "", "SCI", "PCMB", "2025-26", 1, "A", "KAN",
              "2005-06-15", "male", "regular", "", "general", "Indian", "", "", "9876543210",
              "Addr", "", "", "", "", "", "", "", ""],
-            ["Jane", "Doe", "jane@import.com", "", "", "SCI", "PCMB", "2025-26", 1, "A",
+            ["Jane", "Doe", "jane@import.com", "", "", "SCI", "PCMB", "2025-26", 1, "A", "KAN",
              "2005-06-16", "female", "regular", "", "general", "Indian", "", "", "", "", "", "",
              "", "", "", "", "", ""],
         ])
@@ -300,10 +309,10 @@ class StudentImportTests(TestCase):
     def test_import_skips_duplicate_email_within_file(self):
         client = auth_client(self.super_admin)
         buf = _make_students_xlsx([
-            ["John", "Doe", "john@import.com", "", "", "SCI", "PCMB", "2025-26", 1, "A",
+            ["John", "Doe", "john@import.com", "", "", "SCI", "PCMB", "2025-26", 1, "A", "KAN",
              "2005-06-15", "male", "regular", "", "general", "Indian", "", "", "", "", "", "", "",
              "", "", "", "", ""],
-            ["Johnny", "Doe", "john@import.com", "", "", "SCI", "PCMB", "2025-26", 1, "A",
+            ["Johnny", "Doe", "john@import.com", "", "", "SCI", "PCMB", "2025-26", 1, "A", "KAN",
              "2005-06-15", "male", "regular", "", "general", "Indian", "", "", "", "", "", "", "",
              "", "", "", "", ""],
         ])
@@ -320,13 +329,58 @@ class StudentImportTests(TestCase):
         )
         client = auth_client(admin_staff)
         buf = _make_students_xlsx([
-            ["John", "Doe", "john@import.com", "", "", "SCI", "PCMB", "2025-26", 1, "A",
+            ["John", "Doe", "john@import.com", "", "", "SCI", "PCMB", "2025-26", 1, "A", "KAN",
              "2005-06-15", "male", "regular", "", "general", "Indian", "", "", "", "", "", "", "",
              "", "", "", "", ""],
         ])
         response = client.post('/api/student/students/import/', {'file': buf}, format='multipart')
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data['created'], 1, response.data)
+
+
+    def test_import_registers_core_and_elective_subjects(self):
+        from student.models import StudentAcademicRecord
+        from enrollment.models import ElectiveSelection
+
+        client = auth_client(self.super_admin)
+        buf = _make_students_xlsx([
+            ["John", "Doe", "john@import.com", "", "", "SCI", "PCMB", "2025-26", 1, "A", "KAN",
+             "2005-06-15", "male", "regular", "", "general", "Indian", "", "", "", "", "", "", "",
+             "", "", "", "", ""],
+        ])
+        response = client.post('/api/student/students/import/', {'file': buf}, format='multipart')
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['created'], 1, response.data)
+
+        student = Student.objects.get(institution=self.institution)
+        registered = set(student.subject_registrations.values_list('course_subject_id', flat=True))
+        self.assertEqual(registered, {self.english.id, self.kannada.id})
+
+        selection = ElectiveSelection.objects.get(student=student)
+        self.assertEqual(selection.chosen_elective_subject, self.kannada)
+        self.assertTrue(selection.is_approved)
+
+        self.assertTrue(
+            StudentAcademicRecord.objects.filter(
+                student=student, course_year=self.course_year
+            ).exists()
+        )
+
+    def test_import_rejects_unknown_elective_code(self):
+        client = auth_client(self.super_admin)
+        buf = _make_students_xlsx([
+            ["John", "Doe", "john@import.com", "", "", "SCI", "PCMB", "2025-26", 1, "A", "FRE",
+             "2005-06-15", "male", "regular", "", "general", "Indian", "", "", "", "", "", "", "",
+             "", "", "", "", ""],
+        ])
+        response = client.post('/api/student/students/import/?preview=true', {'file': buf}, format='multipart')
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['created'], 0)
+        self.assertIn(
+            "Elective subject 'FRE' not found",
+            response.data['errors'][0]['message']
+        )
+        self.assertEqual(Student.objects.filter(institution=self.institution).count(), 0)
 
 
 class StudentListLanguageFilterTests(TestCase):
@@ -577,3 +631,101 @@ class YearScopedFeeStatusTests(TestCase):
         entry = self._get_student_entry(response, self.pending_student)
         self.assertEqual(entry['fee_status'], 'pending')
         self.assertEqual(float(entry['pending_fee_amount']), 50000)
+
+
+class StudentCreateElectiveAPITests(TestCase):
+
+    def setUp(self):
+        set_allow_all(True)
+        self.institution = Institution.objects.create(name='Create College', short_name='CC')
+        set_current_institution(self.institution)
+
+        self.super_admin_role = Role.objects.create(name='super_admin', hierarchy_level=1)
+        self.student_role = Role.objects.create(name='student', hierarchy_level=8)
+        self.super_admin = CustomUser.objects.create(
+            username='super', email='super@create.com', role=self.super_admin_role,
+            institution=self.institution, first_name='Super', last_name='Admin'
+        )
+
+        self.academic_year = AcademicYear.objects.create(
+            year='2026-27', start_date='2026-06-01', end_date='2027-03-31', is_current=True
+        )
+        self.department = Department.objects.create(code='SCI', name='Science', short_name='SCI')
+        self.program = Program.objects.create(
+            department=self.department, code='PCMB', name='PCMB', short_name='PCMB'
+        )
+        self.course_year = CourseYear.objects.create(
+            program=self.program, year_number=1, name='Year I', academic_year=self.academic_year
+        )
+        self.year2 = CourseYear.objects.create(
+            program=self.program, year_number=2, name='Year II', academic_year=self.academic_year
+        )
+
+        english_master = SubjectMaster.objects.create(code='ENG', name='English')
+        kannada_master = SubjectMaster.objects.create(code='KAN', name='Kannada')
+        self.english = CourseSubject.objects.create(
+            course_year=self.course_year, subject=english_master, is_elective=False
+        )
+        self.kannada = CourseSubject.objects.create(
+            course_year=self.course_year, subject=kannada_master, is_elective=True
+        )
+
+    def _payload(self, elective_id):
+        return {
+            'user_data': {
+                'email': 'new.student@create.com',
+                'first_name': 'New',
+                'last_name': 'Student',
+            },
+            'department': self.department.id,
+            'program': self.program.id,
+            'current_year': self.course_year.id,
+            'academic_year': self.academic_year.id,
+            'date_of_birth': '2008-01-01',
+            'gender': 'female',
+            'admission_type': 'regular',
+            'elective': elective_id,
+        }
+
+    def test_create_with_elective_registers_subjects(self):
+        from student.models import StudentAcademicRecord
+        from enrollment.models import ElectiveSelection
+
+        client = auth_client(self.super_admin)
+        response = client.post('/api/student/students/', self._payload(self.kannada.id), format='json')
+        self.assertEqual(response.status_code, 201, response.data)
+
+        student = Student.objects.get(institution=self.institution)
+        registered = set(student.subject_registrations.values_list('course_subject_id', flat=True))
+        self.assertEqual(registered, {self.english.id, self.kannada.id})
+
+        selection = ElectiveSelection.objects.get(student=student)
+        self.assertEqual(selection.chosen_elective_subject, self.kannada)
+        self.assertTrue(selection.is_approved)
+
+        self.assertTrue(
+            StudentAcademicRecord.objects.filter(
+                student=student, course_year=self.course_year
+            ).exists()
+        )
+
+    def test_create_rejects_elective_from_other_year(self):
+        other_elective = CourseSubject.objects.create(
+            course_year=self.year2,
+            subject=SubjectMaster.objects.create(code='HIN', name='Hindi'),
+            is_elective=True
+        )
+        client = auth_client(self.super_admin)
+        response = client.post('/api/student/students/', self._payload(other_elective.id), format='json')
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertIn('elective', response.data)
+        self.assertEqual(Student.objects.filter(institution=self.institution).count(), 0)
+
+    def test_create_without_elective_still_registers_core_subjects(self):
+        client = auth_client(self.super_admin)
+        response = client.post('/api/student/students/', self._payload(None), format='json')
+        self.assertEqual(response.status_code, 201, response.data)
+
+        student = Student.objects.get(institution=self.institution)
+        registered = set(student.subject_registrations.values_list('course_subject_id', flat=True))
+        self.assertEqual(registered, {self.english.id})

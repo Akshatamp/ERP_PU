@@ -165,6 +165,12 @@
                         <option value="">-- Select Year First --</option>
                     </select>
                 </div>
+                <div class="form-group" id="electiveFormGroup">
+                    <label for="elective">Elective (Language) *</label>
+                    <select id="elective" name="elective">
+                        <option value="">-- Select Year First --</option>
+                    </select>
+                </div>
                 <div class="form-group">
                     <label for="admission_date">Admission Date</label>
                     <input type="date" id="admission_date" name="admission_date">
@@ -272,7 +278,7 @@
     </form>
 </div>
 
-<script src="{% static 'js/pages/student_form.js' %}?v=2"></script>
+<script src="{% static 'js/pages/student_form.js' %}?v=3"></script>
 <script>
     document.addEventListener('DOMContentLoaded', () => StudentForm.init());
 </script>

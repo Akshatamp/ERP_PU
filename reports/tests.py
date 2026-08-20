@@ -134,3 +134,92 @@ class ResultAnalysisLanguageFilterTests(TestCase):
         })
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data['total_students'], 0)
+
+
+class DashboardInstitutionScopingTests(TestCase):
+    """
+    Dashboard KPI cards must be scoped to the requesting super admin's
+    institution, not count every user across all institutions.
+    """
+
+    def setUp(self):
+        set_allow_all(True)
+        self.institution_a = Institution.objects.create(name='College A', short_name='CA')
+        self.institution_b = Institution.objects.create(name='College B', short_name='CB')
+
+        roles = {}
+        for idx, name in enumerate(['super_admin', 'faculty', 'hod'], start=1):
+            roles[name] = Role.objects.create(name=name, hierarchy_level=idx)
+        self.roles = roles
+
+        self.super_admin_a = CustomUser.objects.create(
+            username='super_a', email='super@a.com', role=roles['super_admin'],
+            institution=self.institution_a, first_name='Super', last_name='A'
+        )
+
+        from hr.models import Employee
+
+        def make_faculty(username, email, institution, with_employee=True):
+            user = CustomUser.objects.create(
+                username=username, email=email, role=roles['faculty'],
+                institution=institution, first_name='Fac', last_name=username
+            )
+            if with_employee:
+                Employee.objects.create(
+                    user=user, employee_id=f'EMP-{username.upper()}',
+                    date_of_joining='2025-06-01',
+                    institution=institution or self.institution_a
+                )
+            return user
+
+        # Institution A: 2 faculty (with Employee records, as the employees page shows)
+        make_faculty('fac_a1', 'fac_a1@a.com', self.institution_a)
+        make_faculty('fac_a2', 'fac_a2@a.com', self.institution_a)
+        # Institution B: 3 faculty
+        make_faculty('fac_b1', 'fac_b1@b.com', self.institution_b)
+        make_faculty('fac_b2', 'fac_b2@b.com', self.institution_b)
+        make_faculty('fac_b3', 'fac_b3@b.com', self.institution_b)
+        # Seed-leftover demo faculty with no institution and no Employee
+        # record (mirrors production demo users) — must not inflate the card
+        make_faculty('fac_demo', 'fac_demo@demo.com', None, with_employee=False)
+
+        # HODs: one per institution + one demo leftover
+        CustomUser.objects.create(
+            username='hod_a', email='hod_a@a.com', role=roles['hod'],
+            institution=self.institution_a, first_name='Hod', last_name='A'
+        )
+        CustomUser.objects.create(
+            username='hod_b', email='hod_b@b.com', role=roles['hod'],
+            institution=self.institution_b, first_name='Hod', last_name='B'
+        )
+        CustomUser.objects.create(
+            username='hod_demo', email='hod_demo@demo.com', role=roles['hod'],
+            institution=None, first_name='Hod', last_name='Demo'
+        )
+
+    def test_super_admin_dashboard_faculty_count_is_institution_scoped(self):
+        client = auth_client(self.super_admin_a)
+        response = client.get('/api/reports/dashboard/super-admin/')
+        self.assertEqual(response.status_code, 200, response.data)
+        # Only College A's 2 Employee-backed faculty — not 6 globally
+        self.assertEqual(response.data['total_faculty'], 2)
+
+    def test_super_admin_dashboard_hod_count_is_institution_scoped(self):
+        client = auth_client(self.super_admin_a)
+        response = client.get('/api/reports/dashboard/super-admin/')
+        self.assertEqual(response.status_code, 200, response.data)
+        # Only College A's HOD — not 3 globally
+        self.assertEqual(response.data['total_hods'], 1)
+
+    def test_faculty_count_matches_employees_page(self):
+        """
+        The card links to /hr/employees/?user_role=faculty — both numbers
+        must agree for the same user.
+        """
+        client = auth_client(self.super_admin_a)
+        dashboard = client.get('/api/reports/dashboard/super-admin/')
+        employees = client.get('/api/hr/employees/', {'user_role': 'faculty'})
+
+        page_count = employees.data['count'] if isinstance(employees.data, dict) and 'count' in employees.data \
+            else len(employees.data.get('results', []))
+        self.assertEqual(dashboard.data['total_faculty'], page_count)

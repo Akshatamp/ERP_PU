@@ -15,6 +15,9 @@ const Sections = {
 
         sectionStudentCounts: [],
 
+        // Year-1 seat-limit context for the Add/Edit modal (set by updateCapacityLimit)
+        capacityLimit: null,
+
         // Default filter settings - will be set after course years load
         defaultCourseYearName: 'PCMB'
 
@@ -120,6 +123,9 @@ const Sections = {
 
 
         document.getElementById('modalForm')?.addEventListener('submit', (e) => this.handleSubmit(e));
+
+        // Re-compute the capacity limit when the course year changes inside the modal
+        document.getElementById('course_year')?.addEventListener('change', () => this.updateCapacityLimit());
 
     },
 
@@ -579,6 +585,8 @@ const Sections = {
 
                 document.getElementById('is_active').checked = data.is_active !== false;
 
+                this.updateCapacityLimit();
+
             } catch (error) {
 
                 Utils.showToast('Failed to load section details', 'danger');
@@ -596,6 +604,8 @@ const Sections = {
             form.reset();
 
             document.getElementById('is_active').checked = true;
+
+            this.updateCapacityLimit();
 
         }
 
@@ -615,7 +625,121 @@ const Sections = {
 
         this.state.editingId = null;
 
+        this.state.capacityLimit = null;
+
         this.clearErrors();
+
+    },
+
+
+
+    async updateCapacityLimit() {
+
+        /*
+         * Year-1 (intake) sections cannot push the program's total section
+         * capacity beyond the open admission cycle's total seats.
+         * Mirrors the backend validation in SectionSerializer — used here to
+         * cap the input and inform the user before submitting.
+         */
+
+        const input = document.getElementById('capacity');
+
+        const hint = document.getElementById('capacityHint');
+
+        this.state.capacityLimit = null;
+
+        if (input) input.removeAttribute('max');
+
+        if (hint) hint.textContent = '';
+
+
+
+        const cyId = document.getElementById('course_year')?.value;
+
+        if (!cyId) return;
+
+
+
+        const courseYear = (this.state.courseYears || []).find(
+
+            cy => String(cy.id) === String(cyId)
+
+        );
+
+        // Only Year-1 sections are bound by admission cycle seats
+        if (!courseYear || courseYear.year_number !== 1) return;
+
+
+
+        try {
+
+            const [cyclesResp, sectionsResp] = await Promise.all([
+
+                Api.get('/admissions/cycles/', { page_size: 200 }),
+
+                Api.get('/academic/sections/', { course_year: cyId, page_size: 200 })
+
+            ]);
+
+
+
+            const cycles = cyclesResp.results || cyclesResp || [];
+
+            const cycle = cycles
+
+                .filter(c => String(c.program) === String(courseYear.program) &&
+
+                             ['upcoming', 'active'].includes(c.status))
+
+                .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))[0];
+
+            if (!cycle) return; // No open cycle — unrestricted (backend skips too)
+
+
+
+            const sections = sectionsResp.results || sectionsResp || [];
+
+            const others = sections
+
+                .filter(s => s.is_active !== false &&
+
+                             String(s.id) !== String(this.state.editingId))
+
+                .reduce((sum, s) => sum + (s.capacity || 0), 0);
+
+
+
+            const maxAllowed = Math.max(1, cycle.total_seats - others);
+
+            this.state.capacityLimit = {
+
+                max: maxAllowed,
+
+                seats: cycle.total_seats,
+
+                others: others
+
+            };
+
+
+
+            if (input) input.max = maxAllowed;
+
+            if (hint) {
+
+                hint.textContent = `Max ${maxAllowed} — program has ${cycle.total_seats} total seats; ` +
+
+                    `other Year-1 sections already use ${others}.`;
+
+            }
+
+        } catch (error) {
+
+            // Fail open — the backend still enforces the limit on submit
+
+            console.warn('Could not load seat limit for capacity field:', error);
+
+        }
 
     },
 
@@ -729,6 +853,20 @@ const Sections = {
 
 
 
+        // Year-1 seat limit: Section A + Section B + ... cannot exceed the
+        // program's admission cycle total seats
+        if (this.state.capacityLimit && formData.capacity > this.state.capacityLimit.max) {
+
+            const { max, seats, others } = this.state.capacityLimit;
+
+            this.showError('capacity', `Capacity cannot exceed ${max} (${seats} total seats − ${others} already used by other Year-1 sections)`);
+
+            return;
+
+        }
+
+
+
         try {
 
             const btn = e.target.querySelector('button[type="submit"]');
@@ -765,7 +903,14 @@ const Sections = {
 
         } catch (error) {
 
-            const errorMsg = error.data?.detail || 'Failed to save section';
+            // Prefer the concrete field error (e.g. capacity over-limit) over a generic message
+            const fieldMsg = error.data && !error.data.detail
+
+                ? Object.values(error.data).flat().filter(Boolean)[0]
+
+                : null;
+
+            const errorMsg = error.data?.detail || fieldMsg || 'Failed to save section';
 
             Utils.showToast(errorMsg, 'danger');
 
