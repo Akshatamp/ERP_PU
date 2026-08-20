@@ -181,6 +181,57 @@ class SectionSerializer(serializers.ModelSerializer):
             return f"{obj.class_teacher.user.first_name} {obj.class_teacher.user.last_name}".strip()
         return None
 
+    def validate(self, data):
+        """
+        Year-1 (intake) sections cannot push the program's total section
+        capacity beyond the open admission cycle's total seats.
+        """
+        from .services import get_program_year1_seat_status
+
+        instance = self.instance
+
+        course_year = data.get('course_year', instance.course_year if instance else None)
+        if not course_year or course_year.year_number != 1:
+            return data
+
+        # A section being deactivated no longer counts toward the allocation
+        is_active = data.get('is_active', instance.is_active if instance else True)
+        if not is_active:
+            return data
+
+        program = course_year.program
+        status = get_program_year1_seat_status(program)
+        cycle = status['cycle']
+        if cycle is None:
+            # No open admission cycle for this program — nothing to enforce
+            return data
+
+        capacity = data.get('capacity', instance.capacity if instance else None)
+        if capacity is None:
+            return data
+
+        # Sum of OTHER active Year-1 sections (exclude this one on update)
+        others_allocated = sum(
+            section.capacity
+            for section in status['sections']
+            if not instance or section.id != instance.id
+        )
+        new_total = others_allocated + capacity
+
+        if new_total > cycle.total_seats:
+            raise serializers.ValidationError(
+                {
+                    'capacity': (
+                        f"Total Year-1 section capacity ({new_total}) would exceed the "
+                        f"admission cycle's {cycle.total_seats} seats for "
+                        f"{program.short_name or program.name}. "
+                        f"Currently allocated: {others_allocated}."
+                    )
+                }
+            )
+
+        return data
+
 
 class SubjectMasterSerializer(serializers.ModelSerializer):
     class Meta:

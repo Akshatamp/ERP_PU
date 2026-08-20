@@ -19,7 +19,7 @@ from .serializers import (
 from accounts.permissions import IsSuperAdmin, IsAdminStaff, IsHOD, IsFaculty, IsStudent, IsPrincipal, IsSuperAdminOrAccountant, IsSuperAdminOrAccountantOrHOD
 from accounts.models import CustomUser
 from audit.utils import create_audit_log
-from academic.models import AcademicYear, Program
+from academic.models import AcademicYear, Program, CourseYear
 from student.models import Student, StudentAcademicRecord
 import datetime
 from django.db.models.functions import TruncMonth, TruncYear
@@ -148,6 +148,32 @@ class StudentFeeAssignmentListView(APIView):
         search = request.query_params.get('search', '').strip()
         language = request.query_params.get('language')
 
+        # Resolve the selected course year so fee totals can be scoped to it
+        # (a promoted student must not show Year-1 totals in the Year-2 view)
+        selected_course_year = None
+        if course_year:
+            selected_course_year = CourseYear.objects.filter(pk=course_year).first()
+
+        def scoped_fee_totals(student):
+            """
+            Return (total_assigned, total_paid), scoped to the selected course
+            year's year_number + program when a year filter is present.
+            """
+            assignment_qs = FeeAssignment.objects.filter(student=student)
+            payment_qs = FeePayment.objects.filter(student=student, status='successful')
+            if selected_course_year:
+                assignment_qs = assignment_qs.filter(
+                    fee_structure__year_number=selected_course_year.year_number,
+                    fee_structure__program=selected_course_year.program
+                )
+                payment_qs = payment_qs.filter(
+                    fee_assignment__fee_structure__year_number=selected_course_year.year_number,
+                    fee_assignment__fee_structure__program=selected_course_year.program
+                )
+            total_assigned = assignment_qs.aggregate(Sum('amount'))['amount__sum'] or 0
+            total_paid = payment_qs.aggregate(Sum('amount_paid'))['amount_paid__sum'] or 0
+            return total_assigned, total_paid
+
         # Get students with academic records
         records = StudentAcademicRecord.objects.select_related(
             'student__user', 'student__department', 'course_year', 'academic_year'
@@ -203,11 +229,7 @@ class StudentFeeAssignmentListView(APIView):
                         search_lower in full_name_str):
                     continue  # Skip this student if search doesn't match
 
-            assignments = FeeAssignment.objects.filter(student=student)
-            total_assigned = assignments.aggregate(Sum('amount'))['amount__sum'] or 0
-            total_paid = FeePayment.objects.filter(
-                student=student, status='successful'
-            ).aggregate(Sum('amount_paid'))['amount_paid__sum'] or 0
+            total_assigned, total_paid = scoped_fee_totals(student)
 
             data.append({
                 'id': student.id,
@@ -218,6 +240,8 @@ class StudentFeeAssignmentListView(APIView):
                 'department': student.department.name if student.department else None,
                 'course_year': rec.course_year.id,
                 'academic_year': rec.academic_year.id if rec.academic_year else None,
+                'current_year': student.current_year_id,
+                'current_year_number': student.current_year.year_number if student.current_year else None,
                 'total_assigned': float(total_assigned),
                 'total_paid': float(total_paid),
             })
@@ -240,11 +264,7 @@ class StudentFeeAssignmentListView(APIView):
                         search_lower in full_name_str):
                     continue  # Skip this student if search doesn't match
 
-            assignments = FeeAssignment.objects.filter(student=student)
-            total_assigned = assignments.aggregate(Sum('amount'))['amount__sum'] or 0
-            total_paid = FeePayment.objects.filter(
-                student=student, status='successful'
-            ).aggregate(Sum('amount_paid'))['amount_paid__sum'] or 0
+            total_assigned, total_paid = scoped_fee_totals(student)
 
             data.append({
                 'id': student.id,
@@ -255,6 +275,8 @@ class StudentFeeAssignmentListView(APIView):
                 'department': student.department.name if student.department else None,
                 'course_year': student.current_year.id if student.current_year else None,
                 'academic_year': student.academic_year.id if student.academic_year else None,
+                'current_year': student.current_year_id,
+                'current_year_number': student.current_year.year_number if student.current_year else None,
                 'total_assigned': float(total_assigned),
                 'total_paid': float(total_paid),
             })
@@ -272,7 +294,12 @@ class FeeAssignmentBulkCreateView(APIView):
         academic_year_id = request.data.get('academic_year_id')
 
         structures = FeeStructure.objects.filter(program_id=program_id, year_number=year_number, academic_year_id=academic_year_id, is_active=True)
-        students = Student.objects.filter(studentacademicrecord__course_year__program_id=program_id, studentacademicrecord__course_year__year_number=year_number)
+        # Target students by their CURRENT course year so promoted students
+        # (e.g. now in Year 2) are not bulk-assigned Year-1 fees
+        students = Student.objects.filter(
+            current_year__program_id=program_id,
+            current_year__year_number=year_number
+        )
         
         count = 0
         for student in students:
@@ -510,6 +537,7 @@ class StudentFeeSummaryView(APIView):
             "total_fee": total_fee,
             "total_pending": float(total_fee) - float(total_paid),
             "total_balance": total_balance,
+            "current_year_number": current_year.year_number if current_year else None,
             "fee_assignments": FeeAssignmentSerializer(assignments, many=True).data,
             "payments": payments_data,
             "refunds": refunds_data,

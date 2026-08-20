@@ -2,7 +2,7 @@ from rest_framework import serializers
 from django.db import transaction
 from django.contrib.auth.hashers import make_password
 from accounts.models import CustomUser, Role
-from academic.models import Department, Program, CourseYear, Section, AcademicYear
+from academic.models import Department, Program, CourseYear, Section, AcademicYear, CourseSubject
 from .models import ParentInfo, Student, StudentAcademicRecord, StudentSubjectRegistration, Document, StudentLeave
 
 class ParentInfoSerializer(serializers.ModelSerializer):
@@ -151,6 +151,10 @@ class StudentDetailSerializer(serializers.ModelSerializer):
 class StudentCreateSerializer(serializers.ModelSerializer):
     user_data = serializers.JSONField(write_only=True)
     parent_info_data = serializers.JSONField(required=False, write_only=True)
+    elective = serializers.PrimaryKeyRelatedField(
+        queryset=CourseSubject.objects.all(), required=False, allow_null=True, write_only=True,
+        help_text="Elective language CourseSubject to auto-approve and register"
+    )
 
     class Meta:
         model = Student
@@ -160,12 +164,33 @@ class StudentCreateSerializer(serializers.ModelSerializer):
             'gender', 'blood_group', 'category', 'nationality', 'religion',
             'phone', 'address', 'permanent_address', 'emergency_contact_name',
             'emergency_contact_phone', 'photo', 'status', 'academic_year',
-            'admission_cycle', 'user_data', 'parent_info_data'
+            'admission_cycle', 'user_data', 'parent_info_data', 'elective'
         ]
         extra_kwargs = {
             'student_id': {'required': False, 'allow_null': True},
             'date_of_birth': {'required': True}
         }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Re-evaluate at instantiation time so the institution-aware manager
+        # scopes the queryset with the current request's institution context
+        # (a queryset bound at class-definition time would be forever empty).
+        self.fields['elective'].queryset = CourseSubject.objects.all()
+
+    def validate_elective(self, value):
+        if value and not value.is_elective:
+            raise serializers.ValidationError("Selected subject is not an elective.")
+        return value
+
+    def validate(self, data):
+        elective = data.get('elective')
+        current_year = data.get('current_year')
+        if elective and current_year and elective.course_year != current_year:
+            raise serializers.ValidationError(
+                {"elective": f"The elective does not belong to the selected year ({current_year})."}
+            )
+        return data
 
     def validate_user_data(self, value):
         if 'email' not in value:
@@ -184,6 +209,7 @@ class StudentCreateSerializer(serializers.ModelSerializer):
         from django.utils import timezone
         user_data = validated_data.pop('user_data')
         parent_info_data = validated_data.pop('parent_info_data', None)
+        elective = validated_data.pop('elective', None)
 
         try:
             student_role = Role.objects.get(name='student')
@@ -302,8 +328,9 @@ class StudentCreateSerializer(serializers.ModelSerializer):
                     created_by=validated_data.get('created_by')
                 )
 
-        from .services import ensure_student_academic_setup
+        from .services import ensure_student_academic_setup, register_student_subjects
         ensure_student_academic_setup(student)
+        register_student_subjects(student, elective_course_subject=elective)
 
         return student
 

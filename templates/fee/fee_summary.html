@@ -95,8 +95,12 @@
 
     <!-- Fee Components List -->
     <div class="card">
-        <div class="card-header">
+        <div class="card-header d-flex justify-between align-center">
             <h3 class="card-title">Fee Components</h3>
+            <div class="d-flex gap-2 no-print" id="feeYearToggle">
+                <button class="btn btn-sm btn-primary" data-fee-year="1">Year 1</button>
+                <button class="btn btn-sm btn-secondary" data-fee-year="2">Year 2</button>
+            </div>
         </div>
         <div class="card-body" id="feeComponentsList">
             <!-- Fee components will be rendered here -->
@@ -189,8 +193,12 @@
         </div>
 
         <div class="card">
-            <div class="card-header">
+            <div class="card-header d-flex justify-between align-center">
                 <h3 class="card-title">Fee Components</h3>
+                <div class="d-flex gap-2 no-print" id="viewFeeYearToggle">
+                    <button class="btn btn-sm btn-primary" data-fee-year="1">Year 1</button>
+                    <button class="btn btn-sm btn-secondary" data-fee-year="2">Year 2</button>
+                </div>
             </div>
             <div class="card-body" id="viewFeeComponentsList">
             </div>
@@ -244,7 +252,7 @@
     </div>
 </div>
 
-<script src="{% static 'js/pages/fee_summary.js' %}"></script>
+<script src="{% static 'js/pages/fee_summary.js' %}?v=2"></script>
 <script>
     document.addEventListener('DOMContentLoaded', () => FeeSummary.init());
 </script>

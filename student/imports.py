@@ -8,10 +8,10 @@ POST /api/student/students/import/           -> validate (?preview=true) or impo
 from django.db import transaction
 
 from accounts.permissions import IsSuperAdminOrAdminStaff
-from academic.models import AcademicYear, CourseYear, Department, Program, Section
+from academic.models import AcademicYear, CourseSubject, CourseYear, Department, Program, Section
 from student.models import Student
 from student.serializers import StudentCreateSerializer
-from student.services import EnrollmentService
+from student.services import EnrollmentService, register_student_subjects
 from utils.imports import BaseExcelImportView
 from utils.xlsx import XLSXTemplateField, parse_date
 
@@ -26,6 +26,7 @@ STUDENT_TEMPLATE_FIELDS = [
     XLSXTemplateField("Academic Year", "academic_year", required=True, example="2025-2026"),
     XLSXTemplateField("Year Number", "year_number", required=True, choices=[1, 2], example="1"),
     XLSXTemplateField("Section Name", "section_name", example="A"),
+    XLSXTemplateField("Elective Subject Code", "elective_subject_code", required=True, example="KAN"),
     XLSXTemplateField("Date of Birth", "date_of_birth", required=True, example="2005-06-15"),
     XLSXTemplateField("Gender", "gender", required=True, choices=["male", "female", "other"]),
     XLSXTemplateField("Admission Type", "admission_type", choices=["regular", "management", "migration"]),
@@ -47,7 +48,8 @@ STUDENT_TEMPLATE_FIELDS = [
 ]
 
 TEMPLATE_NOTE = ("Fill one student per row. Required columns: First Name, Last Name, Email, "
-                 "Department Code, Program Code, Academic Year, Year Number, Date of Birth, Gender.")
+                 "Department Code, Program Code, Academic Year, Year Number, Elective Subject Code, "
+                 "Date of Birth, Gender.")
 
 
 class StudentImportView(BaseExcelImportView):
@@ -97,7 +99,8 @@ class StudentImportView(BaseExcelImportView):
             if save:
                 try:
                     with transaction.atomic():
-                        serializer.save(created_by=request.user)
+                        student = serializer.save(created_by=request.user)
+                        register_student_subjects(student, elective_course_subject=lookups.get('elective'))
                 except Exception as exc:
                     report.add_error(row_no, str(exc))
                     continue
@@ -164,6 +167,22 @@ class StudentImportView(BaseExcelImportView):
             else:
                 errors.append("Section provided without a resolvable course year")
 
+        elective = None
+        elective_code = row.get('elective_subject_code')
+        if elective_code:
+            if course_year:
+                elective = CourseSubject.objects.filter(
+                    course_year=course_year,
+                    subject__code=str(elective_code).strip(),
+                    is_elective=True,
+                ).first()
+                if not elective:
+                    errors.append(
+                        f"Elective subject '{elective_code}' not found for the given course year"
+                    )
+            else:
+                errors.append("Elective Subject Code requires a valid Program Code and Year Number")
+
         date_of_birth = None
         try:
             date_of_birth = parse_date(row.get('date_of_birth'), 'Date of Birth')
@@ -177,7 +196,7 @@ class StudentImportView(BaseExcelImportView):
             errors.append(str(exc))
 
         if errors:
-            return None, errors, {'program': program, 'academic_year': academic_year}
+            return None, errors, {'program': program, 'academic_year': academic_year, 'elective': None}
 
         user_data = {
             'email': str(row.get('email')).strip(),
@@ -228,4 +247,4 @@ class StudentImportView(BaseExcelImportView):
         if parent_info_data:
             payload['parent_info_data'] = parent_info_data
 
-        return payload, [], {'program': program, 'academic_year': academic_year}
+        return payload, [], {'program': program, 'academic_year': academic_year, 'elective': elective}
