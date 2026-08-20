@@ -226,6 +226,20 @@ const Users = {
 
         }
 
+        // Phone input validation - allow only digits and max 10
+        const phoneInput = document.getElementById('phone');
+        if (phoneInput) {
+            phoneInput.addEventListener('input', (e) => {
+                // Remove any non-digit characters
+                let value = e.target.value.replace(/\D/g, '');
+                // Limit to 10 digits
+                if (value.length > 10) {
+                    value = value.substring(0, 10);
+                }
+                e.target.value = value;
+            });
+        }
+
     },
 
 
@@ -711,6 +725,12 @@ const Users = {
 
             return;
 
+        }
+
+        // Phone validation - exactly 10 digits
+        if (formData.phone && !/^[0-9]{10}$/.test(formData.phone.replace(/\D/g, ''))) {
+            this.showError('phone', 'Phone number must be exactly 10 digits');
+            return;
         }
 
 
