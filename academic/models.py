@@ -46,7 +46,7 @@ class Department(InstitutionAwareModel):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        unique_together = ('institution', 'code')
+        unique_together = (('institution', 'code'), ('institution', 'name'))
         ordering = ['code']
         verbose_name = 'Stream'
         verbose_name_plural = 'Streams'

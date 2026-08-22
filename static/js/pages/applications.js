@@ -353,6 +353,12 @@ const Applications = {
             this.updateBulkActions();
             this.loadData();
 
+            // 207 multi-status: some applications succeeded, some failed
+            if (response.errors && response.errors.length > 0) {
+                alert('Some applications could not be updated:\n' + response.errors.join('\n'));
+                return;
+            }
+
             // Show centered popup for enrollment success
             if (newStatus === 'enrolled' && response.enrolled_count > 0) {
                 Utils.showEnrollmentSuccessModal(response.enrolled_count);
@@ -396,6 +402,12 @@ const Applications = {
 
             this.loadData();
 
+            // 207 multi-status / error list: surface per-application failures
+            if (response.errors && response.errors.length > 0) {
+                alert('Enrollment failed:\n' + response.errors.join('\n'));
+                return;
+            }
+
             if (response.enrolled_count > 0) {
                 Utils.showEnrollmentSuccessModal(response.enrolled_count);
             } else {
@@ -407,7 +419,7 @@ const Applications = {
             let errorMsg = 'Failed to convert to enrolled';
             if (error.data) {
                 if (error.data.errors) {
-                    errorMsg = 'Conversion errors:\n' + error.data.errors.join('\n');
+                    errorMsg = 'Enrollment errors:\n' + error.data.errors.join('\n');
                 } else if (error.data.error) {
                     errorMsg = 'Error: ' + error.data.error;
                 } else if (error.data.detail) {
@@ -415,7 +427,6 @@ const Applications = {
                 }
             }
             alert(errorMsg);
-            alert(error.data?.detail || error.data?.error || 'Failed to convert application');
         }
     },
 

@@ -189,13 +189,9 @@ const AcademicYears = {
                         <i class="fas fa-edit"></i>
                     </button>
 
-                    ${!item.is_current ? `
-
-                        <button class="btn btn-sm btn-danger" onclick="AcademicYears.handleDelete(${item.id})" ${!Auth.hasAnyRole('super_admin', 'admin_staff') ? 'disabled' : ''}>
-                            <i class="fas fa-trash"></i>
-                        </button>
-
-                    ` : ''}
+                    <button class="btn btn-sm btn-danger" onclick="AcademicYears.handleDelete(${item.id})" ${!Auth.hasAnyRole('super_admin', 'admin_staff') ? 'disabled' : ''} title="Delete">
+                        <i class="fas fa-trash"></i>
+                    </button>
 
                 </td>
 

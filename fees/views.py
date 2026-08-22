@@ -412,7 +412,10 @@ class FeePaymentListCreateView(generics.ListCreateAPIView):
 
             fee_assignment = serializer.validated_data.get('fee_assignment')
             student = fee_assignment.student if fee_assignment else None
-            transaction_id = serializer.validated_data.get('transaction_id') or receipt
+            # Only record a transaction id when one was actually supplied.
+            # Cash payments previously fell back to the receipt number, which
+            # then showed up as a meaningless "Transaction ID" on reports.
+            transaction_id = serializer.validated_data.get('transaction_id') or ''
             # For single payments, pass receipt_number (not handled by serializer)
             # Don't pass student - it's already in validated_data from DRF deserialization
             payment = serializer.save(receipt_number=receipt, collected_by=user, transaction_id=transaction_id)

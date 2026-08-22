@@ -319,16 +319,18 @@ class AdmissionApplicationViewSet(viewsets.ModelViewSet):
         terminal_statuses = ['rejected', 'cancelled']
 
         # Build valid transitions - can move to any forward status or terminal
+        # NOTE: the loop variable must NOT be named `status` - it would shadow
+        # the rest_framework.status module and crash the error handling above
         valid_transitions = {}
-        for idx, status in enumerate(status_order):
-            valid_transitions[status] = [
+        for idx, status_value in enumerate(status_order):
+            valid_transitions[status_value] = [
                 *status_order[idx + 1:],  # All forward statuses
                 *terminal_statuses  # Can always go to terminal
             ]
 
         # Terminal statuses cannot be changed
-        for status in terminal_statuses:
-            valid_transitions[status] = []
+        for status_value in terminal_statuses:
+            valid_transitions[status_value] = []
 
         applications = AdmissionApplication.objects.filter(id__in=application_ids)
 
@@ -347,17 +349,9 @@ class AdmissionApplicationViewSet(viewsets.ModelViewSet):
             # Special handling for enrollment - create student record
             if new_status == 'enrolled':
                 try:
-                    # Auto-accept if not already accepted or enrolled
-                    # The EnrollmentService requires status to be 'accepted' or 'enrolled'
-                    if current_status not in ['accepted', 'enrolled']:
-                        app.status = 'accepted'
-                        app.save()
-                        app.refresh_from_db()
-
-                    # Check if student already exists
-                    from student.models import Student
+                    # Check if student already exists (case-insensitive email match)
                     existing_student = Student.objects.filter(
-                        user__email=app.email
+                        user__email__iexact=app.email
                     ).first()
 
                     if not existing_student:
@@ -365,19 +359,25 @@ class AdmissionApplicationViewSet(viewsets.ModelViewSet):
                         student = enrollment_service.convert_application_to_student(app)
                         # Link the admission application to the created student
                         app.student = student
-                        app.save()
                         enrolled_count += 1
                     else:
-                        # Link the existing student to this application
+                        # Link the existing student to this application and
+                        # make sure its status reflects the enrollment
                         app.student = existing_student
-                        app.save()
+                        if existing_student.status != 'enrolled':
+                            existing_student.status = 'enrolled'
+                            existing_student.save()
+                        enrolled_count += 1
                 except Exception as e:
                     import traceback
                     error_msg = f"Application {app.application_number}: Failed to create student record - {str(e)}"
                     errors.append(error_msg)
                     # Log the full traceback for debugging
-                    print(f"Enrollment error for application {app.application_number}:")
-                    print(traceback.format_exc())
+                    logger.error(f"Enrollment error for application {app.application_number}:")
+                    logger.error(traceback.format_exc())
+                    # Skip the status flip below so a failed conversion does not
+                    # leave the application half-updated (previously it was
+                    # pre-flipped to 'accepted' even when enrollment failed)
                     continue
 
             app.status = new_status
@@ -419,11 +419,16 @@ class AdmissionApplicationViewSet(viewsets.ModelViewSet):
         # Check if student record already exists for this application
         from student.models import Student
         existing_student = Student.objects.filter(
-            user__email=application.email
+            user__email__iexact=application.email
         ).first()
 
         if existing_student:
-            # Student already exists, just update application status if needed
+            # Student already exists - make sure status reflects enrollment
+            if existing_student.status != 'enrolled':
+                existing_student.status = 'enrolled'
+                existing_student.save()
+            # Link and update application status if needed
+            application.student = existing_student
             if application.status != 'enrolled':
                 application.status = 'enrolled'
                 application.save()

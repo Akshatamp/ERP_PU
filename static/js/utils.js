@@ -193,9 +193,11 @@ const Utils = {
         const statusColors = {
             'active': 'success', 'completed': 'success', 'approved': 'success', 'published': 'success',
             'paid': 'success', 'pass': 'success', 'promoted': 'success', 'evaluated': 'success',
+            'enrolled': 'success',
             'in_progress': 'primary', 'submitted': 'primary', 'verified': 'primary', 'processed': 'primary',
             'scheduled': 'primary', 'draft': 'secondary', 'pending': 'warning', 'upcoming': 'warning',
             'partially_paid': 'warning', 'partial': 'warning', 'atkt': 'warning', 'applied': 'warning',
+            'admitted': 'warning',
             'inactive': 'secondary', 'cancelled': 'secondary', 'rejected': 'danger', 'failed': 'danger',
             'detained': 'danger', 'withdrawn': 'danger', 'terminated': 'danger', 'resigned': 'danger',
             'not_submitted': 'danger', 'absent': 'danger', 'not_assigned': 'secondary',

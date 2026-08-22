@@ -56,6 +56,42 @@ class TimeSlotSerializer(serializers.ModelSerializer):
             }
         }
 
+    def validate(self, data):
+        start_time = data.get('start_time', getattr(self.instance, 'start_time', None))
+        end_time = data.get('end_time', getattr(self.instance, 'end_time', None))
+
+        if start_time and end_time and start_time >= end_time:
+            raise serializers.ValidationError("End time must be after start time.")
+
+        # Duplicate + overlap check within the institution. Breaks are allowed
+        # to overlap teaching slots (e.g. lunch covering periods), so they are
+        # only checked for exact duplicates via the DB constraint.
+        break_type = data.get('break_type', getattr(self.instance, 'break_type', 'none'))
+        instance_pk = self.instance.pk if self.instance else None
+
+        if break_type == 'none' and start_time and end_time:
+            overlapping = TimeSlot.objects.filter(
+                break_type='none',
+                start_time__lt=end_time,
+                end_time__gt=start_time,
+            ).exclude(pk=instance_pk)
+            if overlapping.exists():
+                conflict = overlapping.first()
+                raise serializers.ValidationError(
+                    f"This time range overlaps Slot {conflict.slot_number} "
+                    f"({conflict.start_time.strftime('%H:%M')}-{conflict.end_time.strftime('%H:%M')})."
+                )
+
+        slot_number = data.get('slot_number', getattr(self.instance, 'slot_number', None))
+        if slot_number is not None:
+            dupe = TimeSlot.objects.filter(slot_number=slot_number).exclude(pk=instance_pk)
+            if dupe.exists():
+                raise serializers.ValidationError(
+                    f"Slot number {slot_number} already exists in this institution."
+                )
+
+        return data
+
 class TimetableEntryListSerializer(serializers.ModelSerializer):
     subject_code = serializers.CharField(source='course_subject.subject.code', read_only=True)
     subject_name = serializers.CharField(source='course_subject.subject.name', read_only=True)

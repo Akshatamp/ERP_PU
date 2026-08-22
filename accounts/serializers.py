@@ -123,13 +123,14 @@ class UserListSerializer(serializers.ModelSerializer):
     role_hierarchy = serializers.IntegerField(source='role.hierarchy_level', read_only=True)
     institution_name = serializers.CharField(source='institution.short_name', read_only=True, default=None)
     student_profile = serializers.SerializerMethodField()
+    employee_profile = serializers.SerializerMethodField()
 
     class Meta:
         model = CustomUser
         fields = [
             'id', 'email', 'username', 'first_name', 'last_name', 'role_name',
             'role_hierarchy', 'institution_name', 'phone', 'profile_picture', 'is_active', 'is_staff',
-            'is_verified', 'created_at', 'updated_at', 'student_profile'
+            'is_verified', 'created_at', 'updated_at', 'student_profile', 'employee_profile'
         ]
         read_only_fields = ['id', 'created_at', 'updated_at']
 
@@ -143,6 +144,18 @@ class UserListSerializer(serializers.ModelSerializer):
                 'program': obj.student_profile.program.id if obj.student_profile.program else None,
                 'current_year': obj.student_profile.current_year.id if obj.student_profile.current_year else None,
                 'current_section': obj.student_profile.current_section.id if obj.student_profile.current_section else None,
+            }
+        return None
+
+    def get_employee_profile(self, obj):
+        # Consumed by pages like Mark Attendance, which resolve the user's
+        # department through employee_profile.department (as {id, name})
+        if hasattr(obj, 'employee_profile') and obj.employee_profile:
+            dept = getattr(obj.employee_profile, 'department', None)
+            return {
+                'id': obj.employee_profile.id,
+                'employee_id': obj.employee_profile.employee_id,
+                'department': {'id': dept.id, 'name': dept.name} if dept else None,
             }
         return None
 

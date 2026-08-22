@@ -1,4 +1,4 @@
-from rest_framework import generics, status, permissions, views
+from rest_framework import generics, status, permissions, views, filters
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.exceptions import ValidationError
@@ -23,7 +23,7 @@ from .serializers import (
 from accounts.permissions import (
     IsSuperAdmin, IsHOD, IsPrincipal, IsSuperAdminOrPrincipal, IsAdminStaff,
     IsSuperAdminOrAdminStaff, IsSuperAdminOrHODOrAdminStaff, IsSuperAdminOrPrincipalOrAdminStaff,
-    IsFaculty
+    IsFaculty, IsFacultyOrAdmin
 )
 from audit.utils import create_audit_log
 from rest_framework.exceptions import PermissionDenied
@@ -33,8 +33,9 @@ class AcademicYearListCreateView(generics.ListCreateAPIView):
     queryset = AcademicYear.objects.all()
     serializer_class = AcademicYearSerializer
     permission_classes = [permissions.IsAuthenticated]
-    filter_backends = [DjangoFilterBackend]
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter]
     filterset_fields = ['is_current', 'status']
+    search_fields = ['year']
     pagination_class = CustomPageNumberPagination
     
     def get_permissions(self):
@@ -104,8 +105,9 @@ class DepartmentListCreateView(generics.ListCreateAPIView):
     queryset = Department.objects.select_related('hod__role', 'created_by')
     serializer_class = DepartmentSerializer
     permission_classes = [permissions.IsAuthenticated]
-    filter_backends = [DjangoFilterBackend]
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter]
     filterset_fields = ['is_active']
+    search_fields = ['name', 'code', 'short_name']
 
     def get_permissions(self):
         if getattr(self.request, 'method', None) == 'POST':
@@ -188,8 +190,9 @@ class DepartmentDetailView(generics.RetrieveUpdateDestroyAPIView):
 class ProgramListCreateView(generics.ListCreateAPIView):
     serializer_class = ProgramSerializer
     permission_classes = [permissions.IsAuthenticated]
-    filter_backends = [DjangoFilterBackend]
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter]
     filterset_fields = ['department', 'is_active']
+    search_fields = ['name', 'code', 'short_name']
 
     def get_queryset(self):
         queryset = Program.objects.all()
@@ -301,8 +304,9 @@ class ProgramDetailView(generics.RetrieveUpdateDestroyAPIView):
 class CourseYearListCreateView(generics.ListCreateAPIView):
     serializer_class = CourseYearSerializer
     permission_classes = [permissions.IsAuthenticated]
-    filter_backends = [DjangoFilterBackend]
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter]
     filterset_fields = ['program', 'is_current', 'status', 'academic_year']
+    search_fields = ['name', 'program__name', 'program__code', 'program__short_name']
 
     def get_queryset(self):
         queryset = CourseYear.objects.all()
@@ -637,6 +641,10 @@ class CourseSubjectListCreateView(generics.ListCreateAPIView):
         subject_type = self.request.query_params.get('subject_type')
         if subject_type:
             queryset = queryset.filter(subject__subject_type=subject_type)
+
+        academic_year = self.request.query_params.get('academic_year')
+        if academic_year:
+            queryset = queryset.filter(course_year__academic_year_id=academic_year)
         return queryset
     
     def get_permissions(self):
@@ -1005,7 +1013,7 @@ class FacultyAllocatedSectionsView(APIView):
 
 
 class StudyMaterialListCreateView(generics.ListCreateAPIView):
-    permission_classes = [permissions.IsAuthenticated, IsFaculty]
+    permission_classes = [permissions.IsAuthenticated, IsFacultyOrAdmin]
     filter_backends = [DjangoFilterBackend]
     filterset_class = StudyMaterialFilter
     search_fields = ['title', 'description']
@@ -1016,10 +1024,17 @@ class StudyMaterialListCreateView(generics.ListCreateAPIView):
         return StudyMaterialSerializer
 
     def get_queryset(self):
-        queryset = StudyMaterial.objects.filter(
-            faculty=self.request.user,
-            is_active=True
-        ).select_related(
+        # Faculty manage their own materials; admins manage all of them
+        role_name = getattr(getattr(self.request.user, 'role', None), 'name', None)
+        if role_name in ['super_admin', 'platform_admin', 'admin_staff', 'principal']:
+            queryset = StudyMaterial.objects.filter(is_active=True)
+        else:
+            queryset = StudyMaterial.objects.filter(
+                faculty=self.request.user,
+                is_active=True
+            )
+
+        queryset = queryset.select_related(
             'course_subject__subject',
             'section',
             'academic_year',
@@ -1077,9 +1092,13 @@ class StudyMaterialViewOnlyView(generics.ListAPIView):
 class StudyMaterialDetailView(generics.RetrieveUpdateDestroyAPIView):
     queryset = StudyMaterial.objects.all()
     serializer_class = StudyMaterialSerializer
-    permission_classes = [permissions.IsAuthenticated, IsFaculty]
+    permission_classes = [permissions.IsAuthenticated, IsFacultyOrAdmin]
 
     def get_queryset(self):
+        # Faculty manage their own materials; admins manage all of them
+        role_name = getattr(getattr(self.request.user, 'role', None), 'name', None)
+        if role_name in ['super_admin', 'platform_admin', 'admin_staff', 'principal']:
+            return StudyMaterial.objects.filter(is_active=True)
         return StudyMaterial.objects.filter(
             faculty=self.request.user,
             is_active=True
