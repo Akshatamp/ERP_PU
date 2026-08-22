@@ -53,6 +53,18 @@ class ClassroomDetailView(generics.RetrieveUpdateDestroyAPIView):
         return [permissions.IsAuthenticated()]
 
     def perform_destroy(self, instance):
+        if self.request.query_params.get('permanent') == 'true':
+            room_number = instance.room_number
+            instance.delete()
+            create_audit_log(
+                user=self.request.user,
+                action='DELETE',
+                module='classroom',
+                description=f"Permanently deleted classroom {room_number}",
+                request=self.request
+            )
+            return
+
         instance.is_active = False
         instance.save()
         create_audit_log(

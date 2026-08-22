@@ -482,8 +482,18 @@ class StudentPromotionApproveView(APIView):
                 max_year_number = to_year.program.course_years.order_by('-year_number').values_list('year_number', flat=True).first()
                 is_graduating = max_year_number is not None and to_year.year_number >= max_year_number
 
-                # Update student's current year
+                from student.services import (
+                    assign_section_for_year, carry_elective_to_year,
+                    register_student_subjects,
+                )
+
+                # Update student's current year + academic year. The old
+                # section belongs to the previous course year, so clear it and
+                # reassign below; otherwise promoted students keep polluting
+                # the Year-1 section lists and never appear in Year-2 sections.
                 student.current_year = to_year
+                student.academic_year = promo.academic_year
+                student.current_section = None
                 student.save()
 
                 # Create academic record for new year
@@ -492,6 +502,14 @@ class StudentPromotionApproveView(APIView):
                     course_year=to_year,
                     academic_year=promo.academic_year
                 )
+
+                # Assign a section of the new year with free capacity
+                assign_section_for_year(student, to_year)
+
+                # Register the new year's core subjects and carry the approved
+                # language elective forward (failed subjects handled below)
+                elective = carry_elective_to_year(student, to_year)
+                register_student_subjects(student, elective_course_subject=elective)
 
                 # ✅ NEW: Carry forward failed subjects
                 # Automatically register student for failed subjects from previous year

@@ -17,7 +17,6 @@
 <div class="tabs-container">
     <div class="tabs-nav" id="tabsNav">
         <!-- Tab buttons will be rendered dynamically based on role -->
-        {% if user.role.name != 'super_admin' %}
         <button class="tab-btn active" data-tab="apply-leave" onclick="switchTab('apply-leave')">
             <i class="fas fa-calendar-plus"></i>
             <span>Apply Leave</span>
@@ -26,8 +25,7 @@
             <i class="fas fa-list"></i>
             <span>My Leaves</span>
         </button>
-        {% endif %}
-        <button class="tab-btn {% if user.role.name == 'super_admin' %}active{% endif %}" data-tab="pending-approvals" id="pendingApprovalsTab" onclick="switchTab('pending-approvals')">
+        <button class="tab-btn" data-tab="approvals" id="pendingApprovalsTab" onclick="switchTab('approvals')">
             <i class="fas fa-clock"></i>
             <span>Pending Approvals</span>
         </button>
@@ -46,38 +44,38 @@
                     <span class="card-title">Apply for Leave</span>
                 </div>
                 <div class="card-body">
-                    <form id="leaveApplicationForm">
+                    <form id="leave-application-form">
                         <div class="form-group">
-                                                            <label for="leaveType">Leave Type *</label>
-                                                            <select id="leaveType" class="form-control" required>
-                                                                <option value="">Select Leave Type</option>
-                                                            </select>
-                                                        </div>
+                            <label for="leaveType">Leave Type *</label>
+                            <select id="leaveType" name="leave_type" class="form-control" required>
+                                <option value="">Select Leave Type</option>
+                            </select>
+                        </div>
 
                         <div class="form-group">
-                                                            <label for="fromDate">From Date *</label>
-                                                            <input type="date" id="fromDate" class="form-control" required>
-                                                        </div>
+                            <label for="fromDate">From Date *</label>
+                            <input type="date" id="fromDate" name="start_date" class="form-control" required>
+                        </div>
 
                         <div class="form-group">
-                                                            <label for="toDate">To Date *</label>
-                                                            <input type="date" id="toDate" class="form-control" required>
-                                                        </div>
+                            <label for="toDate">To Date *</label>
+                            <input type="date" id="toDate" name="end_date" class="form-control" required>
+                        </div>
 
                         <div class="form-group">
-                                                            <label for="reason">Reason *</label>
-                                                            <textarea id="reason" class="form-control" rows="3" required placeholder="Provide reason for leave"></textarea>
-                                                        </div>
+                            <label for="reason">Reason *</label>
+                            <textarea id="reason" name="reason" class="form-control" rows="3" required placeholder="Provide reason for leave"></textarea>
+                        </div>
 
                         <div class="form-group">
-                                                            <label for="contact">Contact During Leave</label>
-                                                            <input type="tel" id="contact" class="form-control" placeholder="Mobile number during leave period">
-                                                        </div>
+                            <label for="contact">Contact During Leave</label>
+                            <input type="tel" id="contact" name="contact_during_leave" class="form-control" placeholder="Mobile number during leave period">
+                        </div>
 
                         <div class="form-group">
-                                                            <label for="address">Address During Leave</label>
-                                                            <textarea id="address" class="form-control" rows="2" placeholder="Address where you will be available during leave"></textarea>
-                                                        </div>
+                            <label for="address">Address During Leave</label>
+                            <textarea id="address" name="address_during_leave" class="form-control" rows="2" placeholder="Address where you will be available during leave"></textarea>
+                        </div>
 
                         <div class="form-group">
                                                             <label for="leaveDocument">Supporting Document (Optional)</label>
@@ -107,13 +105,13 @@
                     <span class="card-title">My Leave Balance</span>
                 </div>
                 <div class="card-body">
-                    <div id="leaveBalanceContent">
+                    <div id="leave-balance-container">
                         <div class="text-center text-secondary py-4">
-                                                            <i class="fas fa-spinner fa-spin"></i>
-                                                            <span>Loading balance...</span>
-                                                        </div>
-                                                    </div>
-                                                </div>
+                            <i class="fas fa-spinner fa-spin"></i>
+                            <span>Loading balance...</span>
+                        </div>
+                    </div>
+                </div>
                                             </div>
                                         </div>
                                     </div>
@@ -155,7 +153,7 @@
                                 <th>Actions</th>
                             </tr>
                         </thead>
-                        <tbody id="myLeavesTableBody">
+                        <tbody id="my-leaves-table-body">
                             <tr>
                                 <td colspan="8" class="text-center text-secondary">
                                                                     <i class="fas fa-spinner fa-spin"></i>
@@ -170,7 +168,7 @@
                                     </div>
 
     <!-- Tab 3: Pending Approvals (HOD, Principal, Super Admin only) -->
-    <div class="tab-content" id="pending-approvals-tab">
+    <div class="tab-content" id="approvals-tab">
         <div class="card">
             <div class="card-header">
                 <span class="card-title">Pending Leave Approvals</span>
@@ -196,7 +194,7 @@
                                 <th>Actions</th>
                             </tr>
                         </thead>
-                        <tbody id="pendingApprovalsTableBody">
+                        <tbody id="approvals-table-body">
                             <tr>
                                 <td colspan="9" class="text-center text-secondary">
                                                                     <i class="fas fa-spinner fa-spin"></i>
@@ -269,24 +267,26 @@
                                 </div>
 
 <!-- Reject Leave Modal -->
-<div class="modal" id="rejectLeaveModal">
+<div class="modal hidden" id="reject-modal">
     <div class="modal-content">
         <div class="modal-header">
             <h2>Reject Leave Application</h2>
             <button class="modal-close" onclick="MyLeaves.closeRejectModal()">&times;</button>
         </div>
-        <div class="modal-body">
-            <p class="mb-3">Please provide a reason for rejecting this leave application:</p>
-            <textarea id="rejectReason" class="form-control" rows="4" placeholder="Enter rejection reason"></textarea>
-        </div>
-        <div class="modal-footer">
-            <button class="btn btn-secondary" onclick="MyLeaves.closeRejectModal()">Cancel</button>
-            <button class="btn btn-danger" id="confirmRejectBtn">Reject</button>
-        </div>
+        <form id="reject-form">
+            <div class="modal-body">
+                <p class="mb-3">Please provide a reason for rejecting this leave application:</p>
+                <textarea name="rejection_reason" class="form-control" rows="4" placeholder="Enter rejection reason" required></textarea>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" id="cancel-reject-btn">Cancel</button>
+                <button type="submit" class="btn btn-danger" id="confirmRejectBtn">Reject</button>
+            </div>
+        </form>
     </div>
 </div>
 
-<script src="{% static 'js/pages/my_leaves.js' %}?v=1"></script>
+<script src="{% static 'js/pages/my_leaves.js' %}?v=2"></script>
 <script>
     // Tab switching function
     function switchTab(tabName) {
@@ -311,15 +311,15 @@
         const role = Auth.getRole();
         if (tabName === 'my-leaves') {
             MyLeaves.loadMyLeaves();
-        } else if (tabName === 'pending-approvals' && ['hod', 'principal', 'super_admin'].includes(role)) {
-            MyLeaves.loadPendingApprovals();
+        } else if (tabName === 'approvals' && ['hod', 'principal', 'super_admin'].includes(role)) {
+            MyLeaves.loadApprovals();
         } else if (tabName === 'all-leaves' && ['hr_manager', 'super_admin'].includes(role)) {
             MyLeaves.loadAllLeaves();
         }
     }
 
     function resetLeaveForm() {
-        document.getElementById('leaveApplicationForm').reset();
+        document.getElementById('leave-application-form').reset();
         document.getElementById('balanceWarning').style.display = 'none';
     }
 

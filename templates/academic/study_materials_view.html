@@ -37,10 +37,14 @@ function downloadMaterial(url, filename) {
     <select id="sectionFilter">
         <option value="">All Sections</option>
     </select>
-    <div class="cb-filter" id="materialTypeFilter" data-param="material_type" data-label="Type">
-        <div class="cb-filter-trigger"><span class="cb-filter-label">Type</span><span class="cb-filter-selected">All</span><i class="fas fa-chevron-down cb-filter-chevron"></i></div>
-        <div class="cb-filter-dropdown"><div class="cb-filter-dropdown__header"><label><input type="checkbox" class="cb-select-all" checked> Select All</label><button class="cb-filter-clear" type="button">Clear</button></div><div class="cb-filter-dropdown__options"><label class="cb-filter-option"><input type="checkbox" value="lecture_notes" checked> <span>Lecture Notes</span></label><label class="cb-filter-option"><input type="checkbox" value="reference" checked> <span>Reference Material</span></label><label class="cb-filter-option"><input type="checkbox" value="assignment" checked> <span>Assignment</span></label><label class="cb-filter-option"><input type="checkbox" value="question_paper" checked> <span>Question Paper</span></label><label class="cb-filter-option"><input type="checkbox" value="other" checked> <span>Other</span></label></div></div>
-    </div>
+    <select id="materialTypeFilter">
+        <option value="">All Types</option>
+        <option value="lecture_notes">Lecture Notes</option>
+        <option value="reference">Reference Material</option>
+        <option value="assignment">Assignment</option>
+        <option value="question_paper">Question Paper</option>
+        <option value="other">Other</option>
+    </select>
     <button class="btn btn-secondary" id="resetFilters">
         <i class="fas fa-redo"></i>
         Reset

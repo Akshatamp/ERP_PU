@@ -67,6 +67,14 @@ class DepartmentSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("A department with this code already exists in this institution.")
         return value
 
+    def validate_name(self, value):
+        queryset = Department.objects.filter(name__iexact=value)
+        if self.instance:
+            queryset = queryset.exclude(id=self.instance.id)
+        if queryset.exists():
+            raise serializers.ValidationError("A department with this name already exists in this institution.")
+        return value
+
     def validate_hod(self, value):
         import logging
         logger = logging.getLogger(__name__)
@@ -151,12 +159,23 @@ class ProgramDetailSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'created_at', 'updated_at']
 
 
+class DynamicAcademicYearRelatedField(serializers.PrimaryKeyRelatedField):
+    """Institution-scoped AcademicYear choices, resolved at request time.
+
+    Passing ``queryset=AcademicYear.objects.all()`` directly would bake the
+    InstitutionAwareManager's filter in at import time (no institution
+    context yet -> empty queryset), so the queryset is resolved lazily here.
+    """
+    def get_queryset(self):
+        return AcademicYear.objects.all()
+
+
 class CourseYearSerializer(serializers.ModelSerializer):
     program_code = serializers.CharField(source='program.code', read_only=True)
     program_name = serializers.CharField(source='program.name', read_only=True)
     program_short_name = serializers.CharField(source='program.short_name', read_only=True)
-    academic_year_year = serializers.CharField(source='academic_year.year', read_only=True)
-    academic_year = serializers.IntegerField(source='academic_year_id', read_only=True, allow_null=True)
+    academic_year_year = serializers.CharField(source='academic_year.year', read_only=True, allow_null=True)
+    academic_year = DynamicAcademicYearRelatedField(required=False, allow_null=True)
 
     class Meta(metaclass=LiveExampleMeta):
         model = CourseYear

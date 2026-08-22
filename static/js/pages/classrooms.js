@@ -166,6 +166,9 @@ const Classrooms = {
                         <button class="btn btn-sm btn-${item.is_active ? 'danger' : 'success'}" onclick="Classrooms.toggleStatus('${item.id}', ${!item.is_active})" ${!canEdit ? 'disabled' : ''} title="${item.is_active ? 'Deactivate' : 'Activate'}">
                             <i class="fas fa-${item.is_active ? 'times' : 'check'}"></i>
                         </button>
+                        <button class="btn btn-sm btn-danger" onclick="Classrooms.deleteClassroom('${item.id}')" ${!canEdit ? 'disabled' : ''} title="Delete">
+                            <i class="fas fa-trash"></i>
+                        </button>
                     </div>
                 </td>
             </tr>
@@ -355,6 +358,40 @@ const Classrooms = {
         } catch (error) {
             console.error(`Failed to ${action} classroom:`, error);
             Utils.showToast(`Failed to ${action} classroom`, 'danger');
+        }
+    },
+
+    async deleteClassroom(id) {
+        if (!Auth.hasRole('super_admin')) {
+            Utils.showToast('Only Super Admin can delete classrooms', 'danger');
+            return;
+        }
+
+        const deleteType = await Utils.confirmDeleteType('this classroom', 'Classroom');
+
+        if (!deleteType) return;
+
+        if (deleteType === 'permanent' && !Auth.hasRole('super_admin')) {
+            Utils.showToast('Only Super Admin can permanently delete records', 'danger');
+            return;
+        }
+
+        try {
+            const endpoint = deleteType === 'permanent'
+                ? `/timetable/classrooms/${id}/?permanent=true`
+                : `/timetable/classrooms/${id}/`;
+            await Api.delete(endpoint);
+            Utils.showToast(deleteType === 'permanent'
+                ? 'Classroom permanently deleted.'
+                : 'Classroom deactivated.', 'success');
+            this.loadData();
+        } catch (error) {
+            console.error('Failed to delete classroom:', error);
+            let errorMsg = 'Failed to delete classroom';
+            if (error.data) {
+                errorMsg = error.data.error || error.data.detail || errorMsg;
+            }
+            Utils.showToast(errorMsg, 'danger');
         }
     },
 

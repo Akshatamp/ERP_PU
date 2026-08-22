@@ -69,6 +69,22 @@ class AdmissionCycleCreateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Start date cannot be after end date.")
         if data['reserved_seats'] > data['total_seats']:
             raise serializers.ValidationError("Reserved seats cannot exceed total seats.")
+
+        from institution.models import Institution, get_current_institution
+        institution = get_current_institution() or Institution.objects.first()
+        duplicate = AdmissionCycle.objects.filter(
+            institution=institution,
+            name=data['name'],
+            program=data['program'],
+            academic_year=data['academic_year'],
+        )
+        if self.instance:
+            duplicate = duplicate.exclude(pk=self.instance.pk)
+        if duplicate.exists():
+            raise serializers.ValidationError(
+                "An admission cycle with this name, program and academic year "
+                "already exists in this institution."
+            )
         return data
 
     def create(self, validated_data):
@@ -407,10 +423,15 @@ class UpdateApplicationStatusSerializer(serializers.Serializer):
 class AdmissionCycleUpdateSerializer(serializers.ModelSerializer):
     class Meta(metaclass=LiveExampleMeta):
         model = AdmissionCycle
-        fields = ['name', 'start_date', 'end_date', 'status', 'total_seats', 'reserved_seats']
+        fields = [
+            'name', 'program', 'academic_year', 'start_date', 'end_date',
+            'status', 'total_seats', 'reserved_seats'
+        ]
         swagger_schema_fields = {
             'example': {
                 'name': 'BCA Admissions 2026-27',
+                'program': 1,
+                'academic_year': 1,
                 'start_date': '2026-04-01',
                 'end_date': '2026-06-30',
                 'status': 'active',
@@ -424,6 +445,26 @@ class AdmissionCycleUpdateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Start date cannot be after end date.")
         if 'reserved_seats' in data and 'total_seats' in data and data['reserved_seats'] > data['total_seats']:
             raise serializers.ValidationError("Reserved seats cannot exceed total seats.")
+
+        # Duplicate check across (institution, program, academic_year, name),
+        # resolving fields not present in the payload from the instance.
+        from institution.models import Institution, get_current_institution
+        name = data.get('name', self.instance.name)
+        program = data.get('program', self.instance.program)
+        academic_year = data.get('academic_year', self.instance.academic_year)
+        institution = self.instance.institution or get_current_institution() or Institution.objects.first()
+
+        duplicate = AdmissionCycle.objects.filter(
+            institution=institution,
+            name=name,
+            program=program,
+            academic_year=academic_year,
+        ).exclude(pk=self.instance.pk)
+        if duplicate.exists():
+            raise serializers.ValidationError(
+                "An admission cycle with this name, program and academic year "
+                "already exists in this institution."
+            )
         return data
 
     def update(self, instance, validated_data):

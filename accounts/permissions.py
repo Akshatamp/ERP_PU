@@ -34,6 +34,20 @@ class IsFaculty(permissions.BasePermission):
         return request.user and request.user.is_authenticated and request.user.role.name == 'faculty'
 
 
+class IsFacultyOrAdmin(permissions.BasePermission):
+    """
+    Allows access to faculty users and administrative roles
+    (super_admin / platform_admin / admin_staff / principal).
+    """
+    ADMIN_ROLES = {'faculty', 'super_admin', 'platform_admin', 'admin_staff', 'principal'}
+
+    def has_permission(self, request, view):
+        if not (request.user and request.user.is_authenticated):
+            return False
+        role = getattr(request.user, 'role', None)
+        return bool(role and role.name in self.ADMIN_ROLES)
+
+
 class IsStudent(permissions.BasePermission):
     """
     Allows access only to student users.

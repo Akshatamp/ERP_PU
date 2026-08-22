@@ -466,11 +466,27 @@ class LeaveApplicationListCreateView(generics.ListCreateAPIView):
         logger = logging.getLogger(__name__)
 
         try:
-            # Check if user has an employee profile (Super Admins don't have one)
-            if not hasattr(self.request.user, 'employee_profile'):
-                raise DRFValidationError("You don't have an employee profile. Only employees can apply for leave.")
+            user = self.request.user
 
-            employee = self.request.user.employee_profile
+            # Users without an employee profile (e.g. super admins) get a
+            # minimal one created on demand so they can apply for leave too.
+            employee = getattr(user, 'employee_profile', None)
+            if employee is None:
+                from .models import Employee as EmpModel
+                base_id = f"EMP-U{user.id:04d}"
+                employee_id = base_id
+                suffix = 1
+                while EmpModel._base_manager.filter(employee_id=employee_id).exists():
+                    suffix += 1
+                    employee_id = f"{base_id}-{suffix}"
+
+                employee = EmpModel._base_manager.create(
+                    user=user,
+                    employee_id=employee_id,
+                    date_of_joining=timezone.localdate(),
+                )
+                logger.info(f"Auto-created employee profile {employee.employee_id} for {user.email}")
+
             leave_type = serializer.validated_data['leave_type']
             academic_year = AcademicYear.objects.filter(is_current=True).first()
 
@@ -604,6 +620,10 @@ class LeaveApplicationListCreateView(generics.ListCreateAPIView):
 
             create_audit_log(user=self.request.user, action='CREATE', module='leave_application', description=f"Applied for leave", request=self.request)
 
+        except DRFValidationError:
+            # Validation failures already carry a clear message - re-raise
+            # unchanged instead of wrapping them in a generic one
+            raise
         except Exception as e:
             # Log the full error for debugging
             import traceback

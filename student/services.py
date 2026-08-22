@@ -67,8 +67,11 @@ class EnrollmentService:
 
         try:
             with transaction.atomic():
-                # Check if user already exists
-                existing_user = CustomUser.objects.filter(email=application.email).first()
+                # Check if user already exists (case-insensitive email match;
+                # CustomUser.email is globally unique and DBs like SQLite/MySQL
+                # compare ASCII case-insensitively, so an exact lookup could
+                # miss the row and crash on create_user with IntegrityError)
+                existing_user = CustomUser.objects.filter(email__iexact=application.email).first()
 
                 if existing_user:
                     # User exists, create or link student record
@@ -125,15 +128,26 @@ class EnrollmentService:
                 # Get academic year from admission cycle
                 academic_year = admission_cycle_to_use.academic_year if admission_cycle_to_use else None
 
-                # Check if student already exists for this user
-                existing_student = Student.objects.filter(user=user).first()
+                # Check if student already exists for this user. Use
+                # _base_manager: the institution-scoped manager cannot see a
+                # student that belongs to a different institution, which would
+                # previously cause an IntegrityError on user_id below.
+                existing_student = Student._base_manager.filter(user=user).first()
                 if existing_student:
+                    if existing_student.institution_id != application.institution_id:
+                        raise ValidationError(
+                            "A student record for this email already exists in "
+                            "another institution. Please use a different email "
+                            "or remove the existing record first."
+                        )
                     # Update existing student if needed
                     existing_student.program = program
                     existing_student.current_year = course_year
                     existing_student.academic_year = academic_year
                     existing_student.admission_cycle = admission_cycle_to_use
-                    existing_student.status = 'admitted'
+                    # Enrolling via admissions means the student is enrolled,
+                    # not merely admitted (matches the enrollment module's flow)
+                    existing_student.status = 'enrolled'
                     if not existing_student.admission_date:
                         existing_student.admission_date = application.created_at.date() if application.created_at else timezone.localdate()
                     existing_student.save()
@@ -145,7 +159,7 @@ class EnrollmentService:
                 # Create student record
                 if not (program and academic_year):
                     # Cannot generate a proper ID without program/academic year
-                    from django.core.exceptions import ValidationError
+                    # (ValidationError is imported at module level)
                     raise ValidationError(
                         "Program and academic year are required to generate a student_id for enrollment"
                     )
@@ -160,7 +174,7 @@ class EnrollmentService:
                     gender=application.gender,
                     phone=application.phone,
                     address=application.previous_school if application.previous_school else 'N/A',
-                    status='admitted',
+                    status='enrolled',
                     academic_year=academic_year,
                     admission_cycle=admission_cycle_to_use,
                     admission_date=application.created_at.date() if application.created_at else timezone.localdate(),
@@ -297,6 +311,64 @@ def ensure_student_academic_setup(student):
             student.save()
 
     return student
+
+
+def assign_section_for_year(student, course_year=None):
+    """
+    Assign the student to the first active section of the given course year
+    that still has free capacity (mirrors assign_sections_to_students logic).
+
+    Clears current_section when the year has no section with capacity so the
+    student can be picked up by the manual assignment command instead of
+    silently staying in a section belonging to their previous year.
+    """
+    from academic.models import Section
+
+    target_year = course_year or student.current_year
+    if not target_year:
+        return None
+
+    for section in Section.objects.filter(course_year=target_year, is_active=True).order_by('name'):
+        current_count = Student.objects.filter(
+            current_section=section,
+            is_active=True
+        ).count()
+        if current_count < section.capacity:
+            student.current_section = section
+            student.save(update_fields=['current_section'])
+            return section
+
+    student.current_section = None
+    student.save(update_fields=['current_section'])
+    return None
+
+
+def carry_elective_to_year(student, to_year):
+    """
+    Resolve the elective CourseSubject in ``to_year`` that continues the
+    student's approved language elective from an earlier course year.
+
+    Returns None when the student has no approved elective or the language is
+    not offered as an elective in the new year.
+    """
+    from academic.models import CourseSubject
+    from enrollment.models import ElectiveSelection
+
+    approved = (
+        ElectiveSelection.objects.filter(student=student, is_approved=True)
+        .exclude(course_year=to_year)
+        .select_related('chosen_elective_subject__subject')
+        .order_by('-approved_at', '-id')
+        .first()
+    )
+    if not approved or not approved.chosen_elective_subject:
+        return None
+
+    return CourseSubject.objects.filter(
+        course_year=to_year,
+        subject=approved.chosen_elective_subject.subject,
+        is_elective=True,
+    ).first()
 
 
 class CarryForwardService:
