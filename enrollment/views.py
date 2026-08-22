@@ -6,6 +6,7 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, IsAdminUser
 from django_filters.rest_framework import DjangoFilterBackend
+from drf_yasg.utils import swagger_auto_schema
 
 from student.models import Student, StudentSubjectRegistration
 from student.services import ensure_student_academic_setup
@@ -153,6 +154,7 @@ class CourseEnrollmentViewSet(viewsets.ReadOnlyModelViewSet):
 class EnrollStudentsView(APIView):
     permission_classes = [IsAdminUser]
 
+    @swagger_auto_schema(request_body=EnrollStudentSerializer)
     def post(self, request):
         serializer = EnrollStudentSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -213,12 +215,12 @@ class ElectiveSelectionListCreateView(generics.ListCreateAPIView):
     search_fields = ['student__student_id', 'student__user__first_name', 'student__user__last_name']
 
     def get_serializer_class(self):
-        if self.request.method == 'POST':
+        if getattr(self.request, 'method', None) == 'POST':
             return ElectiveSelectionCreateSerializer
         return ElectiveSelectionListSerializer
 
     def get_permissions(self):
-        if self.request.method == 'POST':
+        if getattr(self.request, 'method', None) == 'POST':
             return [IsAuthenticated()]
         return [IsAuthenticated()]
 
@@ -320,6 +322,7 @@ class ElectiveSelectionDetailView(generics.RetrieveDestroyAPIView):
 class ElectiveSelectionApproveView(APIView):
     permission_classes = [IsAuthenticated, IsSuperAdminOrHODOrAdminStaff]
 
+    @swagger_auto_schema(request_body=ElectiveSelectionUpdateSerializer)
     def patch(self, request, pk):
         selection = ElectiveSelection.objects.filter(pk=pk).first()
         if not selection:

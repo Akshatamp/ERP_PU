@@ -21,7 +21,7 @@ class ClassroomListCreateView(generics.ListCreateAPIView):
     search_fields = ['room_number', 'building']
 
     def get_permissions(self):
-        if self.request.method == 'POST':
+        if getattr(self.request, 'method', None) == 'POST':
             return [IsSuperAdmin()]
         return [permissions.IsAuthenticated()]
 
@@ -48,7 +48,7 @@ class ClassroomDetailView(generics.RetrieveUpdateDestroyAPIView):
     serializer_class = ClassroomSerializer
 
     def get_permissions(self):
-        if self.request.method in ['PUT', 'PATCH', 'DELETE']:
+        if getattr(self.request, 'method', None) in ['PUT', 'PATCH', 'DELETE']:
             return [IsSuperAdmin()]
         return [permissions.IsAuthenticated()]
 
@@ -71,7 +71,7 @@ class LaboratoryListCreateView(generics.ListCreateAPIView):
     search_fields = ['lab_code', 'name']
 
     def get_permissions(self):
-        if self.request.method == 'POST':
+        if getattr(self.request, 'method', None) == 'POST':
             return [IsSuperAdmin()]
         return [permissions.IsAuthenticated()]
 
@@ -95,7 +95,7 @@ class LaboratoryDetailView(generics.RetrieveUpdateDestroyAPIView):
     serializer_class = LaboratorySerializer
 
     def get_permissions(self):
-        if self.request.method in ['PUT', 'PATCH', 'DELETE']:
+        if getattr(self.request, 'method', None) in ['PUT', 'PATCH', 'DELETE']:
             return [IsSuperAdmin()]
         return [permissions.IsAuthenticated()]
 
@@ -115,7 +115,7 @@ class TimeSlotListCreateView(generics.ListCreateAPIView):
     serializer_class = TimeSlotSerializer
 
     def get_permissions(self):
-        if self.request.method == 'POST':
+        if getattr(self.request, 'method', None) == 'POST':
             return [IsSuperAdminOrHODOrPrincipal()]
         return [permissions.IsAuthenticated()]
 
@@ -124,7 +124,7 @@ class TimeSlotDetailView(generics.RetrieveUpdateDestroyAPIView):
     serializer_class = TimeSlotSerializer
 
     def get_permissions(self):
-        if self.request.method in ['PUT', 'PATCH', 'DELETE']:
+        if getattr(self.request, 'method', None) in ['PUT', 'PATCH', 'DELETE']:
             return [IsSuperAdminOrHODOrPrincipal()]
         return [permissions.IsAuthenticated()]
 
@@ -134,7 +134,7 @@ class TimetableEntryListCreateView(generics.ListCreateAPIView):
     filterset_fields = ['course_year', 'section', 'faculty', 'day', 'academic_year', 'is_published']
 
     def get_serializer_class(self):
-        if self.request.method == 'POST':
+        if getattr(self.request, 'method', None) == 'POST':
             return TimetableEntryCreateUpdateSerializer
         return TimetableEntryListSerializer
 
@@ -227,7 +227,7 @@ class TimetableEntryDetailView(generics.RetrieveUpdateDestroyAPIView):
     )
     
     def get_serializer_class(self):
-        if self.request.method in ['PUT', 'PATCH']:
+        if getattr(self.request, 'method', None) in ['PUT', 'PATCH']:
             return TimetableEntryCreateUpdateSerializer
         return TimetableEntryListSerializer
 

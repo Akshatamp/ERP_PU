@@ -38,7 +38,7 @@ class AcademicYearListCreateView(generics.ListCreateAPIView):
     pagination_class = CustomPageNumberPagination
     
     def get_permissions(self):
-        if self.request.method == 'POST':
+        if getattr(self.request, 'method', None) == 'POST':
             return [IsSuperAdminOrAdminStaff()]
         return [permissions.IsAuthenticated()]
     
@@ -64,7 +64,7 @@ class AcademicYearDetailView(generics.RetrieveUpdateDestroyAPIView):
     permission_classes = [permissions.IsAuthenticated]
     
     def get_permissions(self):
-        if self.request.method in ['PUT', 'PATCH', 'DELETE']:
+        if getattr(self.request, 'method', None) in ['PUT', 'PATCH', 'DELETE']:
             return [IsSuperAdminOrAdminStaff()]
         return [permissions.IsAuthenticated()]
     
@@ -108,7 +108,7 @@ class DepartmentListCreateView(generics.ListCreateAPIView):
     filterset_fields = ['is_active']
 
     def get_permissions(self):
-        if self.request.method == 'POST':
+        if getattr(self.request, 'method', None) == 'POST':
             return [IsSuperAdminOrPrincipal()]
         return [permissions.IsAuthenticated()]
 
@@ -151,7 +151,7 @@ class DepartmentDetailView(generics.RetrieveUpdateDestroyAPIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def get_permissions(self):
-        if self.request.method in ['PUT', 'PATCH', 'DELETE']:
+        if getattr(self.request, 'method', None) in ['PUT', 'PATCH', 'DELETE']:
             return [IsSuperAdminOrPrincipal()]
         return [permissions.IsAuthenticated()]
     
@@ -220,7 +220,7 @@ class ProgramListCreateView(generics.ListCreateAPIView):
         return queryset
 
     def get_permissions(self):
-        if self.request.method == 'GET':
+        if getattr(self.request, 'method', None) == 'GET':
            return [permissions.AllowAny()]
         return [IsSuperAdminOrAdminStaff()]
 
@@ -259,12 +259,12 @@ class ProgramDetailView(generics.RetrieveUpdateDestroyAPIView):
         return queryset
 
     def get_serializer_class(self):
-        if self.request.method == 'GET':
+        if getattr(self.request, 'method', None) == 'GET':
             return ProgramDetailSerializer
         return ProgramSerializer
     
     def get_permissions(self):
-        if self.request.method in ['PUT', 'PATCH', 'DELETE']:
+        if getattr(self.request, 'method', None) in ['PUT', 'PATCH', 'DELETE']:
             return [IsSuperAdminOrAdminStaff()]
         return [permissions.IsAuthenticated()]
     
@@ -327,7 +327,7 @@ class CourseYearListCreateView(generics.ListCreateAPIView):
         return queryset
     
     def get_permissions(self):
-        if self.request.method == 'POST':
+        if getattr(self.request, 'method', None) == 'POST':
             return [IsSuperAdminOrAdminStaff()]
         return [permissions.IsAuthenticated()]
     
@@ -366,12 +366,12 @@ class CourseYearDetailView(generics.RetrieveUpdateDestroyAPIView):
         return queryset
 
     def get_serializer_class(self):
-        if self.request.method == 'GET':
+        if getattr(self.request, 'method', None) == 'GET':
             return CourseYearDetailSerializer
         return CourseYearSerializer
     
     def get_permissions(self):
-        if self.request.method in ['PUT', 'PATCH', 'DELETE']:
+        if getattr(self.request, 'method', None) in ['PUT', 'PATCH', 'DELETE']:
             return [IsSuperAdminOrAdminStaff()]
         return [permissions.IsAuthenticated()]
     
@@ -473,7 +473,7 @@ class SectionListCreateView(generics.ListCreateAPIView):
         })
 
     def get_permissions(self):
-        if self.request.method == 'POST':
+        if getattr(self.request, 'method', None) == 'POST':
             return [IsSuperAdminOrAdminStaff()]
         return [permissions.IsAuthenticated()]
 
@@ -496,7 +496,7 @@ class SectionDetailView(generics.RetrieveUpdateDestroyAPIView):
     permission_classes = [permissions.IsAuthenticated]
     
     def get_permissions(self):
-        if self.request.method in ['PUT', 'PATCH', 'DELETE']:
+        if getattr(self.request, 'method', None) in ['PUT', 'PATCH', 'DELETE']:
             return [IsSuperAdminOrAdminStaff()]
         return [permissions.IsAuthenticated()]
     
@@ -548,7 +548,7 @@ class SubjectMasterListCreateView(generics.ListCreateAPIView):
         return queryset
 
     def get_permissions(self):
-        if self.request.method == 'POST':
+        if getattr(self.request, 'method', None) == 'POST':
             return [IsSuperAdminOrHODOrAdminStaff()]
         return [permissions.IsAuthenticated()]
 
@@ -574,7 +574,7 @@ class SubjectMasterDetailView(generics.RetrieveUpdateDestroyAPIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def get_permissions(self):
-        if self.request.method in ['PUT', 'PATCH', 'DELETE']:
+        if getattr(self.request, 'method', None) in ['PUT', 'PATCH', 'DELETE']:
             return [IsSuperAdminOrHODOrAdminStaff()]
         return [permissions.IsAuthenticated()]
 
@@ -640,7 +640,7 @@ class CourseSubjectListCreateView(generics.ListCreateAPIView):
         return queryset
     
     def get_permissions(self):
-        if self.request.method == 'POST':
+        if getattr(self.request, 'method', None) == 'POST':
             return [IsSuperAdminOrAdminStaff()]
         return [permissions.IsAuthenticated()]
     
@@ -662,12 +662,12 @@ class CourseSubjectDetailView(generics.RetrieveUpdateDestroyAPIView):
     permission_classes = [permissions.IsAuthenticated]
     
     def get_serializer_class(self):
-        if self.request.method == 'GET':
+        if getattr(self.request, 'method', None) == 'GET':
             return CourseSubjectDetailSerializer
         return CourseSubjectSerializer
     
     def get_permissions(self):
-        if self.request.method in ['PUT', 'PATCH', 'DELETE']:
+        if getattr(self.request, 'method', None) in ['PUT', 'PATCH', 'DELETE']:
             return [IsSuperAdminOrAdminStaff()]
         return [permissions.IsAuthenticated()]
     
@@ -732,7 +732,7 @@ class FacultySubjectAllocationListCreateView(generics.ListCreateAPIView):
         return queryset
     
     def get_permissions(self):
-        if self.request.method == 'POST':
+        if getattr(self.request, 'method', None) == 'POST':
             return [IsSuperAdminOrHODOrAdminStaff()]
         return [permissions.IsAuthenticated()]
     
@@ -793,12 +793,12 @@ class FacultySubjectAllocationDetailView(generics.RetrieveUpdateDestroyAPIView):
     permission_classes = [permissions.IsAuthenticated]
     
     def get_serializer_class(self):
-        if self.request.method == 'GET':
+        if getattr(self.request, 'method', None) == 'GET':
             return FacultySubjectAllocationDetailSerializer
         return FacultySubjectAllocationSerializer
     
     def get_permissions(self):
-        if self.request.method in ['PUT', 'PATCH', 'DELETE']:
+        if getattr(self.request, 'method', None) in ['PUT', 'PATCH', 'DELETE']:
             return [IsSuperAdminOrHODOrAdminStaff()]
         return [permissions.IsAuthenticated()]
     
@@ -1011,7 +1011,7 @@ class StudyMaterialListCreateView(generics.ListCreateAPIView):
     search_fields = ['title', 'description']
 
     def get_serializer_class(self):
-        if self.request.method == 'POST':
+        if getattr(self.request, 'method', None) == 'POST':
             return StudyMaterialUploadSerializer
         return StudyMaterialSerializer
 

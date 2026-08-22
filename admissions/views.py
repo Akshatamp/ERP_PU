@@ -262,9 +262,13 @@ class AdmissionApplicationViewSet(viewsets.ModelViewSet):
         return AdmissionApplicationDetailSerializer
 
     def perform_create(self, serializer):
-        """Set created_by on creation."""
-        # For public applications, created_by can be None
-        serializer.save(created_by=self.request.user if self.request.user.is_authenticated else None)
+        """Set created_by and institution on creation."""
+        from institution.models import get_current_institution
+
+        serializer.save(
+            created_by=self.request.user if self.request.user.is_authenticated else None,
+            institution=get_current_institution(),
+        )
 
     def get_permissions(self):
         """Allow anonymous access to list action for email validation."""

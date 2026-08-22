@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from utils.swagger import LiveExampleMeta
 from django.db import transaction
 from django.utils import timezone
 from django.shortcuts import get_object_or_404
@@ -8,10 +9,21 @@ from student.models import Student
 from timetable.models import Classroom
 
 class ExamTypeSerializer(serializers.ModelSerializer):
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = ExamType
         fields = '__all__'
         read_only_fields = ['institution']
+        swagger_schema_fields = {
+            'example': {
+                'name': 'Semester End Examination',
+                'code': 'SEE',
+                'max_marks': 100,
+                'pass_marks': 40,
+                'exam_duration_minutes': 180,
+                'description': 'End of semester theory examination',
+                'is_active': True,
+            }
+        }
 
 class ExamScheduleListSerializer(serializers.ModelSerializer):
     exam_type_code = serializers.CharField(source='exam_type.code', read_only=True)
@@ -70,10 +82,24 @@ class ExamScheduleDetailSerializer(serializers.ModelSerializer):
         return None
 
 class ExamScheduleCreateUpdateSerializer(serializers.ModelSerializer):
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = ExamSchedule
         fields = '__all__'
         read_only_fields = ['institution']
+        swagger_schema_fields = {
+            'example': {
+                'exam_type': 1,
+                'course_year': 1,
+                'course_subject': 1,
+                'section': 1,
+                'academic_year': 1,
+                'exam_date': '2026-11-15',
+                'start_time': '09:30:00',
+                'end_time': '12:30:00',
+                'classroom': 1,
+                'status': 'scheduled',
+            }
+        }
 
     def validate(self, attrs):
         if all(key in attrs for key in ['exam_type', 'course_subject', 'academic_year']):
@@ -135,9 +161,16 @@ class InvigilatorAssignmentSerializer(serializers.ModelSerializer):
     faculty_name = serializers.CharField(source='faculty.full_name', read_only=True)
     room_number = serializers.CharField(source='classroom.room_number', read_only=True)
 
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = InvigilatorAssignment
         fields = ['id', 'exam_schedule', 'faculty', 'faculty_name', 'classroom', 'room_number']
+        swagger_schema_fields = {
+            'example': {
+                'exam_schedule': 1,
+                'faculty': 5,
+                'classroom': 1,
+            }
+        }
 
 class MarksEntryListSerializer(serializers.ModelSerializer):
     student_name = serializers.CharField(source='student.user.full_name', read_only=True)
@@ -154,9 +187,17 @@ class MarksEntryListSerializer(serializers.ModelSerializer):
 class MarksEntryCreateSerializer(serializers.ModelSerializer):
     student_id_val = serializers.CharField(write_only=True)
 
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = MarksEntry
         fields = ['student_id_val', 'marks_obtained', 'is_absent', 'remarks']
+        swagger_schema_fields = {
+            'example': {
+                'student_id_val': 'PUC2024001',
+                'marks_obtained': '78.50',
+                'is_absent': False,
+                'remarks': 'Good performance',
+            }
+        }
 
     def validate(self, attrs):
         return attrs
@@ -186,6 +227,27 @@ class MarksEntryCreateSerializer(serializers.ModelSerializer):
 class MarksEntryBulkCreateSerializer(serializers.Serializer):
     exam_schedule_id = serializers.IntegerField()
     marks_list = MarksEntryCreateSerializer(many=True)
+
+    class Meta:
+        swagger_schema_fields = {
+            'example': {
+                'exam_schedule_id': 1,
+                'marks_list': [
+                    {
+                        'student_id_val': 'PUC2024001',
+                        'marks_obtained': '78.50',
+                        'is_absent': False,
+                        'remarks': '',
+                    },
+                    {
+                        'student_id_val': 'PUC2024002',
+                        'marks_obtained': '0.00',
+                        'is_absent': True,
+                        'remarks': 'Absent for the exam',
+                    },
+                ],
+            }
+        }
 
     @transaction.atomic
     def create(self, validated_data):

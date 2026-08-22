@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from utils.swagger import LiveExampleMeta
 from .models import Notification, NotificationRead
 
 class NotificationListSerializer(serializers.ModelSerializer):
@@ -21,19 +22,51 @@ class NotificationDetailSerializer(serializers.ModelSerializer):
     sent_by_name = serializers.CharField(source='sent_by.full_name', read_only=True)
     is_read = serializers.SerializerMethodField()
 
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = Notification
         fields = '__all__'
+        swagger_schema_fields = {
+            'example': {
+                'title': 'Mid-semester examination schedule',
+                'message': 'The mid-semester examination schedule has been published on the notice board.',
+                'notification_type': 'exam',
+                'priority': 'high',
+                'target_roles': ['faculty', 'student'],
+                'target_departments': [],
+                'target_sections': [],
+                'target_users': [],
+                'is_global': False,
+                'attachment': None,
+                'scheduled_at': None,
+                'expires_at': None,
+            }
+        }
 
     def get_is_read(self, obj):
         user = self.context['request'].user
         return NotificationRead.objects.filter(notification=obj, user=user).exists()
 
 class NotificationCreateSerializer(serializers.ModelSerializer):
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = Notification
         exclude = ['sent_at']
         read_only_fields = ['institution', 'sent_by', 'is_active']
+        swagger_schema_fields = {
+            'example': {
+                'title': 'Mid-semester examination schedule',
+                'message': 'The mid-semester examination schedule has been published on the notice board.',
+                'notification_type': 'exam',
+                'priority': 'high',
+                'target_roles': ['faculty', 'student'],
+                'target_departments': [],
+                'target_sections': [],
+                'target_users': [],
+                'is_global': False,
+                'attachment': None,
+                'scheduled_at': None,
+                'expires_at': None,
+            }
+        }
 
     def to_internal_value(self, data):
         # Handle JSON strings from FormData

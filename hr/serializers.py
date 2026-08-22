@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from utils.swagger import LiveExampleMeta
 from django.db import transaction
 from .models import (
     Designation, Employee, Recruitment, LeaveType, LeaveBalance,
@@ -12,11 +13,22 @@ from accounts.serializers import UserListSerializer
 class DesignationSerializer(serializers.ModelSerializer):
     department_name = serializers.CharField(source='department.name', read_only=True, allow_null=True)
 
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = Designation
         fields = '__all__'
         read_only_fields = ['institution']
         validators = []  # Remove default validators to use custom validation
+        swagger_schema_fields = {
+            'example': {
+                'title': 'Associate Professor',
+                'code': 'ASP',
+                'department': 1,
+                'description': 'Associate Professor in the Computer Science department',
+                'min_salary': '50000.00',
+                'max_salary': '90000.00',
+                'is_active': True,
+            }
+        }
 
     def validate(self, attrs):
         # Handle code uniqueness manually for better control
@@ -48,11 +60,42 @@ class EmployeeSerializer(serializers.ModelSerializer):
 
     photo = serializers.ImageField(read_only=True)
 
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = Employee
         fields = "__all__"
         read_only_fields = ['institution']
         validators = []  # Remove default validators to use custom validation
+        swagger_schema_fields = {
+            'example': {
+                'user': 1,
+                'first_name': 'Rahul',
+                'last_name': 'Sharma',
+                'employee_id': 'EMP2026001',
+                'department': 1,
+                'designation': 1,
+                'date_of_joining': '2026-06-01',
+                'date_of_leaving': None,
+                'employment_type': 'permanent',
+                'qualification': 'M.Tech',
+                'specialization': 'Computer Science',
+                'experience_years': '5.00',
+                'previous_employer': '',
+                'pan_number': 'ABCDE1234F',
+                'aadhar_number': '123456789012',
+                'bank_name': 'State Bank of India',
+                'bank_account_number': '1234567890',
+                'bank_ifsc': 'SBIN0001234',
+                'blood_group': 'B+',
+                'date_of_birth': '1990-01-15',
+                'gender': 'male',
+                'phone': '9876543210',
+                'address': 'MG Road, Pune',
+                'emergency_contact_name': 'Sunita Sharma',
+                'emergency_contact_phone': '9876543211',
+                'status': 'active',
+                'is_active': True,
+            }
+        }
 
     def validate(self, attrs):
         # Handle employee_id uniqueness manually for better control
@@ -108,17 +151,46 @@ class RecruitmentSerializer(serializers.ModelSerializer):
     designation_title = serializers.CharField(source='designation.title', read_only=True)
     department_name = serializers.CharField(source='department.name', read_only=True)
 
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = Recruitment
         fields = '__all__'
         read_only_fields = ['institution', 'created_by', 'created_at', 'updated_at']
+        swagger_schema_fields = {
+            'example': {
+                'position': 'Assistant Professor',
+                'department': 1,
+                'designation': 2,
+                'vacancy_count': 2,
+                'description': 'Teaching position for the Computer Science department',
+                'required_qualification': 'M.Tech with first class',
+                'required_experience': '3.00',
+                'salary_range_min': '45000.00',
+                'salary_range_max': '75000.00',
+                'last_date': '2026-09-30',
+                'status': 'open',
+            }
+        }
 
 class LeaveTypeSerializer(serializers.ModelSerializer):
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = LeaveType
         fields = '__all__'
         read_only_fields = ['institution']
         validators = []  # Remove default validators to use custom validation
+        swagger_schema_fields = {
+            'example': {
+                'name': 'Casual Leave',
+                'code': 'CL',
+                'total_days': 12,
+                'is_carry_forward': False,
+                'max_carry_forward_days': 0,
+                'is_paid': True,
+                'applicable_to': 'all',
+                'requires_proof': False,
+                'description': 'Casual leave for personal work',
+                'is_active': True,
+            }
+        }
 
     def validate(self, attrs):
         code = attrs.get('code')
@@ -135,10 +207,20 @@ class LeaveBalanceSerializer(serializers.ModelSerializer):
     leave_type_name = serializers.CharField(source='leave_type.name', read_only=True)
     leave_type_code = serializers.CharField(source='leave_type.code', read_only=True)
 
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = LeaveBalance
         fields = '__all__'
         read_only_fields = ['institution', 'balance_days']
+        swagger_schema_fields = {
+            'example': {
+                'employee': 1,
+                'leave_type': 1,
+                'academic_year': 1,
+                'total_days': '12.0',
+                'used_days': '2.0',
+                'carry_forward_days': '0.0',
+            }
+        }
 
 class LeaveApplicationSerializer(serializers.ModelSerializer):
     employee_name = serializers.CharField(source='employee.user.full_name', read_only=True)
@@ -147,10 +229,21 @@ class LeaveApplicationSerializer(serializers.ModelSerializer):
     designation_name = serializers.CharField(source='employee.designation.title', read_only=True)
     employee_details = serializers.SerializerMethodField(read_only=True)
 
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = LeaveApplication
         fields = '__all__'
         read_only_fields = ['institution', 'employee', 'approved_by', 'approved_at', 'status', 'applied_at']
+        swagger_schema_fields = {
+            'example': {
+                'leave_type': 1,
+                'from_date': '2026-09-10',
+                'to_date': '2026-09-11',
+                'total_days': '2.0',
+                'reason': 'Family function at hometown',
+                'contact_during_leave': '9876543210',
+                'address_during_leave': 'Shivaji Nagar, Pune',
+            }
+        }
 
     def get_employee_details(self, obj):
         if obj.employee:
@@ -172,11 +265,23 @@ class LeaveApplicationSerializer(serializers.ModelSerializer):
         return None
 
 class SalaryComponentSerializer(serializers.ModelSerializer):
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = SalaryComponent
         fields = '__all__'
         read_only_fields = ['institution']
         validators = []  # Remove default validators to use custom validation
+        swagger_schema_fields = {
+            'example': {
+                'name': 'House Rent Allowance',
+                'code': 'HRA',
+                'component_type': 'earning',
+                'calculation_type': 'percentage_of_basic',
+                'calculation_value': '10.00',
+                'is_active': True,
+                'is_mandatory': False,
+                'display_order': 1,
+            }
+        }
 
     def validate(self, attrs):
         code = attrs.get('code')
@@ -193,20 +298,52 @@ class SalaryStructureSerializer(serializers.ModelSerializer):
     designation_name = serializers.CharField(source='designation.title', read_only=True)
     academic_year_name = serializers.CharField(source='academic_year.year', read_only=True)
 
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = SalaryStructure
         fields = '__all__'
         read_only_fields = ['institution', 'total_earnings', 'total_deductions', 'net_salary']
+        swagger_schema_fields = {
+            'example': {
+                'designation': 1,
+                'academic_year': 1,
+                'basic_pay': '50000.00',
+                'components': {
+                    'HRA': {'type': 'percentage_of_basic', 'value': 10},
+                    'PF': {'type': 'percentage_of_basic', 'value': 12}
+                },
+                'is_active': True,
+            }
+        }
 
 class PayrollSerializer(serializers.ModelSerializer):
     employee_name = serializers.CharField(source='employee.user.full_name', read_only=True)
     employee_id_val = serializers.CharField(source='employee.employee_id', read_only=True)
     employee_details = PayrollEmployeeSerializer(source='employee', read_only=True)
 
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = Payroll
         fields = '__all__'
         read_only_fields = ['institution', 'processed_by', 'processed_at']
+        swagger_schema_fields = {
+            'example': {
+                'employee': 1,
+                'salary_structure': 1,
+                'month': 8,
+                'year': 2026,
+                'basic_pay': '50000.00',
+                'earnings': {'HRA': 5000},
+                'total_earnings': '55000.00',
+                'deductions': {'PF': 6000},
+                'total_deductions': '6000.00',
+                'leave_deduction': '0.00',
+                'net_salary': '49000.00',
+                'paid_days': 30,
+                'unpaid_days': 0,
+                'status': 'draft',
+                'payment_mode': 'bank_transfer',
+                'remarks': '',
+            }
+        }
 
 class PayslipSerializer(serializers.ModelSerializer):
     employee_details = serializers.SerializerMethodField()
@@ -265,10 +402,19 @@ class PayslipSerializer(serializers.ModelSerializer):
 class PerformanceCycleSerializer(serializers.ModelSerializer):
     academic_year_name = serializers.CharField(source='academic_year.year', read_only=True)
 
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = PerformanceCycle
         fields = ['id', 'name', 'academic_year', 'academic_year_name', 'start_date', 'end_date', 'is_active', 'created_at']
         read_only_fields = ['institution', 'created_at']
+        swagger_schema_fields = {
+            'example': {
+                'name': '2026-27 Annual Appraisal',
+                'academic_year': 1,
+                'start_date': '2026-06-01',
+                'end_date': '2027-03-31',
+                'is_active': True,
+            }
+        }
 
 class PerformanceReviewSerializer(serializers.ModelSerializer):
     employee_name = serializers.CharField(source='employee.user.get_full_name', read_only=True)
@@ -276,24 +422,46 @@ class PerformanceReviewSerializer(serializers.ModelSerializer):
     cycle_name = serializers.CharField(source='cycle.name', read_only=True)
     reviewer_name = serializers.CharField(source='reviewer.get_full_name', read_only=True)
 
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = PerformanceReview
         fields = ['id', 'employee', 'employee_name', 'employee_id', 'cycle', 'cycle_name',
                   'reviewer', 'reviewer_name', 'rating', 'strengths', 'areas_for_improvement',
                   'comments', 'goals_for_next_period', 'status', 'created_at', 'updated_at']
         read_only_fields = ['institution', 'created_at', 'updated_at']
+        swagger_schema_fields = {
+            'example': {
+                'employee': 1,
+                'cycle': 1,
+                'reviewer': 2,
+                'rating': 4,
+                'strengths': 'Strong subject knowledge and classroom delivery',
+                'areas_for_improvement': 'Research publications',
+                'comments': 'Consistently meets expectations',
+                'goals_for_next_period': 'Publish one research paper',
+                'status': 'draft',
+            }
+        }
 
 class EmployeeDocumentSerializer(serializers.ModelSerializer):
     employee_name = serializers.CharField(source='employee.user.get_full_name', read_only=True)
     employee_id = serializers.CharField(source='employee.employee_id', read_only=True)
     verified_by_name = serializers.CharField(source='verified_by.get_full_name', read_only=True)
 
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = EmployeeDocument
         fields = ['id', 'employee', 'employee_name', 'employee_id', 'document_type',
                   'file', 'file_name', 'file_size', 'is_verified', 'verified_by',
                   'verified_by_name', 'verified_at', 'remarks', 'uploaded_at']
         read_only_fields = ['institution', 'uploaded_at', 'verified_at']
+        swagger_schema_fields = {
+            'example': {
+                'employee': 1,
+                'document_type': 'pan',
+                'file_name': 'pan_card.pdf',
+                'is_verified': False,
+                'remarks': '',
+            }
+        }
 
 
 class EmployeeResignationSerializer(serializers.ModelSerializer):
@@ -301,12 +469,22 @@ class EmployeeResignationSerializer(serializers.ModelSerializer):
     employee_id = serializers.CharField(source='employee.employee_id', read_only=True)
     approved_by_name = serializers.CharField(source='approved_by.get_full_name', read_only=True)
 
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = EmployeeResignation
         fields = ['id', 'employee', 'employee_name', 'employee_id', 'notice_date',
                   'resignation_date', 'reason', 'status', 'approved_by',
                   'approved_by_name', 'approved_at', 'rejection_reason', 'created_at', 'updated_at']
         read_only_fields = ['institution', 'created_at', 'updated_at', 'approved_at']
+        swagger_schema_fields = {
+            'example': {
+                'employee': 1,
+                'notice_date': '2026-08-01',
+                'resignation_date': '2026-09-30',
+                'reason': 'Relocating to another city',
+                'status': 'pending',
+                'rejection_reason': '',
+            }
+        }
 
 
 class ClearanceCertificateSerializer(serializers.ModelSerializer):
@@ -314,12 +492,20 @@ class ClearanceCertificateSerializer(serializers.ModelSerializer):
     employee_id = serializers.CharField(source='employee.employee_id', read_only=True)
     cleared_by_name = serializers.CharField(source='cleared_by.get_full_name', read_only=True)
 
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = ClearanceCertificate
         fields = ['id', 'employee', 'employee_name', 'employee_id', 'department',
                   'status', 'remarks', 'cleared_by', 'cleared_by_name',
                   'cleared_at', 'created_at']
         read_only_fields = ['institution', 'created_at', 'cleared_at']
+        swagger_schema_fields = {
+            'example': {
+                'employee': 1,
+                'department': 'library',
+                'status': 'pending',
+                'remarks': '',
+            }
+        }
 
 
 class FinalSettlementSerializer(serializers.ModelSerializer):
@@ -327,10 +513,22 @@ class FinalSettlementSerializer(serializers.ModelSerializer):
     employee_id = serializers.CharField(source='employee.employee_id', read_only=True)
     processed_by_name = serializers.CharField(source='processed_by.get_full_name', read_only=True)
 
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = FinalSettlement
         fields = ['id', 'employee', 'employee_name', 'employee_id', 'settlement_date',
                   'total_payable', 'deductions', 'net_amount', 'payment_mode',
                   'payment_reference', 'status', 'processed_by',
                   'processed_by_name', 'created_at']
         read_only_fields = ['institution', 'created_at']
+        swagger_schema_fields = {
+            'example': {
+                'employee': 1,
+                'settlement_date': '2026-10-15',
+                'total_payable': '150000.00',
+                'deductions': {'notice_period_shortfall': '10000.00'},
+                'net_amount': '140000.00',
+                'payment_mode': 'bank_transfer',
+                'payment_reference': 'REF123456',
+                'status': 'pending',
+            }
+        }

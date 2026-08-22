@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from utils.swagger import LiveExampleMeta
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
@@ -58,12 +59,24 @@ class AttendanceDetailSerializer(serializers.ModelSerializer):
 class AttendanceCreateSerializer(serializers.ModelSerializer):
     records = AttendanceRecordSerializer(many=True)
 
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = Attendance
         fields = ['section', 'date', 'academic_year', 'remarks', 'records']
         extra_kwargs = {
             'course_subject': {'required': False, 'allow_null': True},
             'time_slot': {'required': False, 'allow_null': True}
+        }
+        swagger_schema_fields = {
+            'example': {
+                'section': 1,
+                'date': '2026-08-20',
+                'academic_year': 1,
+                'remarks': '',
+                'records': [
+                    {'student': 1, 'status': 'present', 'remarks': ''},
+                    {'student': 2, 'status': 'absent', 'remarks': ''}
+                ],
+            }
         }
 
     def validate_date(self, value):
@@ -120,9 +133,18 @@ class AttendanceCreateSerializer(serializers.ModelSerializer):
 class AttendanceUpdateSerializer(serializers.ModelSerializer):
     records = AttendanceRecordSerializer(many=True)
 
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = Attendance
         fields = ['remarks', 'records']
+        swagger_schema_fields = {
+            'example': {
+                'remarks': 'Corrected after parent confirmation',
+                'records': [
+                    {'student': 1, 'status': 'present', 'remarks': ''},
+                    {'student': 2, 'status': 'leave', 'remarks': 'Approved leave on record'}
+                ],
+            }
+        }
 
     @transaction.atomic
     def update(self, instance, validated_data):
@@ -167,9 +189,14 @@ class AttendanceSubmitSerializer(serializers.ModelSerializer):
         return instance
 
 class AttendanceApproveSerializer(serializers.ModelSerializer):
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = Attendance
         fields = ['remarks']
+        swagger_schema_fields = {
+            'example': {
+                'remarks': 'Verified with faculty, approved'
+            }
+        }
 
     def update(self, instance, validated_data):
         user = self.context['request'].user
