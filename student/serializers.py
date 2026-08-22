@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from utils.swagger import LiveExampleMeta
 from django.db import transaction
 from django.contrib.auth.hashers import make_password
 from accounts.models import CustomUser, Role
@@ -338,7 +339,7 @@ class StudentUpdateSerializer(serializers.ModelSerializer):
     parent_info = ParentInfoSerializer(required=False)
     user_data = serializers.JSONField(required=False)
 
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = Student
         fields = [
             'student_id',
@@ -367,6 +368,50 @@ class StudentUpdateSerializer(serializers.ModelSerializer):
             'parent_info',
             'user_data'
         ]
+        swagger_schema_fields = {
+            'example': {
+                'student_id': 'BCA260001',
+                'roll_number': 'BCA260001',
+                'department': 1,
+                'program': 1,
+                'current_year': 1,
+                'current_section': 1,
+                'academic_year': 1,
+                'admission_date': '2026-06-01',
+                'admission_type': 'regular',
+                'date_of_birth': '2008-05-15',
+                'gender': 'male',
+                'blood_group': 'O+',
+                'category': 'general',
+                'nationality': 'Indian',
+                'religion': 'Hindu',
+                'phone': '9876543210',
+                'address': '12 MG Road, Bengaluru',
+                'permanent_address': '12 MG Road, Bengaluru',
+                'emergency_contact_name': 'Ramesh Kumar',
+                'emergency_contact_phone': '9876543211',
+                'status': 'active',
+                'is_active': True,
+                'parent_info': {
+                    'father_name': 'Ramesh Kumar',
+                    'mother_name': 'Sunita Kumar',
+                    'guardian_name': '',
+                    'father_occupation': 'Engineer',
+                    'mother_occupation': 'Teacher',
+                    'father_phone': '9876543211',
+                    'mother_phone': '9876543212',
+                    'guardian_phone': '',
+                    'father_email': 'father@example.com',
+                    'annual_income': '1200000.00',
+                    'address': '12 MG Road, Bengaluru'
+                },
+                'user_data': {
+                    'first_name': 'Rahul',
+                    'last_name': 'Kumar',
+                    'email': 'rahul@example.com'
+                }
+            }
+        }
 
     @transaction.atomic
     def update(self, instance, validated_data):
@@ -395,10 +440,22 @@ class StudentAcademicRecordSerializer(serializers.ModelSerializer):
     student_id_str = serializers.CharField(source='student.student_id', read_only=True)
     year_name = serializers.CharField(source='course_year.name', read_only=True)
 
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = StudentAcademicRecord
         fields = '__all__'
         read_only_fields = ['institution']
+        swagger_schema_fields = {
+            'example': {
+                'student': 1,
+                'course_year': 1,
+                'section': 1,
+                'academic_year': 1,
+                'total_marks': '850.00',
+                'percentage': '85.00',
+                'result_status': 'completed',
+                'remarks': 'Promoted to next year',
+            }
+        }
 
 class StudentSubjectRegistrationSerializer(serializers.ModelSerializer):
     subject_code = serializers.CharField(source='course_subject.subject.code', read_only=True)
@@ -414,11 +471,19 @@ class StudentSubjectRegistrationSerializer(serializers.ModelSerializer):
         read_only_fields = ['institution']
 
 class StudentSubjectRegistrationManageSerializer(serializers.ModelSerializer):
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = StudentSubjectRegistration
         fields = ['id', 'student', 'course_subject', 'academic_year', 'status',
                   'is_carry_forward', 'carry_forward_reason']
         read_only_fields = ['institution', 'is_carry_forward', 'carry_forward_reason']
+        swagger_schema_fields = {
+            'example': {
+                'student': 1,
+                'course_subject': 1,
+                'academic_year': 1,
+                'status': 'registered',
+            }
+        }
 
     def validate(self, data):
         student = data['student']
@@ -446,10 +511,19 @@ class DocumentSerializer(serializers.ModelSerializer):
     entity_name = serializers.SerializerMethodField()
     entity_id = serializers.SerializerMethodField()
 
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = Document
         fields = '__all__'
         read_only_fields = ['institution', 'file_size', 'is_verified', 'verified_by', 'verified_at']
+        swagger_schema_fields = {
+            'example': {
+                'doc_for': 'student',
+                'student': 1,
+                'document_type': 'marksheet',
+                'file_name': '10th_marksheet.pdf',
+                'remarks': 'Original submitted',
+            }
+        }
 
     def get_entity_name(self, obj):
         if obj.student:
@@ -466,9 +540,18 @@ class DocumentSerializer(serializers.ModelSerializer):
         return None
 
 class DocumentUploadSerializer(serializers.ModelSerializer):
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = Document
         fields = ['doc_for', 'student', 'employee', 'document_type', 'file', 'file_name', 'remarks']
+        swagger_schema_fields = {
+            'example': {
+                'doc_for': 'student',
+                'student': 1,
+                'document_type': 'marksheet',
+                'file_name': '10th_marksheet.pdf',
+                'remarks': 'Original submitted',
+            }
+        }
 
     def validate_file(self, value):
         if value.size > 5 * 1024 * 1024:
@@ -494,10 +577,20 @@ class StudentLeaveSerializer(serializers.ModelSerializer):
     student_id_str = serializers.CharField(source='student.student_id', read_only=True)
     section_name = serializers.CharField(source='student.current_section.name', read_only=True)
 
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = StudentLeave
         fields = '__all__'
         read_only_fields = ['institution', 'student', 'total_days', 'status', 'approved_by', 'approved_at', 'applied_at', 'updated_at']
+        swagger_schema_fields = {
+            'example': {
+                'leave_type': 'sick',
+                'from_date': '2026-08-20',
+                'to_date': '2026-08-21',
+                'reason': 'Fever and cold',
+                'contact_number': '9876543210',
+                'address_during_leave': '12 MG Road, Bengaluru',
+            }
+        }
 
     def validate(self, data):
         if data['from_date'] > data['to_date']:

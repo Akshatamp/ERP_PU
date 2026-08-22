@@ -22,7 +22,7 @@ class AssignmentListCreateView(generics.ListCreateAPIView):
     search_fields = ['title', 'description']
 
     def get_serializer_class(self):
-        if self.request.method == 'POST':
+        if getattr(self.request, 'method', None) == 'POST':
             return AssignmentCreateUpdateSerializer
         return AssignmentListSerializer
 
@@ -97,7 +97,7 @@ class AssignmentDetailView(generics.RetrieveUpdateDestroyAPIView):
     queryset = Assignment.objects.all()
 
     def get_serializer_class(self):
-        if self.request.method in ['PUT', 'PATCH']:
+        if getattr(self.request, 'method', None) in ['PUT', 'PATCH']:
             return AssignmentCreateUpdateSerializer
         return AssignmentDetailSerializer
 
@@ -171,7 +171,7 @@ class AssignmentPublishView(APIView):
 
 class AssignmentSubmissionListCreateView(generics.ListCreateAPIView):
     def get_serializer_class(self):
-        if self.request.method == 'POST':
+        if getattr(self.request, 'method', None) == 'POST':
             return AssignmentSubmissionCreateSerializer
         return AssignmentSubmissionListSerializer
 

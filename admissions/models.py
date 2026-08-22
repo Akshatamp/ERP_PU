@@ -3,7 +3,7 @@ from django.core.exceptions import ValidationError
 from django.utils import timezone
 from academic.models import AcademicYear, Program, CourseSubject
 from accounts.models import CustomUser
-from institution.models import InstitutionAwareModel
+from institution.models import InstitutionAwareModel, Institution, get_current_institution
 from student.models import Student
 
 
@@ -87,6 +87,12 @@ class AdmissionCycle(InstitutionAwareModel):
             )
 
     def save(self, *args, **kwargs):
+        if not self.institution_id:
+            institution = get_current_institution()
+            if institution:
+                self.institution = institution
+            elif Institution.objects.exists():
+                self.institution = Institution.objects.first()
         self.full_clean()
         super().save(*args, **kwargs)
 
@@ -209,23 +215,28 @@ class AdmissionApplication(InstitutionAwareModel):
         return ' '.join(parts)
 
     def save(self, *args, **kwargs):
+        # Ensure institution is set first (before full_clean, which requires it)
+        if not self.institution_id:
+            if self.admission_cycle_id:
+                cycle_institution_id = AdmissionCycle._base_manager.filter(
+                    pk=self.admission_cycle_id
+                ).values_list('institution_id', flat=True).first()
+                if cycle_institution_id:
+                    self.institution_id = cycle_institution_id
+
+            if not self.institution_id:
+                institution = get_current_institution()
+                if institution:
+                    self.institution = institution
+                elif Institution.objects.exists():
+                    self.institution = Institution.objects.first()
+
         # Validate the model before saving (triggers clean() method)
         self.full_clean()
 
         if not self.application_number:
             from django.db import IntegrityError, transaction
             import time
-
-            # Ensure institution is set first
-            if not self.institution_id:
-                from institution.models import get_current_institution, Institution
-                institution = get_current_institution()
-                if institution:
-                    self.institution = institution
-                else:
-                    first_institution = Institution.objects.first()
-                    if first_institution:
-                        self.institution = first_institution
 
             # Get institution short code or ID
             inst_code = getattr(self.institution, 'short_code', None) or f"INST{self.institution_id or 'X'}"

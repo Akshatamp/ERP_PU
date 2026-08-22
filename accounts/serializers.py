@@ -1,14 +1,23 @@
 from rest_framework import serializers
+from utils.swagger import LiveExampleMeta
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from .models import Role, ModulePermission, CustomUser
 
 
 class RoleSerializer(serializers.ModelSerializer):
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = Role
         fields = ['id', 'name', 'display_name', 'description', 'hierarchy_level']
         read_only_fields = ['id']
+        swagger_schema_fields = {
+            'example': {
+                'name': 'exam_coordinator',
+                'display_name': 'Exam Coordinator',
+                'description': 'Coordinates examination activities across departments',
+                'hierarchy_level': 5,
+            }
+        }
 
     def validate_name(self, value):
         if not value.islower() or ' ' in value:
@@ -42,13 +51,26 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
     role_id = serializers.IntegerField(write_only=True)
     institution = serializers.IntegerField(write_only=True, required=False, allow_null=True)
 
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = CustomUser
         fields = [
             'email', 'username', 'first_name', 'last_name', 'role_id',
             'phone', 'password', 'password_confirm', 'institution'
         ]
-    
+        swagger_schema_fields = {
+            'example': {
+                'email': 'ramesh.kumar@puc.edu',
+                'username': 'ramesh.kumar',
+                'first_name': 'Ramesh',
+                'last_name': 'Kumar',
+                'role_id': 4,
+                'phone': '+919876543210',
+                'password': 'ChangeMe@123',
+                'password_confirm': 'ChangeMe@123',
+                'institution': 1,
+            }
+        }
+
     def validate_password(self, value):
         if len(value) < 8:
             raise serializers.ValidationError("Password must be at least 8 characters long.")
@@ -157,9 +179,20 @@ class UserUpdateSerializer(serializers.ModelSerializer):
     # Make role_id writable for updates
     role_id = serializers.IntegerField(write_only=True, required=False)
 
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = CustomUser
         fields = ['first_name', 'last_name', 'email', 'username', 'phone', 'profile_picture', 'role_id']
+        swagger_schema_fields = {
+            'example': {
+                'first_name': 'Ramesh',
+                'last_name': 'Kumar',
+                'email': 'ramesh.kumar@puc.edu',
+                'username': 'ramesh.kumar',
+                'phone': '+919876543210',
+                'profile_picture': 'profile_pics/ramesh.jpg',
+                'role_id': 4,
+            }
+        }
 
     def validate_phone(self, value):
         """Allow empty phone or validate format, with clear error message"""
@@ -209,7 +242,16 @@ class ChangePasswordSerializer(serializers.Serializer):
     old_password = serializers.CharField(required=True, style={'input_type': 'password'})
     new_password = serializers.CharField(required=True, style={'input_type': 'password'})
     new_password_confirm = serializers.CharField(required=True, style={'input_type': 'password'})
-    
+
+    class Meta:
+        swagger_schema_fields = {
+            'example': {
+                'old_password': 'ChangeMe@123',
+                'new_password': 'NewPass@456',
+                'new_password_confirm': 'NewPass@456',
+            }
+        }
+
     def validate_old_password(self, value):
         user = self.context['request'].user
         if not user.check_password(value):
@@ -247,12 +289,24 @@ class FacultyHODCreateSerializer(serializers.ModelSerializer):
     password_confirm = serializers.CharField(write_only=True, required=True, style={'input_type': 'password'})
     role_id = serializers.IntegerField(write_only=True)
 
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = CustomUser
         fields = [
             'email', 'username', 'first_name', 'last_name', 'role_id',
             'phone', 'password', 'password_confirm'
         ]
+        swagger_schema_fields = {
+            'example': {
+                'email': 'suresh.bhat@puc.edu',
+                'username': 'suresh.bhat',
+                'first_name': 'Suresh',
+                'last_name': 'Bhat',
+                'role_id': 4,
+                'phone': '+919812345678',
+                'password': 'ChangeMe@123',
+                'password_confirm': 'ChangeMe@123',
+            }
+        }
 
     def validate_password(self, value):
         if len(value) < 8:
@@ -311,12 +365,24 @@ class HRUserCreateSerializer(serializers.ModelSerializer):
     password_confirm = serializers.CharField(write_only=True, required=True, style={'input_type': 'password'})
     role_id = serializers.IntegerField(write_only=True)
 
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = CustomUser
         fields = [
             'email', 'username', 'first_name', 'last_name', 'role_id',
             'phone', 'password', 'password_confirm'
         ]
+        swagger_schema_fields = {
+            'example': {
+                'email': 'suresh.bhat@puc.edu',
+                'username': 'suresh.bhat',
+                'first_name': 'Suresh',
+                'last_name': 'Bhat',
+                'role_id': 4,
+                'phone': '+919812345678',
+                'password': 'ChangeMe@123',
+                'password_confirm': 'ChangeMe@123',
+            }
+        }
 
     def validate_password(self, value):
         if len(value) < 8:
@@ -369,6 +435,14 @@ class HRUserCreateSerializer(serializers.ModelSerializer):
 class LoginSerializer(serializers.Serializer):
     email = serializers.EmailField(required=True, error_messages={"required": "Email is required.", "invalid": "Please enter a valid email address."})
     password = serializers.CharField(required=True, error_messages={"required": "Password is required."}, style={'input_type': 'password'})
+
+    class Meta:
+        swagger_schema_fields = {
+            'example': {
+                'email': 'admin@puc.edu',
+                'password': 'ChangeMe@123',
+            }
+        }
 
     def validate_email(self, value):
         """Trim whitespace from email"""

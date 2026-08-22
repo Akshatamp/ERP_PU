@@ -57,7 +57,7 @@ class DesignationListCreateView(generics.ListCreateAPIView):
     filterset_fields = ['department', 'is_active']
 
     def get_permissions(self):
-        if self.request.method == 'POST':
+        if getattr(self.request, 'method', None) == 'POST':
             return [IsSuperAdminOrHRManager()]
         return [permissions.IsAuthenticated()]
 
@@ -66,7 +66,7 @@ class DesignationDetailView(generics.RetrieveUpdateDestroyAPIView):
     serializer_class = DesignationSerializer
 
     def get_permissions(self):
-        if self.request.method in ['PUT', 'PATCH', 'DELETE']:
+        if getattr(self.request, 'method', None) in ['PUT', 'PATCH', 'DELETE']:
             return [IsSuperAdminOrHRManager()]
         return [permissions.IsAuthenticated()]
 
@@ -174,7 +174,7 @@ class EmployeeListCreateView(generics.ListCreateAPIView):
         return queryset
 
     def get_permissions(self):
-        if self.request.method == 'POST':
+        if getattr(self.request, 'method', None) == 'POST':
             return [IsSuperAdminOrHRManagerOrPrincipal()]
         return [permissions.IsAuthenticated()]
 
@@ -235,7 +235,7 @@ class EmployeeDetailView(generics.RetrieveUpdateDestroyAPIView):
     serializer_class = EmployeeSerializer
 
     def get_permissions(self):
-        if self.request.method in ['PUT', 'PATCH', 'DELETE']:
+        if getattr(self.request, 'method', None) in ['PUT', 'PATCH', 'DELETE']:
             return [IsSuperAdminOrHRManagerOrPrincipal()]
         return [permissions.IsAuthenticated()]
     
@@ -319,7 +319,7 @@ class RecruitmentListCreateView(generics.ListCreateAPIView):
     filterset_fields = ['department', 'designation', 'status']
 
     def get_permissions(self):
-        if self.request.method == 'POST':
+        if getattr(self.request, 'method', None) == 'POST':
             return [IsSuperAdminOrHRManager()]
         return [permissions.IsAuthenticated()]
 
@@ -351,7 +351,7 @@ class LeaveTypeListCreateView(generics.ListCreateAPIView):
         return queryset
 
     def get_permissions(self):
-        if self.request.method == 'POST':
+        if getattr(self.request, 'method', None) == 'POST':
             return [IsSuperAdminOrHRManager()]
         return [permissions.IsAuthenticated()]
 
@@ -396,7 +396,7 @@ class LeaveBalanceListCreateView(generics.ListCreateAPIView):
     filterset_fields = ['employee', 'leave_type', 'academic_year']
 
     def get_permissions(self):
-        if self.request.method == 'POST':
+        if getattr(self.request, 'method', None) == 'POST':
             return [IsSuperAdminOrHRManager()]
         return [permissions.IsAuthenticated()]
 
@@ -853,7 +853,7 @@ class SalaryComponentListCreateView(generics.ListCreateAPIView):
     serializer_class = SalaryComponentSerializer
 
     def get_permissions(self):
-        if self.request.method == 'POST':
+        if getattr(self.request, 'method', None) == 'POST':
             return [IsSuperAdminOrHRManager()]
         return [permissions.IsAuthenticated()]
 
@@ -888,7 +888,7 @@ class SalaryStructureListCreateView(generics.ListCreateAPIView):
     filterset_fields = ['designation', 'academic_year', 'is_active']
 
     def get_permissions(self):
-        if self.request.method == 'POST':
+        if getattr(self.request, 'method', None) == 'POST':
             return [IsSuperAdminOrHRManager()]
         return [permissions.IsAuthenticated()]
 
@@ -929,7 +929,7 @@ class SalaryStructureDetailView(generics.RetrieveUpdateDestroyAPIView):
     serializer_class = SalaryStructureSerializer
 
     def get_permissions(self):
-        if self.request.method in ['PUT', 'PATCH', 'DELETE']:
+        if getattr(self.request, 'method', None) in ['PUT', 'PATCH', 'DELETE']:
             return [IsSuperAdminOrHRManager()]
         return [permissions.IsAuthenticated()]
 
@@ -1954,7 +1954,7 @@ class PerformanceCycleListCreateView(generics.ListCreateAPIView):
     search_fields = ['name']
 
     def get_permissions(self):
-        if self.request.method == 'POST':
+        if getattr(self.request, 'method', None) == 'POST':
             return [IsSuperAdminOrHRManager()]
         return [permissions.IsAuthenticated()]
 
@@ -1963,7 +1963,7 @@ class PerformanceCycleDetailView(generics.RetrieveUpdateDestroyAPIView):
     serializer_class = PerformanceCycleSerializer
 
     def get_permissions(self):
-        if self.request.method in ['PUT', 'PATCH', 'DELETE']:
+        if getattr(self.request, 'method', None) in ['PUT', 'PATCH', 'DELETE']:
             return [IsSuperAdminOrHRManager()]
         return [permissions.IsAuthenticated()]
 
@@ -1974,7 +1974,7 @@ class PerformanceReviewListCreateView(generics.ListCreateAPIView):
     filterset_fields = ['employee', 'cycle', 'status']
 
     def get_permissions(self):
-        if self.request.method == 'POST':
+        if getattr(self.request, 'method', None) == 'POST':
             return [IsSuperAdminOrHRManager()]
         return [permissions.IsAuthenticated()]
 
@@ -1987,7 +1987,7 @@ class PerformanceReviewDetailView(generics.RetrieveUpdateDestroyAPIView):
     serializer_class = PerformanceReviewSerializer
 
     def get_permissions(self):
-        if self.request.method in ['PUT', 'PATCH', 'DELETE']:
+        if getattr(self.request, 'method', None) in ['PUT', 'PATCH', 'DELETE']:
             return [IsSuperAdminOrHRManager()]
         return [permissions.IsAuthenticated()]
 

@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from utils.swagger import LiveExampleMeta
 from django.utils import timezone
 from .models import Assignment, AssignmentSubmission
 from academic.models import FacultySubjectAllocation, CourseSubject
@@ -29,10 +30,25 @@ class AssignmentDetailSerializer(serializers.ModelSerializer):
         fields = '__all__'
 
 class AssignmentCreateUpdateSerializer(serializers.ModelSerializer):
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = Assignment
         fields = '__all__'
         read_only_fields = ['faculty', 'submission_date', 'institution']
+        swagger_schema_fields = {
+            'example': {
+                'title': 'Data Structures Assignment 1',
+                'description': 'Implement singly and doubly linked lists with insert, delete and search operations.',
+                'course_subject': 1,
+                'section': 1,
+                'academic_year': 1,
+                'assignment_type': 'homework',
+                'max_marks': 100,
+                'due_date': '2026-09-15T23:59:00',
+                'attachment': None,
+                'is_published': True,
+                'status': 'published',
+            }
+        }
 
     def validate(self, attrs):
         user = self.context['request'].user
@@ -63,10 +79,17 @@ class AssignmentSubmissionListSerializer(serializers.ModelSerializer):
         fields = ['id', 'assignment', 'assignment_title', 'subject_code', 'subject_name', 'student', 'student_id', 'student_name', 'status', 'marks', 'submission_text', 'attachment', 'feedback', 'submitted_at', 'evaluated_at']
 
 class AssignmentSubmissionCreateSerializer(serializers.ModelSerializer):
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = AssignmentSubmission
         fields = ['assignment', 'submission_text', 'attachment', 'institution']
         read_only_fields = ['institution']
+        swagger_schema_fields = {
+            'example': {
+                'assignment': 1,
+                'submission_text': 'Implemented linked list as per the requirements.',
+                'attachment': None,
+            }
+        }
 
     def validate_attachment(self, value):
         if value:
@@ -104,10 +127,16 @@ class AssignmentSubmissionCreateSerializer(serializers.ModelSerializer):
         return submission
 
 class AssignmentSubmissionEvaluateSerializer(serializers.ModelSerializer):
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = AssignmentSubmission
         fields = ['marks', 'feedback', 'institution']
         read_only_fields = ['institution']
+        swagger_schema_fields = {
+            'example': {
+                'marks': '85.00',
+                'feedback': 'Well structured implementation with correct complexity analysis.',
+            }
+        }
 
     def validate_marks(self, value):
         assignment = self.instance.assignment

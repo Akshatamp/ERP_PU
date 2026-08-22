@@ -40,7 +40,7 @@ class FeeComponentListCreateView(generics.ListCreateAPIView):
     serializer_class = FeeComponentSerializer
 
     def get_permissions(self):
-        if self.request.method == 'POST':
+        if getattr(self.request, 'method', None) == 'POST':
             return [IsSuperAdminOrAccountant()]
         return [permissions.IsAuthenticated()]
 
@@ -67,7 +67,7 @@ class FeeComponentDetailView(generics.RetrieveUpdateDestroyAPIView):
     serializer_class = FeeComponentSerializer
 
     def get_permissions(self):
-        if self.request.method in ['PUT', 'PATCH', 'DELETE']:
+        if getattr(self.request, 'method', None) in ['PUT', 'PATCH', 'DELETE']:
             return [IsSuperAdminOrAccountant()]
         return [permissions.IsAuthenticated()]
 
@@ -78,7 +78,7 @@ class FeeStructureListCreateView(generics.ListCreateAPIView):
     filterset_fields = ['academic_year', 'program', 'year_number', 'fee_component', 'is_active']
 
     def get_permissions(self):
-        if self.request.method == 'POST':
+        if getattr(self.request, 'method', None) == 'POST':
             return [IsSuperAdminOrAccountant()]
         return [permissions.IsAuthenticated()]
 
@@ -91,7 +91,7 @@ class FeeStructureDetailView(generics.RetrieveUpdateDestroyAPIView):
     serializer_class = FeeStructureSerializer
 
     def get_permissions(self):
-        if self.request.method in ['PUT', 'PATCH', 'DELETE']:
+        if getattr(self.request, 'method', None) in ['PUT', 'PATCH', 'DELETE']:
             return [IsSuperAdminOrAccountant()]
         return [permissions.IsAuthenticated()]
 
@@ -109,7 +109,7 @@ class FeeAssignmentListCreateView(generics.ListCreateAPIView):
         return FeeAssignment.objects.all()
 
     def get_permissions(self):
-        if self.request.method == 'POST':
+        if getattr(self.request, 'method', None) == 'POST':
             return [IsSuperAdminOrAccountant()]
         return [permissions.IsAuthenticated()]
 
@@ -118,7 +118,7 @@ class FeeAssignmentDetailView(generics.RetrieveUpdateDestroyAPIView):
     serializer_class = FeeAssignmentSerializer
 
     def get_permissions(self):
-        if self.request.method in ['PUT', 'PATCH', 'DELETE']:
+        if getattr(self.request, 'method', None) in ['PUT', 'PATCH', 'DELETE']:
             return [IsSuperAdminOrAccountant()]
         return [permissions.IsAuthenticated()]
 
@@ -721,7 +721,7 @@ class ScholarshipListCreateView(generics.ListCreateAPIView):
     serializer_class = ScholarshipSerializer
     
     def get_permissions(self):
-        if self.request.method == 'POST':
+        if getattr(self.request, 'method', None) == 'POST':
             return [IsSuperAdminOrAccountant()]
         return [permissions.IsAuthenticated()]
 
@@ -730,7 +730,7 @@ class ScholarshipDetailView(generics.RetrieveUpdateDestroyAPIView):
     serializer_class = ScholarshipSerializer
 
     def get_permissions(self):
-        if self.request.method in ['PUT', 'PATCH', 'DELETE']:
+        if getattr(self.request, 'method', None) in ['PUT', 'PATCH', 'DELETE']:
             return [IsSuperAdminOrAccountant()]
         return [permissions.IsAuthenticated()]
 

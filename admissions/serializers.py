@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from utils.swagger import LiveExampleMeta
 from django.db import transaction
 from .models import AdmissionCycle, AdmissionApplication, AdmissionDocument, MeritList
 from academic.models import AcademicYear, Program, CourseSubject
@@ -44,12 +45,24 @@ class AdmissionCycleDetailSerializer(serializers.ModelSerializer):
 
 
 class AdmissionCycleCreateSerializer(serializers.ModelSerializer):
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = AdmissionCycle
         fields = [
             'name', 'academic_year', 'program', 'start_date', 'end_date',
             'status', 'total_seats', 'reserved_seats'
         ]
+        swagger_schema_fields = {
+            'example': {
+                'name': 'BCA Admissions 2026-27',
+                'academic_year': 1,
+                'program': 1,
+                'start_date': '2026-04-01',
+                'end_date': '2026-06-30',
+                'status': 'active',
+                'total_seats': 120,
+                'reserved_seats': 30,
+            }
+        }
 
     def validate(self, data):
         if data['start_date'] > data['end_date']:
@@ -149,7 +162,7 @@ class AdmissionApplicationCreateSerializer(serializers.ModelSerializer):
         error_messages={'required': 'Please select an elective language.'}
     )
 
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = AdmissionApplication
         fields = [
             'admission_cycle', 'first_name', 'middle_name', 'last_name', 'email',
@@ -157,6 +170,27 @@ class AdmissionApplicationCreateSerializer(serializers.ModelSerializer):
             'program_preference_2', 'chosen_elective_subjects', 'previous_school',
             'previous_board', 'previous_qualification', 'previous_percentage', 'remarks'
         ]
+        swagger_schema_fields = {
+            'example': {
+                'admission_cycle': 1,
+                'first_name': 'Rahul',
+                'middle_name': '',
+                'last_name': 'Kumar',
+                'email': 'rahul.kumar@example.com',
+                'phone': '9876543210',
+                'date_of_birth': '2008-05-15',
+                'gender': 'male',
+                'category': 'general',
+                'program_preference_1': 1,
+                'program_preference_2': 2,
+                'chosen_elective_subjects': [5],
+                'previous_school': 'St. Joseph School, Bengaluru',
+                'previous_board': 'CBSE',
+                'previous_qualification': 'SSLC',
+                'previous_percentage': '85.50',
+                'remarks': '',
+            }
+        }
 
     def validate_admission_cycle(self, value):
         if value.status not in ['upcoming', 'active']:
@@ -182,14 +216,19 @@ class AdmissionApplicationCreateSerializer(serializers.ModelSerializer):
         return value
 
     def create(self, validated_data):
+        from django.core.exceptions import ValidationError as DjangoValidationError
+
         # Extract ManyToMany fields before creating the instance
         elective_subjects = validated_data.pop('chosen_elective_subjects', [])
 
         user = self.context['request'].user
         validated_data['created_by'] = user if user.is_authenticated else None
 
-        # Create the application without the ManyToMany field
-        application = AdmissionApplication.objects.create(**validated_data)
+        try:
+            # Create the application without the ManyToMany field
+            application = AdmissionApplication.objects.create(**validated_data)
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(exc.message_dict)
 
         # Set the ManyToMany field after the object is created
         if elective_subjects:
@@ -199,11 +238,18 @@ class AdmissionApplicationCreateSerializer(serializers.ModelSerializer):
 
 
 class AdmissionApplicationUpdateSerializer(serializers.ModelSerializer):
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = AdmissionApplication
         fields = [
             'status', 'merit_score', 'remarks'
         ]
+        swagger_schema_fields = {
+            'example': {
+                'status': 'shortlisted',
+                'merit_score': '92.5000',
+                'remarks': 'Shortlisted based on merit',
+            }
+        }
 
     def validate_status(self, value):
         """
@@ -247,7 +293,7 @@ class AdmissionDocumentSerializer(serializers.ModelSerializer):
     document_type_display = serializers.CharField(source='get_document_type_display', read_only=True)
     verified_by_name = serializers.CharField(source='verified_by.full_name', read_only=True)
 
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = AdmissionDocument
         fields = [
             'id', 'document_type', 'document_type_display', 'file', 'file_name',
@@ -255,12 +301,27 @@ class AdmissionDocumentSerializer(serializers.ModelSerializer):
             'verified_at', 'remarks', 'uploaded_at'
         ]
         read_only_fields = ['file_size', 'is_verified', 'verified_by', 'verified_at']
+        swagger_schema_fields = {
+            'example': {
+                'document_type': 'sslc_marksheet',
+                'file_name': 'sslc_marksheet.pdf',
+                'remarks': 'Original submitted',
+            }
+        }
 
 
 class AdmissionDocumentUploadSerializer(serializers.ModelSerializer):
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = AdmissionDocument
         fields = ['application', 'document_type', 'file', 'file_name', 'remarks']
+        swagger_schema_fields = {
+            'example': {
+                'application': 1,
+                'document_type': 'sslc_marksheet',
+                'file_name': 'sslc_marksheet.pdf',
+                'remarks': 'Original submitted',
+            }
+        }
 
     def validate_file(self, value):
         # Max 5MB
@@ -305,6 +366,13 @@ class GenerateMeritListSerializer(serializers.Serializer):
     """Serializer for generating merit list request"""
     cycle_id = serializers.IntegerField()
 
+    class Meta:
+        swagger_schema_fields = {
+            'example': {
+                'cycle_id': 1,
+            }
+        }
+
     def validate_cycle_id(self, value):
         if not AdmissionCycle.objects.filter(id=value).exists():
             raise serializers.ValidationError("Admission cycle not found.")
@@ -317,6 +385,15 @@ class UpdateApplicationStatusSerializer(serializers.Serializer):
     new_status = serializers.ChoiceField(choices=AdmissionApplication.STATUS_CHOICES)
     remarks = serializers.CharField(required=False, allow_blank=True)
 
+    class Meta:
+        swagger_schema_fields = {
+            'example': {
+                'application_ids': [1, 2, 3],
+                'new_status': 'shortlisted',
+                'remarks': 'Shortlisted based on merit',
+            }
+        }
+
     def validate_application_ids(self, value):
         if not value:
             raise serializers.ValidationError("At least one application ID must be provided.")
@@ -328,9 +405,19 @@ class UpdateApplicationStatusSerializer(serializers.Serializer):
 
 
 class AdmissionCycleUpdateSerializer(serializers.ModelSerializer):
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = AdmissionCycle
         fields = ['name', 'start_date', 'end_date', 'status', 'total_seats', 'reserved_seats']
+        swagger_schema_fields = {
+            'example': {
+                'name': 'BCA Admissions 2026-27',
+                'start_date': '2026-04-01',
+                'end_date': '2026-06-30',
+                'status': 'active',
+                'total_seats': 120,
+                'reserved_seats': 30,
+            }
+        }
 
     def validate(self, data):
         if 'start_date' in data and 'end_date' in data and data['start_date'] > data['end_date']:
