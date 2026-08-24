@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from utils.swagger import LiveExampleMeta
 from django.db import transaction
 from django.core.exceptions import ValidationError
 from .models import FeeComponent, FeeStructure, FeeAssignment, FeePayment, Scholarship, StudentScholarship, FeeRefund
@@ -7,10 +8,19 @@ from student.models import Student
 import uuid
 
 class FeeComponentSerializer(serializers.ModelSerializer):
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = FeeComponent
         fields = '__all__'
         read_only_fields = ['institution']
+        swagger_schema_fields = {
+            'example': {
+                'name': 'Tuition Fee',
+                'code': 'TUITION',
+                'fee_type': 'mandatory',
+                'description': 'Annual tuition fee for all programs',
+                'is_active': True,
+            }
+        }
 
     def validate_code(self, value):
         """Validate that the code is unique within the same institution"""
@@ -46,10 +56,21 @@ class FeeStructureSerializer(serializers.ModelSerializer):
     year_name = serializers.CharField(source='year_label', read_only=True)
     year_label = serializers.CharField(read_only=True)
 
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = FeeStructure
         fields = '__all__'
         read_only_fields = ['institution']
+        swagger_schema_fields = {
+            'example': {
+                'academic_year': 1,
+                'program': 1,
+                'year_number': 1,
+                'fee_component': 1,
+                'amount': '45000.00',
+                'due_date': '2026-09-30',
+                'is_active': True,
+            }
+        }
 
 class FeeAssignmentSerializer(serializers.ModelSerializer):
     student_name = serializers.SerializerMethodField(read_only=True)
@@ -66,7 +87,7 @@ class FeeAssignmentSerializer(serializers.ModelSerializer):
     # Auto-populate due_date from fee_structure if not provided
     due_date = serializers.DateField(required=False)
 
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = FeeAssignment
         fields = [
             'id', 'student', 'student_id_display', 'student_name', 'fee_structure', 'component_name',
@@ -75,6 +96,16 @@ class FeeAssignmentSerializer(serializers.ModelSerializer):
             'due_date', 'status', 'paid_amount', 'remaining_balance'
         ]
         read_only_fields = ['institution']
+        swagger_schema_fields = {
+            'example': {
+                'student': 1,
+                'fee_structure': 1,
+                'concession_amount': '5000.00',
+                'concession_reason': 'Sports quota concession',
+                'due_date': '2026-09-30',
+                'status': 'pending',
+            }
+        }
 
     def get_student_name(self, obj):
         """Safely get student full name"""
@@ -190,13 +221,29 @@ class FeePaymentSerializer(serializers.ModelSerializer):
         allow_empty=False
     )
 
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = FeePayment
         fields = '__all__'
         read_only_fields = ['institution', 'receipt_number', 'collected_by']
         extra_kwargs = {
             'fee_assignment': {'required': False},
             'amount_paid': {'required': False}
+        }
+        swagger_schema_fields = {
+            'example': {
+                'student': 1,
+                'fee_assignment': 1,
+                'amount_paid': '20000.00',
+                'payment_mode': 'online',
+                'transaction_id': 'UTR123456789',
+                'bank_name': 'HDFC Bank',
+                'cheque_dd_number': '',
+                'status': 'successful',
+                'remarks': 'First installment payment',
+                'payment_components': [
+                    {'fee_assignment': 1, 'amount_paid': '20000.00'}
+                ],
+            }
         }
 
     def get_student_year_name(self, obj):
@@ -317,10 +364,25 @@ class FeePaymentSerializer(serializers.ModelSerializer):
         return super().create(validated_data)
 
 class ScholarshipSerializer(serializers.ModelSerializer):
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = Scholarship
         fields = '__all__'
         read_only_fields = ['institution']
+        swagger_schema_fields = {
+            'example': {
+                'name': 'State Government Post-Matric Scholarship',
+                'code': 'SGPM',
+                'scholarship_type': 'government',
+                'description': 'Post-matric scholarship for eligible students',
+                'concession_percentage': '25.00',
+                'fixed_amount': '10000.00',
+                'max_amount': '50000.00',
+                'eligibility_criteria': 'Family annual income below 2.5 lakh',
+                'is_active': True,
+                'valid_from': '2026-06-01',
+                'valid_till': '2027-03-31',
+            }
+        }
 
     def validate_code(self, value):
         """Validate that the code is unique within the same institution"""
@@ -351,20 +413,41 @@ class StudentScholarshipSerializer(serializers.ModelSerializer):
     student_name = serializers.CharField(source='student.user.full_name', read_only=True)
     scholarship_name = serializers.CharField(source='scholarship.name', read_only=True)
 
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = StudentScholarship
         fields = '__all__'
         read_only_fields = ['institution', 'approved_by', 'approved_at']
+        swagger_schema_fields = {
+            'example': {
+                'student': 1,
+                'scholarship': 1,
+                'academic_year': 1,
+                'concession_amount': '10000.00',
+                'status': 'applied',
+                'remarks': 'Applied through the student portal',
+            }
+        }
 
 class FeeRefundSerializer(serializers.ModelSerializer):
     student_name = serializers.CharField(source='student.user.full_name', read_only=True)
     student_details = serializers.SerializerMethodField(read_only=True)
     payment_details = serializers.SerializerMethodField(read_only=True)
 
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = FeeRefund
         fields = '__all__'
         read_only_fields = ['institution', 'approved_by', 'approved_at', 'processed_at']
+        swagger_schema_fields = {
+            'example': {
+                'student': 1,
+                'fee_payment': 1,
+                'refund_amount': '5000.00',
+                'reason': 'Course cancelled by the institution',
+                'status': 'requested',
+                'refund_mode': 'bank_transfer',
+                'remarks': 'Refund requested by the accounts department',
+            }
+        }
 
     def get_refundable_amount(self, obj):
         """

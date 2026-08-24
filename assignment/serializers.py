@@ -1,5 +1,7 @@
 from rest_framework import serializers
+from utils.swagger import LiveExampleMeta
 from django.utils import timezone
+from django.db.models import Q as models_q
 from .models import Assignment, AssignmentSubmission
 from academic.models import FacultySubjectAllocation, CourseSubject
 from student.models import Student
@@ -29,24 +31,53 @@ class AssignmentDetailSerializer(serializers.ModelSerializer):
         fields = '__all__'
 
 class AssignmentCreateUpdateSerializer(serializers.ModelSerializer):
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = Assignment
         fields = '__all__'
         read_only_fields = ['faculty', 'submission_date', 'institution']
+        swagger_schema_fields = {
+            'example': {
+                'title': 'Data Structures Assignment 1',
+                'description': 'Implement singly and doubly linked lists with insert, delete and search operations.',
+                'course_subject': 1,
+                'section': 1,
+                'academic_year': 1,
+                'assignment_type': 'homework',
+                'max_marks': 100,
+                'due_date': '2026-09-15T23:59:00',
+                'attachment': None,
+                'is_published': True,
+                'status': 'published',
+            }
+        }
 
     def validate(self, attrs):
         user = self.context['request'].user
+
+        # Resolve academic_year from the subject's course year when the client
+        # didn't send one. The form derives it from a dataset attribute that is
+        # empty for course years with a NULL academic year, which previously
+        # dropped the field and failed with "This field is required".
+        if not attrs.get('academic_year') and self.instance is None:
+            course_subject = attrs.get('course_subject')
+            if course_subject and course_subject.course_year and course_subject.course_year.academic_year:
+                attrs['academic_year'] = course_subject.course_year.academic_year
+        if not attrs.get('academic_year') and self.instance is not None:
+            attrs['academic_year'] = self.instance.academic_year
+
         if user.role.name == 'faculty':
-            # Check allocation
+            # Check allocation. A year-wide allocation (section=NULL) covers
+            # every section, so it only gets filtered by section when the
+            # allocation itself is scoped to one.
             allocation = FacultySubjectAllocation.objects.filter(
                 faculty=user,
                 course_subject=attrs['course_subject'],
                 academic_year=attrs['academic_year'],
                 is_active=True
+            ).filter(
+                models_q(section__isnull=True) | models_q(section=attrs.get('section'))
             )
-            if attrs.get('section'):
-                 allocation = allocation.filter(section=attrs['section'])
-            
+
             if not allocation.exists():
                 raise serializers.ValidationError("You are not allocated to this subject/section.")
         return attrs
@@ -63,10 +94,17 @@ class AssignmentSubmissionListSerializer(serializers.ModelSerializer):
         fields = ['id', 'assignment', 'assignment_title', 'subject_code', 'subject_name', 'student', 'student_id', 'student_name', 'status', 'marks', 'submission_text', 'attachment', 'feedback', 'submitted_at', 'evaluated_at']
 
 class AssignmentSubmissionCreateSerializer(serializers.ModelSerializer):
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = AssignmentSubmission
         fields = ['assignment', 'submission_text', 'attachment', 'institution']
         read_only_fields = ['institution']
+        swagger_schema_fields = {
+            'example': {
+                'assignment': 1,
+                'submission_text': 'Implemented linked list as per the requirements.',
+                'attachment': None,
+            }
+        }
 
     def validate_attachment(self, value):
         if value:
@@ -104,10 +142,16 @@ class AssignmentSubmissionCreateSerializer(serializers.ModelSerializer):
         return submission
 
 class AssignmentSubmissionEvaluateSerializer(serializers.ModelSerializer):
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = AssignmentSubmission
         fields = ['marks', 'feedback', 'institution']
         read_only_fields = ['institution']
+        swagger_schema_fields = {
+            'example': {
+                'marks': '85.00',
+                'feedback': 'Well structured implementation with correct complexity analysis.',
+            }
+        }
 
     def validate_marks(self, value):
         assignment = self.instance.assignment

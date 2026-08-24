@@ -5,6 +5,7 @@ from django.db import transaction
 from django.utils import timezone
 from django.shortcuts import get_object_or_404
 from django_filters.rest_framework import DjangoFilterBackend
+from drf_yasg.utils import swagger_auto_schema
 from config.pagination import CustomPageNumberPagination
 from .models import ExamType, ExamSchedule, HallTicket, SeatingArrangement, InvigilatorAssignment, MarksEntry
 from .serializers import (
@@ -24,7 +25,7 @@ class ExamTypeListCreateView(generics.ListCreateAPIView):
     serializer_class = ExamTypeSerializer
 
     def get_permissions(self):
-        if self.request.method == 'POST':
+        if getattr(self.request, 'method', None) == 'POST':
             return [IsSuperAdminOrPrincipal()]
         return [permissions.IsAuthenticated()]
 
@@ -37,7 +38,7 @@ class ExamTypeDetailView(generics.RetrieveUpdateDestroyAPIView):
     serializer_class = ExamTypeSerializer
 
     def get_permissions(self):
-        if self.request.method in ['PUT', 'PATCH', 'DELETE']:
+        if getattr(self.request, 'method', None) in ['PUT', 'PATCH', 'DELETE']:
             return [IsSuperAdminOrPrincipal()]
         return [permissions.IsAuthenticated()]
 
@@ -95,7 +96,7 @@ class ExamScheduleListCreateView(generics.ListCreateAPIView):
         return base_queryset
 
     def get_serializer_class(self):
-        if self.request.method == 'POST':
+        if getattr(self.request, 'method', None) == 'POST':
             return ExamScheduleCreateUpdateSerializer
         return ExamScheduleListSerializer
 
@@ -127,12 +128,12 @@ class ExamScheduleDetailView(generics.RetrieveUpdateDestroyAPIView):
     )
 
     def get_permissions(self):
-        if self.request.method in ['PUT', 'PATCH', 'DELETE']:
+        if getattr(self.request, 'method', None) in ['PUT', 'PATCH', 'DELETE']:
             return [IsSuperAdminOrHODOrAdminStaffOrPrincipal()]
         return [permissions.IsAuthenticated()]
 
     def get_serializer_class(self):
-        if self.request.method in ['PUT', 'PATCH']:
+        if getattr(self.request, 'method', None) in ['PUT', 'PATCH']:
             return ExamScheduleCreateUpdateSerializer
         return ExamScheduleDetailSerializer
 
@@ -471,7 +472,7 @@ class InvigilatorAssignmentListCreateView(generics.ListCreateAPIView):
     serializer_class = InvigilatorAssignmentSerializer
     
     def get_permissions(self):
-        if self.request.method == 'POST':
+        if getattr(self.request, 'method', None) == 'POST':
             return [IsHOD() | IsSuperAdmin()]
         return [permissions.IsAuthenticated()]
 
@@ -480,12 +481,12 @@ class MarksEntryListCreateView(generics.ListCreateAPIView):
     filterset_fields = ['exam_schedule', 'student', 'status']
 
     def get_permissions(self):
-        if self.request.method == 'POST':
+        if getattr(self.request, 'method', None) == 'POST':
             return [IsFaculty() | IsSuperAdmin()]
         return [permissions.IsAuthenticated()]
 
     def get_serializer_class(self):
-        if self.request.method == 'POST':
+        if getattr(self.request, 'method', None) == 'POST':
             return MarksEntryCreateSerializer
         return MarksEntryListSerializer
 
@@ -500,10 +501,10 @@ class MarksEntryListCreateView(generics.ListCreateAPIView):
         if user.role.name == 'hod':
             return queryset.filter(exam_schedule__course_year__program__department__hod=user)
         return queryset
-
 class MarksEntryBulkCreateView(APIView):
     permission_classes = [IsFaculty | IsSuperAdmin]
 
+    @swagger_auto_schema(request_body=MarksEntryBulkCreateSerializer)
     def post(self, request):
         serializer = MarksEntryBulkCreateSerializer(data=request.data, context={'request': request})
         serializer.is_valid(raise_exception=True)
@@ -511,9 +512,11 @@ class MarksEntryBulkCreateView(APIView):
         create_audit_log(user=request.user, action='CREATE', module='marks_entry', description=f"Bulk created {len(entries)} marks", request=request)
         return Response({"message": f"Successfully created {len(entries)} marks entries."})
 
+
 class MarksEntryBulkUpdateView(APIView):
     permission_classes = [IsFaculty | IsSuperAdmin]
 
+    @swagger_auto_schema(request_body=MarksEntryBulkCreateSerializer)
     def put(self, request):
         return self.post(request)
 

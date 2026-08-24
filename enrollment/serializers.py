@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from utils.swagger import LiveExampleMeta
 from django.db import transaction
 from django.utils import timezone
 from .models import EnrollmentSession, CourseEnrollment, ElectiveSelection, EnrollmentFeePayment, EnrollmentDocument
@@ -61,12 +62,22 @@ class EnrollmentSessionDetailSerializer(serializers.ModelSerializer):
 
 
 class EnrollmentSessionCreateSerializer(serializers.ModelSerializer):
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = EnrollmentSession
         fields = [
             'academic_year', 'program', 'course_year', 'start_date', 'end_date', 'status'
         ]
         read_only_fields = ['institution']
+        swagger_schema_fields = {
+            'example': {
+                'academic_year': 1,
+                'program': 1,
+                'course_year': 1,
+                'start_date': '2026-06-01',
+                'end_date': '2026-06-30',
+                'status': 'active',
+            }
+        }
 
     def validate(self, data):
         if data['start_date'] > data['end_date']:
@@ -125,6 +136,15 @@ class EnrollStudentSerializer(serializers.Serializer):
     student_ids = serializers.ListField(child=serializers.IntegerField(), help_text="List of student IDs to enroll")
     remarks = serializers.CharField(required=False, allow_blank=True)
 
+    class Meta:
+        swagger_schema_fields = {
+            'example': {
+                'session_id': 1,
+                'student_ids': [1, 2, 3],
+                'remarks': 'Year 1 enrollment',
+            }
+        }
+
     def validate_session_id(self, value):
         if not EnrollmentSession.objects.filter(id=value).exists():
             raise serializers.ValidationError("Enrollment session not found.")
@@ -161,12 +181,19 @@ class ElectiveSelectionListSerializer(serializers.ModelSerializer):
 
 
 class ElectiveSelectionCreateSerializer(serializers.ModelSerializer):
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = ElectiveSelection
         fields = [
             'id', 'student', 'course_year', 'chosen_elective_subject', 'is_approved', 'remarks'
         ]
         read_only_fields = ['institution', 'student', 'is_approved']
+        swagger_schema_fields = {
+            'example': {
+                'course_year': 1,
+                'chosen_elective_subject': 5,
+                'remarks': 'Preferring Hindi as elective',
+            }
+        }
 
     def get_validators(self):
         from rest_framework.validators import UniqueTogetherValidator
@@ -206,10 +233,16 @@ class ElectiveSelectionCreateSerializer(serializers.ModelSerializer):
 
 
 class ElectiveSelectionUpdateSerializer(serializers.ModelSerializer):
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = ElectiveSelection
         fields = ['is_approved', 'approved_by', 'remarks']
         read_only_fields = ['institution']
+        swagger_schema_fields = {
+            'example': {
+                'is_approved': True,
+                'remarks': 'Approved by HOD',
+            }
+        }
 
 
 class EnrollmentFeePaymentSerializer(serializers.ModelSerializer):
@@ -240,9 +273,17 @@ class EnrollmentDocumentSerializer(serializers.ModelSerializer):
 
 
 class EnrollmentDocumentUploadSerializer(serializers.ModelSerializer):
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = EnrollmentDocument
         fields = ['enrollment', 'document_type', 'file', 'file_name', 'remarks']
+        swagger_schema_fields = {
+            'example': {
+                'enrollment': 1,
+                'document_type': 'sslc_marksheet',
+                'file_name': 'sslc_marksheet.pdf',
+                'remarks': 'Original submitted',
+            }
+        }
 
     def validate_file(self, value):
         if value.size > 5 * 1024 * 1024:
@@ -254,9 +295,16 @@ class EnrollmentDocumentUploadSerializer(serializers.ModelSerializer):
 
 
 class EnrollmentSessionUpdateSerializer(serializers.ModelSerializer):
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = EnrollmentSession
         fields = ['start_date', 'end_date', 'status']
+        swagger_schema_fields = {
+            'example': {
+                'start_date': '2026-06-01',
+                'end_date': '2026-06-30',
+                'status': 'active',
+            }
+        }
 
     def validate(self, data):
         if 'start_date' in data and 'end_date' in data and data['start_date'] > data['end_date']:

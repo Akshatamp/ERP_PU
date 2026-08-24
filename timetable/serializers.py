@@ -1,25 +1,96 @@
 from rest_framework import serializers
+from utils.swagger import LiveExampleMeta
 from .models import Classroom, Laboratory, TimeSlot, TimetableEntry
 from academic.models import CourseSubject, FacultySubjectAllocation
 from accounts.models import CustomUser
 
 class ClassroomSerializer(serializers.ModelSerializer):
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = Classroom
         fields = '__all__'
         read_only_fields = ['institution']
+        swagger_schema_fields = {
+            'example': {
+                'room_number': 'A-101',
+                'building': 'Academic Block A',
+                'floor': 1,
+                'capacity': 60,
+                'room_type': 'lecture',
+                'has_projector': True,
+                'has_ac': True,
+                'has_whiteboard': True,
+                'is_active': True,
+            }
+        }
 
 class LaboratorySerializer(serializers.ModelSerializer):
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = Laboratory
         fields = '__all__'
         read_only_fields = ['institution']
+        swagger_schema_fields = {
+            'example': {
+                'lab_code': 'CS-LAB-01',
+                'name': 'Computer Science Lab 1',
+                'building': 'Science Block',
+                'capacity': 30,
+                'lab_type': 'Computer Lab',
+                'has_systems': True,
+                'system_count': 30,
+                'is_active': True,
+            }
+        }
 
 class TimeSlotSerializer(serializers.ModelSerializer):
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = TimeSlot
         fields = '__all__'
         read_only_fields = ['institution']
+        swagger_schema_fields = {
+            'example': {
+                'slot_number': 1,
+                'start_time': '09:00:00',
+                'end_time': '10:00:00',
+                'break_type': 'none',
+                'is_active': True,
+            }
+        }
+
+    def validate(self, data):
+        start_time = data.get('start_time', getattr(self.instance, 'start_time', None))
+        end_time = data.get('end_time', getattr(self.instance, 'end_time', None))
+
+        if start_time and end_time and start_time >= end_time:
+            raise serializers.ValidationError("End time must be after start time.")
+
+        # Duplicate + overlap check within the institution. Breaks are allowed
+        # to overlap teaching slots (e.g. lunch covering periods), so they are
+        # only checked for exact duplicates via the DB constraint.
+        break_type = data.get('break_type', getattr(self.instance, 'break_type', 'none'))
+        instance_pk = self.instance.pk if self.instance else None
+
+        if break_type == 'none' and start_time and end_time:
+            overlapping = TimeSlot.objects.filter(
+                break_type='none',
+                start_time__lt=end_time,
+                end_time__gt=start_time,
+            ).exclude(pk=instance_pk)
+            if overlapping.exists():
+                conflict = overlapping.first()
+                raise serializers.ValidationError(
+                    f"This time range overlaps Slot {conflict.slot_number} "
+                    f"({conflict.start_time.strftime('%H:%M')}-{conflict.end_time.strftime('%H:%M')})."
+                )
+
+        slot_number = data.get('slot_number', getattr(self.instance, 'slot_number', None))
+        if slot_number is not None:
+            dupe = TimeSlot.objects.filter(slot_number=slot_number).exclude(pk=instance_pk)
+            if dupe.exists():
+                raise serializers.ValidationError(
+                    f"Slot number {slot_number} already exists in this institution."
+                )
+
+        return data
 
 class TimetableEntryListSerializer(serializers.ModelSerializer):
     subject_code = serializers.CharField(source='course_subject.subject.code', read_only=True)
@@ -62,10 +133,25 @@ class TimetableEntryCreateUpdateSerializer(serializers.ModelSerializer):
     faculty = serializers.PrimaryKeyRelatedField(queryset=CustomUser.objects.filter(role__name='faculty'), required=False)
     course_subject = serializers.PrimaryKeyRelatedField(queryset=CourseSubject.objects, required=False)
 
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = TimetableEntry
         fields = '__all__'
         read_only_fields = ['institution', 'created_by']
+        swagger_schema_fields = {
+            'example': {
+                'course_year': 1,
+                'section': 1,
+                'faculty': 5,
+                'course_subject': 1,
+                'classroom': 1,
+                'laboratory': None,
+                'day': 'monday',
+                'time_slot': 1,
+                'academic_year': 1,
+                'is_published': False,
+                'faculty_subject_allocation': 1,
+            }
+        }
 
     def validate(self, attrs):
         # Get the current user from context (set by the view)

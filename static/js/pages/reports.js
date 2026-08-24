@@ -642,7 +642,7 @@ const FeeReports = {
 
                     </td>
 
-                    <td><span class="transaction-id">${Utils.escapeHtml(t.transaction_id || t.receipt_number || '-')}</span></td>
+                    <td><span class="transaction-id">${t.payment_mode === 'cash' ? '-' : Utils.escapeHtml(t.transaction_id || t.receipt_number || '-')}</span></td>
 
                     <td>${Utils.formatDate(t.payment_date)}</td>
 
@@ -908,7 +908,7 @@ const FeeReports = {
 
             t.payment_mode || '',
 
-            t.transaction_id || '',
+            t.payment_mode === 'cash' ? '' : (t.transaction_id || ''),
 
             t.payment_date ? Utils.formatDate(t.payment_date) : '',
 

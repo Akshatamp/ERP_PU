@@ -194,16 +194,47 @@ class ModulePermissionListView(generics.ListAPIView):
 
 class ModulePermissionUpdateView(APIView):
     permission_classes = [permissions.IsAuthenticated]
-    
+
+    permission_body_schema = openapi.Schema(
+        type=openapi.TYPE_OBJECT,
+        properties={
+            'role_id': openapi.Schema(type=openapi.TYPE_INTEGER, description='ID of the role to update'),
+            'permissions': openapi.Schema(
+                type=openapi.TYPE_ARRAY,
+                items=openapi.Schema(
+                    type=openapi.TYPE_OBJECT,
+                    properties={
+                        'module': openapi.Schema(type=openapi.TYPE_STRING),
+                        'can_create': openapi.Schema(type=openapi.TYPE_BOOLEAN, default=False),
+                        'can_view': openapi.Schema(type=openapi.TYPE_BOOLEAN, default=False),
+                        'can_update': openapi.Schema(type=openapi.TYPE_BOOLEAN, default=False),
+                        'can_delete': openapi.Schema(type=openapi.TYPE_BOOLEAN, default=False),
+                        'can_approve': openapi.Schema(type=openapi.TYPE_BOOLEAN, default=False),
+                        'can_export': openapi.Schema(type=openapi.TYPE_BOOLEAN, default=False),
+                    }
+                )
+            ),
+        },
+        required=['role_id', 'permissions'],
+        example={
+            'role_id': 2,
+            'permissions': [
+                {'module': 'students', 'can_view': True, 'can_create': True, 'can_update': True, 'can_delete': False, 'can_approve': False, 'can_export': True}
+            ]
+        },
+    )
+
     def _check_permission(self, request):
         if request.user.role.name != 'super_admin':
             return Response({'error': 'Only super admin can manage permissions'},
                             status=status.HTTP_403_FORBIDDEN)
         return None
-    
+
+    @swagger_auto_schema(request_body=permission_body_schema)
     def post(self, request):
         return self.put(request)
-    
+
+    @swagger_auto_schema(request_body=permission_body_schema)
     def put(self, request):
         perm_error = self._check_permission(request)
         if perm_error:
@@ -278,7 +309,7 @@ class UserListCreateView(generics.ListCreateAPIView):
     # filterset_fields = ['role', 'is_active']
     
     def get_serializer_class(self):
-        if self.request.method == 'POST':
+        if getattr(self.request, 'method', None) == 'POST':
             return UserRegistrationSerializer
         return UserListSerializer
     
@@ -472,7 +503,7 @@ class UserDetailView(generics.RetrieveUpdateDestroyAPIView):
     lookup_field = 'id'
     
     def get_serializer_class(self):
-        if self.request.method in ['PUT', 'PATCH']:
+        if getattr(self.request, 'method', None) in ['PUT', 'PATCH']:
             return UserUpdateSerializer
         return UserDetailSerializer
     

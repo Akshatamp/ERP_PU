@@ -25,7 +25,7 @@ class AttendanceListCreateView(generics.ListCreateAPIView):
     filterset_fields = ['faculty', 'section', 'status', 'academic_year', 'date']
 
     def get_serializer_class(self):
-        if self.request.method == 'POST':
+        if getattr(self.request, 'method', None) == 'POST':
             return AttendanceCreateSerializer
         return AttendanceListSerializer
 
@@ -71,7 +71,7 @@ class AttendanceDetailView(generics.RetrieveUpdateDestroyAPIView):
     queryset = Attendance.objects.select_related('faculty', 'course_subject__subject', 'section', 'academic_year')
     
     def get_serializer_class(self):
-        if self.request.method in ['PUT', 'PATCH']:
+        if getattr(self.request, 'method', None) in ['PUT', 'PATCH']:
             return AttendanceUpdateSerializer
         return AttendanceDetailSerializer
 

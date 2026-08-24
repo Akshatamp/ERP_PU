@@ -20,6 +20,7 @@ const MENU_CONFIG = {
             { label: 'Subject Master', icon: 'fas fa-list-alt', url: '/subjects/' },
             { label: 'Course Subjects', icon: 'fas fa-link', url: '/course-subjects/' },
             { label: 'Faculty Allocation', icon: 'fas fa-user-check', url: '/faculty-allocations/' },
+            { label: 'Study Materials', icon: 'fas fa-file-upload', url: '/study-materials/' },
         ]},
         { group: 'Student Management', items: [
             { label: 'Students', icon: 'fas fa-user-graduate', url: '/students/' },

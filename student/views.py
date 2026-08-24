@@ -21,6 +21,8 @@ from accounts.permissions import (
     IsSuperAdminOrAdminStaff, IsSuperAdminOrHODOrAdminStaff
 )
 from audit.utils import create_audit_log
+from drf_yasg.utils import swagger_auto_schema
+from drf_yasg import openapi
 from academic.models import FacultySubjectAllocation, CourseSubject, AcademicYear
 from timetable.models import TimetableEntry
 from enrollment.models import ElectiveSelection
@@ -36,12 +38,12 @@ class StudentListCreateView(generics.ListCreateAPIView):
     search_fields = ['student_id', 'user__first_name', 'user__last_name', 'roll_number']
 
     def get_serializer_class(self):
-        if self.request.method == 'POST':
+        if getattr(self.request, 'method', None) == 'POST':
             return StudentCreateSerializer
         return StudentListSerializer
 
     def get_permissions(self):
-        if self.request.method == 'POST':
+        if getattr(self.request, 'method', None) == 'POST':
             return [IsSuperAdminOrAdminStaff()]
         return [permissions.IsAuthenticated()]
 
@@ -163,12 +165,12 @@ class StudentDetailView(generics.RetrieveUpdateDestroyAPIView):
     queryset = Student.objects.all()
     
     def get_serializer_class(self):
-        if self.request.method in ['PUT', 'PATCH']:
+        if getattr(self.request, 'method', None) in ['PUT', 'PATCH']:
             return StudentUpdateSerializer
         return StudentDetailSerializer
 
     def get_permissions(self):
-        if self.request.method == 'DELETE':
+        if getattr(self.request, 'method', None) == 'DELETE':
             return [IsSuperAdmin()]
         return [permissions.IsAuthenticated()]
 
@@ -245,7 +247,7 @@ class StudentAcademicRecordListCreateView(generics.ListCreateAPIView):
     filterset_fields = ['student', 'course_year', 'status', 'academic_year']
 
     def get_permissions(self):
-        if self.request.method == 'POST':
+        if getattr(self.request, 'method', None) == 'POST':
             return [IsSuperAdminOrAdminStaff()]
         return [permissions.IsAuthenticated()]
 
@@ -286,7 +288,7 @@ class StudentAcademicRecordDetailView(generics.RetrieveUpdateAPIView):
     serializer_class = StudentAcademicRecordSerializer
 
     def get_permissions(self):
-        if self.request.method in ['PUT', 'PATCH']:
+        if getattr(self.request, 'method', None) in ['PUT', 'PATCH']:
             return [IsSuperAdminOrAdminStaff()]
         return [permissions.IsAuthenticated()]
 
@@ -313,12 +315,12 @@ class StudentSubjectRegistrationListView(generics.ListCreateAPIView):
     filterset_fields = ['student', 'course_subject', 'status']
 
     def get_serializer_class(self):
-        if self.request.method == 'POST':
+        if getattr(self.request, 'method', None) == 'POST':
             return StudentSubjectRegistrationManageSerializer
         return StudentSubjectRegistrationSerializer
 
     def get_permissions(self):
-        if self.request.method == 'POST':
+        if getattr(self.request, 'method', None) == 'POST':
             return [permissions.IsAuthenticated(), IsSuperAdminOrHODOrAdminStaff()]
         return [permissions.IsAuthenticated()]
 
@@ -374,7 +376,7 @@ class StudentSubjectRegistrationDetailView(generics.RetrieveDestroyAPIView):
     serializer_class = StudentSubjectRegistrationSerializer
 
     def get_permissions(self):
-        if self.request.method == 'DELETE':
+        if getattr(self.request, 'method', None) == 'DELETE':
             return [permissions.IsAuthenticated(), IsSuperAdminOrHODOrAdminStaff()]
         return [permissions.IsAuthenticated()]
 
@@ -612,7 +614,7 @@ class DocumentListCreateView(generics.ListCreateAPIView):
     search_fields = ['student__student_id', 'employee__employee_profile__employee_id', 'employee__username']
 
     def get_serializer_class(self):
-        if self.request.method == 'POST':
+        if getattr(self.request, 'method', None) == 'POST':
             return DocumentUploadSerializer
         return DocumentSerializer
 
@@ -857,6 +859,11 @@ class StudentLeaveApproveView(APIView):
 class StudentLeaveRejectView(APIView):
     permission_classes = [permissions.IsAuthenticated, IsFaculty]
 
+    @swagger_auto_schema(request_body=openapi.Schema(
+        type=openapi.TYPE_OBJECT,
+        properties={'rejection_reason': openapi.Schema(type=openapi.TYPE_STRING)},
+        example={'rejection_reason': 'Insufficient documentation attached'}
+    ))
     def patch(self, request, pk):
         leave = get_object_or_404(StudentLeave, pk=pk, status='pending')
         try:

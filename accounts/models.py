@@ -89,8 +89,8 @@ class CustomUserManager(BaseUserManager):
 
 class CustomUser(AbstractBaseUser, PermissionsMixin):
     phone_validator = RegexValidator(
-        regex=r'^\+?1?\d{9,15}$',
-        message="Phone number must be entered in the format: '+999999999'. Up to 15 digits allowed."
+        regex=r'^(\+91[\s-]?)?[6-9]\d{9}$',
+        message="Enter a valid 10-digit Indian mobile number (e.g. 9876543210), optionally prefixed with +91."
     )
     
     email = models.EmailField(unique=True)

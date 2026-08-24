@@ -107,9 +107,14 @@ const Api = {
                     throw { status: 403, data: { detail: 'Access Denied' } };
                 }
 
-                // Handle 404 Not Found - Log to console and throw with useful message
+                // Handle 404 Not Found - preserve the server's error body (e.g.
+                // "No super admin found for this institution") and only fall
+                // back to the generic message when the body is empty.
                 if (response.status === 404) {
-                    console.warn('API endpoint not found:', endpoint);
+                    console.warn('API 404:', endpoint, error);
+                    if (error && (error.error || error.detail)) {
+                        throw { status: 404, data: error };
+                    }
                     throw { status: 404, data: { detail: 'The requested resource was not found. Please contact support if this issue persists.' } };
                 }
 

@@ -18,17 +18,6 @@ function setupTabs() {
     const approvalsRoles = ['hod', 'principal', 'super_admin'];  // NOTE: hr_manager removed from approvals
     const allLeavesRoles = ['hr_manager', 'super_admin'];
 
-    // For super_admin, hide leave-balance, apply-leave, and my-leaves tabs
-    if (role === 'super_admin') {
-        const tabsToRemove = ['leave-balance', 'apply-leave', 'my-leaves'];
-        tabsToRemove.forEach(tabName => {
-            const tabBtn = document.querySelector(`.tab-btn[data-tab="${tabName}"]`);
-            if (tabBtn) tabBtn.remove();
-            const tabContent = document.getElementById(tabName);
-            if (tabContent) tabContent.remove();
-        });
-    }
-
     // COMPLETELY REMOVE tabs the user shouldn't see from the DOM
     // This prevents API calls from being triggered
     if (!approvalsRoles.includes(role)) {
@@ -104,30 +93,20 @@ async function loadLeaveTypes() {
         const data = await Api.get('/hr/leave-types/');
         leaveTypes = data.results || data || [];
         console.log('[MyLeaves] Loaded leave types:', leaveTypes);
-        
-        // If API returns empty, use fallback
+
+        // If API returns empty, show a clear message in the dropdown instead
+        // of guessing IDs (posting a wrong PK fails with "Invalid pk")
         if (!leaveTypes || leaveTypes.length === 0) {
-            console.warn('[MyLeaves] No leave types returned from API, using fallback');
-            leaveTypes = [
-                { id: 1, code: 'CL', name: 'Casual Leave' },
-                { id: 2, code: 'SL', name: 'Sick Leave' },
-                { id: 3, code: 'EL', name: 'Earned Leave' },
-                { id: 4, code: 'ML', name: 'Medical Leave' }
-            ];
+            console.warn('[MyLeaves] No leave types configured');
+            leaveTypes = [];
         }
-        
+
         populateLeaveTypesDropdown();
     } catch (error) {
-        console.warn('[MyLeaves] Failed to load leave types from API, using fallback:', error);
-        // If API fails, use fallback mapping
-        // Note: These IDs need to match your database
-        leaveTypes = [
-            { id: 1, code: 'CL', name: 'Casual Leave' },
-            { id: 2, code: 'SL', name: 'Sick Leave' },
-            { id: 3, code: 'EL', name: 'Earned Leave' },
-            { id: 4, code: 'ML', name: 'Medical Leave' }
-        ];
+        console.warn('[MyLeaves] Failed to load leave types from API:', error);
+        leaveTypes = [];
         populateLeaveTypesDropdown();
+        showErrorMessage('Failed to load leave types. Please contact administration.');
     }
 }
 
@@ -147,6 +126,9 @@ function populateLeaveTypesDropdown() {
         option.dataset.code = lt.code;
         select.appendChild(option);
     });
+    if (leaveTypes.length === 0) {
+        select.innerHTML = '<option value="">No leave types available</option>';
+    }
     console.log('[MyLeaves] Populated leave types dropdown with', leaveTypes.length, 'types');
 }
 
@@ -244,12 +226,22 @@ async function submitLeave(event) {
     // Validate dates
     if (!startDate || !endDate) {
         showErrorMessage('Please select both start and end dates.');
+        submitLeaveInFlight = false;
+        if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.innerHTML = '<i class="fas fa-paper-plane"></i> Submit Application';
+        }
         return;
     }
 
     const totalDays = calculateDays(startDate, endDate);
     if (totalDays <= 0) {
         showErrorMessage('End date must be after start date.');
+        submitLeaveInFlight = false;
+        if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.innerHTML = '<i class="fas fa-paper-plane"></i> Submit Application';
+        }
         return;
     }
 
@@ -259,8 +251,8 @@ async function submitLeave(event) {
         to_date: endDate,
         total_days: totalDays,
         reason: formData.get('reason'),
-        contact_during_leave: '',
-        address_during_leave: ''
+        contact_during_leave: formData.get('contact_during_leave') || '',
+        address_during_leave: formData.get('address_during_leave') || ''
     };
 
     try {
