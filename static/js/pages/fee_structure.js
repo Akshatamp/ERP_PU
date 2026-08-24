@@ -52,12 +52,25 @@ const FeeStructure = {
 
 
 
+        // Block past due dates in the structure form picker
+        this.setDueDateMin();
+
         this.bindEvents();
 
         this.loadComponents();
 
         this.loadFilters();
 
+    },
+
+
+
+    setDueDateMin() {
+        // Prevent selecting a past due date when creating a fee structure
+        const input = document.getElementById('structureDueDate');
+        if (input) {
+            input.min = new Date().toISOString().split('T')[0];
+        }
     },
 
 
@@ -930,6 +943,17 @@ const FeeStructure = {
     openStructureModal(structure = null) {
 
         this.state.editingStructure = structure;
+
+        // Re-apply each time: today's date advances between page loads
+        this.setDueDateMin();
+
+        // When editing a legacy structure whose due date is already in the
+        // past, relax the min so the row can still be opened and saved
+        const dueDateInput = document.getElementById('structureDueDate');
+        if (structure && structure.due_date) {
+            const today = new Date().toISOString().split('T')[0];
+            dueDateInput.min = structure.due_date < today ? structure.due_date : today;
+        }
 
 
 

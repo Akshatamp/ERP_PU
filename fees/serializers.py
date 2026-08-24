@@ -72,6 +72,25 @@ class FeeStructureSerializer(serializers.ModelSerializer):
             }
         }
 
+    def validate_due_date(self, value):
+        """Reject newly-supplied past due dates.
+
+        Legacy structures can keep their historical past date (it is not
+        being changed when the field is absent on PATCH, and unchanged on
+        PUT), but any date being set to the past is a mistake.
+        """
+        if value is None:
+            return value
+        from django.utils import timezone
+        today = timezone.localdate()
+        if value < today:
+            unchanged = self.instance and self.instance.due_date == value
+            if not unchanged:
+                raise serializers.ValidationError(
+                    "Due date cannot be in the past."
+                )
+        return value
+
 class FeeAssignmentSerializer(serializers.ModelSerializer):
     student_name = serializers.SerializerMethodField(read_only=True)
     student_id_display = serializers.CharField(source='student.student_id', read_only=True)

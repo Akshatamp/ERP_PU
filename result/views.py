@@ -483,8 +483,13 @@ class StudentPromotionApproveView(APIView):
                 is_graduating = max_year_number is not None and to_year.year_number >= max_year_number
 
                 from student.services import (
-                    assign_section_for_year, carry_elective_to_year,
-                    register_student_subjects,
+                    assign_section_for_year, carry_subjects_to_year,
+                )
+
+                # Capture the student's current section NAME before clearing:
+                # promotion maps Section A -> Section A in the new year
+                previous_section_name = (
+                    student.current_section.name if student.current_section else None
                 )
 
                 # Update student's current year + academic year. The old
@@ -503,13 +508,16 @@ class StudentPromotionApproveView(APIView):
                     academic_year=promo.academic_year
                 )
 
-                # Assign a section of the new year with free capacity
-                assign_section_for_year(student, to_year)
+                # Assign the same-named section in the new year (mirroring the
+                # previous year's sections when the new year has none);
+                # capacity-based only when the student had no section name
+                assign_section_for_year(student, to_year, preferred_name=previous_section_name)
 
-                # Register the new year's core subjects and carry the approved
-                # language elective forward (failed subjects handled below)
-                elective = carry_elective_to_year(student, to_year)
-                register_student_subjects(student, elective_course_subject=elective)
+                # Year 2 keeps Year 1's subject mapping: register the SAME
+                # CourseSubject rows under the new academic year (core + the
+                # approved language elective). Failed-subject carry-forward
+                # runs below and skips anything already registered.
+                carry_subjects_to_year(student, from_year, promo.academic_year)
 
                 # ✅ NEW: Carry forward failed subjects
                 # Automatically register student for failed subjects from previous year

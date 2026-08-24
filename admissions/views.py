@@ -349,10 +349,10 @@ class AdmissionApplicationViewSet(viewsets.ModelViewSet):
             # Special handling for enrollment - create student record
             if new_status == 'enrolled':
                 try:
-                    # Check if student already exists (case-insensitive email match)
-                    existing_student = Student.objects.filter(
-                        user__email__iexact=app.email
-                    ).first()
+                    from student.services import find_student_for_application
+                    # Emails may be shared (parent email for siblings) - resolve
+                    # via link/name, not email alone
+                    existing_student = find_student_for_application(app)
 
                     if not existing_student:
                         enrollment_service = EnrollmentService()
@@ -418,9 +418,10 @@ class AdmissionApplicationViewSet(viewsets.ModelViewSet):
 
         # Check if student record already exists for this application
         from student.models import Student
-        existing_student = Student.objects.filter(
-            user__email__iexact=application.email
-        ).first()
+        from student.services import find_student_for_application
+        # Emails may be shared (parent email for siblings) - resolve via
+        # link/name, not email alone
+        existing_student = find_student_for_application(application)
 
         if existing_student:
             # Student already exists - make sure status reflects enrollment

@@ -265,16 +265,8 @@ const Apply = {
         submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Validating...';
 
         try {
-            // Check if email already exists
-            const emailExists = await this.checkEmailExists(email);
-            if (emailExists) {
-                errorDiv.textContent = 'This email address is already registered. Please use a different email or login to check your application status.';
-                errorDiv.style.display = 'block';
-                document.getElementById('email').focus();
-                return;
-            }
-
-            // Check if phone already exists
+            // Emails may be shared (e.g. siblings using a parent's email), so
+            // no duplicate-email gate here - only the phone check remains.
             const phoneExists = await this.checkPhoneExists(phone);
             if (phoneExists) {
                 errorDiv.textContent = 'This phone number is already registered. Please use a different phone number.';

@@ -1058,7 +1058,12 @@ const FeeCollection = {
 
             const amountPaid = parseFloat(payment.amount_paid || 0);
             const finalAmount = parseFloat(assignment?.amount || payment.assignment_amount || amountPaid);
-            const balance = finalAmount - amountPaid;
+            // True remaining balance across ALL successful payments on this
+            // assignment (including earlier part-payment receipts), net of
+            // refunds - not just this receipt's payment.
+            const balance = assignment?.remaining_balance !== undefined && assignment?.remaining_balance !== null
+                ? parseFloat(assignment.remaining_balance)
+                : (finalAmount - amountPaid);
             const concession = parseFloat(assignment?.concession_amount || payment.assignment_concession_amount || 0);
             const concessionReason = assignment?.concession_reason || payment.assignment_concession_reason || '';
 

@@ -8,6 +8,25 @@ import logging
 logger = logging.getLogger(__name__)
 
 
+def find_student_for_application(application):
+    """Return the Student corresponding to this application, if any.
+
+    Emails are no longer unique (siblings may share a parent's email), so a
+    bare email lookup can match the wrong sibling. Resolution order:
+    1. The application's already-linked student.
+    2. A student whose user shares the email AND institution AND full name.
+    Returns None when nothing matches unambiguously.
+    """
+    if application.student_id:
+        return Student._base_manager.filter(pk=application.student_id).first()
+    return Student._base_manager.filter(
+        user__email__iexact=application.email,
+        user__institution_id=application.institution_id,
+        user__first_name__iexact=application.first_name,
+        user__last_name__iexact=application.last_name,
+    ).first()
+
+
 class EnrollmentService:
     """Service for handling student enrollment operations"""
 
@@ -67,16 +86,19 @@ class EnrollmentService:
 
         try:
             with transaction.atomic():
-                # Check if user already exists (case-insensitive email match;
-                # CustomUser.email is globally unique and DBs like SQLite/MySQL
-                # compare ASCII case-insensitively, so an exact lookup could
-                # miss the row and crash on create_user with IntegrityError)
-                existing_user = CustomUser.objects.filter(email__iexact=application.email).first()
+                # Reuse an existing account only when it belongs to THIS
+                # institution and has no student profile yet (e.g. pre-created
+                # by an admin). Emails are no longer globally unique - a shared
+                # parent email must produce separate accounts per sibling; the
+                # name+email resolver in find_student_for_application handles
+                # genuine re-enrollments before this is ever called.
+                existing_user = CustomUser.objects.filter(
+                    email__iexact=application.email,
+                    institution=application.institution,
+                    student_profile__isnull=True,
+                ).first()
 
-                if existing_user:
-                    # User exists, create or link student record
-                    user = existing_user
-                else:
+                if not existing_user:
                     # Get the student role from the database
                     student_role = Role.objects.filter(name='student').first()
                     if not student_role:
@@ -113,6 +135,8 @@ class EnrollmentService:
                         user_data['password'] = application.date_of_birth.strftime('%d%m%Y')
 
                     user = CustomUser.objects.create_user(**user_data)
+                else:
+                    user = existing_user
 
                 # Get program and course year from admission cycle or application preferences
                 admission_cycle_to_use = admission_cycle or application.admission_cycle
@@ -313,20 +337,84 @@ def ensure_student_academic_setup(student):
     return student
 
 
-def assign_section_for_year(student, course_year=None):
+def mirror_sections_to_year(from_year, to_year):
     """
-    Assign the student to the first active section of the given course year
-    that still has free capacity (mirrors assign_sections_to_students logic).
+    Create in ``to_year`` the sections that exist in ``from_year`` but are
+    missing there, copying name, capacity and class teacher. Idempotent -
+    existing sections are left untouched.
+    """
+    from academic.models import Section
 
-    Clears current_section when the year has no section with capacity so the
-    student can be picked up by the manual assignment command instead of
-    silently staying in a section belonging to their previous year.
+    if not from_year or not to_year or not from_year.id or not to_year.id:
+        return []
+
+    created = []
+    source_sections = Section._base_manager.filter(course_year=from_year).order_by('name')
+    for src in source_sections:
+        section, was_created = Section._base_manager.get_or_create(
+            course_year=to_year,
+            name=src.name,
+            defaults={
+                'capacity': src.capacity,
+                'class_teacher_id': src.class_teacher_id,
+                'is_active': True,
+                'institution_id': to_year.institution_id or src.institution_id,
+            },
+        )
+        if was_created:
+            created.append(section)
+    return created
+
+
+def assign_section_for_year(student, course_year=None, preferred_name=None):
+    """
+    Assign the student to a section of the given course year.
+
+    When ``preferred_name`` is given (promotion flow: the section name the
+    student had in the previous year), the same-named section in the target
+    year is used regardless of capacity - creating it (plus the rest of the
+    source year's sections) via mirror_sections_to_year when missing.
+
+    Without a preferred name, falls back to the first section with free
+    capacity; if none has room the section is cleared so the manual
+    assignment command can pick the student up.
     """
     from academic.models import Section
 
     target_year = course_year or student.current_year
     if not target_year:
         return None
+
+    if preferred_name:
+        section = Section._base_manager.filter(
+            course_year=target_year, name=preferred_name
+        ).first()
+        if section is None:
+            # Section missing in the target year - mirror the previous year's
+            # sections, then retry by name. Determine the source year from the
+            # student's current section first, falling back to the program's
+            # year before the target year.
+            source_year_id = None
+            if student.current_section_id:
+                source_year_id = Section._base_manager.filter(
+                    pk=student.current_section_id
+                ).values_list('course_year_id', flat=True).first()
+            if source_year_id is None:
+                source_year_id = type(target_year)._base_manager.filter(
+                    program_id=target_year.program_id,
+                    year_number=target_year.year_number - 1,
+                ).values_list('id', flat=True).first()
+            if source_year_id is not None:
+                source_year = type(target_year)._base_manager.filter(pk=source_year_id).first()
+                if source_year is not None:
+                    mirror_sections_to_year(source_year, target_year)
+                    section = Section._base_manager.filter(
+                        course_year=target_year, name=preferred_name
+                    ).first()
+        if section is not None:
+            student.current_section = section
+            student.save(update_fields=['current_section'])
+            return section
 
     for section in Section.objects.filter(course_year=target_year, is_active=True).order_by('name'):
         current_count = Student.objects.filter(
@@ -341,6 +429,84 @@ def assign_section_for_year(student, course_year=None):
     student.current_section = None
     student.save(update_fields=['current_section'])
     return None
+
+
+def carry_subjects_to_year(student, from_year, new_academic_year):
+    """
+    Register the student for the SAME CourseSubject rows they had in
+    ``from_year`` under ``new_academic_year`` - Year 2 keeps Year 1's subject
+    mapping, so no per-year course-subject setup is required after promotion.
+
+    Includes the year's core subjects and the student's approved language
+    elective (same elective row, carried into the new academic year).
+    Idempotent: existing registrations are left untouched.
+    """
+    from academic.models import CourseSubject
+    from enrollment.models import ElectiveSelection
+    from student.models import StudentSubjectRegistration
+
+    if not from_year or not new_academic_year:
+        return {'registered': 0, 'elective': None}
+
+    subjects = list(
+        CourseSubject._base_manager.filter(course_year=from_year).order_by('id')
+    )
+
+    # Carry the approved elective: same elective CourseSubject row if it lives
+    # on from_year; otherwise the same language offered on from_year
+    elective = None
+    approved = (
+        ElectiveSelection._base_manager.filter(student=student, is_approved=True)
+        .select_related('chosen_elective_subject__subject')
+        .order_by('-approved_at', '-id')
+        .first()
+    )
+    if approved and approved.chosen_elective_subject:
+        chosen = approved.chosen_elective_subject
+        if chosen.course_year_id == from_year.id:
+            elective = chosen
+        else:
+            elective = CourseSubject._base_manager.filter(
+                course_year=from_year,
+                subject_id=chosen.subject_id,
+                is_elective=True,
+            ).first()
+
+    if elective and elective not in subjects:
+        subjects.append(elective)
+
+    registered = 0
+    for course_subject in subjects:
+        _, created = StudentSubjectRegistration.objects.get_or_create(
+            student=student,
+            course_subject=course_subject,
+            academic_year=new_academic_year,
+            defaults={
+                'status': 'registered',
+                'institution_id': student.institution_id,
+            },
+        )
+        if created:
+            registered += 1
+
+    # Keep an approved ElectiveSelection pointing at from_year's elective row
+    if elective:
+        selection, _ = ElectiveSelection.objects.get_or_create(
+            student=student,
+            course_year=from_year,
+            defaults={
+                'chosen_elective_subject': elective,
+                'is_approved': True,
+                'approved_at': timezone.now(),
+                'institution_id': student.institution_id,
+            },
+        )
+        if not selection.is_approved:
+            selection.is_approved = True
+            selection.approved_at = timezone.now()
+            selection.save(update_fields=['is_approved', 'approved_at'])
+
+    return {'registered': registered, 'elective': elective}
 
 
 def carry_elective_to_year(student, to_year):
