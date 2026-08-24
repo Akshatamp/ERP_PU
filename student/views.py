@@ -312,7 +312,7 @@ class StudentAcademicRecordDetailView(generics.RetrieveUpdateAPIView):
 
 class StudentSubjectRegistrationListView(generics.ListCreateAPIView):
     filter_backends = [DjangoFilterBackend]
-    filterset_fields = ['student', 'course_subject', 'status']
+    filterset_fields = ['student', 'course_subject', 'status', 'academic_year']
 
     def get_serializer_class(self):
         if getattr(self.request, 'method', None) == 'POST':
@@ -355,6 +355,12 @@ class StudentSubjectRegistrationListView(generics.ListCreateAPIView):
             student = Student.objects.filter(pk=student_param).first()
             if student:
                 queryset = queryset.filter(course_subject__course_year__program=student.program)
+                # Show only the student's CURRENT academic-year registrations
+                # on the profile unless an explicit academic_year filter is
+                # given - legacy rows from earlier years no longer double up
+                explicit_ay = self.request.query_params.get('academic_year')
+                if not explicit_ay and student.academic_year_id:
+                    queryset = queryset.filter(academic_year=student.academic_year_id)
             else:
                 return StudentSubjectRegistration.objects.none()
 

@@ -1035,9 +1035,13 @@ const FeeCollection = {
         };
 
         const paymentRemarks = firstPayment.remarks || '';
-        const transactionId = firstPayment.transaction_id || firstPayment.receipt_number || '';
         const paymentMode = firstPayment.payment_mode || '';
         const receiptNumber = firstPayment.receipt_number || '';
+        // Cash payments have no transaction reference - never fall back to the
+        // receipt number (it was previously displayed as a bogus Transaction ID)
+        const transactionId = paymentMode === 'cash'
+            ? ''
+            : (firstPayment.transaction_id || '');
 
         // Calculate totals from actual payments made (not assignments)
         let totalPaid = 0;
@@ -1058,12 +1062,18 @@ const FeeCollection = {
 
             const amountPaid = parseFloat(payment.amount_paid || 0);
             const finalAmount = parseFloat(assignment?.amount || payment.assignment_amount || amountPaid);
-            // True remaining balance across ALL successful payments on this
-            // assignment (including earlier part-payment receipts), net of
-            // refunds - not just this receipt's payment.
-            const balance = assignment?.remaining_balance !== undefined && assignment?.remaining_balance !== null
-                ? parseFloat(assignment.remaining_balance)
-                : (finalAmount - amountPaid);
+            // Balance as of THIS payment (inclusive): older part-payment
+            // receipts keep their historical balance when reprinted, and the
+            // final payment correctly shows zero. Falls back to the current
+            // remaining balance, then to a simple subtraction.
+            let balance;
+            if (payment.balance_after_payment !== undefined && payment.balance_after_payment !== null) {
+                balance = parseFloat(payment.balance_after_payment);
+            } else if (assignment?.remaining_balance !== undefined && assignment?.remaining_balance !== null) {
+                balance = parseFloat(assignment.remaining_balance);
+            } else {
+                balance = finalAmount - amountPaid;
+            }
             const concession = parseFloat(assignment?.concession_amount || payment.assignment_concession_amount || 0);
             const concessionReason = assignment?.concession_reason || payment.assignment_concession_reason || '';
 

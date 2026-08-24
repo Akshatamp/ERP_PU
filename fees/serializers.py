@@ -231,6 +231,9 @@ class FeePaymentSerializer(serializers.ModelSerializer):
     assignment_concession_reason = serializers.CharField(source='fee_assignment.concession_reason', read_only=True, allow_blank=True, allow_null=True)
     assignment_amount = serializers.DecimalField(source='fee_assignment.amount', max_digits=12, decimal_places=2, read_only=True)
     assignment_paid_amount = serializers.SerializerMethodField(read_only=True)
+    # Balance on the assignment AS OF this payment - keeps part-payment
+    # receipts historically accurate when reprinted later
+    balance_after_payment = serializers.SerializerMethodField(read_only=True)
 
     # For bulk payment support
     payment_components = serializers.ListField(
@@ -266,9 +269,32 @@ class FeePaymentSerializer(serializers.ModelSerializer):
         }
 
     def get_student_year_name(self, obj):
-        if obj.student.current_year:
+        if obj.student and obj.student.current_year:
             return obj.student.current_year.name
+        # Fall back to the fee structure's year label when the student has no
+        # current year set (receipts previously showed "-" for these)
+        if obj.fee_assignment and obj.fee_assignment.fee_structure:
+            return obj.fee_assignment.fee_structure.year_label
         return ""
+
+    def get_balance_after_payment(self, obj):
+        """Assignment balance as of this payment (inclusive).
+
+        assignment.amount minus all successful payments on the same
+        assignment up to and including this one, ordered by id. The latest
+        payment therefore equals remaining_balance, while older part-payment
+        receipts keep the balance they had at the time they were issued.
+        """
+        assignment = obj.fee_assignment
+        if not assignment:
+            return None
+        from django.db.models import Sum
+        paid_upto = FeePayment._base_manager.filter(
+            fee_assignment=assignment,
+            status='successful',
+            id__lte=obj.id,
+        ).aggregate(total=Sum('amount_paid'))['total'] or 0
+        return assignment.amount - paid_upto
 
     def get_student_name(self, obj):
         """Get student's full name safely"""

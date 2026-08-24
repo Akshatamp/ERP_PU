@@ -337,6 +337,13 @@ class CourseYearListCreateView(generics.ListCreateAPIView):
     
     def perform_create(self, serializer):
         course_year = serializer.save()
+
+        # A newly created Year-2 year inherits Year 1's subject mapping so
+        # programs mapped before Year 2 existed don't need remapping
+        if course_year.year_number == 2:
+            from .services import sync_year1_subjects_to_year2
+            sync_year1_subjects_to_year2(course_year)
+
         create_audit_log(
             user=self.request.user,
             action='CREATE',
@@ -654,6 +661,12 @@ class CourseSubjectListCreateView(generics.ListCreateAPIView):
     
     def perform_create(self, serializer):
         course_subject = serializer.save()
+
+        # Year 2 keeps Year 1's subject mapping - mirror the new row to the
+        # program's Year 2 (creating that year when missing)
+        from .services import mirror_course_subject_to_year2
+        mirror_course_subject_to_year2(course_subject)
+
         create_audit_log(
             user=self.request.user,
             action='CREATE',

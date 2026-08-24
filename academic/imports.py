@@ -138,7 +138,7 @@ class CourseSubjectImportView(BaseExcelImportView):
                 continue
 
             try:
-                CourseSubject.objects.create(
+                created_subject = CourseSubject.objects.create(
                     course_year_id=payload['course_year'],
                     subject_id=payload['subject'],
                     is_elective=payload['is_elective'],
@@ -146,6 +146,10 @@ class CourseSubjectImportView(BaseExcelImportView):
                     lecture_hours_per_week=payload['lecture_hours_per_week'],
                     practical_hours_per_week=payload['practical_hours_per_week'],
                 )
+                # Year 2 keeps Year 1's subject mapping - mirror imported
+                # Year-1 rows to the program's Year 2
+                from .services import mirror_course_subject_to_year2
+                mirror_course_subject_to_year2(created_subject)
             except IntegrityError as exc:
                 report.add_error(row_no, f"Could not create course subject: {exc}")
                 continue
