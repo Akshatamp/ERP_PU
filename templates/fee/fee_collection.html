@@ -117,14 +117,40 @@
         </div>
     </div>
 
+    <!-- Finance Summary Cards -->
+    <div class="finance-summary-grid" style="margin-bottom: 20px;">
+        <div class="finance-card">
+            <span class="finance-card-label" id="collTotalAssignedLabel">Total Assigned (This Year)</span>
+            <span class="finance-card-value" id="collTotalAssigned">₹0</span>
+        </div>
+        <div class="finance-card success">
+            <span class="finance-card-label">Total Paid</span>
+            <span class="finance-card-value" id="collTotalPaid">₹0</span>
+        </div>
+        <div class="finance-card warning">
+            <span class="finance-card-label">Total Balance</span>
+            <span class="finance-card-value" id="collTotalBalance">₹0</span>
+        </div>
+        <div class="finance-card">
+            <span class="finance-card-label">Total Refunded</span>
+            <span class="finance-card-value" id="collTotalRefunded">₹0</span>
+        </div>
+    </div>
+
     <!-- Fee Breakdown List -->
     <div class="card">
         <div class="card-header d-flex justify-between align-center">
             <h3 class="card-title">Fee Breakdown</h3>
-            <button class="btn btn-success" id="collectPaymentBtn">
-                <i class="fas fa-rupee-sign"></i>
-                <span>Collect Payment</span>
-            </button>
+            <div class="d-flex gap-2 align-center">
+                <div class="d-flex gap-2 no-print" id="collectionFeeYearToggle">
+                    <button class="btn btn-sm btn-primary" data-fee-year="1">Year 1</button>
+                    <button class="btn btn-sm btn-secondary" data-fee-year="2">Year 2</button>
+                </div>
+                <button class="btn btn-success" id="collectPaymentBtn">
+                    <i class="fas fa-rupee-sign"></i>
+                    <span>Collect Payment</span>
+                </button>
+            </div>
         </div>
         <div class="card-body" id="feeBreakdownList">
             <!-- Fee breakdown items will be rendered here -->
@@ -271,7 +297,7 @@
     </div>
 </div>
 
-<script src="{% static 'js/pages/fee_collection.js' %}?v=3"></script>
+<script src="{% static 'js/pages/fee_collection.js' %}?v=4"></script>
 <script>
     document.addEventListener('DOMContentLoaded', () => FeeCollection.init());
 </script>

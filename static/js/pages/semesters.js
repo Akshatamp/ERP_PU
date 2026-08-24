@@ -370,13 +370,12 @@ const CourseSemesters = {
 
 
 
-                document.getElementById('program').value = data.program || '';
-
+                document.getElementById('program').value = data.program_id ?? '';
                 document.getElementById('year_number').value = data.year_number || '';
 
                 document.getElementById('name').value = data.name || '';
 
-                document.getElementById('academic_year').value = data.academic_year || '';
+                document.getElementById('academic_year').value = data.academic_year_id ?? '';
 
                 document.getElementById('start_date').value = data.start_date || '';
 

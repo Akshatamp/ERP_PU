@@ -322,6 +322,54 @@ class HallTicketGenerateView(APIView):
                     status=status.HTTP_400_BAD_REQUEST
                 )
 
+        pruned_count = 0
+
+        # Elective exams are only for students who registered for that elective;
+        # core-subject exams keep the whole section/course-year attending.
+        if schedule.course_subject.is_elective:
+            from student.models import StudentSubjectRegistration
+            from enrollment.models import ElectiveSelection
+
+            eligible_ids = StudentSubjectRegistration.objects.filter(
+                course_subject=schedule.course_subject,
+                academic_year=schedule.academic_year,
+                student__in=students,
+            ).values('student_id')
+
+            if not eligible_ids.exists():
+                # Legacy data fallback: approved elective selection for the same subject
+                eligible_ids = ElectiveSelection.objects.filter(
+                    student__in=students,
+                    is_approved=True,
+                    chosen_elective_subject__subject=schedule.course_subject.subject,
+                ).values('student_id')
+
+            students = students.filter(id__in=eligible_ids)
+
+            subject_name = schedule.course_subject.subject.name
+            if not students.exists():
+                return Response(
+                    {
+                        "error": f"No students registered for elective '{subject_name}' in this "
+                                f"{'section' if schedule.section else 'course year'}. Hall tickets can only be "
+                                f"generated for students enrolled in this elective."
+                    },
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            # Self-healing regeneration: drop tickets/seatings of students who
+            # are no longer registered for this elective
+            stale_tickets = HallTicket.objects.filter(exam_schedule=schedule).exclude(
+                student__in=students
+            )
+            if stale_tickets.exists():
+                pruned_count = stale_tickets.count()
+                SeatingArrangement.objects.filter(
+                    exam_schedule=schedule,
+                    student__in=stale_tickets.values('student_id'),
+                ).delete()
+                stale_tickets.delete()
+
         count = 0
         existing_count = 0
         error_count = 0
@@ -351,15 +399,18 @@ class HallTicketGenerateView(APIView):
                 else:
                     existing_count += 1
 
-                SeatingArrangement.objects.update_or_create(
-                    exam_schedule=schedule,
-                    student=student,
-                    defaults={
-                        'hall_ticket': ticket,
-                        'classroom': schedule.classroom,
-                        'seat_number': ticket.seat_number or seat_number
-                    }
-                )
+                # Seatings require a classroom; without one the ticket is still
+                # valid and seats can be assigned later from the seating page
+                if schedule.classroom:
+                    SeatingArrangement.objects.update_or_create(
+                        exam_schedule=schedule,
+                        student=student,
+                        defaults={
+                            'hall_ticket': ticket,
+                            'classroom': schedule.classroom,
+                            'seat_number': ticket.seat_number or seat_number
+                        }
+                    )
             except Exception as e:
                 error_count += 1
                 print(f"Error creating hall ticket for student {student.id}: {e}")
@@ -370,10 +421,12 @@ class HallTicketGenerateView(APIView):
         message = f"Successfully generated {count} hall tickets."
         if existing_count > 0:
             message += f" {existing_count} tickets already existed."
+        if pruned_count > 0:
+            message += f" {pruned_count} ineligible ticket(s) removed."
         if error_count > 0:
             message += f" {error_count} tickets failed to create."
 
-        return Response({"message": message, "created": count, "existing": existing_count, "errors": error_count})
+        return Response({"message": message, "created": count, "existing": existing_count, "pruned": pruned_count, "errors": error_count})
 
 class HallTicketListView(generics.ListAPIView):
     serializer_class = HallTicketSerializer

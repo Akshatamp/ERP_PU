@@ -533,6 +533,49 @@ class StudentFeeSummaryView(APIView):
         total_balance = carried_forward_total + current_year_unpaid
         total_payable = carried_forward_total + current_year_total
 
+        # Per-course-year stats so the UI Year 1 / Year 2 toggle can drive the
+        # summary cards (assigned/paid/balance/refunded scoped to that year)
+        year_stats = {}
+        for assignment in assignments:
+            if not assignment.fee_structure:
+                continue
+            year_number = str(assignment.fee_structure.year_number)
+            stats = year_stats.setdefault(year_number, {
+                'year_label': assignment.fee_structure.year_label,
+                'total_assigned': 0.0,
+                'total_paid': 0.0,
+                'total_refunded': 0.0,
+                'total_balance': 0.0,
+            })
+            assigned = float(assignment.amount) if assignment.amount else 0.0
+            paid = float(assignment.paid_amount) if hasattr(assignment, 'paid_amount') else 0.0
+            stats['total_assigned'] += assigned
+            stats['total_paid'] += paid
+
+        refunds_by_year = FeeRefund.objects.filter(
+            student=student,
+            status__in=['approved', 'processed'],
+            fee_payment__fee_assignment__fee_structure__isnull=False,
+        ).values(
+            'fee_payment__fee_assignment__fee_structure__year_number'
+        ).annotate(total=Sum('refund_amount'))
+        for row in refunds_by_year:
+            year_number = str(row['fee_payment__fee_assignment__fee_structure__year_number'])
+            stats = year_stats.setdefault(year_number, {
+                'year_label': f"Year {year_number}",
+                'total_assigned': 0.0,
+                'total_paid': 0.0,
+                'total_refunded': 0.0,
+                'total_balance': 0.0,
+            })
+            stats['total_refunded'] += float(row['total'] or 0)
+
+        for stats in year_stats.values():
+            stats['total_assigned'] = round(stats['total_assigned'], 2)
+            stats['total_paid'] = round(stats['total_paid'], 2)
+            stats['total_refunded'] = round(stats['total_refunded'], 2)
+            stats['total_balance'] = round(stats['total_assigned'] - stats['total_paid'], 2)
+
         return Response({
             "total_assigned": total_fee,
             "total_paid": total_paid,
@@ -541,6 +584,7 @@ class StudentFeeSummaryView(APIView):
             "total_pending": float(total_fee) - float(total_paid),
             "total_balance": total_balance,
             "current_year_number": current_year.year_number if current_year else None,
+            "year_stats": year_stats,
             "fee_assignments": FeeAssignmentSerializer(assignments, many=True).data,
             "payments": payments_data,
             "refunds": refunds_data,

@@ -966,6 +966,8 @@ const FeeAssignment = {
 
     renderBreakdownModal() {
 
+        const student = this.state.breakdownStudent;
+
         // Year toggle keeps Year 1 / Year 2 fees separate
 
         const assignments = (this.state.breakdownAssignments || []).filter(
@@ -974,9 +976,12 @@ const FeeAssignment = {
 
         );
 
-        const student = this.state.breakdownStudent;
-
         const studentName = student ? `${student.first_name || ''} ${student.last_name || ''}`.trim() : 'Student';
+
+        // Fees from years other than the student's current year belong to a
+        // year the student has been promoted out of - they are view-only
+
+        const studentCurrentYear = parseInt(student?.current_year_number) || null;
 
 
 
@@ -1032,7 +1037,28 @@ const FeeAssignment = {
 
                     const concessionReason = a.concession_reason || a.remark || '';
 
+                    // Past-year fees of a promoted student cannot be edited/deleted
 
+                    const isPastYearFee = studentCurrentYear !== null &&
+                        parseInt(a.year_number) !== studentCurrentYear;
+
+                    const actionsHtml = isPastYearFee
+                        ? '<small class="text-secondary" title="Previous year fees are read-only"><i class="fas fa-lock"></i> View only</small>'
+                        : `
+
+                            <button class="btn btn-sm btn-light" onclick="FeeAssignment.editFeeAssignment('${a.id}')" title="Edit">
+
+                                <i class="fas fa-edit"></i>
+
+                            </button>
+
+                            <button class="btn btn-sm btn-danger" onclick="FeeAssignment.deleteFeeAssignment('${a.id}')" title="Delete">
+
+                                <i class="fas fa-trash"></i>
+
+                            </button>
+
+                        `;
 
                     return `
 
@@ -1084,17 +1110,7 @@ const FeeAssignment = {
 
                                 <div class="fee-breakdown-actions" style="margin-top: 8px;">
 
-                                    <button class="btn btn-sm btn-light" onclick="FeeAssignment.editFeeAssignment('${a.id}')" title="Edit">
-
-                                        <i class="fas fa-edit"></i>
-
-                                    </button>
-
-                                    <button class="btn btn-sm btn-danger" onclick="FeeAssignment.deleteFeeAssignment('${a.id}')" title="Delete">
-
-                                        <i class="fas fa-trash"></i>
-
-                                    </button>
+                                    ${actionsHtml}
 
                                 </div>
 
@@ -1606,10 +1622,16 @@ const FeeAssignment = {
 
 
 
-    async openAssignmentModal(studentId = null, studentName = null) {
+    async openAssignmentModal(studentId = null, options = {}) {
         const modal = document.getElementById('assignmentModal');
         const studentSelect = document.getElementById('assignmentStudent');
         const structureSelect = document.getElementById('assignmentStructure');
+
+        // Start in create mode - editFeeAssignment re-enables it after prefill
+        const submitBtn = document.getElementById('assignmentSubmitBtn');
+        submitBtn.textContent = 'Assign Fee';
+        submitBtn.dataset.editMode = '';
+        submitBtn.dataset.assignmentId = '';
 
         // Reset forms
         document.getElementById('assignmentForm').reset();
@@ -1658,7 +1680,9 @@ const FeeAssignment = {
                 // Filter by specific program
                 params.program = this.state.selectedProgram;
             }
-            if (this.state.selectedSemester) {
+            // In edit mode load every year's structures so the assignment
+            // being edited always has its structure option available
+            if (!options.skipYearFilter && this.state.selectedSemester) {
                 // Get year_number from selected semester
                 const selectedYear = this.state.semesters.find(s => s.id == this.state.selectedSemester);
                 if (selectedYear && selectedYear.year_number !== undefined) {
@@ -1742,49 +1766,59 @@ const FeeAssignment = {
 
 
 
+    isPastYearAssignment(assignmentId) {
+        // Fees belonging to a year the student has been promoted out of are view-only
+        const assignment = (this.state.breakdownAssignments || []).find(
+            a => String(a.id) === String(assignmentId)
+        );
+        const currentYear = parseInt(this.state.breakdownStudent?.current_year_number) || null;
+        if (assignment && currentYear !== null && parseInt(assignment.year_number) !== currentYear) {
+            Utils.showToast('Previous-year fees are read-only and cannot be edited or deleted', 'warning');
+            return true;
+        }
+        return false;
+    },
+
     async editFeeAssignment(assignmentId) {
+        if (this.isPastYearAssignment(assignmentId)) return;
         try {
             // Close the breakdown modal first
             this.closeBreakdownModal();
 
             const assignment = await Api.get(`/fees/fee-assignments/${assignmentId}/`);
 
-            // Get student ID from the assignment
-            const studentId = assignment.student;
+            // Open assignment modal in edit mode. skipYearFilter loads every
+            // year's structures so the assignment's own structure is always
+            // selectable (the breakdown can show fees of any year).
+            await this.openAssignmentModal(assignment.student, { skipYearFilter: true });
 
-            // Open assignment modal in edit mode
-            this.openAssignmentModal(studentId);
+            // The modal is fully rendered here - prefill directly
+            const structureSelect = document.getElementById('assignmentStructure');
+            const concessionInput = document.getElementById('assignmentConcession');
+            const reasonInput = document.getElementById('assignmentReason');
 
-            // Pre-fill the form with assignment data after modal is rendered
-            setTimeout(() => {
-                const structureSelect = document.getElementById('assignmentStructure');
-                const concessionInput = document.getElementById('assignmentConcession');
-                const reasonInput = document.getElementById('assignmentReason');
-                const originalAmountInput = document.getElementById('assignmentOriginalAmount');
+            // Set the fee structure
+            structureSelect.value = assignment.fee_structure;
 
-                // Set the fee structure
-                structureSelect.value = assignment.fee_structure;
+            // Trigger change event to update amount
+            structureSelect.dispatchEvent(new Event('change'));
 
-                // Trigger change event to update amount
-                structureSelect.dispatchEvent(new Event('change'));
+            // Set concession amount
+            if (assignment.concession_amount) {
+                concessionInput.value = assignment.concession_amount;
+                this.updateFinalAmount();
+            }
 
-                // Set concession amount
-                if (assignment.concession_amount) {
-                    concessionInput.value = assignment.concession_amount;
-                    this.updateFinalAmount();
-                }
+            // Set concession reason
+            if (assignment.concession_reason) {
+                reasonInput.value = assignment.concession_reason;
+            }
 
-                // Set concession reason
-                if (assignment.concession_reason) {
-                    reasonInput.value = assignment.concession_reason;
-                }
-
-                // Change submit button to indicate edit mode
-                const submitBtn = document.getElementById('assignmentSubmitBtn');
-                submitBtn.textContent = 'Update Fee';
-                submitBtn.dataset.editMode = 'true';
-                submitBtn.dataset.assignmentId = assignmentId;
-            }, 100);
+            // Change submit button to indicate edit mode
+            const submitBtn = document.getElementById('assignmentSubmitBtn');
+            submitBtn.textContent = 'Update Fee';
+            submitBtn.dataset.editMode = 'true';
+            submitBtn.dataset.assignmentId = assignmentId;
 
         } catch (error) {
             // Handle 404 - assignment was deleted
@@ -1800,6 +1834,8 @@ const FeeAssignment = {
 
 
     async deleteFeeAssignment(assignmentId) {
+        if (this.isPastYearAssignment(assignmentId)) return;
+
         // First check if this assignment has payments
         try {
             const assignment = await Api.get(`/fees/fee-assignments/${assignmentId}/`);

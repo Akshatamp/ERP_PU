@@ -41,6 +41,7 @@ const Api = {
         const token = this.getAccessToken();
 
         const config = {
+            cache: 'no-store',
             headers: {
                 'Content-Type': 'application/json',
                 ...options.headers,

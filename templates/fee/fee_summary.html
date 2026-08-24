@@ -76,19 +76,19 @@
     <!-- Finance Summary Cards -->
     <div class="finance-summary-grid">
         <div class="finance-card">
-            <span class="finance-card-label">Total Assigned (This Year)</span>
+            <span class="finance-card-label" id="totalAssignedLabel">Total Assigned (This Year)</span>
             <span class="finance-card-value" id="totalAssigned">₹0</span>
         </div>
         <div class="finance-card success">
-            <span class="finance-card-label">Total Paid</span>
+            <span class="finance-card-label" id="totalPaidLabel">Total Paid</span>
             <span class="finance-card-value" id="totalPaid">₹0</span>
         </div>
         <div class="finance-card warning">
-            <span class="finance-card-label">Total Balance</span>
+            <span class="finance-card-label" id="totalBalanceLabel">Total Balance</span>
             <span class="finance-card-value" id="totalBalance">₹0</span>
         </div>
         <div class="finance-card">
-            <span class="finance-card-label">Total Refunded</span>
+            <span class="finance-card-label" id="totalRefundedLabel">Total Refunded</span>
             <span class="finance-card-value" id="totalRefunded">₹0</span>
         </div>
     </div>
@@ -175,19 +175,19 @@
         <!-- Same cards as student view -->
         <div class="finance-summary-grid">
             <div class="finance-card">
-                <span class="finance-card-label">Total Assigned (This Year)</span>
+                <span class="finance-card-label" id="viewTotalAssignedLabel">Total Assigned (This Year)</span>
                 <span class="finance-card-value" id="viewTotalAssigned">₹0</span>
             </div>
             <div class="finance-card success">
-                <span class="finance-card-label">Total Paid</span>
+                <span class="finance-card-label" id="viewTotalPaidLabel">Total Paid</span>
                 <span class="finance-card-value" id="viewTotalPaid">₹0</span>
             </div>
             <div class="finance-card warning">
-                <span class="finance-card-label">Total Balance</span>
+                <span class="finance-card-label" id="viewTotalBalanceLabel">Total Balance</span>
                 <span class="finance-card-value" id="viewTotalBalance">₹0</span>
             </div>
             <div class="finance-card">
-                <span class="finance-card-label">Total Refunded</span>
+                <span class="finance-card-label" id="viewTotalRefundedLabel">Total Refunded</span>
                 <span class="finance-card-value" id="viewTotalRefunded">₹0</span>
             </div>
         </div>
@@ -252,7 +252,7 @@
     </div>
 </div>
 
-<script src="{% static 'js/pages/fee_summary.js' %}?v=2"></script>
+<script src="{% static 'js/pages/fee_summary.js' %}?v=3"></script>
 <script>
     document.addEventListener('DOMContentLoaded', () => FeeSummary.init());
 </script>

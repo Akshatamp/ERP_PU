@@ -246,6 +246,14 @@ class PromotedStudentFeeAssignmentTests(TestCase):
         self.assertEqual(assignments[0]['year_number'], 1)
         self.assertEqual(assignments[0]['year_label'], 'Year I')
 
+        # Per-year stats drive the Year 1 / Year 2 summary-card toggle
+        year_stats = response.data['year_stats']
+        self.assertEqual(year_stats['1']['total_assigned'], 50000)
+        self.assertEqual(year_stats['1']['total_paid'], 50000)
+        self.assertEqual(year_stats['1']['total_balance'], 0)
+        self.assertEqual(year_stats['1']['total_refunded'], 0)
+        self.assertNotIn('2', year_stats)
+
     def test_fee_assignment_list_includes_year_fields(self):
         client = auth_client(self.super_admin)
         response = client.get('/api/fees/fee-assignments/', {'student': self.promoted_student.id})
