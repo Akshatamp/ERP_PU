@@ -173,3 +173,81 @@ class SuperAdminEvaluateSubmissionTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 400, response.data)
+
+
+class AssignmentCreateAcademicYearFallbackTests(TestCase):
+    """POST /api/assignment/assignments/ must derive academic_year when omitted."""
+
+    def setUp(self):
+        set_allow_all(True)
+        self.institution = Institution.objects.create(name='Test College 2', short_name='TC2')
+        set_current_institution(self.institution)
+
+        self.super_admin_role = Role.objects.create(
+            name='super_admin', display_name='Super Admin', hierarchy_level=1
+        )
+        self.admin = CustomUser.objects.create(
+            username='admin', email='admin@test.com', role=self.super_admin_role,
+            institution=self.institution, first_name='Ad', last_name='Min'
+        )
+
+        self.academic_year = AcademicYear.objects.create(
+            year='2026-27', start_date='2026-06-01', end_date='2027-03-31', is_current=True
+        )
+        self.department = Department.objects.create(code='PUC', name='Pre University', short_name='PUC')
+        self.program = Program.objects.create(
+            department=self.department, code='SCIENCE', name='Science', short_name='SCI'
+        )
+        subject_master = SubjectMaster.objects.create(code='PHY', name='Physics')
+
+        # Course year WITH an academic year linked
+        self.course_year_linked = CourseYear.objects.create(
+            program=self.program, year_number=1, name='Year I',
+            academic_year=self.academic_year
+        )
+        self.course_subject_linked = CourseSubject.objects.create(
+            course_year=self.course_year_linked, subject=subject_master, is_elective=False
+        )
+
+        # Course year WITHOUT an academic year linked (nullable column)
+        self.course_year_orphan = CourseYear.objects.create(
+            program=self.program, year_number=2, name='Year II',
+            academic_year=None
+        )
+        self.course_subject_orphan = CourseSubject.objects.create(
+            course_year=self.course_year_orphan, subject=subject_master, is_elective=False
+        )
+
+    def _payload(self, course_subject_id):
+        return {
+            'title': 'Chapter 1 Exercises',
+            'description': 'Solve all exercises from chapter one.',
+            'course_subject': course_subject_id,
+            'assignment_type': 'homework',
+            'max_marks': 20,
+            'due_date': '2027-01-15T23:59:00Z',
+        }
+
+    def test_academic_year_derived_from_course_subject(self):
+        client = auth_client(self.admin)
+        response = client.post(
+            '/api/assignment/assignments/',
+            self._payload(self.course_subject_linked.id),
+            format='json'
+        )
+
+        self.assertEqual(response.status_code, 201, response.data)
+        assignment = Assignment.objects.get(id=response.data['id'])
+        self.assertEqual(assignment.academic_year, self.academic_year)
+
+    def test_academic_year_falls_back_to_current_when_course_year_unlinked(self):
+        client = auth_client(self.admin)
+        response = client.post(
+            '/api/assignment/assignments/',
+            self._payload(self.course_subject_orphan.id),
+            format='json'
+        )
+
+        self.assertEqual(response.status_code, 201, response.data)
+        assignment = Assignment.objects.get(id=response.data['id'])
+        self.assertEqual(assignment.academic_year, self.academic_year)

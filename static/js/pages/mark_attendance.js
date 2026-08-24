@@ -320,7 +320,17 @@ const MarkAttendance = {
 
             // Auto-select current academic year if available
 
-            const currentYear = this.state.academicYears.find(y => y.is_current);
+            const user = Api.getUser();
+
+            const userInstitution = user && user.institution;
+
+            let currentYear = this.state.academicYears.find(y => y.is_current && y.institution === userInstitution);
+
+            if (!currentYear) {
+
+                currentYear = this.state.academicYears.find(y => y.is_current);
+
+            }
 
             if (currentYear) {
 
@@ -464,9 +474,15 @@ const MarkAttendance = {
 
         try {
             // Build query parameters for API call
-            const params = { academic_year: academicYearId };
+            const params = {};
             if (programId) {
                 params.program = programId;
+            }
+            // Super admins see all institutions' data, so an auto-selected academic
+            // year may not match the chosen program. Load all sections for the program
+            // and let loadStudents derive the year from the selected section instead.
+            if (academicYearId && !Auth.hasRole('super_admin')) {
+                params.academic_year = academicYearId;
             }
 
             // Load only sections allocated to the faculty (or all sections for admins)
@@ -568,9 +584,14 @@ const MarkAttendance = {
 
         // Validate filters
 
-        const academicYear = document.getElementById('academicYear').value;
-
         const section = document.getElementById('section').value;
+
+        // Prefer the academic year belonging to the selected section (robust when the
+        // global academic-year selector doesn't match the section's institution/year).
+        const sectionObj = this.state.sections.find(s => String(s.id) === String(section));
+        const academicYear = (sectionObj && sectionObj.academic_year)
+            ? sectionObj.academic_year
+            : document.getElementById('academicYear').value;
 
         const attDate = document.getElementById('attDate').value;
 

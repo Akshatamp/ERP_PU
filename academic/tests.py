@@ -387,3 +387,93 @@ class SectionSeatLimitTests(TestCase):
             {'total_seats': 40}, format='json'
         )
         self.assertEqual(response.status_code, 200, response.data)
+
+
+class ScopedDropdownTests(TestCase):
+    """
+    Program/Department/AcademicYear dropdowns used by the Attendance and Timetable
+    pages must be scoped per institution, and the Program list must stay populated
+    even when a program has no CourseYear for the selected academic year.
+    """
+
+    def setUp(self):
+        from academic.models import CourseYear
+
+        set_allow_all(True)
+        self.inst_a = Institution.objects.create(name='Inst A', short_name='A')
+        self.inst_b = Institution.objects.create(name='Inst B', short_name='B')
+
+        # Institution A data
+        set_current_institution(self.inst_a)
+        self.role = Role.objects.create(name='admin_staff', hierarchy_level=3)
+        self.user_a = CustomUser.objects.create(
+            username='a_admin', email='a@a.com', role=self.role,
+            institution=self.inst_a, first_name='A', last_name='Admin'
+        )
+        self.ay_a = AcademicYear.objects.create(
+            year='2026-27', start_date='2026-06-01', end_date='2027-03-31', is_current=True
+        )
+        self.dept_a = Department.objects.create(code='DA', name='Dept A', short_name='DA')
+        self.prog_with_cy = Program.objects.create(
+            department=self.dept_a, code='WA', name='With CY', short_name='WA'
+        )
+        self.prog_no_cy = Program.objects.create(
+            department=self.dept_a, code='NA', name='No CY', short_name='NA'
+        )
+        CourseYear.objects.create(
+            program=self.prog_with_cy, year_number=1, name='Year I', academic_year=self.ay_a
+        )
+        # An academic year with no course_years attached - used to test the fallback
+        self.ay_x = AcademicYear.objects.create(
+            year='2099', start_date='2099-06-01', end_date='2100-03-31', is_current=False
+        )
+
+        # Institution B data
+        set_current_institution(self.inst_b)
+        self.ay_b = AcademicYear.objects.create(
+            year='2026-27', start_date='2026-06-01', end_date='2027-03-31', is_current=True
+        )
+        self.dept_b = Department.objects.create(code='DB', name='Dept B', short_name='DB')
+        self.prog_b = Program.objects.create(
+            department=self.dept_b, code='PB', name='ProgB', short_name='PB'
+        )
+        CourseYear.objects.create(
+            program=self.prog_b, year_number=1, name='Year I', academic_year=self.ay_b
+        )
+
+    def test_academic_years_scoped_to_institution(self):
+        client = auth_client(self.user_a)
+        resp = client.get('/api/academic/academic-years/')
+        ay_ids = [a['id'] for a in resp.json()['results']]
+        self.assertIn(self.ay_a.id, ay_ids)
+        self.assertNotIn(self.ay_b.id, ay_ids)
+
+    def test_departments_scoped_to_institution(self):
+        client = auth_client(self.user_a)
+        resp = client.get('/api/academic/departments/')
+        dept_ids = [d['id'] for d in resp.json()['results']]
+        self.assertIn(self.dept_a.id, dept_ids)
+        self.assertNotIn(self.dept_b.id, dept_ids)
+
+    def test_programs_scoped_by_year_when_course_years_exist(self):
+        # When at least one program in the department has a CourseYear for the
+        # selected year, the list is narrowed to those programs (intent preserved).
+        client = auth_client(self.user_a)
+        url = f'/api/academic/programs/?academic_year={self.ay_a.id}&department={self.dept_a.id}'
+        ids = [p['id'] for p in resp_programs(client, url)]
+        self.assertIn(self.prog_with_cy.id, ids)
+        self.assertNotIn(self.prog_no_cy.id, ids)
+
+    def test_programs_fallback_returns_all_dept_programs_when_no_course_year(self):
+        # When no program in the department has a CourseYear for the selected
+        # year, fall back to all department programs so the dropdown isn't empty
+        # (this also surfaces programs that simply lack a course_year linkage).
+        client = auth_client(self.user_a)
+        url = f'/api/academic/programs/?academic_year={self.ay_x.id}&department={self.dept_a.id}'
+        ids = [p['id'] for p in resp_programs(client, url)]
+        self.assertIn(self.prog_with_cy.id, ids)
+        self.assertIn(self.prog_no_cy.id, ids)
+
+
+def resp_programs(client, url):
+    return client.get(url).json()['results']
