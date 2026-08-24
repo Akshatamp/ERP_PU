@@ -14,7 +14,7 @@ class AcademicYearSerializer(serializers.ModelSerializer):
         model = AcademicYear
         fields = [
             'id', 'year', 'start_date', 'end_date', 'is_current', 'status',
-            'created_by', 'created_by_name', 'created_at', 'updated_at'
+            'institution', 'created_by', 'created_by_name', 'created_at', 'updated_at'
         ]
         read_only_fields = ['id', 'created_at', 'updated_at', 'created_by']
         swagger_schema_fields = {

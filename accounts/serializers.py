@@ -129,7 +129,7 @@ class UserListSerializer(serializers.ModelSerializer):
         model = CustomUser
         fields = [
             'id', 'email', 'username', 'first_name', 'last_name', 'role_name',
-            'role_hierarchy', 'institution_name', 'phone', 'profile_picture', 'is_active', 'is_staff',
+            'role_hierarchy', 'institution', 'institution_name', 'phone', 'profile_picture', 'is_active', 'is_staff',
             'is_verified', 'created_at', 'updated_at', 'student_profile', 'employee_profile'
         ]
         read_only_fields = ['id', 'created_at', 'updated_at']

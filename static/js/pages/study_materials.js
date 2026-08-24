@@ -137,6 +137,18 @@ const StudyMaterials = {
                     is_active: true
                 });
                 items = response.results || response;
+                // Fallback: if the faculty has no allocations, show all course subjects for the year
+                if (!items || items.length === 0) {
+                    const csResp = await Api.get('/academic/course-subjects/', {
+                        academic_year: currentYear,
+                        page_size: 500
+                    });
+                    items = (csResp.results || csResp).map(cs => ({
+                        course_subject: cs.id,
+                        course_subject_name: cs.subject_name,
+                        course_subject_code: cs.subject_code
+                    }));
+                }
             }
 
             this.state.subjects = items;
@@ -186,10 +198,9 @@ const StudyMaterials = {
 
     async loadSections() {
         this.loadSectionsCallCount++;
-        console.log('loadSections called (count:', this.loadSectionsCallCount, ') - sectionSelect:', sectionSelect, 'sectionFilter:', sectionFilter);
-
         const sectionSelect = document.querySelector('#uploadForm select[name="section"]');
         const sectionFilter = document.getElementById('sectionFilter');
+        console.log('loadSections called (count:', this.loadSectionsCallCount, ') - sectionSelect:', sectionSelect, 'sectionFilter:', sectionFilter);
 
         if (!sectionSelect && !sectionFilter) {
             console.log('Both sectionSelect and sectionFilter are null, returning');

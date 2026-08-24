@@ -5,7 +5,8 @@ const AssignmentForm = {
         facultyAllocations: [],
         years: [],
         selectedYear: null,
-        selectedAcademicYear: null
+        selectedAcademicYear: null,
+        currentAcademicYearId: null
     },
 
     init() {
@@ -21,6 +22,7 @@ const AssignmentForm = {
 
         this.bindEvents();
         this.loadFacultyAllocations();
+        this.loadCurrentAcademicYear();
     },
 
     bindEvents() {
@@ -83,6 +85,19 @@ const AssignmentForm = {
             document.getElementById('attachmentPreview').style.display = 'none';
             document.getElementById('attachmentZone').style.display = 'block';
         });
+    },
+
+    async loadCurrentAcademicYear() {
+        try {
+            const response = await Api.get('/academic/academic-years/');
+            const years = response.results || response;
+            const currentYear = years.find(y => y.is_current) || years[0];
+            if (currentYear) {
+                this.state.currentAcademicYearId = currentYear.id;
+            }
+        } catch (error) {
+            console.error('Failed to load academic years:', error);
+        }
     },
 
     async loadFacultyAllocations() {
@@ -341,7 +356,12 @@ const AssignmentForm = {
         const description = document.getElementById('description').value.trim();
         const courseSubject = selectedSubjectOption?.value; // CourseSubject ID
         const section = selectedSectionOption?.value; // Section ID
-        const academicYear = parseInt(this.state.selectedAcademicYear) || null;
+        // Resolve academic year with fallbacks: year dropdown -> selected
+        // subject's course-year value -> institution's current academic year
+        const academicYear = parseInt(this.state.selectedAcademicYear)
+            || parseInt(selectedSubjectOption?.dataset.academicYear)
+            || this.state.currentAcademicYearId
+            || null;
         const assignmentType = document.getElementById('assignmentType').value;
         const maxMarks = parseInt(document.getElementById('maxMarks').value);
         const dueDate = document.getElementById('dueDate').value;
@@ -403,6 +423,11 @@ const AssignmentForm = {
             // Only append academic_year if it's a valid integer
             if (academicYear && !isNaN(academicYear)) {
                 formData.append('academic_year', academicYear);
+            } else {
+                this.showError('yearSelect', 'No academic year available. Please contact admin.');
+                btn.disabled = false;
+                btnText.textContent = 'Create Assignment';
+                return;
             }
 
             formData.append('assignment_type', assignmentType);

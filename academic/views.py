@@ -43,6 +43,14 @@ class AcademicYearListCreateView(generics.ListCreateAPIView):
             return [IsSuperAdminOrAdminStaff()]
         return [permissions.IsAuthenticated()]
     
+    def get_queryset(self):
+        queryset = AcademicYear.objects.all()
+        user = self.request.user
+        # Institution scoping - all roles except super admin see only their institution's data
+        if getattr(user, 'institution', None):
+            queryset = queryset.filter(institution=user.institution)
+        return queryset
+
     def perform_create(self, serializer):
         try:
             academic_year = serializer.save(created_by=self.request.user)
@@ -113,6 +121,14 @@ class DepartmentListCreateView(generics.ListCreateAPIView):
         if getattr(self.request, 'method', None) == 'POST':
             return [IsSuperAdminOrPrincipal()]
         return [permissions.IsAuthenticated()]
+
+    def get_queryset(self):
+        queryset = Department.objects.select_related('hod__role', 'created_by')
+        user = self.request.user
+        # Institution scoping - all roles except super admin see only their institution's data
+        if getattr(user, 'institution', None):
+            queryset = queryset.filter(institution=user.institution)
+        return queryset
 
     def create(self, request, *args, **kwargs):
         try:
@@ -217,8 +233,13 @@ class ProgramListCreateView(generics.ListCreateAPIView):
         # Handle academic_year filter from query params
         academic_year_id = self.request.query_params.get('academic_year')
         if academic_year_id:
-            # Filter programs that have course_years for the given academic_year
-            queryset = queryset.filter(course_years__academic_year_id=academic_year_id).distinct()
+            # Prefer programs that have course_years for the given academic_year, but
+            # never return an empty list just because some programs lack course_years
+            # for that year. The downstream Year/Section dropdowns already scope by
+            # academic year, so the Program dropdown must always stay populated.
+            with_year = queryset.filter(course_years__academic_year_id=academic_year_id).distinct()
+            if with_year.exists():
+                queryset = with_year
 
         return queryset
 

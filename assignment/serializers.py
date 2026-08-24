@@ -3,7 +3,7 @@ from utils.swagger import LiveExampleMeta
 from django.utils import timezone
 from django.db.models import Q as models_q
 from .models import Assignment, AssignmentSubmission
-from academic.models import FacultySubjectAllocation, CourseSubject
+from academic.models import AcademicYear, FacultySubjectAllocation, CourseSubject
 from student.models import Student
 
 class AssignmentListSerializer(serializers.ModelSerializer):
@@ -35,6 +35,7 @@ class AssignmentCreateUpdateSerializer(serializers.ModelSerializer):
         model = Assignment
         fields = '__all__'
         read_only_fields = ['faculty', 'submission_date', 'institution']
+        extra_kwargs = {'academic_year': {'required': False}}
         swagger_schema_fields = {
             'example': {
                 'title': 'Data Structures Assignment 1',
@@ -60,8 +61,16 @@ class AssignmentCreateUpdateSerializer(serializers.ModelSerializer):
         # dropped the field and failed with "This field is required".
         if not attrs.get('academic_year') and self.instance is None:
             course_subject = attrs.get('course_subject')
-            if course_subject and course_subject.course_year and course_subject.course_year.academic_year:
-                attrs['academic_year'] = course_subject.course_year.academic_year
+            derived = None
+            if course_subject and course_subject.course_year:
+                derived = course_subject.course_year.academic_year
+            if derived is None:
+                derived = AcademicYear.objects.filter(is_current=True).first()
+            if derived is None:
+                raise serializers.ValidationError({
+                    'academic_year': "No academic year could be determined. Please select one."
+                })
+            attrs['academic_year'] = derived
         if not attrs.get('academic_year') and self.instance is not None:
             attrs['academic_year'] = self.instance.academic_year
 
