@@ -811,7 +811,8 @@ def public_admission_lookup(request, short_name):
         # form can present the right choices for the selected cycle.
         elective_languages = {}
         elective_subjects = CourseSubject.objects.filter(
-            is_elective=True
+            is_elective=True,
+            course_year__year_number=1
         ).select_related('subject', 'course_year__program').order_by('subject__name')
         for course_subject in elective_subjects:
             program_id = course_subject.course_year.program_id

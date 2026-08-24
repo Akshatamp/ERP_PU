@@ -10,7 +10,9 @@ const FeeCollection = {
 
         paymentHistory: [],
 
-        maxPaymentAmount: null
+        maxPaymentAmount: null,
+
+        selectedFeeYear: 1
 
     },
 
@@ -147,6 +149,17 @@ const FeeCollection = {
         // View Receipt
 
         document.getElementById('viewReceiptBtn').addEventListener('click', () => this.viewLatestReceipt());
+
+        // Year 1 / Year 2 toggle beside the Fee Breakdown list
+        document.querySelectorAll('#collectionFeeYearToggle button[data-fee-year]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                this.state.selectedFeeYear = parseInt(btn.dataset.feeYear) || 1;
+                this.updateCollectionYearToggleButtons();
+                if (this.state.studentSummary) {
+                    this.renderStudentSummary();
+                }
+            });
+        });
 
 
 
@@ -347,7 +360,9 @@ const FeeCollection = {
 
             this.state.studentSummary = response;
 
-
+            // Default the year toggle to the student's current year
+            this.state.selectedFeeYear = parseInt(response.current_year_number) || 1;
+            this.updateCollectionYearToggleButtons();
 
             this.renderStudentSummary();
 
@@ -368,6 +383,61 @@ const FeeCollection = {
     },
 
 
+
+    updateCollectionYearToggleButtons() {
+        document.querySelectorAll('#collectionFeeYearToggle button[data-fee-year]').forEach(btn => {
+            const isActive = parseInt(btn.dataset.feeYear) === this.state.selectedFeeYear;
+            btn.classList.toggle('btn-primary', isActive);
+            btn.classList.toggle('btn-secondary', !isActive);
+        });
+    },
+
+    getYearAssignments() {
+        // Assignments scoped to the year selected in the Year 1 / Year 2 toggle
+        return (this.state.feeAssignments || []).filter(
+            a => parseInt(a.year_number) === this.state.selectedFeeYear
+        );
+    },
+
+    renderSummaryCards(summary) {
+        // Cards follow the Year 1 / Year 2 toggle using per-year stats from
+        // the API; falls back to all-years totals when year_stats is absent
+        const yearStatsMap = (summary.year_stats && typeof summary.year_stats === 'object') ? summary.year_stats : null;
+        const yearStats = yearStatsMap ? yearStatsMap[String(this.state.selectedFeeYear)] : null;
+
+        let totalAssigned, totalPaid, totalBalance, totalRefunded;
+
+        if (yearStatsMap) {
+            // Per-year stats available - a year with no data simply shows zeros
+            totalAssigned = parseFloat(yearStats?.total_assigned) || 0;
+            totalPaid = parseFloat(yearStats?.total_paid) || 0;
+            totalRefunded = parseFloat(yearStats?.total_refunded) || 0;
+            totalBalance = (yearStats && yearStats.total_balance !== undefined)
+                ? parseFloat(yearStats.total_balance)
+                : totalAssigned - totalPaid;
+        } else {
+            const feeBreakdown = summary.fee_breakdown || {};
+            const currentYearAssigned = parseFloat(feeBreakdown.current_year_assigned) || 0;
+            const previousYearPending = parseFloat(feeBreakdown.previous_pending) || 0;
+
+            totalPaid = parseFloat(summary.total_paid) || 0;
+            totalRefunded = parseFloat(summary.total_refunded) || 0;
+            totalBalance = summary.total_balance !== undefined
+                ? parseFloat(summary.total_balance)
+                : previousYearPending + currentYearAssigned;
+            totalAssigned = currentYearAssigned;
+        }
+
+        document.getElementById('collTotalAssigned').textContent = Utils.formatCurrency(totalAssigned);
+        document.getElementById('collTotalPaid').textContent = Utils.formatCurrency(totalPaid);
+        document.getElementById('collTotalBalance').textContent = Utils.formatCurrency(totalBalance);
+        document.getElementById('collTotalRefunded').textContent = Utils.formatCurrency(totalRefunded);
+
+        const assignedLabelEl = document.getElementById('collTotalAssignedLabel');
+        if (assignedLabelEl) {
+            assignedLabelEl.textContent = `Total Assigned (Year ${this.state.selectedFeeYear})`;
+        }
+    },
 
     renderStudentSummary() {
 
@@ -392,44 +462,26 @@ const FeeCollection = {
             }
         }
 
+        this.renderSummaryCards(summary);
 
+        // Store all assignments first - getYearAssignments() scopes them to
+        // the year selected in the Year 1 / Year 2 toggle
+        this.state.feeAssignments = summary.fee_assignments || [];
 
-        // Update summary cards with new calculation logic:
-        // - Total Assigned (This Year) = current year assigned only
-        // - Total Paid = total paid (all years)
-        // - Total Balance = previous year unpaid + current year unpaid (from API)
-
-        const feeBreakdown = summary.fee_breakdown || {};
-        const currentYearAssigned = parseFloat(feeBreakdown.current_year_assigned) || 0;
-        const previousYearPending = parseFloat(feeBreakdown.previous_pending) || 0;
-        const totalPaid = parseFloat(summary.total_paid) || 0;
-
-        // Balance Amount = Previous year unpaid + Current year unpaid (from API)
-        const balanceAmount = summary.total_balance !== undefined ? parseFloat(summary.total_balance) : previousYearPending + currentYearAssigned;
-        // Total Balance = Balance Amount (no further reduction - paid already accounted for in unpaid amounts)
-        const totalBalanceDue = balanceAmount;
-
-        const totalAssigned = currentYearAssigned; // This year assigned only
-
-        // Removed finance summary cards - focusing on payment collection only
-
-        // Render fee breakdown
-
+        // Render fee breakdown for the selected fee year only
         const breakdownList = document.getElementById('feeBreakdownList');
 
-        const assignments = summary.fee_assignments || [];
+        const assignments = this.getYearAssignments();
 
 
 
         if (assignments.length === 0) {
 
-            breakdownList.innerHTML = '<p class="text-center text-secondary">No fee assignments found</p>';
+            breakdownList.innerHTML = `<p class="text-center text-secondary">No fee assignments found for Year ${this.state.selectedFeeYear}</p>`;
 
             document.getElementById('collectPaymentBtn').style.display = 'none';
 
         } else {
-
-            this.state.feeAssignments = assignments;
 
             let html = '';
 
@@ -517,13 +569,18 @@ const FeeCollection = {
 
 
 
+            // Balance shown under the components reflects the selected year only
+            const yearBalance = assignments.reduce(
+                (sum, a) => sum + (parseFloat(a.amount) || 0) - (parseFloat(a.paid_amount) || 0), 0
+            );
+
             html += `
 
                 <div class="fee-breakdown-item">
 
-                    <span><strong>Total Balance</strong></span>
+                    <span><strong>Total Balance (Year ${this.state.selectedFeeYear})</strong></span>
 
-                    <span class="${totalBalanceDue > 0 ? 'text-danger' : 'text-success'}"><strong>${Utils.formatCurrency(totalBalanceDue)}</strong></span>
+                    <span class="${yearBalance > 0 ? 'text-danger' : 'text-success'}"><strong>${Utils.formatCurrency(yearBalance)}</strong></span>
 
                 </div>
 
@@ -691,8 +748,8 @@ const FeeCollection = {
         console.log('openCollectPaymentModal called');
         console.log('Fee assignments:', this.state.feeAssignments);
         
-        // Get pending fee assignments
-        const pendingAssignments = this.state.feeAssignments.filter(a => {
+        // Get pending fee assignments for the year selected in the toggle
+        const pendingAssignments = this.getYearAssignments().filter(a => {
             const finalAmount = parseFloat(a.amount) || 0;
             const paidAmount = parseFloat(a.paid_amount) || 0;
             return finalAmount > paidAmount;
@@ -701,7 +758,7 @@ const FeeCollection = {
         console.log('Pending assignments:', pendingAssignments);
 
         if (pendingAssignments.length === 0) {
-            Utils.showToast('No pending fees to collect', 'warning');
+            Utils.showToast(`No pending fees to collect for Year ${this.state.selectedFeeYear}`, 'warning');
             return;
         }
 

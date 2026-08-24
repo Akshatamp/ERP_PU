@@ -150,6 +150,21 @@ class AdmissionElectiveLanguageTests(TestCase):
         self.assertIn(self.hindi.id, ids)
         self.assertNotIn(self.english.id, ids)
 
+    def test_public_lookup_excludes_year_2_electives(self):
+        year_2 = CourseYear.objects.create(
+            program=self.program, year_number=2, name='Year II', academic_year=self.academic_year
+        )
+        urdu_master = SubjectMaster.objects.create(code='URD', name='Urdu')
+        CourseSubject.objects.create(course_year=year_2, subject=urdu_master, is_elective=True)
+
+        response = APIClient().get(f'/api/admissions/public/lookup/{self.institution.short_name}/')
+        self.assertEqual(response.status_code, 200, response.data)
+        elective_languages = response.data.get('elective_languages', {})
+        ids = {item['id'] for item in elective_languages[self.program.id]}
+        self.assertIn(self.kannada.id, ids)
+        self.assertIn(self.hindi.id, ids)
+        self.assertNotIn(urdu_master.id, ids)  # Year 2 elective must not appear
+
     def test_enroll_auto_creates_approved_elective(self):
         response = self.post_apply(self.valid_payload)
         self.assertEqual(response.status_code, 201, response.data)

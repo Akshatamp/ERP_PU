@@ -503,26 +503,40 @@ const FeeSummary = {
 
 
 
-        // New card calculation logic as per requirements:
-        // - Total Assigned (This Year) = current year assigned only
-        // - Total Paid = total paid (all years)
-        // - Total Balance = previous year pending + current year assigned - total paid
-        // - Total Refunded = total refunded (no change)
+        // Card calculation follows the Year 1 / Year 2 toggle: when per-year
+        // stats are available from the API they drive all four cards, so the
+        // cards always describe the selected fee year.
+        // Fallback (no year_stats): previous behaviour - current year assigned,
+        // all-years paid/balance/refunded.
 
-        const feeBreakdown = summary.fee_breakdown || {};
-        const currentYearAssigned = parseFloat(feeBreakdown.current_year_assigned) || 0;
-        const previousYearPending = parseFloat(feeBreakdown.previous_pending) || 0;
-        const totalPaid = parseFloat(summary.total_paid) || 0;
-        const totalRefunded = parseFloat(summary.total_refunded) || 0;
+        const yearStatsMap = (summary.year_stats && typeof summary.year_stats === 'object') ? summary.year_stats : null;
+        const yearStats = yearStatsMap ? yearStatsMap[String(this.state.selectedFeeYear)] : null;
 
-        // Total Balance = Previous year unpaid + Current year unpaid (from API)
-        const totalBalance = summary.total_balance !== undefined ? parseFloat(summary.total_balance) : previousYearPending + currentYearAssigned;
-        // Balance Amount = Total unpaid (same as total_balance)
-        const balanceAmount = totalBalance;
-        // Total Balance = Balance Amount (no further reduction - paid already accounted for in unpaid amounts)
-        const totalBalanceDue = balanceAmount;
+        let totalAssigned, totalPaidCard, totalBalanceDue, totalRefunded;
 
-        const totalAssigned = currentYearAssigned; // This year assigned only
+        if (yearStatsMap) {
+            // Per-year stats available - a year with no data simply shows zeros
+            totalAssigned = parseFloat(yearStats?.total_assigned) || 0;
+            totalPaidCard = parseFloat(yearStats?.total_paid) || 0;
+            totalRefunded = parseFloat(yearStats?.total_refunded) || 0;
+            totalBalanceDue = (yearStats && yearStats.total_balance !== undefined)
+                ? parseFloat(yearStats.total_balance)
+                : totalAssigned - totalPaidCard;
+        } else {
+            const feeBreakdown = summary.fee_breakdown || {};
+            const currentYearAssigned = parseFloat(feeBreakdown.current_year_assigned) || 0;
+            const previousYearPending = parseFloat(feeBreakdown.previous_pending) || 0;
+
+            totalPaidCard = parseFloat(summary.total_paid) || 0;
+            totalRefunded = parseFloat(summary.total_refunded) || 0;
+
+            // Total Balance = Previous year unpaid + Current year unpaid (from API)
+            totalBalanceDue = summary.total_balance !== undefined ? parseFloat(summary.total_balance) : previousYearPending + currentYearAssigned;
+
+            totalAssigned = currentYearAssigned; // This year assigned only
+        }
+
+        const totalPaid = totalPaidCard;
 
         const balanceId = assignedId.replace('Assigned', 'Balance');
 
@@ -531,8 +545,14 @@ const FeeSummary = {
         document.getElementById(balanceId).textContent = Utils.formatCurrency(totalBalanceDue);
         document.getElementById(refundedId).textContent = Utils.formatCurrency(totalRefunded);
 
+        // The assigned-card label reflects the selected fee year
+        const assignedLabelEl = document.getElementById(`${assignedId}Label`);
+        if (assignedLabelEl) {
+            assignedLabelEl.textContent = `Total Assigned (Year ${this.state.selectedFeeYear})`;
+        }
+
         // Render fee breakdown (carried forward fees)
-        this.renderFeeBreakdown(summary, componentsId === 'feeComponentsList' ? '' : 'view', balanceAmount);
+        this.renderFeeBreakdown(summary, componentsId === 'feeComponentsList' ? '' : 'view', totalBalanceDue);
 
 
 
