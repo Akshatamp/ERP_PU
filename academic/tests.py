@@ -200,11 +200,27 @@ class CourseSubjectImportTests(TestCase):
         response = client.post('/api/academic/course-subjects/import/', {'file': buf}, format='multipart')
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data['created'], 1, response.data)
-        cs = CourseSubject.objects.get()
+        cs = CourseSubject.objects.get(course_year__year_number=1)
         self.assertEqual(cs.course_year, self.course_year)
         self.assertEqual(cs.subject, self.subject)
         self.assertTrue(cs.is_elective)
         self.assertEqual(cs.lecture_hours_per_week, 4)
+
+    def test_import_mirrors_to_year2(self):
+        CourseYear.objects.create(program=self.program, year_number=2, name='Year II')
+        client = auth_client(self.super_admin)
+        buf = _make_xlsx(
+            ["Program Code", "Year Number", "Subject Code", "Elective", "Practical",
+             "Lecture Hours Per Week", "Practical Hours Per Week"],
+            [["PCMB", 1, "ENG", "yes", "no", 4, 0]],
+        )
+        response = client.post('/api/academic/course-subjects/import/', {'file': buf}, format='multipart')
+        self.assertEqual(response.status_code, 200, response.data)
+        y1 = CourseSubject.objects.get(course_year__year_number=1)
+        y2 = CourseSubject.objects.get(course_year__year_number=2)
+        for cs in (y1, y2):
+            self.assertEqual(cs.subject, self.subject)
+            self.assertTrue(cs.is_elective)
 
     def test_import_errors_when_subject_missing(self):
         client = auth_client(self.super_admin)

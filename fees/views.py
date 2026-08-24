@@ -1057,9 +1057,20 @@ class FeeReceiptPDFView(APIView):
                 total_paid = 0
                 total_balance = 0
 
-                # For part payments the balance must account for payments made
-                # in EARLIER receipts too - previously it only subtracted this
-                # receipt's payment, overstating the dues.
+                # Balance as of each payment (inclusive): assignment.amount
+                # minus all successful payments up to that payment. Older
+                # part-payment receipts keep their historical balance when
+                # reprinted, and the final payment correctly shows zero.
+                assignment_amounts = {a.id: float(a.amount) for a in assignments}
+                paid_upto = {}
+                balance_after = {}
+                for p in FeePayment.objects.filter(
+                    fee_assignment__in=assignments, status='successful'
+                ).order_by('id'):
+                    running = paid_upto.get(p.fee_assignment_id, 0.0) + float(p.amount_paid)
+                    paid_upto[p.fee_assignment_id] = running
+                    balance_after[p.id] = assignment_amounts.get(p.fee_assignment_id, 0.0) - running
+
                 for pay in all_payments:
                     assignment = pay.fee_assignment
                     component_name = (assignment.fee_structure.fee_component.name
@@ -1068,9 +1079,9 @@ class FeeReceiptPDFView(APIView):
 
                     assigned_amount = float(assignment.amount) if assignment and assignment.amount else float(pay.amount_paid)
                     paid_amount = float(pay.amount_paid)
-                    # True remaining balance across ALL successful payments
-                    # (including earlier part-payment receipts) net of refunds
-                    balance = float(assignment.remaining_balance) if assignment else (assigned_amount - paid_amount)
+                    balance = balance_after.get(pay.id)
+                    if balance is None:
+                        balance = float(assignment.remaining_balance) if assignment else (assigned_amount - paid_amount)
 
                     total_assigned += assigned_amount
                     total_paid += paid_amount
@@ -1122,7 +1133,9 @@ class FeeReceiptPDFView(APIView):
                     ['Payment Mode:', (payment.payment_mode or '').upper()],
                 ]
 
-                if payment.transaction_id:
+                # Cash payments carry no transaction reference - the legacy
+                # receipt-number fallback showed up as a bogus Transaction ID
+                if payment.transaction_id and payment.payment_mode != 'cash':
                     label = 'Transaction ID/UTR:' if payment.payment_mode not in ['cheque', 'dd'] else 'Instrument No:'
                     payment_info.append([label, payment.transaction_id])
 

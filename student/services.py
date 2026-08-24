@@ -270,17 +270,40 @@ def register_student_subjects(student, elective_course_subject=None):
             defaults={'academic_year': student.academic_year, 'institution': student.institution}
         )
 
-    # Core (non-elective) subjects of the course year
+    # Core (non-elective) subjects of the course year. The lookup includes
+    # the student's academic year so the DB's (student, course_subject,
+    # academic_year) unique constraint can dedupe; rows with a NULL academic
+    # year from older flows are adopted rather than twinned.
     core_subjects = CourseSubject.objects.filter(
         course_year=student.current_year,
         is_elective=False
     )
     for course_subject in core_subjects:
-        StudentSubjectRegistration.objects.get_or_create(
+        existing = StudentSubjectRegistration._base_manager.filter(
             student=student,
             course_subject=course_subject,
-            defaults={'status': 'registered', 'institution': student.institution}
-        )
+            academic_year=student.academic_year,
+        ).first()
+        if existing:
+            continue
+        null_ay = None
+        if student.academic_year:
+            null_ay = StudentSubjectRegistration._base_manager.filter(
+                student=student,
+                course_subject=course_subject,
+                academic_year__isnull=True,
+            ).first()
+        if null_ay:
+            null_ay.academic_year = student.academic_year
+            null_ay.save(update_fields=['academic_year'])
+        else:
+            StudentSubjectRegistration.objects.create(
+                student=student,
+                course_subject=course_subject,
+                academic_year=student.academic_year,
+                status='registered',
+                institution=student.institution
+            )
 
     # Elective language (only if it belongs to the student's course year)
     elective = elective_course_subject
@@ -302,11 +325,30 @@ def register_student_subjects(student, elective_course_subject=None):
             selection.is_approved = True
             selection.approved_at = timezone.now()
             selection.save()
-        StudentSubjectRegistration.objects.get_or_create(
+        existing_elective = StudentSubjectRegistration._base_manager.filter(
             student=student,
             course_subject=elective,
-            defaults={'status': 'registered', 'institution': student.institution}
-        )
+            academic_year=student.academic_year,
+        ).first()
+        if not existing_elective:
+            null_ay = None
+            if student.academic_year:
+                null_ay = StudentSubjectRegistration._base_manager.filter(
+                    student=student,
+                    course_subject=elective,
+                    academic_year__isnull=True,
+                ).first()
+            if null_ay:
+                null_ay.academic_year = student.academic_year
+                null_ay.save(update_fields=['academic_year'])
+            else:
+                StudentSubjectRegistration.objects.create(
+                    student=student,
+                    course_subject=elective,
+                    academic_year=student.academic_year,
+                    status='registered',
+                    institution=student.institution
+                )
 
 
 def ensure_student_academic_setup(student):
@@ -431,15 +473,21 @@ def assign_section_for_year(student, course_year=None, preferred_name=None):
     return None
 
 
-def carry_subjects_to_year(student, from_year, new_academic_year):
+def carry_subjects_to_year(student, from_year, new_academic_year, to_year=None):
     """
-    Register the student for the SAME CourseSubject rows they had in
-    ``from_year`` under ``new_academic_year`` - Year 2 keeps Year 1's subject
-    mapping, so no per-year course-subject setup is required after promotion.
+    Register the student for the same subjects they had in ``from_year`` under
+    ``new_academic_year`` - Year 2 keeps Year 1's subject mapping, so no
+    per-year course-subject setup is required after promotion.
 
-    Includes the year's core subjects and the student's approved language
-    elective (same elective row, carried into the new academic year).
-    Idempotent: existing registrations are left untouched.
+    When Year-2 twins of the Year-1 CourseSubjects exist (mirrored
+    automatically by the Course Subjects page), the TWIN rows are registered
+    so marks/timetable/My-Subjects align with the student's new current year.
+    Falls back to the Year-1 rows otherwise. Carries the year's CORE subjects
+    plus the student's single approved language elective (every elective row
+    was previously carried, polluting the profile with languages the student
+    never chose). Existing registration rows with a NULL academic_year are
+    ADOPTED (their academic_year is set) instead of creating duplicates.
+    Idempotent.
     """
     from academic.models import CourseSubject
     from enrollment.models import ElectiveSelection
@@ -448,13 +496,31 @@ def carry_subjects_to_year(student, from_year, new_academic_year):
     if not from_year or not new_academic_year:
         return {'registered': 0, 'elective': None}
 
-    subjects = list(
-        CourseSubject._base_manager.filter(course_year=from_year).order_by('id')
+    to_year = to_year or student.current_year
+
+    def _resolve_twin(course_subject):
+        """Prefer the same SubjectMaster mapped on the student's new year."""
+        if not to_year or course_subject.course_year_id == to_year.id:
+            return course_subject
+        return (
+            CourseSubject._base_manager.filter(
+                course_year=to_year,
+                subject_id=course_subject.subject_id,
+            ).first()
+            or course_subject
+        )
+
+    # Core subjects only; the chosen elective is resolved below
+    source_subjects = list(
+        CourseSubject._base_manager.filter(
+            course_year=from_year, is_elective=False
+        ).order_by('id')
     )
 
-    # Carry the approved elective: same elective CourseSubject row if it lives
-    # on from_year; otherwise the same language offered on from_year
-    elective = None
+    # Carry ONLY the student's approved language elective: the same elective
+    # CourseSubject row if it lives on from_year; otherwise the same language
+    # offered as an elective on from_year
+    source_elective = None
     approved = (
         ElectiveSelection._base_manager.filter(student=student, is_approved=True)
         .select_related('chosen_elective_subject__subject')
@@ -464,20 +530,41 @@ def carry_subjects_to_year(student, from_year, new_academic_year):
     if approved and approved.chosen_elective_subject:
         chosen = approved.chosen_elective_subject
         if chosen.course_year_id == from_year.id:
-            elective = chosen
+            source_elective = chosen
         else:
-            elective = CourseSubject._base_manager.filter(
+            source_elective = CourseSubject._base_manager.filter(
                 course_year=from_year,
                 subject_id=chosen.subject_id,
                 is_elective=True,
             ).first()
 
-    if elective and elective not in subjects:
-        subjects.append(elective)
+    if source_elective:
+        source_subjects.append(source_elective)
+
+    # Resolve the rows to register (Year-2 twins where available)
+    subjects = [_resolve_twin(cs) for cs in source_subjects]
+    elective = _resolve_twin(source_elective) if source_elective else None
 
     registered = 0
     for course_subject in subjects:
-        _, created = StudentSubjectRegistration.objects.get_or_create(
+        # Prefer an existing row for this subject with a NULL academic year:
+        # adopt it instead of creating a twin (older flows created rows
+        # without an academic year, which could never be matched by the
+        # (student, course_subject, academic_year) unique constraint)
+        existing_null_ay = StudentSubjectRegistration._base_manager.filter(
+            student=student,
+            course_subject=course_subject,
+            academic_year__isnull=True,
+        ).first()
+
+        if existing_null_ay:
+            if existing_null_ay.academic_year_id != new_academic_year.id:
+                existing_null_ay.academic_year = new_academic_year
+                existing_null_ay.save(update_fields=['academic_year'])
+                registered += 1
+            continue
+
+        _, created = StudentSubjectRegistration._base_manager.get_or_create(
             student=student,
             course_subject=course_subject,
             academic_year=new_academic_year,
@@ -489,11 +576,13 @@ def carry_subjects_to_year(student, from_year, new_academic_year):
         if created:
             registered += 1
 
-    # Keep an approved ElectiveSelection pointing at from_year's elective row
-    if elective:
+    # Ensure an approved ElectiveSelection on the TO year pointing at the
+    # to-year elective row - My-Subjects and elective filters match the
+    # selection's course_year against the student's current year
+    if elective and to_year is not None:
         selection, _ = ElectiveSelection.objects.get_or_create(
             student=student,
-            course_year=from_year,
+            course_year=to_year,
             defaults={
                 'chosen_elective_subject': elective,
                 'is_approved': True,
