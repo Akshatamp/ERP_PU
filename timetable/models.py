@@ -69,16 +69,6 @@ class TimeSlot(InstitutionAwareModel):
 
     class Meta:
         ordering = ['slot_number']
-        constraints = [
-            models.UniqueConstraint(
-                fields=['institution', 'slot_number'],
-                name='unique_timeslot_number_per_institution'
-            ),
-            models.UniqueConstraint(
-                fields=['institution', 'start_time', 'end_time'],
-                name='unique_timeslot_time_per_institution'
-            )
-        ]
 
     def __str__(self):
         return f"Slot {self.slot_number}: {self.start_time.strftime('%H:%M')} - {self.end_time.strftime('%H:%M')}"

@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from utils.swagger import LiveExampleMeta
 from .models import Enquiry
 from admissions.models import AdmissionApplication
 from academic.models import Program
@@ -31,13 +32,27 @@ class EnquiryDetailSerializer(serializers.ModelSerializer):
 
 
 class EnquiryCreateSerializer(serializers.ModelSerializer):
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = Enquiry
         fields = [
             'student_name', 'parent_name', 'contact_no_1', 'contact_no_2',
             'email_id', 'school_name', 'percentage', 'puc_course', 'status', 'remarks'
         ]
         read_only_fields = ['institution']
+        swagger_schema_fields = {
+            'example': {
+                'student_name': 'Ananya Rao',
+                'parent_name': 'Suresh Rao',
+                'contact_no_1': '9876543210',
+                'contact_no_2': '9123456780',
+                'email_id': 'ananya.rao@example.com',
+                'school_name': 'St. Marys High School',
+                'percentage': '92.50',
+                'puc_course': 'science',
+                'status': 'pending',
+                'remarks': 'Interested in PCMC combination',
+            }
+        }
 
     def validate_email_id(self, value):
         if value:
@@ -53,13 +68,27 @@ class EnquiryCreateSerializer(serializers.ModelSerializer):
 
 
 class EnquiryUpdateSerializer(serializers.ModelSerializer):
-    class Meta:
+    class Meta(metaclass=LiveExampleMeta):
         model = Enquiry
         fields = [
             'student_name', 'parent_name', 'contact_no_1', 'contact_no_2',
             'email_id', 'school_name', 'percentage', 'puc_course', 'status', 'remarks'
         ]
         read_only_fields = ['institution']
+        swagger_schema_fields = {
+            'example': {
+                'student_name': 'Ananya Rao',
+                'parent_name': 'Suresh Rao',
+                'contact_no_1': '9876543210',
+                'contact_no_2': '9123456780',
+                'email_id': 'ananya.rao@example.com',
+                'school_name': 'St. Marys High School',
+                'percentage': '92.50',
+                'puc_course': 'science',
+                'status': 'accepted',
+                'remarks': 'Documents verified, seat allotted',
+            }
+        }
 
     def validate_percentage(self, value):
         if value < 0 or value > 100:

@@ -422,16 +422,26 @@ const AssignmentForm = {
                 window.location.href = '/assignments/';
             }, 1000);
         } catch (error) {
-            const errorMsg = error.data?.detail || 'Failed to create assignment';
-            Utils.showToast(errorMsg, 'danger');
+            // Build a meaningful message from DRF's error dict (field errors
+            // arrive as arrays keyed by field name, not as "detail")
+            let errorMsg = 'Failed to create assignment';
+            const fieldToSpan = { academic_year: 'yearSelect' };
 
             if (error.data) {
                 Object.keys(error.data).forEach(field => {
                     if (Array.isArray(error.data[field]) && error.data[field].length > 0) {
-                        this.showError(field, error.data[field][0]);
+                        const message = error.data[field][0];
+                        this.showError(fieldToSpan[field] || field, message);
+                        if (errorMsg === 'Failed to create assignment') {
+                            errorMsg = `${field === 'non_field_errors' ? '' : field.replace(/_/g, ' ') + ': '}${message}`;
+                        }
+                    } else if (typeof error.data[field] === 'string') {
+                        errorMsg = error.data[field];
                     }
                 });
             }
+
+            Utils.showToast(errorMsg, 'danger');
         } finally {
             const btn = document.getElementById('submitBtn');
             const btnText = btn.querySelector('.btn-text');

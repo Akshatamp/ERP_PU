@@ -16,8 +16,9 @@ const StudyMaterials = {
     async init() {
         if (!Auth.requireAuth()) return;
 
-        // Only faculty can access this page
-        if (!Auth.hasRole('faculty')) {
+        // Faculty and admins (super_admin, platform_admin, admin_staff,
+        // principal) can manage study materials
+        if (!Auth.hasAnyRole('faculty', 'super_admin', 'platform_admin', 'admin_staff', 'principal')) {
             window.location.href = '/dashboard/';
             return;
         }
@@ -114,13 +115,31 @@ const StudyMaterials = {
             const currentYear = this.state.filters.academicYear;
             if (!currentYear) return;
 
-            const response = await Api.get('/academic/faculty-subject-allocations/', {
-                faculty: Api.getUser().id,
-                academic_year_id: currentYear,
-                is_active: true
-            });
+            const isAdmin = Auth.hasAnyRole('super_admin', 'platform_admin', 'admin_staff', 'principal');
 
-            this.state.subjects = response.results || response;
+            let items;
+            if (isAdmin) {
+                // Admins can attach materials to any course subject
+                const response = await Api.get('/academic/course-subjects/', {
+                    academic_year: currentYear,
+                    page_size: 500
+                });
+                items = (response.results || response).map(cs => ({
+                    course_subject: cs.id,
+                    course_subject_name: cs.subject_name,
+                    course_subject_code: cs.subject_code
+                }));
+            } else {
+                // Faculty see the subjects allocated to them
+                const response = await Api.get('/academic/faculty-subject-allocations/', {
+                    faculty: Api.getUser().id,
+                    academic_year_id: currentYear,
+                    is_active: true
+                });
+                items = response.results || response;
+            }
+
+            this.state.subjects = items;
 
             // Populate subject filter and form dropdown
             const subjectFilter = document.getElementById('subjectFilter');

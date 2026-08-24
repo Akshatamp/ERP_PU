@@ -20,7 +20,7 @@ class EnquiryListCreateView(generics.ListCreateAPIView):
     ordering = ['-date', '-created_at']
 
     def get_serializer_class(self):
-        if self.request.method == 'POST':
+        if getattr(self.request, 'method', None) == 'POST':
             return EnquiryCreateSerializer
         return EnquiryListSerializer
 
@@ -46,7 +46,7 @@ class EnquiryDetailView(generics.RetrieveUpdateDestroyAPIView):
     permission_classes = [permissions.IsAuthenticated, IsSuperAdmin]
 
     def get_serializer_class(self):
-        if self.request.method in ['PUT', 'PATCH']:
+        if getattr(self.request, 'method', None) in ['PUT', 'PATCH']:
             return EnquiryUpdateSerializer
         return EnquiryDetailSerializer
 

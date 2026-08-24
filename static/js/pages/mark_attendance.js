@@ -369,8 +369,22 @@ const MarkAttendance = {
             const userRole = Auth.getRole();
 
             if (userRole === 'faculty') {
-                // Faculty can only see their own department
-                const user = Api.getUser();
+                let user = Api.getUser();
+
+                // Sessions saved before employee_profile was added to the
+                // profile payload lack it - refresh the stored user once
+                if (!user || !user.employee_profile) {
+                    try {
+                        const me = await Api.get('/auth/me/');
+                        if (me && me.user) {
+                            user = me.user;
+                            Api.setUser(user);
+                        }
+                    } catch (e) {
+                        console.warn('[MarkAttendance] Could not refresh user profile:', e);
+                    }
+                }
+
                 if (user && user.employee_profile && user.employee_profile.department) {
                     const dept = user.employee_profile.department;
                     select.innerHTML = `<option value="${dept.id}">${Utils.escapeHtml(dept.name)}</option>`;

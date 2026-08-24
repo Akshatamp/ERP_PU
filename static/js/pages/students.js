@@ -540,7 +540,7 @@ const Students = {
 
                 <td>${Utils.escapeHtml(item.current_year_name || '-')}</td>
 
-                <td>${item.current_section_name ? 'Sec ' + Utils.escapeHtml(item.current_section_name) : '-'}</td>
+                <td>${item.current_section_name ? Utils.escapeHtml(item.current_section_name) : '-'}</td>
 
                 <td>${Utils.getStatusBadge(item.status || 'active')}</td>
 

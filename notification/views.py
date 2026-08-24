@@ -102,7 +102,7 @@ class NotificationListCreateView(generics.ListCreateAPIView):
     search_fields = ['title', 'message']
 
     def get_serializer_class(self):
-        if self.request.method == 'POST':
+        if getattr(self.request, 'method', None) == 'POST':
             return NotificationCreateSerializer
         return NotificationListSerializer
 
@@ -132,7 +132,7 @@ class NotificationListCreateView(generics.ListCreateAPIView):
         return queryset.order_by("-sent_at", "-created_at")
 
     def get_permissions(self):
-        if self.request.method == 'POST':
+        if getattr(self.request, 'method', None) == 'POST':
             return [permissions.IsAuthenticated(), IsSuperAdminOrAdminStaffOrHOD()]
         return [permissions.IsAuthenticated()]
 
@@ -154,7 +154,7 @@ class NotificationDetailView(generics.RetrieveUpdateDestroyAPIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def get_permissions(self):
-        if self.request.method in ['PUT', 'PATCH', 'DELETE']:
+        if getattr(self.request, 'method', None) in ['PUT', 'PATCH', 'DELETE']:
             return [permissions.IsAuthenticated(), IsSuperAdminOrPrincipalOrAdminStaff()]
         return [permissions.IsAuthenticated()]
 
@@ -162,7 +162,7 @@ class NotificationDetailView(generics.RetrieveUpdateDestroyAPIView):
         obj = super().get_object()
         user = self.request.user
         # Audience check - allow access for read operations if user is in audience
-        if self.request.method == 'GET':
+        if getattr(self.request, 'method', None) == 'GET':
             if obj.is_global:
                 return obj
             if str(user.id) in (obj.target_users or []):
