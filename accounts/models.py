@@ -93,7 +93,10 @@ class CustomUser(AbstractBaseUser, PermissionsMixin):
         message="Enter a valid 10-digit Indian mobile number (e.g. 9876543210), optionally prefixed with +91."
     )
     
-    email = models.EmailField(unique=True)
+    # Email is NOT unique anymore: a parent's email may be shared by siblings.
+    # Login identifies the account via USERNAME_FIELD (username); the login
+    # serializer accepts email when it unambiguously maps to one account.
+    email = models.EmailField()
     username = models.CharField(max_length=150, unique=True)
     first_name = models.CharField(max_length=150)
     last_name = models.CharField(max_length=150)
@@ -107,8 +110,8 @@ class CustomUser(AbstractBaseUser, PermissionsMixin):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     
-    USERNAME_FIELD = 'email'
-    REQUIRED_FIELDS = ['username', 'first_name', 'last_name', 'role']
+    USERNAME_FIELD = 'username'
+    REQUIRED_FIELDS = ['email', 'first_name', 'last_name', 'role']
     
     objects = CustomUserManager()
     

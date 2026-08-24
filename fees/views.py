@@ -1057,6 +1057,9 @@ class FeeReceiptPDFView(APIView):
                 total_paid = 0
                 total_balance = 0
 
+                # For part payments the balance must account for payments made
+                # in EARLIER receipts too - previously it only subtracted this
+                # receipt's payment, overstating the dues.
                 for pay in all_payments:
                     assignment = pay.fee_assignment
                     component_name = (assignment.fee_structure.fee_component.name
@@ -1065,7 +1068,9 @@ class FeeReceiptPDFView(APIView):
 
                     assigned_amount = float(assignment.amount) if assignment and assignment.amount else float(pay.amount_paid)
                     paid_amount = float(pay.amount_paid)
-                    balance = assigned_amount - paid_amount
+                    # True remaining balance across ALL successful payments
+                    # (including earlier part-payment receipts) net of refunds
+                    balance = float(assignment.remaining_balance) if assignment else (assigned_amount - paid_amount)
 
                     total_assigned += assigned_amount
                     total_paid += paid_amount

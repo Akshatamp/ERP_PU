@@ -219,13 +219,10 @@ class AdmissionApplicationCreateSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError("The selected subject is not an optional language elective.")
         return value
 
-    def validate_email(self, value):
-        if AdmissionApplication.objects.filter(email__iexact=value, status__in=['applied', 'shortlisted', 'offered']).exists():
-            raise serializers.ValidationError("An application with this email already exists.")
-        return value
-
     def validate_previous_percentage(self, value):
         """Validate that previous percentage is between 0 and 100"""
+        # NOTE: no duplicate-email check - emails may be shared across
+        # applications (e.g. siblings using a parent's email address)
         if value is not None:
             if value < 0 or value > 100:
                 raise serializers.ValidationError("Previous percentage must be between 0 and 100.")

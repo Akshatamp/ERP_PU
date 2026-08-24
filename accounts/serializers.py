@@ -215,14 +215,10 @@ class UserUpdateSerializer(serializers.ModelSerializer):
         return value
 
     def validate_email(self, value):
-        """Validate email is unique when updating"""
+        """Emails are no longer unique (siblings may share a parent's email);
+        just normalize. Login disambiguates via username."""
         if not value or not value.strip():
             raise serializers.ValidationError("Email is required")
-        # Check if email is already taken by another user
-        user_id = self.context.get('user_id')
-        if user_id:
-            if CustomUser.objects.filter(email__iexact=value.strip()).exclude(id=user_id).exists():
-                raise serializers.ValidationError("This email is already in use by another user")
         return value.strip()
 
     def validate_username(self, value):
@@ -446,7 +442,10 @@ class HRUserCreateSerializer(serializers.ModelSerializer):
 
 
 class LoginSerializer(serializers.Serializer):
-    email = serializers.EmailField(required=True, error_messages={"required": "Email is required.", "invalid": "Please enter a valid email address."})
+    # Accepts either the username or the email address. When several accounts
+    # share one email (e.g. siblings with a parent's email), the username must
+    # be used instead - the error below says exactly that.
+    email = serializers.CharField(required=True, error_messages={"required": "Email or username is required."})
     password = serializers.CharField(required=True, error_messages={"required": "Password is required."}, style={'input_type': 'password'})
 
     class Meta:
@@ -458,18 +457,31 @@ class LoginSerializer(serializers.Serializer):
         }
 
     def validate_email(self, value):
-        """Trim whitespace from email"""
+        """Trim whitespace from the login identifier"""
         return value.strip() if value else value
 
     def validate(self, attrs):
-        email = attrs.get('email')
+        identifier = attrs.get('email')
         password = attrs.get('password')
 
-        if email and password:
+        if identifier and password:
             from accounts.models import CustomUser
+
+            user = None
+            # 1) Exact username match wins
             try:
-                user = CustomUser.objects.get(email__iexact=email)
+                user = CustomUser.objects.get(username__iexact=identifier)
             except CustomUser.DoesNotExist:
+                # 2) Fall back to email when it maps to exactly one account
+                matches = list(CustomUser.objects.filter(email__iexact=identifier)[:2])
+                if len(matches) == 1:
+                    user = matches[0]
+                elif len(matches) > 1:
+                    raise serializers.ValidationError({
+                        "detail": "Multiple accounts use this email. Please log in with your username instead."
+                    })
+
+            if user is None:
                 raise serializers.ValidationError({"detail": "Invalid email or password."})
 
             if not user.check_password(password):
