@@ -5,11 +5,13 @@ from .models import LeaveType, LeaveBalance, Employee, AcademicYear
 
 
 @receiver(post_save, sender=LeaveType)
-def create_leave_balances_for_new_leave_type(sender, instance, created, **kwargs):
+def create_leave_balances_for_new_leave_type(sender, instance, created, raw=False, **kwargs):
     """
     When a new leave type is created, automatically create leave balance entries
     for all active employees for the current academic year.
     """
+    if raw:
+        return  # Skip during fixture loading (loaddata) - fixture provides its own rows
     if not created:
         return  # Only process when a new leave type is created, not when updated
 
@@ -49,7 +51,8 @@ def create_leave_balances_for_new_leave_type(sender, instance, created, **kwargs
                     employee=employee,
                     leave_type=instance,
                     academic_year=current_ay,
-                    total_days=instance.total_days
+                    total_days=instance.total_days,
+                    institution=employee.institution
                 )
             )
 
