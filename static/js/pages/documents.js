@@ -165,6 +165,19 @@ const Documents = {
     },
 
 
+    handleDocumentTypeChange(value) {
+        const otherGroup = document.getElementById('otherDocumentTypeGroup');
+        const otherInput = document.getElementById('otherDocumentTypeName');
+        if (value === 'other') {
+            otherGroup.style.display = 'block';
+            otherInput.setAttribute('required', 'required');
+        } else {
+            otherGroup.style.display = 'none';
+            otherInput.removeAttribute('required');
+            otherInput.value = '';
+        }
+    },
+
 
     setupFileUpload() {
 
@@ -299,13 +312,11 @@ const Documents = {
 
         if (!data || data.length === 0) {
 
-            tbody.innerHTML = '<tr><td colspan="8" class="text-center text-secondary">No documents found</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="7" class="text-center text-secondary">No documents found</td></tr>';
 
             return;
 
         }
-
-        const canVerify = Auth.hasAnyRole('super_admin', 'admin_staff', 'principal');
 
         tbody.innerHTML = data.map(item => `
 
@@ -329,8 +340,6 @@ const Documents = {
 
                 <td>${Utils.formatDate(item.uploaded_at)}</td>
 
-                <td>${Utils.getStatusBadge(item.is_verified ? 'verified' : 'pending')}</td>
-
                 <td>
 
                     <button class="btn btn-sm btn-secondary" onclick="Documents.downloadDocument('${item.id}')">
@@ -338,16 +347,6 @@ const Documents = {
                         <i class="fas fa-download"></i>
 
                     </button>
-
-                    ${canVerify && !item.is_verified ? `
-
-                        <button class="btn btn-sm btn-success" onclick="Documents.verifyDocument('${item.id}')" title="Verify">
-
-                            <i class="fas fa-check"></i>
-
-                        </button>
-
-                    ` : ''}
 
                     <button class="btn btn-sm btn-danger" onclick="Documents.deleteDocument('${item.id}')" title="Delete">
 
@@ -428,6 +427,17 @@ const Documents = {
         const modal = document.getElementById('uploadModal');
 
         modal.classList.add('active');
+
+        // Set up document type change event listener
+        const documentTypeSelect = document.getElementById('documentType');
+        if (documentTypeSelect) {
+            // Remove any existing event listeners to avoid duplicates
+            documentTypeSelect.removeEventListener('change', this.handleDocumentTypeChangeBound);
+            // Create bound function
+            this.handleDocumentTypeChangeBound = (e) => this.handleDocumentTypeChange(e.target.value);
+            // Add event listener
+            documentTypeSelect.addEventListener('change', this.handleDocumentTypeChangeBound);
+        }
 
     },
 
@@ -549,7 +559,20 @@ const Documents = {
 
         formData.append(docFor === 'student' ? 'student' : 'employee', resolvedId);
 
-        formData.append('document_type', document.getElementById('documentType').value);
+        const documentType = document.getElementById('documentType').value;
+        formData.append('document_type', documentType);
+
+        // If "other" is selected, include the custom document type name
+        if (documentType === 'other') {
+            const otherDocType = document.getElementById('otherDocumentTypeName').value.trim();
+            if (!otherDocType) {
+                Utils.showToast('Please specify the document type', 'warning');
+                submitBtn.disabled = false;
+                btnText.textContent = 'Upload';
+                return;
+            }
+            formData.append('custom_document_type', otherDocType);
+        }
 
         formData.append('file_name', fileInput.files[0].name);
 
@@ -581,19 +604,14 @@ const Documents = {
 
 
 
-    async downloadDocument(docId) {
-        try {
-            const token = localStorage.getItem('access_token');
-            if (!token) {
-                Utils.showToast('No authentication token found', 'danger');
-                return;
-            }
-            window.open(`/api/student/documents/${docId}/download/?token=${encodeURIComponent(token)}`, '_blank');
-            Utils.showToast('Document download started', 'success');
-        } catch (error) {
-            console.error('Download error:', error);
-            Utils.showToast('Failed to download document', 'danger');
+    downloadDocument(docId) {
+        const token = localStorage.getItem('access_token');
+        if (!token) {
+            Utils.showToast('Session expired. Please login again.', 'danger');
+            return;
         }
+        // Use direct navigation for reliable download
+        window.location.href = `/api/student/documents/${docId}/download/?token=${encodeURIComponent(token)}`;
     },
 
 

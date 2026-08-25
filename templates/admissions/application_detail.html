@@ -164,9 +164,6 @@
                 const html = item.documents.map(d => `
                     <div class="d-flex justify-content-between align-items-center border-bottom py-2">
                         <span>${d.document_type_display || d.document_type}</span>
-                        <span class="badge ${d.is_verified ? 'badge-success' : 'badge-warning'}">
-                            ${d.is_verified ? 'Verified' : 'Pending'}
-                        </span>
                     </div>
                 `).join('');
                 document.getElementById('documentsList').innerHTML = html;

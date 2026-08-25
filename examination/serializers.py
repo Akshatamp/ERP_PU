@@ -102,11 +102,13 @@ class ExamScheduleCreateUpdateSerializer(serializers.ModelSerializer):
         }
 
     def validate(self, attrs):
-        if all(key in attrs for key in ['exam_type', 'course_subject', 'academic_year']):
+        # Only validate if we have the required fields for checking duplicates
+        if all(key in attrs for key in ['exam_type', 'course_subject', 'academic_year', 'exam_date']):
             qs = ExamSchedule.objects.filter(
                 exam_type=attrs['exam_type'],
                 course_subject=attrs['course_subject'],
-                academic_year=attrs['academic_year']
+                academic_year=attrs['academic_year'],
+                exam_date=attrs['exam_date']
             )
             if attrs.get('section'):
                 qs = qs.filter(section=attrs['section'])
@@ -115,7 +117,7 @@ class ExamScheduleCreateUpdateSerializer(serializers.ModelSerializer):
                 qs = qs.exclude(pk=self.instance.pk)
 
             if qs.exists():
-                raise serializers.ValidationError("An exam schedule already exists for this subject/type/academic year.")
+                raise serializers.ValidationError("An exam schedule already exists for this subject/type/date combination.")
         return attrs
 
 class SeatingArrangementSerializer(serializers.ModelSerializer):

@@ -25,15 +25,10 @@
     <select id="documentTypeFilter">
         <option value="">All Document Types</option>
         <option value="sslc_marksheet">SSLC Marksheet</option>
-        <option value="puc_marksheet">PUC/Diploma Marksheet</option>
         <option value="aadhar_card">Aadhar Card</option>
-        <option value="pan_card">PAN Card</option>
-        <option value="transfer_certificate">Transfer Certificate</option>
-        <option value="conduct_certificate">Conduct Certificate</option>
-        <option value="migration_certificate">Migration Certificate</option>
         <option value="income_certificate">Income Certificate</option>
         <option value="caste_certificate">Caste Certificate</option>
-        <option value="passport">Passport</option>
+        <option value="passport">Passport Size Photo</option>
         <option value="other">Other</option>
     </select>
     <select id="statusFilter">
@@ -59,13 +54,12 @@
                     <th>File Name</th>
                     <th>Size</th>
                     <th>Uploaded At</th>
-                    <th>Status</th>
                     <th>Actions</th>
                 </tr>
             </thead>
             <tbody id="table-body">
                 <tr>
-                    <td colspan="8" class="text-center text-secondary">Loading...</td>
+                    <td colspan="7" class="text-center text-secondary">Loading...</td>
                 </tr>
             </tbody>
         </table>
@@ -111,18 +105,17 @@
                         <label for="documentType">Document Type *</label>
                         <select id="documentType" name="document_type" required>
                             <option value="">-- Select Document Type --</option>
-                            <option value="sslc_marksheet">SSLC Marksheet</option>
-                            <option value="puc_marksheet">PUC/Diploma Marksheet</option>
+                            <!-- <option value="sslc_marksheet">SSLC Marksheet</option> -->
                             <option value="aadhar_card">Aadhar Card</option>
-                            <option value="pan_card">PAN Card</option>
-                            <option value="transfer_certificate">Transfer Certificate</option>
-                            <option value="conduct_certificate">Conduct Certificate</option>
-                            <option value="migration_certificate">Migration Certificate</option>
                             <option value="income_certificate">Income Certificate</option>
                             <option value="caste_certificate">Caste Certificate</option>
-                            <option value="passport">Passport</option>
+                            <option value="passport">Passport Size Photo</option>
                             <option value="other">Other</option>
                         </select>
+                    </div>
+                    <div class="form-group full-width" id="otherDocumentTypeGroup" style="display: none;">
+                        <label for="otherDocumentTypeName">Please specify document type *</label>
+                        <input type="text" id="otherDocumentTypeName" name="other_document_type" placeholder="Enter document type name">
                     </div>
                     <div class="form-group full-width">
                         <label>File *</label>
@@ -146,7 +139,7 @@
     </div>
 </div>
 
-<script src="{% static 'js/pages/documents.js' %}?v=2"></script>
+<script src="{% static 'js/pages/documents.js' %}?v=3"></script>
 <script>
     document.addEventListener('DOMContentLoaded', () => Documents.init());
 
