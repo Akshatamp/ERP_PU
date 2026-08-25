@@ -342,6 +342,38 @@ class FeePaymentSerializer(serializers.ModelSerializer):
 
         return value
 
+    def validate(self, data):
+        """Validate minimum payment amount"""
+        from .models import FeeAssignment
+        from django.db.models import Sum, Q
+
+        payment_components = data.get('payment_components')
+        student = data.get('student')
+
+        if payment_components and student:
+            # Calculate total payment amount
+            total_payment = sum(float(comp.get('amount_paid', 0)) for comp in payment_components)
+
+            # Get all active fee assignments for the student
+            assignments = FeeAssignment.objects.filter(
+                student=student
+            ).exclude(
+                status__in=['paid', 'waived', 'refunded']
+            )
+
+            # Calculate total assigned amount across all fee structures
+            total_assigned = assignments.aggregate(Sum('amount'))['amount__sum'] or 0
+
+            # Minimum payment is total assigned / 4
+            if total_assigned > 0:
+                min_payment = total_assigned / 4
+                if total_payment < min_payment:
+                    raise serializers.ValidationError(
+                        f"Minimum payment amount is ₹{min_payment:.2f} (25% of total assigned amount ₹{total_assigned:.2f})"
+                    )
+
+        return data
+
     @transaction.atomic
     def create(self, validated_data):
         # Handle bulk payment (multiple fee components)

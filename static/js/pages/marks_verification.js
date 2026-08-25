@@ -116,11 +116,9 @@ const MarksVerification = {
             this.updateApproveButton();
         });
 
-        // Verify selected button
-        document.getElementById('verifySelectedBtn').addEventListener('click', () => this.verifySelected());
-
         // Approve selected button
-        document.getElementById('approveSelectedBtn').addEventListener('click', () => this.approveSelected());
+        const approveBtn = document.getElementById('approveSelectedBtn');
+        if (approveBtn) approveBtn.addEventListener('click', () => this.approveSelected());
     },
 
     async loadFilterData() {
@@ -472,80 +470,24 @@ const MarksVerification = {
     },
 
     updateApproveButton() {
-        const verifyBtn = document.getElementById('verifySelectedBtn');
         const approveBtn = document.getElementById('approveSelectedBtn');
-
-        const pendingVerifications = this.state.filteredMarks.filter(m => {
-            const id = String(m.id);
-            if (!this.state.selectedIds.has(id)) return false;
-            return m.type === 'exam' && m.status === 'entered';
-        });
 
         const pendingApprovals = this.state.filteredMarks.filter(m => {
             const id = String(m.id);
             if (!this.state.selectedIds.has(id)) return false;
             const isApproved = m.status === 'approved' || (m.type === 'assignment' && m.is_approved);
-            // Only allow approval of verified marks
-            return !isApproved && m.status === 'verified';
+            // Allow approval of entered marks directly (single-step process)
+            return !isApproved && (m.status === 'entered' || m.status === 'verified');
         });
 
-        if (verifyBtn) {
-            verifyBtn.disabled = pendingVerifications.length === 0;
-        }
         if (approveBtn) {
             approveBtn.disabled = pendingApprovals.length === 0;
         }
     },
 
-    async verifyOne(id) {
-        try {
-            await Api.post('examination/marks-entries/verify/', {
-                marks_entry_ids: [id]
-            });
-            Utils.showToast('Mark verified successfully', 'success');
-            this.loadData();
-        } catch (error) {
-            Utils.showToast('Failed to verify mark. ' + (error.data?.detail || ''), 'danger');
-        }
-    },
-
-    async verifySelected() {
-        const confirmed = await Utils.confirm(`Are you sure you want to verify ${this.state.selectedIds.size} mark(s)?`);
-        if (!confirmed) return;
-
-        const examIds = [];
-        this.state.selectedIds.forEach(id => {
-            const mark = this.state.allMarks.find(m => String(m.id) === id);
-            if (mark && mark.type === 'exam' && mark.status === 'entered') {
-                examIds.push(id);
-            }
-        });
-
-        try {
-            if (examIds.length > 0) {
-                await Api.post('examination/marks-entries/verify/', {
-                    marks_entry_ids: examIds
-                });
-                Utils.showToast(`${examIds.length} mark(s) verified successfully`, 'success');
-                this.state.selectedIds.clear();
-                this.loadData();
-            } else {
-                Utils.showToast('No marks to verify (only exam marks with "entered" status can be verified)', 'warning');
-            }
-        } catch (error) {
-            Utils.showToast('Failed to verify marks. ' + (error.data?.detail || ''), 'danger');
-        }
-    },
-
     async approveOne(id, type) {
         try {
-            // Check if the mark is verified before approving
-            const mark = this.state.allMarks.find(m => String(m.id) === id);
-            if (type === 'exam' && mark && mark.status !== 'verified') {
-                Utils.showToast('Mark must be verified before approval', 'warning');
-                return;
-            }
-
+            // Allow direct approval without verification (single-step process)
             if (type === 'exam') {
                 await Api.post('examination/marks-entries/approve/', {
                     marks_entry_ids: [id]
@@ -572,8 +514,8 @@ const MarksVerification = {
             const mark = this.state.allMarks.find(m => String(m.id) === id);
             if (mark) {
                 if (mark.type === 'exam') {
-                    // Only approve verified exam marks
-                    if (mark.status === 'verified') {
+                    // Approve both entered and verified marks (single-step process)
+                    if (mark.status === 'entered' || mark.status === 'verified') {
                         examIds.push(id);
                     }
                 } else {
