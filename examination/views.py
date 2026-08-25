@@ -117,6 +117,35 @@ class ExamScheduleListCreateView(generics.ListCreateAPIView):
         schedule = serializer.save(created_by=user)
         create_audit_log(user=user, action='CREATE', module='exam_schedule', description=f"Scheduled exam {schedule}", request=self.request)
 
+        # Send notification to students
+        from notification.models import Notification
+        from django.utils import timezone
+
+        # Determine target students
+        target_students = []
+        if schedule.section:
+            target_students = list(schedule.section.students.filter(
+                user__role__name='student',
+                is_active=True
+            ).values_list('user_id', flat=True))
+        elif schedule.course_year:
+            target_students = list(schedule.course_year.program.student_set.filter(
+                user__role__name='student',
+                is_active=True,
+                current_year=schedule.course_year
+            ).values_list('user_id', flat=True))
+
+        if target_students:
+            Notification.objects.create(
+                title=f"Exam Schedule: {schedule.course_subject.subject.name}",
+                message=f"Exam for {schedule.course_subject.subject.name} has been scheduled on {schedule.exam_date} at {schedule.start_time}.",
+                notification_type='exam',
+                priority='high',
+                sent_by=user,
+                target_users=target_students,
+                sent_at=timezone.now()
+            )
+
 class ExamScheduleDetailView(generics.RetrieveUpdateDestroyAPIView):
     queryset = ExamSchedule.objects.all().select_related(
         'exam_type',
@@ -574,7 +603,7 @@ class MarksEntryBulkUpdateView(APIView):
         return self.post(request)
 
 class MarksEntryVerifyView(APIView):
-    # HOD, AdminStaff, Principal, and Super Admin can verify
+    # HOD, AdminStaff, Principal, and Super Admin can verify/approve
     permission_classes = [IsHOD | IsSuperAdmin | IsAdminStaff | IsPrincipal]
 
     def post(self, request):
@@ -586,9 +615,10 @@ class MarksEntryVerifyView(APIView):
         else:
             entries = MarksEntry.objects.filter(id__in=entry_ids, status='entered')
             
-        count = entries.update(status='verified', verified_by=request.user, verified_at=timezone.now())
+        # Directly approve instead of verify
+        count = entries.update(status='approved', approved_by=request.user, approved_at=timezone.now())
         create_audit_log(user=request.user, action='UPDATE', module='marks_entry', description=f"Verified {count} marks entries", request=request)
-        return Response({"message": f"Verified {count} entries."})
+        return Response({"message": f"Approved {count} entries."})
 
 class MarksEntryApproveView(APIView):
     permission_classes = [IsSuperAdmin | IsPrincipal | IsAdminStaff]
@@ -596,12 +626,12 @@ class MarksEntryApproveView(APIView):
     def post(self, request):
         entry_ids = request.data.get('marks_entry_ids', [])
         schedule_id = request.data.get('exam_schedule_id')
-        
+
         if schedule_id:
-            entries = MarksEntry.objects.filter(exam_schedule_id=schedule_id, status='verified')
+            entries = MarksEntry.objects.filter(exam_schedule_id=schedule_id, status__in=['entered', 'verified'])
         else:
-            entries = MarksEntry.objects.filter(id__in=entry_ids, status='verified')
-            
+            entries = MarksEntry.objects.filter(id__in=entry_ids, status__in=['entered', 'verified'])
+
         count = entries.update(status='approved', approved_by=request.user, approved_at=timezone.now())
         create_audit_log(user=request.user, action='UPDATE', module='marks_entry', description=f"Approved {count} marks entries", request=request)
         return Response({"message": f"Approved {count} entries."})

@@ -12,7 +12,9 @@ const FeeCollection = {
 
         maxPaymentAmount: null,
 
-        selectedFeeYear: 1
+        selectedFeeYear: 1,
+
+        totalAssignedAmount: 0
 
     },
 
@@ -431,7 +433,9 @@ const FeeCollection = {
         document.getElementById('collTotalAssigned').textContent = Utils.formatCurrency(totalAssigned);
         document.getElementById('collTotalPaid').textContent = Utils.formatCurrency(totalPaid);
         document.getElementById('collTotalBalance').textContent = Utils.formatCurrency(totalBalance);
-        document.getElementById('collTotalRefunded').textContent = Utils.formatCurrency(totalRefunded);
+
+        // Store total assigned for minimum payment validation
+        this.state.totalAssignedAmount = totalAssigned;
 
         const assignedLabelEl = document.getElementById('collTotalAssignedLabel');
         if (assignedLabelEl) {
@@ -788,6 +792,9 @@ const FeeCollection = {
             `;
         }).join('');
 
+        // Calculate minimum payment amount
+        const minPayment = this.state.totalAssignedAmount / 4;
+
         componentsList.innerHTML = `
             <table class="table table-fee-components">
                 <thead>
@@ -802,6 +809,14 @@ const FeeCollection = {
                 </thead>
                 <tbody>
                     ${tableRows}
+                    <tr class="min-payment-hint-row">
+                        <td colspan="5"></td>
+                        <td class="text-center" style="padding: 2px 8px;">
+                            <small class="text-warning" style="font-size: 10px; display: block; white-space: nowrap;">
+                                <i class="fas fa-info-circle"></i> Min: ₹${minPayment.toFixed(0)}
+                            </small>
+                        </td>
+                    </tr>
                 </tbody>
             </table>
         `;
@@ -973,6 +988,13 @@ const FeeCollection = {
 
         if (totalPaying <= 0) {
             Utils.showToast('Please enter a valid payment amount', 'danger');
+            return;
+        }
+
+        // Minimum payment validation: total assigned / 4
+        const minPayment = this.state.totalAssignedAmount / 4;
+        if (totalPaying < minPayment) {
+            Utils.showToast(`Payment amount must be at least ₹${minPayment.toFixed(2)} (25% of total assigned). See the minimum amount shown below the Paying column.`, 'warning');
             return;
         }
 

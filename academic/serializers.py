@@ -16,7 +16,7 @@ class AcademicYearSerializer(serializers.ModelSerializer):
             'id', 'year', 'start_date', 'end_date', 'is_current', 'status',
             'institution', 'created_by', 'created_by_name', 'created_at', 'updated_at'
         ]
-        read_only_fields = ['id', 'created_at', 'updated_at', 'created_by']
+        read_only_fields = ['id', 'created_at', 'updated_at', 'created_by', 'institution']
         swagger_schema_fields = {
             'example': {
                 'year': '2026-2027',

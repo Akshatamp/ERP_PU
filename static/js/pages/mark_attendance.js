@@ -319,29 +319,34 @@ const MarkAttendance = {
 
 
             // Auto-select current academic year if available
-
+            // First try to match by institution ID, then fall back to any current year
             const user = Api.getUser();
+            const userInstitutionId = user && user.institution && typeof user.institution === 'object' ? user.institution.id : user.institution;
 
-            const userInstitution = user && user.institution;
+            let currentYear = null;
 
-            let currentYear = this.state.academicYears.find(y => y.is_current && y.institution === userInstitution);
+            // Try to find a current year matching the user's institution
+            if (userInstitutionId) {
+                currentYear = this.state.academicYears.find(y => y.is_current && y.institution === userInstitutionId);
+            }
 
+            // Fall back to any current year if no match found or user has no institution
             if (!currentYear) {
-
                 currentYear = this.state.academicYears.find(y => y.is_current);
+            }
 
+            // Final fallback: if no current year exists, select the first available year
+            if (!currentYear && this.state.academicYears.length > 0) {
+                currentYear = this.state.academicYears[0];
             }
 
             if (currentYear) {
-
                 select.value = currentYear.id;
-
-                console.log('Auto-selected current academic year:', currentYear.year);
-
+                console.log('Auto-selected academic year:', currentYear.year);
                 // Trigger load
-
                 select.dispatchEvent(new Event('change'));
-
+            } else {
+                console.warn('No academic years available to auto-select');
             }
 
         } catch (error) {
@@ -399,10 +404,31 @@ const MarkAttendance = {
                     const dept = user.employee_profile.department;
                     select.innerHTML = `<option value="${dept.id}">${Utils.escapeHtml(dept.name)}</option>`;
                     select.value = dept.id;
+                    // Store department in state
+                    this.state.departments = [dept];
                     // Trigger program load
                     select.dispatchEvent(new Event('change'));
                 } else {
-                    select.innerHTML = '<option value="">-- No Department Assigned --</option>';
+                    // Faculty without department assignment - show all departments
+                    console.warn('[MarkAttendance] Faculty user has no department assigned, loading all departments');
+                    const response = await Api.get('/academic/departments/');
+                    const allDepts = response.results || response;
+                    this.state.departments = allDepts;
+
+                    select.innerHTML = '<option value="">-- Select --</option>';
+
+                    allDepts.forEach(dept => {
+                        const option = document.createElement('option');
+                        option.value = dept.id;
+                        option.textContent = Utils.escapeHtml(dept.name);
+                        select.appendChild(option);
+                    });
+
+                    // Auto-select first department if only one exists
+                    if (allDepts.length === 1) {
+                        select.value = allDepts[0].id;
+                        select.dispatchEvent(new Event('change'));
+                    }
                 }
             } else {
                 // Admins and super admins can see all departments
@@ -418,6 +444,12 @@ const MarkAttendance = {
                     option.textContent = Utils.escapeHtml(dept.name);
                     select.appendChild(option);
                 });
+
+                // Auto-select first department if only one exists
+                if (allDepts.length === 1) {
+                    select.value = allDepts[0].id;
+                    select.dispatchEvent(new Event('change'));
+                }
             }
 
             console.log('[MarkAttendance] Loaded departments count:', this.state.departments.length);
@@ -530,15 +562,16 @@ const MarkAttendance = {
 
                 option.value = sec.id;
 
-                // Display with program, year and section info
-
-                const program = sec.course_year_program || sec.program_name || '';
-
-                const year = sec.course_year_name || sec.year_name || '';
-
+                // Display only the section name (clean format)
                 const section = sec.name || '';
 
-                option.textContent = `${program} - ${year} - Section ${Utils.escapeHtml(section)}`;
+                // If section name already starts with "SECTION", just show it as is
+                // Otherwise add "Section" prefix for better readability
+                const displaySection = section.toUpperCase().startsWith('SECTION')
+                    ? Utils.escapeHtml(section)
+                    : `Section ${Utils.escapeHtml(section)}`;
+
+                option.textContent = displaySection;
 
                 select.appendChild(option);
 
