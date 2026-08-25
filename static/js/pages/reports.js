@@ -248,19 +248,11 @@ const FeeReports = {
 
         const totalRevenue = data.total_revenue || 0;
 
-        const totalRefunded = data.total_refunded || 0;
-        
-        const netRevenue = data.net_revenue || (totalRevenue - totalRefunded);
-        
         const totalTransactions = data.total_transactions || 0;
 
 
 
         document.getElementById('totalRevenue').textContent = Utils.formatCurrency(totalRevenue);
-
-        document.getElementById('totalRefunded').textContent = Utils.formatCurrency(totalRefunded);
-
-        document.getElementById('netRevenue').textContent = Utils.formatCurrency(netRevenue);
 
         document.getElementById('totalTransactions').textContent = Utils.formatNumber(totalTransactions);
 

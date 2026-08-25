@@ -84,11 +84,11 @@ const FeeSummary = {
 
                     if (this.state.isStudent) {
 
-                        this.renderStudentSummary('totalAssigned', 'totalPaid', 'totalRefunded', 'feeComponentsList', 'paymentHistoryBody');
+                        this.renderStudentSummary('totalAssigned', 'totalPaid', 'feeComponentsList', 'paymentHistoryBody');
 
                     } else if (this.state.viewedStudentSummary) {
 
-                        this.renderStudentSummary('viewTotalAssigned', 'viewTotalPaid', 'viewTotalRefunded', 'viewFeeComponentsList', 'viewPaymentHistoryBody');
+                        this.renderStudentSummary('viewTotalAssigned', 'viewTotalPaid', 'viewFeeComponentsList', 'viewPaymentHistoryBody');
 
                     }
 
@@ -176,7 +176,7 @@ const FeeSummary = {
             this.state.selectedFeeYear = parseInt(response.current_year_number) || 1;
             this.updateYearToggleButtons();
 
-            this.renderStudentSummary('totalAssigned', 'totalPaid', 'totalRefunded', 'feeComponentsList', 'paymentHistoryBody');
+            this.renderStudentSummary('totalAssigned', 'totalPaid', 'feeComponentsList', 'paymentHistoryBody');
 
             document.getElementById('studentView').style.display = 'block';
 
@@ -470,7 +470,7 @@ const FeeSummary = {
                 }
             }
 
-            this.renderStudentSummary('viewTotalAssigned', 'viewTotalPaid', 'viewTotalRefunded', 'viewFeeComponentsList', 'viewPaymentHistoryBody');
+            this.renderStudentSummary('viewTotalAssigned', 'viewTotalPaid', 'viewFeeComponentsList', 'viewPaymentHistoryBody');
 
             document.getElementById('studentSummaryPanel').style.display = 'block';
 
@@ -492,7 +492,7 @@ const FeeSummary = {
 
 
 
-    renderStudentSummary(assignedId, paidId, refundedId, componentsId, historyId) {
+    renderStudentSummary(assignedId, paidId, componentsId, historyId) {
 
         const summary = this.state.isStudent ? this.state.studentSummary : this.state.viewedStudentSummary;
         console.log('[FeeSummary] renderStudentSummary called with summary:', summary);
@@ -512,13 +512,12 @@ const FeeSummary = {
         const yearStatsMap = (summary.year_stats && typeof summary.year_stats === 'object') ? summary.year_stats : null;
         const yearStats = yearStatsMap ? yearStatsMap[String(this.state.selectedFeeYear)] : null;
 
-        let totalAssigned, totalPaidCard, totalBalanceDue, totalRefunded;
+        let totalAssigned, totalPaidCard, totalBalanceDue;
 
         if (yearStatsMap) {
             // Per-year stats available - a year with no data simply shows zeros
             totalAssigned = parseFloat(yearStats?.total_assigned) || 0;
             totalPaidCard = parseFloat(yearStats?.total_paid) || 0;
-            totalRefunded = parseFloat(yearStats?.total_refunded) || 0;
             totalBalanceDue = (yearStats && yearStats.total_balance !== undefined)
                 ? parseFloat(yearStats.total_balance)
                 : totalAssigned - totalPaidCard;
@@ -528,7 +527,6 @@ const FeeSummary = {
             const previousYearPending = parseFloat(feeBreakdown.previous_pending) || 0;
 
             totalPaidCard = parseFloat(summary.total_paid) || 0;
-            totalRefunded = parseFloat(summary.total_refunded) || 0;
 
             // Total Balance = Previous year unpaid + Current year unpaid (from API)
             totalBalanceDue = summary.total_balance !== undefined ? parseFloat(summary.total_balance) : previousYearPending + currentYearAssigned;
@@ -543,7 +541,6 @@ const FeeSummary = {
         document.getElementById(assignedId).textContent = Utils.formatCurrency(totalAssigned);
         document.getElementById(paidId).textContent = Utils.formatCurrency(totalPaid);
         document.getElementById(balanceId).textContent = Utils.formatCurrency(totalBalanceDue);
-        document.getElementById(refundedId).textContent = Utils.formatCurrency(totalRefunded);
 
         // The assigned-card label reflects the selected fee year
         const assignedLabelEl = document.getElementById(`${assignedId}Label`);

@@ -127,6 +127,27 @@ const StudentDetail = {
     },
 
 
+    handleDocumentTypeChange(value) {
+        console.log('handleDocumentTypeChange called with value:', value);
+        const otherGroup = document.getElementById('otherDocumentTypeGroup');
+        const otherInput = document.getElementById('otherDocumentTypeName');
+        console.log('otherGroup element:', otherGroup);
+        console.log('otherInput element:', otherInput);
+
+        if (value === 'other') {
+            console.log('Showing other document type input');
+            if (otherGroup) otherGroup.style.display = 'block';
+            if (otherInput) otherInput.setAttribute('required', 'required');
+        } else {
+            console.log('Hiding other document type input');
+            if (otherGroup) otherGroup.style.display = 'none';
+            if (otherInput) {
+                otherInput.removeAttribute('required');
+                otherInput.value = '';
+            }
+        }
+    },
+
 
     setupFileUpload() {
 
@@ -206,7 +227,13 @@ const StudentDetail = {
 
 
 
-            console.log("Student received:", student);
+            console.log('=== LOAD STUDENT DATA DEBUG ===');
+            console.log('Loading student with ID:', this.state.studentId);
+            console.log('Type of this.state.studentId:', typeof this.state.studentId);
+            console.log("Student received from API:", student);
+            console.log("Student ID:", student.id);
+            console.log("Student structure:", JSON.stringify(student, null, 2));
+            console.log('=== END STUDENT DEBUG ===');
 
 
 
@@ -266,15 +293,30 @@ const StudentDetail = {
 
         try {
 
-            const response = await Api.get(`/student/documents/?doc_for=student&student=${this.state.studentId}`);
+            // Use the actual student database ID from the student object
+            const studentDbId = this.student?.id || this.state.studentId;
+            console.log('=== LOAD DOCUMENTS DEBUG ===');
+            console.log('this.student:', this.student);
+            console.log('this.state.studentId:', this.state.studentId);
+            console.log('Using studentDbId:', studentDbId);
+            console.log('Type of studentDbId:', typeof studentDbId);
+            console.log('API URL:', `/student/documents/?doc_for=student&student=${studentDbId}`);
+
+            const response = await Api.get(`/student/documents/?doc_for=student&student=${studentDbId}`);
+            console.log('Documents API response:', response);
+            console.log('Response structure:', JSON.stringify(response, null, 2));
 
             const documents = response.results || response;
+            console.log('Documents to render:', documents);
+            console.log('Number of documents:', documents ? documents.length : 0);
+            console.log('=== END DEBUG ===');
 
             this.renderDocuments(documents);
 
         } catch (error) {
 
             console.error('Failed to load documents:', error);
+            console.error('Error response:', error.response);
 
         }
 
@@ -715,15 +757,11 @@ const StudentDetail = {
 
         if (!documents || documents.length === 0) {
 
-            container.innerHTML = '<tr><td colspan="6" class="text-center text-secondary">No documents uploaded</td></tr>';
+            container.innerHTML = '<tr><td colspan="5" class="text-center text-secondary">No documents uploaded</td></tr>';
 
             return;
 
         }
-
-
-
-        const canVerify = Auth.hasAnyRole('super_admin', 'admin_staff', 'principal');
 
 
 
@@ -735,11 +773,9 @@ const StudentDetail = {
 
                 <td>${Utils.escapeHtml(doc.file_name || '-')}</td>
 
-                <td>${doc.file_size_bytes ? this.formatFileSize(doc.file_size_bytes) : '-'}</td>
+                <td>${doc.file_size ? doc.file_size + ' KB' : '-'}</td>
 
                 <td>${Utils.formatDate(doc.uploaded_at)}</td>
-
-                <td>${Utils.getStatusBadge(doc.is_verified ? 'verified' : 'pending')}</td>
 
                 <td>
 
@@ -748,16 +784,6 @@ const StudentDetail = {
                         <i class="fas fa-download"></i>
 
                     </button>
-
-                    ${canVerify && !doc.is_verified ? `
-
-                        <button class="btn btn-sm btn-success" onclick="StudentDetail.verifyDocument('${doc.id}')">
-
-                            <i class="fas fa-check"></i>
-
-                        </button>
-
-                    ` : ''}
 
                 </td>
 
@@ -846,6 +872,18 @@ const StudentDetail = {
 
         modal.classList.add('active');
 
+        // Set up document type change event listener
+        const documentTypeSelect = document.getElementById('documentType');
+        if (documentTypeSelect) {
+            // Remove any existing event listeners to avoid duplicates
+            documentTypeSelect.removeEventListener('change', this.handleDocumentTypeChangeBound);
+            // Create bound function
+            this.handleDocumentTypeChangeBound = (e) => this.handleDocumentTypeChange(e.target.value);
+            // Add event listener
+            documentTypeSelect.addEventListener('change', this.handleDocumentTypeChangeBound);
+            console.log('Document type event listener set up');
+        }
+
     },
 
 
@@ -896,11 +934,34 @@ const StudentDetail = {
 
         formData.append('doc_for', 'student');
 
-        formData.append('entity_id', this.state.studentId);
+        const studentId = this.student?.id || this.state.studentId;
+        formData.append('student', studentId);
+        console.log('=== UPLOAD DOCUMENT DEBUG ===');
+        console.log('this.student:', this.student);
+        console.log('this.state.studentId:', this.state.studentId);
+        console.log('Using studentId for upload:', studentId);
+        console.log('Type of studentId:', typeof studentId);
+        console.log('FormData student value:', studentId);
 
-        formData.append('document_type', document.getElementById('documentType').value);
+        const documentType = document.getElementById('documentType').value;
+        formData.append('document_type', documentType);
+        console.log('Document type:', documentType);
+
+        // If "other" is selected, include the custom document type name
+        if (documentType === 'other') {
+            const otherDocType = document.getElementById('otherDocumentTypeName').value.trim();
+            if (!otherDocType) {
+                Utils.showToast('Please specify the document type', 'warning');
+                submitBtn.disabled = false;
+                btnText.textContent = 'Upload';
+                return;
+            }
+            formData.append('custom_document_type', otherDocType);
+            console.log('Custom document type:', otherDocType);
+        }
 
         formData.append('file_name', fileInput.files[0].name);
+        console.log('File name:', fileInput.files[0].name);
 
 
 
@@ -912,7 +973,16 @@ const StudentDetail = {
 
         try {
 
-            await Api.post('/student/documents/', formData);
+            console.log('Sending document upload request...');
+            console.log('FormData contents:');
+            for (let [key, value] of formData.entries()) {
+                console.log(`${key}:`, value);
+            }
+
+            const response = await Api.post('/student/documents/', formData);
+            console.log('Upload response:', response);
+            console.log('Upload response structure:', JSON.stringify(response, null, 2));
+            console.log('=== END UPLOAD DEBUG ===');
 
             Utils.showToast('Document uploaded successfully', 'success');
 
@@ -921,6 +991,10 @@ const StudentDetail = {
             this.loadDocuments();
 
         } catch (error) {
+
+            console.error('Upload error:', error);
+            console.error('Error response:', error.response);
+            console.error('Error data:', error.data);
 
             Utils.showToast(error.data?.detail || 'Failed to upload document', 'danger');
 
@@ -936,99 +1010,14 @@ const StudentDetail = {
 
 
 
-    async downloadDocument(docId) {
-        try {
-            // Use the API endpoint with authentication headers
-            const token = localStorage.getItem('access_token');
-
-            const response = await fetch(`/api/student/documents/${docId}/download/`, {
-                method: 'GET',
-                headers: {
-                    'Authorization': `Bearer ${token}`
-                }
-            });
-
-            if (response.ok) {
-                // Get content type from response headers
-                const contentType = response.headers.get('Content-Type') || 'application/octet-stream';
-
-                // Get filename from Content-Disposition header if available
-                const contentDisposition = response.headers.get('Content-Disposition');
-                let filename = `document_${docId}`;
-
-                if (contentDisposition) {
-                    // Parse filename from Content-Disposition header
-                    const filenameMatch = contentDisposition.match(/filename[^;=\n]*=((['"]).*?\2|[^;\n]*)/);
-                    if (filenameMatch && filenameMatch[1]) {
-                        filename = filenameMatch[1].replace(/['"]/g, '');
-                        // Handle UTF-8 encoded filenames
-                        if (filename.startsWith('UTF-8')) {
-                            const utf8Match = filename.match(/UTF-8''(.+)/);
-                            if (utf8Match) {
-                                filename = decodeURIComponent(utf8Match[1]);
-                            }
-                        }
-                    }
-                }
-
-                // Ensure filename has extension based on content type
-                if (contentType.includes('pdf') && !filename.toLowerCase().endsWith('.pdf')) {
-                    filename += '.pdf';
-                } else if (contentType.includes('jpeg') && !filename.toLowerCase().endsWith('.jpg')) {
-                    filename += '.jpg';
-                } else if (contentType.includes('png') && !filename.toLowerCase().endsWith('.png')) {
-                    filename += '.png';
-                }
-
-                // Create blob from response - the response.blob() preserves the Content-Type
-                const blob = await response.blob();
-
-                // Create object URL from blob
-                const url = window.URL.createObjectURL(blob);
-
-                // Create temporary link to trigger download
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = filename;
-                document.body.appendChild(a);
-                a.click();
-
-                // Cleanup
-                setTimeout(() => {
-                    window.URL.revokeObjectURL(url);
-                    document.body.removeChild(a);
-                }, 100);
-
-                Utils.showToast('Document downloaded successfully', 'success');
-            } else {
-                const error = await response.json();
-                Utils.showToast(error.error || 'Failed to download document', 'danger');
-            }
-
-        } catch (error) {
-            console.error('Download error:', error);
-            Utils.showToast('Failed to download document', 'danger');
+    downloadDocument(docId) {
+        const token = localStorage.getItem('access_token');
+        if (!token) {
+            Utils.showToast('Session expired. Please login again.', 'danger');
+            return;
         }
-    },
-
-
-
-    async verifyDocument(docId) {
-
-        try {
-
-            await Api.patch(`/student/documents/${docId}/`, { is_verified: true });
-
-            Utils.showToast('Document verified successfully', 'success');
-
-            this.loadDocuments();
-
-        } catch (error) {
-
-            Utils.showToast('Failed to verify document', 'danger');
-
-        }
-
+        // Use direct navigation for reliable download
+        window.location.href = `/api/student/documents/${docId}/download/?token=${encodeURIComponent(token)}`;
     }
 
 };

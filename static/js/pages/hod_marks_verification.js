@@ -27,17 +27,26 @@ const HODMarksVerification = {
         // Store role for later use
         this.state.userRole = role;
 
-        // Show both buttons initially - will be enabled/disabled based on marks status
+        // Show verify button - will be enabled/disabled based on marks status
         const verifyBtn = document.getElementById('verifyBtn');
-        const approveBtn = document.getElementById('approveBtn');
 
-        // HOD can only verify, Principal/SuperAdmin can approve
-        if (role === 'hod') {
-            approveBtn.style.display = 'none';
-        } else {
-            // Principal and SuperAdmin can see both buttons
+        // Show verify button for all authorized users
+        if (verifyBtn) {
             verifyBtn.style.display = 'inline-flex';
-            approveBtn.style.display = 'inline-flex';
+        }
+
+        // Check if all required elements exist before proceeding
+        const requiredElements = [
+            'examTypeFilter', 'subjectFilter', 'statusFilter', 'resetFilters',
+            'examSchedulesContainer', 'pendingCount', 'modalClose',
+            'cancelBtn', 'verifyBtn', 'rejectBtn'
+        ];
+
+        const missingElements = requiredElements.filter(id => !document.getElementById(id));
+        if (missingElements.length > 0) {
+            console.error('Missing required elements:', missingElements);
+            Utils.showToast('Page elements not loaded correctly. Please refresh the page.', 'danger');
+            return;
         }
 
         this.bindEvents();
@@ -45,30 +54,39 @@ const HODMarksVerification = {
     },
 
     bindEvents() {
+        // Helper function to safely add event listeners
+        const addListener = (id, event, handler) => {
+            const element = document.getElementById(id);
+            if (element) {
+                element.addEventListener(event, handler);
+            } else {
+                console.warn(`Element with id '${id}' not found, skipping event listener`);
+            }
+        };
+
         // Filter events
-        document.getElementById('examTypeFilter').addEventListener('change', (e) => {
+        addListener('examTypeFilter', 'change', (e) => {
             this.state.filters.examType = e.target.value;
             this.renderExamSchedules();
         });
 
-        document.getElementById('subjectFilter').addEventListener('change', (e) => {
+        addListener('subjectFilter', 'change', (e) => {
             this.state.filters.subject = e.target.value;
             this.renderExamSchedules();
         });
 
-        document.getElementById('statusFilter').addEventListener('change', (e) => {
+        addListener('statusFilter', 'change', (e) => {
             this.state.filters.status = e.target.value;
             this.renderExamSchedules();
         });
 
-        document.getElementById('resetFilters').addEventListener('click', () => this.resetFilters());
+        addListener('resetFilters', 'click', () => this.resetFilters());
 
         // Modal events
-        document.getElementById('modalClose').addEventListener('click', () => this.closeModal());
-        document.getElementById('cancelBtn').addEventListener('click', () => this.closeModal());
-        document.getElementById('verifyBtn').addEventListener('click', () => this.verifyAllMarks());
-        document.getElementById('approveBtn').addEventListener('click', () => this.approveAllMarks());
-        document.getElementById('rejectBtn').addEventListener('click', () => this.rejectAllMarks());
+        addListener('modalClose', 'click', () => this.closeModal());
+        addListener('cancelBtn', 'click', () => this.closeModal());
+        addListener('verifyBtn', 'click', () => this.verifyAllMarks());
+        addListener('rejectBtn', 'click', () => this.rejectAllMarks());
     },
 
     async loadInitialData() {
@@ -208,18 +226,10 @@ const HODMarksVerification = {
         const hasVerifiedStatus = entries.some(e => e.status === 'verified');
 
         const verifyBtn = document.getElementById('verifyBtn');
-        const approveBtn = document.getElementById('approveBtn');
-
         // Enable/disable verify button based on status and role
         if (verifyBtn) {
             verifyBtn.disabled = !hasEnteredStatus;
             verifyBtn.style.opacity = hasEnteredStatus ? '1' : '0.5';
-        }
-
-        // Enable/disable approve button based on status and role
-        if (approveBtn) {
-            approveBtn.disabled = !hasVerifiedStatus;
-            approveBtn.style.opacity = hasVerifiedStatus ? '1' : '0.5';
         }
 
         let html = '';
@@ -269,39 +279,6 @@ const HODMarksVerification = {
             btn.disabled = false;
             if (btn.childNodes[1]) {
                 btn.childNodes[1].textContent = ' Verify All';
-            }
-        }
-    },
-
-    async approveAllMarks() {
-        if (!this.state.currentSchedule) return;
-
-        const btn = document.getElementById('approveBtn');
-        try {
-            btn.disabled = true;
-            const originalText = btn.childNodes[1]?.textContent || btn.textContent;
-            // Update the text node after the icon
-            if (btn.childNodes[1]) {
-                btn.childNodes[1].textContent = ' Approving...';
-            }
-
-            const entryIds = this.state.currentEntries.map(e => e.id);
-            // Api.post() automatically prepends /api/, so we don't include it here
-            await Api.post('/examination/marks-entries/approve/', {
-                exam_schedule_id: this.state.currentSchedule.id,
-                marks_entry_ids: entryIds
-            });
-
-            Utils.showToast('Marks approved successfully', 'success');
-            this.closeModal();
-            this.loadInitialData();
-        } catch (error) {
-            console.error('Failed to approve marks:', error);
-            Utils.showToast('Failed to approve marks. ' + (error.data?.detail || error.message || 'Please try again.'), 'danger');
-        } finally {
-            btn.disabled = false;
-            if (btn.childNodes[1]) {
-                btn.childNodes[1].textContent = ' Approve All';
             }
         }
     },

@@ -206,19 +206,23 @@ const GradeCards = {
 
 
 
-        document.getElementById('processResultsBtn').addEventListener('click', () => this.processResults());
+        const processBtn = document.getElementById('processResultsBtn');
+        if (processBtn) processBtn.addEventListener('click', () => this.processResults());
 
-        document.getElementById('verifyResultsBtn').addEventListener('click', () => this.verifyResults());
+        const approveBtn = document.getElementById('approveResultsBtn');
+        if (approveBtn) approveBtn.addEventListener('click', () => this.approveResults());
 
-        document.getElementById('approveResultsBtn').addEventListener('click', () => this.approveResults());
+        const generateBtn = document.getElementById('generateGradeCardsBtn');
+        if (generateBtn) generateBtn.addEventListener('click', () => this.generateGradeCards());
 
-        document.getElementById('generateGradeCardsBtn').addEventListener('click', () => this.generateGradeCards());
-
-        document.getElementById('publishGradeCardsBtn').addEventListener('click', () => this.publishGradeCards());
-
+        const publishBtn = document.getElementById('publishGradeCardsBtn');
+        if (publishBtn) publishBtn.addEventListener('click', () => this.publishGradeCards());
 
 
-        document.getElementById('printBtn').addEventListener('click', () => {
+
+        const printBtn = document.getElementById('printBtn');
+        if (printBtn) {
+            printBtn.addEventListener('click', () => {
 
             const container = document.getElementById('gradeCardsContainer');
 
@@ -242,21 +246,29 @@ const GradeCards = {
 
             }, 1000);
 
-        });
+            });
+        }
 
 
 
-        document.getElementById('gradeCardModalClose').addEventListener('click', () => this.closeModal());
+        const modalClose = document.getElementById('gradeCardModalClose');
+        if (modalClose) modalClose.addEventListener('click', () => this.closeModal());
 
-        document.getElementById('closeModalBtn').addEventListener('click', () => this.closeModal());
+        const closeModalBtn = document.getElementById('closeModalBtn');
+        if (closeModalBtn) closeModalBtn.addEventListener('click', () => this.closeModal());
 
-        document.getElementById('gradeCardModal').addEventListener('click', (e) => {
+        const gradeCardModal = document.getElementById('gradeCardModal');
+        if (gradeCardModal) {
+            gradeCardModal.addEventListener('click', (e) => {
 
-            if (e.target.id === 'gradeCardModal') this.closeModal();
+                if (e.target.id === 'gradeCardModal') this.closeModal();
 
-        });
+            });
+        }
 
-        document.getElementById('printModalBtn').addEventListener('click', () => {
+        const printModalBtn = document.getElementById('printModalBtn');
+        if (printModalBtn) {
+            printModalBtn.addEventListener('click', () => {
 
             document.body.classList.add('printing-grade-card-modal');
 
@@ -268,7 +280,8 @@ const GradeCards = {
 
             }, 1000);
 
-        });
+            });
+        }
 
     },
 
@@ -776,12 +789,12 @@ const GradeCards = {
         // Check if there are processed results that need verification
         // This would require fetching result statuses from API
 
-        // For now, show verify button if there are grade cards (implies processing was done)
+        // For now, show approve button if there are grade cards (implies processing was done)
         const hasGradeCards = this.state.studentResults && this.state.studentResults.some(sr => sr.has_grade_card);
 
         if (hasGradeCards) {
 
-            document.getElementById('verifyResultsBtn').style.display = 'inline-flex';
+            document.getElementById('approveResultsBtn').style.display = 'inline-flex';
 
         }
 
@@ -880,8 +893,8 @@ const GradeCards = {
 
             Utils.showToast('Results processed successfully', 'success');
 
-            // Show the verify button after processing
-            document.getElementById('verifyResultsBtn').style.display = 'inline-flex';
+            // Show the approve button after processing
+            document.getElementById('approveResultsBtn').style.display = 'inline-flex';
 
             await this.loadStudentsForYear();
 
@@ -894,57 +907,6 @@ const GradeCards = {
             btn.disabled = false;
 
             btn.innerHTML = '<i class="fas fa-cogs"></i> <span>Process Results</span>';
-
-        }
-
-    },
-
-
-
-    async verifyResults() {
-
-        if (!this.state.selectedYear) {
-
-            Utils.showToast('Please select a year', 'warning');
-
-            return;
-
-        }
-
-        const confirmed = await Utils.confirm('This will verify all processed results for the selected year. Continue?');
-
-        if (!confirmed) return;
-
-        const btn = document.getElementById('verifyResultsBtn');
-
-        btn.disabled = true;
-
-        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Verifying...';
-
-        try {
-
-            await Api.post('/result/results/verify/', {
-
-                course_year_id: this.state.selectedYear
-
-            });
-
-            Utils.showToast('Results verified successfully', 'success');
-
-            // Show the approve button after verification
-            document.getElementById('approveResultsBtn').style.display = 'inline-flex';
-
-            await this.loadStudentsForYear();
-
-        } catch (error) {
-
-            Utils.showToast('Failed to verify results. ' + (error.data?.detail || ''), 'danger');
-
-        } finally {
-
-            btn.disabled = false;
-
-            btn.innerHTML = '<i class="fas fa-check-double"></i> <span>Verify Results</span>';
 
         }
 

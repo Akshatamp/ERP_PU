@@ -527,22 +527,31 @@ class DocumentSerializer(serializers.ModelSerializer):
 
     def get_entity_name(self, obj):
         if obj.student:
-            return f"{obj.student.user.first_name} {obj.student.user.last_name}".strip()
+            try:
+                return f"{obj.student.user.first_name} {obj.student.user.last_name}".strip()
+            except:
+                return obj.student.student_id or str(obj.student.id)
         elif obj.employee:
-            return f"{obj.employee.user.first_name} {obj.employee.user.last_name}".strip()
+            try:
+                return f"{obj.employee.first_name} {obj.employee.last_name}".strip()
+            except:
+                return str(obj.employee.id)
         return None
 
     def get_entity_id(self, obj):
         if obj.student:
-            return obj.student.id
+            return obj.student.student_id or str(obj.student.id)
         elif obj.employee:
-            return obj.employee.id
+            # For employees, return the employee_id if available
+            return getattr(obj.employee, 'employee_id', str(obj.employee.id))
         return None
 
 class DocumentUploadSerializer(serializers.ModelSerializer):
+    custom_document_type = serializers.CharField(required=False, allow_blank=True, max_length=100)
+
     class Meta(metaclass=LiveExampleMeta):
         model = Document
-        fields = ['doc_for', 'student', 'employee', 'document_type', 'file', 'file_name', 'remarks']
+        fields = ['doc_for', 'student', 'employee', 'document_type', 'custom_document_type', 'file', 'file_name', 'remarks']
         swagger_schema_fields = {
             'example': {
                 'doc_for': 'student',
@@ -552,6 +561,18 @@ class DocumentUploadSerializer(serializers.ModelSerializer):
                 'remarks': 'Original submitted',
             }
         }
+
+    def validate(self, data):
+        doc_for = data.get('doc_for')
+        student = data.get('student')
+        employee = data.get('employee')
+
+        if doc_for == 'student' and not student:
+            raise serializers.ValidationError({'student': 'Student ID is required when doc_for is student'})
+        if doc_for == 'employee' and not employee:
+            raise serializers.ValidationError({'employee': 'Employee ID is required when doc_for is employee'})
+
+        return data
 
     def validate_file(self, value):
         if value.size > 5 * 1024 * 1024:
@@ -564,11 +585,18 @@ class DocumentUploadSerializer(serializers.ModelSerializer):
         return value
 
     def create(self, validated_data):
+        custom_document_type = validated_data.pop('custom_document_type', None)
         file_obj = validated_data.get('file')
         if file_obj:
             validated_data['file_size'] = round(file_obj.size / 1024, 2)
             if not validated_data.get('file_name'):
                 validated_data['file_name'] = file_obj.name
+
+        # If document_type is 'other' and custom_document_type is provided, use it as the document_type
+        document_type = validated_data.get('document_type')
+        if document_type == 'other' and custom_document_type:
+            validated_data['document_type'] = custom_document_type
+
         return super().create(validated_data)
 
 

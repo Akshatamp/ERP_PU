@@ -49,7 +49,8 @@ class StudentListCreateView(generics.ListCreateAPIView):
 
     def get_queryset(self):
         user = self.request.user
-        queryset = Student.objects.all()
+        # Order by most recently created students first
+        queryset = Student.objects.all().order_by('-id')
 
         # Optional language (elective) filter by subject code, e.g. HIN/KAN/SAN
         language = self.request.query_params.get('language')
@@ -364,7 +365,20 @@ class StudentSubjectRegistrationListView(generics.ListCreateAPIView):
             else:
                 return StudentSubjectRegistration.objects.none()
 
-        return queryset.order_by('course_subject__subject__code')
+        # Order subjects: Elective first, then English, then others by code
+        from django.db.models import Case, When, Value, BooleanField
+        return queryset.annotate(
+            is_elective_flag=Case(
+                When(course_subject__is_elective=True, then=Value(True)),
+                default=Value(False),
+                output_field=BooleanField()
+            ),
+            is_english_flag=Case(
+                When(course_subject__subject__code__istartswith='ENG', then=Value(True)),
+                default=Value(False),
+                output_field=BooleanField()
+            )
+        ).order_by('-is_elective_flag', '-is_english_flag', 'course_subject__subject__code')
 
     def perform_create(self, serializer):
         registration = serializer.save()
@@ -590,9 +604,9 @@ class MySubjectsListView(APIView):
             # If timetable not published or no subjects, fall back to registered subjects
             if not use_timetable or not subject_ids:
                 from student.models import StudentSubjectRegistration
+                # Include both elective and non-elective registered subjects
                 registered_subjects = StudentSubjectRegistration.objects.filter(
-                    student=profile,
-                    course_subject__is_elective=False
+                    student=profile
                 ).values_list('course_subject_id', flat=True)
                 subject_ids.update(registered_subjects)
 
@@ -642,9 +656,10 @@ class DocumentListCreateView(generics.ListCreateAPIView):
         user = self.request.user
         if user.role.name == 'student':
             student_profile = getattr(user, 'student_profile', None)
-            if not student_profile or serializer.validated_data.get('student') != student_profile or serializer.validated_data.get('doc_for') != 'student':
+            student_id = serializer.validated_data.get('student')
+            if not student_profile or (not student_id or student_id != student_profile.id) or serializer.validated_data.get('doc_for') != 'student':
                 raise permissions.exceptions.PermissionDenied("Students can only upload their own student documents")
-        
+
         doc = serializer.save()
         create_audit_log(
             user=self.request.user,
@@ -679,32 +694,6 @@ class DocumentDetailView(generics.RetrieveUpdateDestroyAPIView):
     def update(self, request, *args, **kwargs):
         user = request.user
         instance = self.get_object()
-        
-        if 'is_verified' in request.data:
-             if user.role.name == 'admin_staff' and instance.doc_for == 'student':
-                 pass
-             elif user.role.name == 'hr_manager' and instance.doc_for == 'employee':
-                 pass
-             elif user.role.name == 'super_admin':
-                 pass
-             else:
-                 return Response({"error": "You do not have permission to verify this document"}, status=status.HTTP_403_FORBIDDEN)
-             
-             if request.data.get('is_verified'):
-                 instance.is_verified = True
-                 instance.verified_by = user
-                 instance.verified_at = timezone.now()
-                 instance.remarks = request.data.get('remarks', instance.remarks)
-                 instance.save()
-                 
-                 create_audit_log(
-                     user=user,
-                     action='UPDATE',
-                     module='document',
-                     description=f"Verified document {instance.document_type}",
-                     request=request
-                 )
-                 return Response(DocumentSerializer(instance).data)
 
         return super().update(request, *args, **kwargs)
 

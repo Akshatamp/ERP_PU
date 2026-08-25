@@ -86,13 +86,12 @@
                                 <th>File Name</th>
                                 <th>Size</th>
                                 <th>Uploaded At</th>
-                                <th>Status</th>
                                 <th>Actions</th>
                             </tr>
                         </thead>
                         <tbody id="documentsTableBody">
                             <tr>
-                                <td colspan="6" class="text-center text-secondary">Loading...</td>
+                                <td colspan="5" class="text-center text-secondary">Loading...</td>
                             </tr>
                         </tbody>
                     </table>
@@ -116,17 +115,16 @@
                     <select id="documentType" name="document_type" required>
                         <option value="">-- Select Document Type --</option>
                         <option value="sslc_marksheet">SSLC Marksheet</option>
-                        <option value="puc_marksheet">PUC/Diploma Marksheet</option>
                         <option value="aadhar_card">Aadhar Card</option>
-                        <option value="pan_card">PAN Card</option>
-                        <option value="transfer_certificate">Transfer Certificate</option>
-                        <option value="conduct_certificate">Conduct Certificate</option>
-                        <option value="migration_certificate">Migration Certificate</option>
                         <option value="income_certificate">Income Certificate</option>
                         <option value="caste_certificate">Caste Certificate</option>
-                        <option value="passport">Passport</option>
+                        <option value="passport">Passport Size Photo</option>
                         <option value="other">Other</option>
                     </select>
+                </div>
+                <div class="form-group" id="otherDocumentTypeGroup" style="display: none;">
+                    <label for="otherDocumentTypeName">Please specify document type *</label>
+                    <input type="text" id="otherDocumentTypeName" name="other_document_type" placeholder="Enter document type name">
                 </div>
                 <div class="file-upload-zone" id="fileUploadZone">
                     <input type="file" id="documentFile" name="file" required>
@@ -146,7 +144,7 @@
     </div>
 </div>
 
-<script src="{% static 'js/pages/student_detail.js' %}?v=2"></script>
+<script src="{% static 'js/pages/student_detail.js' %}?v=4"></script>
 <script>
     document.addEventListener('DOMContentLoaded', () => StudentDetail.init());
 </script>
