@@ -1,7 +1,7 @@
 from django.urls import path
 from .views import (
     ExamTypeListCreateView, ExamTypeDetailView,
-    ExamScheduleListCreateView, ExamScheduleDetailView,
+    ExamScheduleListCreateView, ExamScheduleDetailView, ExamScheduleStudentsView,
     HallTicketGenerateView, HallTicketListView, HallTicketDownloadView,
     SeatingArrangementCreateView, SeatingArrangementListView,
     InvigilatorAssignmentListCreateView,
@@ -15,6 +15,7 @@ urlpatterns = [
     path('exam-types/<int:pk>/', ExamTypeDetailView.as_view(), name='exam-type-detail'),
     path('exam-schedules/', ExamScheduleListCreateView.as_view(), name='exam-schedule-list-create'),
     path('exam-schedules/<int:pk>/', ExamScheduleDetailView.as_view(), name='exam-schedule-detail'),
+    path('exam-schedules/<int:pk>/students/', ExamScheduleStudentsView.as_view(), name='exam-schedule-students'),
     path('hall-tickets/generate/', HallTicketGenerateView.as_view(), name='hall-ticket-generate'),
     path('hall-tickets/', HallTicketListView.as_view(), name='hall-ticket-list'),
     path('hall-tickets/<int:pk>/', HallTicketDownloadView.as_view(), name='hall-ticket-detail'),

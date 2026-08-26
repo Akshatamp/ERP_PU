@@ -365,8 +365,10 @@ class FeePaymentListCreateView(generics.ListCreateAPIView):
         if payment_components:
             # Bulk payment - serializer handles receipt generation for each component
             transaction_id = serializer.validated_data.get('transaction_id')
+            # transaction_id is optional; the DB column is NOT NULL, so pass an
+            # empty string when the client omits it (the UI always sends one)
             # Don't pass receipt_number to serializer.save() - serializer generates unique receipts for each component
-            payment = serializer.save(collected_by=user, transaction_id=transaction_id)
+            payment = serializer.save(collected_by=user, transaction_id=transaction_id or '')
             
             # Update all affected assignment statuses (for bulk payments)
             for component in payment_components:

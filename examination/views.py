@@ -18,6 +18,7 @@ from accounts.permissions import IsSuperAdmin, IsAdminStaff, IsHOD, IsFaculty, I
 from audit.utils import create_audit_log
 from academic.models import CourseSubject, Section
 from student.models import Student
+from student.services import filter_students_for_course_subject
 import random
 
 class ExamTypeListCreateView(generics.ListCreateAPIView):
@@ -83,6 +84,10 @@ class ExamScheduleListCreateView(generics.ListCreateAPIView):
                     base_queryset = queryset.filter(course_year=student_profile.current_year)
                 else:
                     base_queryset = ExamSchedule.objects.none()
+
+                # Elective exams are only relevant to students who registered
+                # for that elective; hide schedules for other electives.
+                base_queryset = self._filter_electives_for_student(base_queryset, student_profile)
             else:
                 base_queryset = ExamSchedule.objects.none()
         else:
@@ -94,6 +99,34 @@ class ExamScheduleListCreateView(generics.ListCreateAPIView):
             base_queryset = base_queryset.filter(course_year__program_id=program_id)
 
         return base_queryset
+
+    @staticmethod
+    def _filter_electives_for_student(queryset, student_profile):
+        """Keep core-subject schedules plus only those elective schedules the
+        student is registered for (approved ElectiveSelection as legacy
+        fallback)."""
+        from django.db.models import Q
+        from student.models import StudentSubjectRegistration
+        from enrollment.models import ElectiveSelection
+
+        registered_course_subject_ids = list(
+            StudentSubjectRegistration.objects.filter(
+                student=student_profile,
+                course_subject__is_elective=True,
+            ).values_list('course_subject_id', flat=True)
+        )
+        registered_course_subject_ids += list(
+            ElectiveSelection.objects.filter(
+                student=student_profile,
+                is_approved=True,
+                chosen_elective_subject__is_elective=True,
+            ).values_list('chosen_elective_subject_id', flat=True)
+        )
+
+        return queryset.filter(
+            Q(course_subject__is_elective=False) |
+            Q(course_subject_id__in=registered_course_subject_ids)
+        )
 
     def get_serializer_class(self):
         if getattr(self.request, 'method', None) == 'POST':
@@ -121,19 +154,28 @@ class ExamScheduleListCreateView(generics.ListCreateAPIView):
         from notification.models import Notification
         from django.utils import timezone
 
-        # Determine target students
-        target_students = []
+        # Determine target students. Elective subjects are only taken by the
+        # students who registered for them, so the cohort is filtered by
+        # registration (with approved ElectiveSelection as legacy fallback).
         if schedule.section:
-            target_students = list(schedule.section.students.filter(
+            students_qs = schedule.section.students.filter(
                 user__role__name='student',
                 is_active=True
-            ).values_list('user_id', flat=True))
+            )
         elif schedule.course_year:
-            target_students = list(schedule.course_year.program.student_set.filter(
+            students_qs = schedule.course_year.program.student_set.filter(
                 user__role__name='student',
                 is_active=True,
                 current_year=schedule.course_year
-            ).values_list('user_id', flat=True))
+            )
+        else:
+            students_qs = Student.objects.none()
+
+        target_students = list(filter_students_for_course_subject(
+            students_qs,
+            schedule.course_subject,
+            schedule.academic_year,
+        ).values_list('user_id', flat=True))
 
         if target_students:
             Notification.objects.create(
@@ -241,6 +283,53 @@ class ExamScheduleDetailView(generics.RetrieveUpdateDestroyAPIView):
                 },
                 status=status.HTTP_400_BAD_REQUEST
             )
+
+
+class ExamScheduleStudentsView(APIView):
+    """Return the students eligible to attend this exam schedule.
+
+    Used by the marks-entry screen so marks are only recorded for the
+    students who actually sit the exam. Core subjects: the whole
+    section/course year. Elective subjects: only students registered for
+    that elective (approved ElectiveSelection as legacy fallback).
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request, pk):
+        schedule = get_object_or_404(
+            ExamSchedule.objects.select_related(
+                'course_subject__subject', 'section', 'course_year', 'academic_year'
+            ),
+            pk=pk
+        )
+
+        if schedule.section:
+            students = Student.objects.filter(
+                current_section=schedule.section,
+                is_active=True,
+            )
+        else:
+            students = Student.objects.filter(
+                current_year=schedule.course_year,
+                is_active=True,
+            )
+
+        students = filter_students_for_course_subject(
+            students, schedule.course_subject, schedule.academic_year
+        )
+
+        data = [
+            {
+                'id': s.id,
+                'student_id': s.student_id,
+                'roll_number': s.roll_number,
+                'first_name': s.user.first_name,
+                'last_name': s.user.last_name,
+            }
+            for s in students.select_related('user').order_by('student_id')
+        ]
+        return Response(data)
+
 
 class HallTicketGenerateView(APIView):
     permission_classes = [IsHOD | IsSuperAdmin | IsPrincipal]
@@ -356,24 +445,9 @@ class HallTicketGenerateView(APIView):
         # Elective exams are only for students who registered for that elective;
         # core-subject exams keep the whole section/course-year attending.
         if schedule.course_subject.is_elective:
-            from student.models import StudentSubjectRegistration
-            from enrollment.models import ElectiveSelection
-
-            eligible_ids = StudentSubjectRegistration.objects.filter(
-                course_subject=schedule.course_subject,
-                academic_year=schedule.academic_year,
-                student__in=students,
-            ).values('student_id')
-
-            if not eligible_ids.exists():
-                # Legacy data fallback: approved elective selection for the same subject
-                eligible_ids = ElectiveSelection.objects.filter(
-                    student__in=students,
-                    is_approved=True,
-                    chosen_elective_subject__subject=schedule.course_subject.subject,
-                ).values('student_id')
-
-            students = students.filter(id__in=eligible_ids)
+            students = filter_students_for_course_subject(
+                students, schedule.course_subject, schedule.academic_year
+            )
 
             subject_name = schedule.course_subject.subject.name
             if not students.exists():

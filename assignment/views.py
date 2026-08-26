@@ -312,19 +312,42 @@ class StudentAssignmentView(APIView):
         student = request.user.student_profile
         status_filter = request.query_params.get('status')
 
+        # Subjects this student is registered for (electives). Core subjects
+        # are taken by everyone, only electives need the registration check.
+        from student.models import StudentSubjectRegistration
+        from enrollment.models import ElectiveSelection
+
+        registered_subject_ids = set(
+            StudentSubjectRegistration.objects.filter(
+                student=student,
+                course_subject__is_elective=True,
+            ).values_list('course_subject_id', flat=True)
+        )
+        registered_subject_ids.update(
+            ElectiveSelection.objects.filter(
+                student=student,
+                is_approved=True,
+                chosen_elective_subject__is_elective=True,
+            ).values_list('chosen_elective_subject_id', flat=True)
+        )
+
+        elective_condition = Q(course_subject__is_elective=False)
+        if registered_subject_ids:
+            elective_condition |= Q(course_subject_id__in=registered_subject_ids)
+
         # Filter by student's current year (course_year) to ensure they only see assignments for their year
         student_year = getattr(student, 'current_year', None)
         if student_year:
             assignments = Assignment.objects.filter(
                 course_subject__course_year=student_year,
                 is_published=True
-            )
+            ).filter(elective_condition)
         else:
             # Fallback to section filter if current_year is not set
             assignments = Assignment.objects.filter(
                 section__in=[student.current_section, None],
                 is_published=True
-            )
+            ).filter(elective_condition)
         
         data = []
         for assignment in assignments:

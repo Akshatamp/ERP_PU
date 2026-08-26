@@ -14,7 +14,9 @@ const FeeCollection = {
 
         selectedFeeYear: 1,
 
-        totalAssignedAmount: 0
+        totalAssignedAmount: 0,
+
+        totalDueAmount: 0
 
     },
 
@@ -434,8 +436,11 @@ const FeeCollection = {
         document.getElementById('collTotalPaid').textContent = Utils.formatCurrency(totalPaid);
         document.getElementById('collTotalBalance').textContent = Utils.formatCurrency(totalBalance);
 
-        // Store total assigned for minimum payment validation
+        // Store totals for payment validation: the minimum payment is
+        // 25% (total / 4) of the selected year's PENDING balance (Total Due),
+        // so it shrinks as installments are paid
         this.state.totalAssignedAmount = totalAssigned;
+        this.state.totalDueAmount = totalBalance;
 
         const assignedLabelEl = document.getElementById('collTotalAssignedLabel');
         if (assignedLabelEl) {
@@ -792,8 +797,8 @@ const FeeCollection = {
             `;
         }).join('');
 
-        // Calculate minimum payment amount
-        const minPayment = this.state.totalAssignedAmount / 4;
+        // Minimum payment: 25% of the selected year's pending balance (Total Due / 4)
+        const minPayment = this.state.totalDueAmount / 4;
 
         componentsList.innerHTML = `
             <table class="table table-fee-components">
@@ -991,10 +996,12 @@ const FeeCollection = {
             return;
         }
 
-        // Minimum payment validation: total assigned / 4
-        const minPayment = this.state.totalAssignedAmount / 4;
+        // Minimum payment validation: Total Due / 4 for the selected fee year.
+        // Based on the year's FULL pending balance (not just checked rows) so
+        // unchecking components cannot lower the minimum - matches backend.
+        const minPayment = this.state.totalDueAmount / 4;
         if (totalPaying < minPayment) {
-            Utils.showToast(`Payment amount must be at least ₹${minPayment.toFixed(2)} (25% of total assigned). See the minimum amount shown below the Paying column.`, 'warning');
+            Utils.showToast(`Payment amount must be at least ₹${minPayment.toFixed(2)} (25% of the Year ${this.state.selectedFeeYear} total due). See the minimum amount shown below the Paying column.`, 'warning');
             return;
         }
 

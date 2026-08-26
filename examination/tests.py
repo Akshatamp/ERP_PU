@@ -246,3 +246,191 @@ class HallTicketGenerateEligibilityTests(TestCase):
         tickets = HallTicket.objects.filter(exam_schedule=schedule)
         self.assertEqual(tickets.count(), 1)
         self.assertEqual(tickets.get().student, self.sanskrit_student)
+
+class ElectiveTargetingTests(TestCase):
+    """Exams for elective subjects must only reach students registered for
+    that elective: notification recipients, the student exam list, and the
+    marks-entry student cohort. Core subjects keep targeting everyone."""
+
+    def setUp(self):
+        set_allow_all(True)
+        self.institution = Institution.objects.create(name='Target College', short_name='TG')
+        set_current_institution(self.institution)
+
+        self.super_admin_role = Role.objects.create(name='super_admin', hierarchy_level=1)
+        self.student_role = Role.objects.create(name='student', hierarchy_level=8)
+        self.super_admin = CustomUser.objects.create(
+            username='super', email='super@target.com', role=self.super_admin_role,
+            institution=self.institution, first_name='Super', last_name='Admin'
+        )
+
+        self.academic_year = AcademicYear.objects.create(
+            year='2026-27', start_date='2026-06-01', end_date='2027-03-31', is_current=True
+        )
+        self.department = Department.objects.create(code='SCI', name='Science', short_name='SCI')
+        self.program = Program.objects.create(
+            department=self.department, code='PCMB', name='PCMB', short_name='PCMB'
+        )
+        self.course_year = CourseYear.objects.create(
+            program=self.program, year_number=1, name='Year I',
+            academic_year=self.academic_year, is_current=True
+        )
+        self.section = Section.objects.create(course_year=self.course_year, name='A')
+
+        english_master = SubjectMaster.objects.create(code='ENG', name='English')
+        kannada_master = SubjectMaster.objects.create(code='KAN', name='Kannada')
+        hindi_master = SubjectMaster.objects.create(code='HIN', name='Hindi')
+        self.english = CourseSubject.objects.create(
+            course_year=self.course_year, subject=english_master, is_elective=False
+        )
+        self.kannada = CourseSubject.objects.create(
+            course_year=self.course_year, subject=kannada_master, is_elective=True
+        )
+        self.hindi = CourseSubject.objects.create(
+            course_year=self.course_year, subject=hindi_master, is_elective=True
+        )
+
+        self.exam_type = ExamType.objects.create(name='Midterm', code='MT', max_marks=100, pass_marks=40)
+
+        def make_student(username, email, sid):
+            user = CustomUser.objects.create(
+                username=username, email=email, role=self.student_role,
+                institution=self.institution, first_name='Stu', last_name='Dent'
+            )
+            return Student.objects.create(
+                user=user, student_id=sid, department=self.department,
+                program=self.program, current_year=self.course_year,
+                current_section=self.section, academic_year=self.academic_year,
+                admission_type='regular', date_of_birth='2008-01-01',
+                gender='female', institution=self.institution
+            )
+
+        self.kannada_student = make_student('kan_t_user', 'kan@target.com', 'TG9001')
+        self.hindi_student = make_student('hin_t_user', 'hin@target.com', 'TG9002')
+        StudentSubjectRegistration.objects.create(
+            student=self.kannada_student, course_subject=self.kannada,
+            academic_year=self.academic_year, institution=self.institution
+        )
+        StudentSubjectRegistration.objects.create(
+            student=self.hindi_student, course_subject=self.hindi,
+            academic_year=self.academic_year, institution=self.institution
+        )
+
+    def _create_schedule(self, course_subject):
+        client = auth_client(self.super_admin)
+        return client.post(
+            '/api/examination/exam-schedules/',
+            {
+                'exam_type': self.exam_type.id,
+                'course_year': self.course_year.id,
+                'course_subject': course_subject.id,
+                'section': self.section.id,
+                'academic_year': self.academic_year.id,
+                'exam_date': '2026-10-01',
+                'start_time': '09:00:00',
+                'end_time': '12:00:00',
+            },
+            format='json'
+        )
+
+    def test_elective_exam_notifies_only_registered_students(self):
+        from notification.models import Notification
+
+        response = self._create_schedule(self.kannada)
+        self.assertEqual(response.status_code, 201, response.data)
+
+        notification = Notification.objects.filter(notification_type='exam').order_by('-id').first()
+        self.assertIsNotNone(notification)
+        self.assertEqual(notification.target_users, [self.kannada_student.user_id])
+
+    def test_core_exam_notifies_all_students(self):
+        from notification.models import Notification
+
+        response = self._create_schedule(self.english)
+        self.assertEqual(response.status_code, 201, response.data)
+
+        notification = Notification.objects.filter(notification_type='exam').order_by('-id').first()
+        self.assertIsNotNone(notification)
+        self.assertEqual(
+            sorted(notification.target_users),
+            sorted([self.kannada_student.user_id, self.hindi_student.user_id])
+        )
+
+    def test_elective_exam_without_registrations_skips_notification(self):
+        from notification.models import Notification
+
+        french_master = SubjectMaster.objects.create(code='FRE', name='French')
+        french = CourseSubject.objects.create(
+            course_year=self.course_year, subject=french_master, is_elective=True
+        )
+        response = self._create_schedule(french)
+        self.assertEqual(response.status_code, 201, response.data)
+
+        self.assertFalse(
+            Notification.objects.filter(
+                notification_type='exam',
+                title__contains='French',
+            ).exists()
+        )
+
+    def test_student_exam_list_excludes_other_electives(self):
+        kannada_schedule = ExamSchedule.objects.create(
+            exam_type=self.exam_type, course_year=self.course_year,
+            course_subject=self.kannada, section=self.section,
+            academic_year=self.academic_year,
+            exam_date='2026-10-01', start_time='09:00:00', end_time='12:00:00'
+        )
+        hindi_schedule = ExamSchedule.objects.create(
+            exam_type=self.exam_type, course_year=self.course_year,
+            course_subject=self.hindi, section=self.section,
+            academic_year=self.academic_year,
+            exam_date='2026-10-02', start_time='09:00:00', end_time='12:00:00'
+        )
+        english_schedule = ExamSchedule.objects.create(
+            exam_type=self.exam_type, course_year=self.course_year,
+            course_subject=self.english, section=self.section,
+            academic_year=self.academic_year,
+            exam_date='2026-10-03', start_time='09:00:00', end_time='12:00:00'
+        )
+
+        client = auth_client(self.kannada_student.user)
+        response = client.get('/api/examination/exam-schedules/')
+        self.assertEqual(response.status_code, 200, response.data)
+
+        ids = [item['id'] for item in response.data['results']]
+        self.assertIn(kannada_schedule.id, ids)
+        self.assertIn(english_schedule.id, ids)
+        self.assertNotIn(hindi_schedule.id, ids)
+
+    def test_schedule_students_endpoint_elective_returns_only_registered(self):
+        schedule = ExamSchedule.objects.create(
+            exam_type=self.exam_type, course_year=self.course_year,
+            course_subject=self.kannada, section=self.section,
+            academic_year=self.academic_year,
+            exam_date='2026-10-01', start_time='09:00:00', end_time='12:00:00'
+        )
+
+        client = auth_client(self.super_admin)
+        response = client.get(f'/api/examination/exam-schedules/{schedule.id}/students/')
+        self.assertEqual(response.status_code, 200, response.data)
+
+        student_ids = [item['student_id'] for item in response.data]
+        self.assertEqual(student_ids, [self.kannada_student.student_id])
+
+    def test_schedule_students_endpoint_core_returns_everyone(self):
+        schedule = ExamSchedule.objects.create(
+            exam_type=self.exam_type, course_year=self.course_year,
+            course_subject=self.english, section=self.section,
+            academic_year=self.academic_year,
+            exam_date='2026-10-01', start_time='09:00:00', end_time='12:00:00'
+        )
+
+        client = auth_client(self.super_admin)
+        response = client.get(f'/api/examination/exam-schedules/{schedule.id}/students/')
+        self.assertEqual(response.status_code, 200, response.data)
+
+        student_ids = {item['student_id'] for item in response.data}
+        self.assertEqual(
+            student_ids,
+            {self.kannada_student.student_id, self.hindi_student.student_id}
+        )

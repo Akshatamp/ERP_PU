@@ -402,3 +402,181 @@ class ConcessionClampTests(TestCase):
         ), format='json')
         self.assertEqual(response.status_code, 400, response.data)
         self.assertIn('concession_amount', response.data)
+
+
+class FeePaymentMinimumTests(TestCase):
+    """
+    Minimum payment on fee collection is Total Due / 4:
+
+    - base = the PENDING balance (remaining due) of the fee year(s) being
+      paid, not the gross assigned amount, so the minimum shrinks with each
+      installment and paying off a small final balance always passes
+    - scope = the fee year(s) the payment targets, matching the Year 1 /
+      Year 2 toggle of the collection screen
+    - applies to both the bulk payment_components path and the legacy
+      single-assignment path
+    """
+
+    def setUp(self):
+        from fees.models import FeeComponent, FeeStructure, FeeAssignment
+
+        set_allow_all(True)
+        self.institution = Institution.objects.create(name='Payment College', short_name='PC')
+        set_current_institution(self.institution)
+
+        self.super_admin_role = Role.objects.create(name='super_admin', hierarchy_level=1)
+        self.student_role = Role.objects.create(name='student', hierarchy_level=8)
+        self.super_admin = CustomUser.objects.create(
+            username='pay_super', email='pay_super@fee.com', role=self.super_admin_role,
+            institution=self.institution, first_name='Super', last_name='Admin'
+        )
+
+        self.academic_year = AcademicYear.objects.create(
+            year='2025-26', start_date='2025-06-01', end_date='2026-03-31', is_current=True
+        )
+        self.department = Department.objects.create(code='SCI', name='Science', short_name='SCI')
+        self.program = Program.objects.create(
+            department=self.department, code='PCMB', name='PCMB', short_name='PCMB'
+        )
+        self.year1 = CourseYear.objects.create(
+            program=self.program, year_number=1, name='Year I', academic_year=self.academic_year
+        )
+        self.year2 = CourseYear.objects.create(
+            program=self.program, year_number=2, name='Year II', academic_year=self.academic_year
+        )
+
+        self.tuition = FeeComponent.objects.create(name='Tuition Fee', code='TUT')
+        self.exam = FeeComponent.objects.create(name='Exam Fee', code='EXAM')
+
+        # Year 1: total assigned/due 24000 -> minimum payment 6000
+        self.fs1_tuition = FeeStructure.objects.create(
+            academic_year=self.academic_year, program=self.program, year_number=1,
+            fee_component=self.tuition, amount=20000
+        )
+        self.fs1_exam = FeeStructure.objects.create(
+            academic_year=self.academic_year, program=self.program, year_number=1,
+            fee_component=self.exam, amount=4000
+        )
+        # Year 2: total due 8000 -> minimum payment 2000
+        self.fs2_tuition = FeeStructure.objects.create(
+            academic_year=self.academic_year, program=self.program, year_number=2,
+            fee_component=self.tuition, amount=8000
+        )
+
+        user = CustomUser.objects.create(
+            username='pay_stu', email='pay_stu@fee.com', role=self.student_role,
+            institution=self.institution, first_name='Pay', last_name='Student'
+        )
+        self.student = Student.objects.create(
+            user=user, student_id='PC8001', department=self.department,
+            program=self.program, current_year=self.year1,
+            academic_year=self.academic_year, admission_type='regular',
+            date_of_birth='2008-01-01', gender='female', institution=self.institution
+        )
+
+        self.a1_tuition = FeeAssignment.objects.create(
+            student=self.student, fee_structure=self.fs1_tuition,
+            amount=20000, original_amount=20000, institution=self.institution
+        )
+        self.a1_exam = FeeAssignment.objects.create(
+            student=self.student, fee_structure=self.fs1_exam,
+            amount=4000, original_amount=4000, institution=self.institution
+        )
+        self.a2_tuition = FeeAssignment.objects.create(
+            student=self.student, fee_structure=self.fs2_tuition,
+            amount=8000, original_amount=8000, institution=self.institution
+        )
+
+    def bulk_payload(self, components):
+        return {
+            'student': self.student.id,
+            'payment_mode': 'cash',
+            'payment_components': [
+                {'fee_assignment': assignment_id, 'amount_paid': str(amount)}
+                for assignment_id, amount in components
+            ]
+        }
+
+    def legacy_payload(self, assignment_id, amount):
+        return {
+            'student': self.student.id,
+            'fee_assignment': assignment_id,
+            'amount_paid': str(amount),
+            'payment_mode': 'cash'
+        }
+
+    def test_bulk_payment_below_minimum_rejected(self):
+        # Year 1 due 24000 -> min 6000; paying 5999 must fail
+        client = auth_client(self.super_admin)
+        response = client.post('/api/fees/fee-payments/',
+                               self.bulk_payload([(self.a1_tuition.id, 5999)]), format='json')
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertIn('Minimum payment amount', str(response.data))
+
+    def test_bulk_payment_at_minimum_succeeds(self):
+        client = auth_client(self.super_admin)
+        response = client.post('/api/fees/fee-payments/',
+                               self.bulk_payload([(self.a1_tuition.id, 6000)]), format='json')
+        self.assertEqual(response.status_code, 201, response.data)
+        self.a1_tuition.refresh_from_db()
+        self.assertEqual(self.a1_tuition.status, 'partially_paid')
+
+    def test_minimum_uses_full_year_due_not_selected_rows(self):
+        # Selecting only the 4000 exam row cannot lower the minimum below
+        # 24000 / 4 = 6000
+        client = auth_client(self.super_admin)
+        response = client.post('/api/fees/fee-payments/',
+                               self.bulk_payload([(self.a1_exam.id, 4000)]), format='json')
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertIn('Minimum payment amount', str(response.data))
+
+    def test_minimum_scoped_to_year_being_paid(self):
+        # Year 2 due 8000 -> min 2000 (NOT all-years 32000 / 4 = 8000)
+        client = auth_client(self.super_admin)
+        response = client.post('/api/fees/fee-payments/',
+                               self.bulk_payload([(self.a2_tuition.id, 1500)]), format='json')
+        self.assertEqual(response.status_code, 400, response.data)
+
+        response = client.post('/api/fees/fee-payments/',
+                               self.bulk_payload([(self.a2_tuition.id, 2000)]), format='json')
+        self.assertEqual(response.status_code, 201, response.data)
+
+    def test_final_small_balance_full_payoff_allowed(self):
+        from fees.models import FeePayment, FeeAssignment
+
+        # First installment: 20000 clears tuition, leaving only 4000 due
+        client = auth_client(self.super_admin)
+        response = client.post('/api/fees/fee-payments/',
+                               self.bulk_payload([(self.a1_tuition.id, 20000)]), format='json')
+        self.assertEqual(response.status_code, 201, response.data)
+
+        # Remaining year-1 due is 4000 (min would be 1000): paying the whole
+        # 4000 balance must succeed
+        response = client.post('/api/fees/fee-payments/',
+                               self.bulk_payload([(self.a1_exam.id, 4000)]), format='json')
+        self.assertEqual(response.status_code, 201, response.data)
+
+        self.a1_exam.refresh_from_db()
+        self.assertEqual(self.a1_exam.status, 'paid')
+
+    def test_legacy_payment_below_minimum_rejected(self):
+        client = auth_client(self.super_admin)
+        response = client.post('/api/fees/fee-payments/',
+                               self.legacy_payload(self.a1_tuition.id, 5000), format='json')
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertIn('Minimum payment amount', str(response.data))
+
+    def test_legacy_payment_overpayment_rejected(self):
+        client = auth_client(self.super_admin)
+        response = client.post('/api/fees/fee-payments/',
+                               self.legacy_payload(self.a1_tuition.id, 25000), format='json')
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertIn('exceeds remaining balance', str(response.data))
+
+    def test_legacy_payment_at_minimum_succeeds(self):
+        client = auth_client(self.super_admin)
+        response = client.post('/api/fees/fee-payments/',
+                               self.legacy_payload(self.a1_tuition.id, 6000), format='json')
+        self.assertEqual(response.status_code, 201, response.data)
+        self.a1_tuition.refresh_from_db()
+        self.assertEqual(self.a1_tuition.status, 'partially_paid')

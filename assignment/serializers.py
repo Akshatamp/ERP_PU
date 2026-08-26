@@ -125,6 +125,38 @@ class AssignmentSubmissionCreateSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError("Supported files: pdf, doc, docx, zip")
         return value
 
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+
+        # Elective assignments may only be submitted by students registered
+        # for that elective (approved ElectiveSelection as legacy fallback).
+        assignment = attrs['assignment']
+        course_subject = assignment.course_subject
+        if course_subject.is_elective:
+            request = self.context.get('request')
+            student = getattr(getattr(request, 'user', None), 'student_profile', None)
+            if student is not None:
+                from student.models import StudentSubjectRegistration
+                from enrollment.models import ElectiveSelection
+
+                registered = StudentSubjectRegistration.objects.filter(
+                    student=student,
+                    course_subject=course_subject,
+                ).exists()
+                if not registered:
+                    registered = ElectiveSelection.objects.filter(
+                        student=student,
+                        is_approved=True,
+                        chosen_elective_subject__subject=course_subject.subject,
+                    ).exists()
+
+                if not registered:
+                    raise serializers.ValidationError(
+                        "You are not enrolled in this elective subject and cannot submit this assignment."
+                    )
+
+        return attrs
+
     def create(self, validated_data):
         assignment = validated_data['assignment']
         student = self.context['request'].user.student_profile

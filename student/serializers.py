@@ -144,10 +144,33 @@ class StudentDetailSerializer(serializers.ModelSerializer):
     current_year_name = serializers.CharField(source='current_year.name', read_only=True)
     current_section_name = serializers.CharField(source='current_section.name', read_only=True)
     academic_year_name = serializers.CharField(source='academic_year.year', read_only=True)
+    has_promotion_record = serializers.SerializerMethodField()
+    promotion_record_status = serializers.SerializerMethodField()
 
     class Meta:
         model = Student
         fields = '__all__'
+
+    def _active_promotion_status(self, obj):
+        from result.models import StudentPromotion
+        cache = getattr(self, '_promotion_status_cache', None)
+        if cache is None or cache[0] != obj.id:
+            cache = (
+                obj.id,
+                StudentPromotion.objects.filter(student=obj)
+                .exclude(status='rejected')
+                .values_list('status', flat=True)
+                .order_by('-created_at')
+                .first()
+            )
+            self._promotion_status_cache = cache
+        return cache[1]
+
+    def get_has_promotion_record(self, obj):
+        return self._active_promotion_status(obj) is not None
+
+    def get_promotion_record_status(self, obj):
+        return self._active_promotion_status(obj)
 
 class StudentCreateSerializer(serializers.ModelSerializer):
     user_data = serializers.JSONField(write_only=True)

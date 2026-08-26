@@ -74,8 +74,14 @@ const MarksEntryPage = {
             const maxMarks = schedule.exam_type_details?.max_marks || 100;
             this.state.maxMarks = maxMarks;
 
-            const studentsResponse = await Api.get('/student/students/', {current_section: schedule.section, is_active: true});
+            // Elective-aware cohort: only students registered for this exam's
+            // subject (electives) or the whole section/course year (core)
+            const studentsResponse = await Api.get(`/examination/exam-schedules/${this.state.scheduleId}/students/`);
             this.state.students = studentsResponse.results || studentsResponse || [];
+
+            if (!this.state.students.length) {
+                this.showAlert('No eligible students found for this exam schedule. For elective subjects, only students enrolled in the elective appear here.', 'warning');
+            }
 
             this.renderExamInfo();
             this.renderTable();

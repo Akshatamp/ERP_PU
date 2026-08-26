@@ -20,11 +20,13 @@ const StudentForm = {
 
         sections: [],
 
-        academicYears: []
+        academicYears: [],
+
+        promotionLocked: false,
+
+        fullyLocked: false
 
     },
-
-
 
     // Helper function to safely set element values
 
@@ -650,6 +652,10 @@ const StudentForm = {
 
             this.safeSetText('formTitle', 'Edit Student');
 
+            // Students with a promotion record are academically locked:
+            // department/program/year/section/AY etc. cannot be edited.
+            this.applyPromotionLock(data);
+
         } catch (error) {
 
             console.error(error);
@@ -666,6 +672,84 @@ const StudentForm = {
 
         }
 
+    },
+
+    applyPromotionLock(data) {
+        if (!data) {
+            this.state.promotionLocked = false;
+            this.state.fullyLocked = false;
+            return;
+        }
+
+        // Graduated student: the ENTIRE record is read-only
+        if (data.status === 'passed') {
+            this.state.promotionLocked = true;
+            this.state.fullyLocked = true;
+
+            const form = document.getElementById('studentForm');
+            if (form) {
+                form.querySelectorAll('input, select, textarea, button').forEach(el => {
+                    el.disabled = true;
+                });
+            }
+
+            ['nextBtn1', 'nextBtn2', 'submitBtn'].forEach(id => {
+                const btn = document.getElementById(id);
+                if (btn) btn.disabled = true;
+            });
+
+            const banner = document.createElement('div');
+            banner.className = 'alert alert-warning';
+            banner.style.marginBottom = '20px';
+            banner.innerHTML = `
+                <i class="fas fa-lock"></i>
+                <strong>${Utils.escapeHtml(data.student_id || 'This student')}</strong> has passed and completed the course.
+                The student record is read-only and cannot be edited.
+            `;
+
+            if (form && form.parentNode) {
+                form.parentNode.insertBefore(banner, form);
+            }
+            return;
+        }
+
+        this.state.fullyLocked = false;
+
+        if (!data.has_promotion_record) {
+            this.state.promotionLocked = false;
+            return;
+        }
+
+        this.state.promotionLocked = true;
+
+        const lockedFieldIds = [
+            'student_id', 'department', 'program', 'current_year',
+            'current_section', 'academic_year', 'admission_cycle'
+        ];
+
+        lockedFieldIds.forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.disabled = true;
+        });
+
+        const statusLabel = data.promotion_record_status === 'approved'
+            ? 'an approved'
+            : 'a pending';
+
+        const banner = document.createElement('div');
+        banner.className = 'alert alert-warning';
+        banner.style.marginBottom = '20px';
+        banner.innerHTML = `
+            <i class="fas fa-lock"></i>
+            <strong>${Utils.escapeHtml(data.student_id || 'This student')}</strong> has ${statusLabel} promotion record.
+            Academic details (Department, Program, Year, Section, Academic Year) are locked.
+            Reject/delete the promotion record in <em>Promotions &gt; Approval Queue</em> to unlock them.
+        `;
+
+        const form = document.getElementById('studentForm');
+        if (form && form.parentNode) {
+            form.parentNode.insertBefore(banner, form);
+        }
     },
 
 
@@ -1113,6 +1197,17 @@ const StudentForm = {
 
 
     async handleSubmit() {
+
+        // Graduated students are read-only: never send a PATCH
+        if (this.state.fullyLocked) {
+            Utils.showPopup(
+                'Record Read-Only',
+                'This student has passed and completed the course. The student record cannot be edited.',
+                null,
+                'warning'
+            );
+            return;
+        }
 
         const submitBtn = document.getElementById('submitBtn');
 

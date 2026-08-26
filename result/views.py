@@ -16,8 +16,59 @@ from accounts.permissions import IsSuperAdmin, IsAdminStaff, IsHOD, IsFaculty, I
 from audit.utils import create_audit_log
 from examination.models import MarksEntry, ExamSchedule
 from student.models import Student, StudentAcademicRecord, StudentSubjectRegistration
-from academic.models import CourseSubject, CourseYear, Section
+from academic.models import AcademicYear, CourseSubject, CourseYear, Section
 import json
+
+
+def get_current_academic_year():
+    """Return the academic year marked current (latest start date wins)."""
+    return AcademicYear.objects.filter(is_current=True).order_by('-start_date').first()
+
+
+def get_upcoming_academic_year():
+    """
+    Resolve the academic year students are promoted INTO.
+
+    Promotions are processed at the END of the current academic year (results
+    stage), so a promoted student must move into the UPCOMING academic year,
+    not the one they just completed. The upcoming year is the next
+    non-completed academic year after the current one.
+    """
+    current = AcademicYear.objects.filter(is_current=True).order_by('-start_date').first()
+    if current:
+        upcoming = (
+            AcademicYear.objects
+            .filter(start_date__gt=current.start_date, is_current=False)
+            .exclude(status='completed')
+            .order_by('start_date')
+            .first()
+        )
+        if upcoming:
+            return upcoming
+    return (
+        AcademicYear.objects.filter(status='upcoming').order_by('start_date').first()
+        or AcademicYear.objects.filter(is_current=False)
+        .exclude(status='completed')
+        .order_by('start_date')
+        .first()
+    )
+
+
+def get_outstanding_fee_assignments(student, exclude_academic_year=None):
+    """
+    Return unpaid fee assignments for a student across ALL years.
+
+    Promotion requires full payment. Fees already assigned for the promotion
+    target (upcoming) academic year are excluded so next-year pre-assignments
+    do not block the promotion itself.
+    """
+    from fees.models import FeeAssignment
+    queryset = FeeAssignment.objects.filter(student=student).exclude(
+        status__in=['paid', 'waived', 'refunded']
+    )
+    if exclude_academic_year is not None:
+        queryset = queryset.exclude(fee_structure__academic_year=exclude_academic_year)
+    return queryset
 
 class ResultProcessView(APIView):
     permission_classes = [IsFaculty | IsSuperAdmin | IsHOD | IsPrincipal]
@@ -286,17 +337,86 @@ class StudentPromotionProcessView(APIView):
     def post(self, request):
         from_year_id = request.data.get('from_course_year_id')
         to_year_id = request.data.get('to_course_year_id')
-        academic_year_id = request.data.get('academic_year_id')
 
         from_year = get_object_or_404(CourseYear, id=from_year_id)
+
+        # Graduation: when the FROM year is the program's final year there is
+        # no next year to promote into - the students graduate instead. The
+        # to-year must equal the from-year (the record keeps pointing at the
+        # final year they completed).
+        max_year_number = from_year.program.course_years.order_by(
+            '-year_number'
+        ).values_list('year_number', flat=True).first()
+        is_graduation = (
+            max_year_number is not None
+            and from_year.year_number >= max_year_number
+        )
+
+        if is_graduation:
+            if to_year_id is None:
+                to_year_id = from_year_id
+            if str(to_year_id) != str(from_year_id):
+                return Response(
+                    {"detail": (
+                        f"{from_year.name} is the final year of this program - students "
+                        "can only graduate from it, not be promoted to a different year."
+                    )},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+        else:
+            if to_year_id is None or str(to_year_id) == str(from_year_id):
+                return Response(
+                    {"detail": "to_course_year_id is required and must differ from from_course_year_id."},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
         to_year = get_object_or_404(CourseYear, id=to_year_id)
+
+        # Promotions can only be processed AFTER the current academic year
+        # has ended (today >= its end date). Until then the students are
+        # still inside the running year and must not be moved forward.
+        current_academic_year = get_current_academic_year()
+        if not current_academic_year:
+            return Response(
+                {"detail": "No current academic year found. Set the current academic year before processing promotions."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        today = timezone.now().date()
+        if today < current_academic_year.end_date:
+            return Response(
+                {"detail": (
+                    f"Academic year {current_academic_year.year} is still in progress "
+                    f"(ends {current_academic_year.end_date.strftime('%d-%m-%Y')}). "
+                    "Promotions can only be processed after the current academic year ends."
+                )},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        # Students finish the current academic year when they reach results,
+        # so promotions must target the UPCOMING academic year. The target
+        # year is resolved server-side and cannot be overridden by the client.
+        # Graduation is the exception: completing the final year does not
+        # need a next academic year to exist - the record is simply tagged
+        # with the current (completed) year.
+        academic_year = get_upcoming_academic_year()
+        if not academic_year:
+            if is_graduation:
+                academic_year = current_academic_year
+            else:
+                return Response(
+                    {"detail": "No upcoming academic year found. Create the next academic year before processing promotions."},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+        # Fee-exclusion only exists so fees PRE-ASSIGNED for the promotion
+        # target year don't block promotion. Graduation has no target year -
+        # all outstanding dues must be cleared (hard block).
+        fee_exclude_academic_year = None if is_graduation else academic_year
 
         students_data = request.data.get('students', [])
 
-        # Validation - students CANNOT be promoted with pending fee balance
+        # Validation - students can ONLY be promoted when fully paid.
         # Results/percentage are NOT required - students can be promoted without results
-        from fees.models import FeeAssignment
-
         students_with_pending_fees = []
 
         if students_data:
@@ -320,16 +440,15 @@ class StudentPromotionProcessView(APIView):
                     )
                     continue  # Skip fee check if already promoted
 
-                # Check 2: Must have no pending fee balance for the current year
-                pending_fees = FeeAssignment.objects.filter(
-                    student=student,
-                    fee_structure__year_number=from_year.year_number,
-                    fee_structure__program=from_year.program,
-                    status__in=['pending', 'partially_paid']
+                # Check 2: Student must be fully paid across ALL years.
+                # Fees already pre-assigned for the upcoming academic year
+                # do not block promotion (graduation: no exclusion at all).
+                outstanding_fees = get_outstanding_fee_assignments(
+                    student, exclude_academic_year=fee_exclude_academic_year
                 )
 
-                if pending_fees.exists():
-                    total_pending = sum(f.remaining_balance for f in pending_fees)
+                if outstanding_fees.exists():
+                    total_pending = sum(f.remaining_balance for f in outstanding_fees)
                     students_with_pending_fees.append(
                         f"{student.user.first_name} {student.user.last_name} ({student.student_id}) - ₹{total_pending:.2f} pending"
                     )
@@ -378,6 +497,11 @@ class StudentPromotionProcessView(APIView):
             # Normalize legacy/UI 'atkt' value to backend 'passed' (ATKT = promoted with backlogs)
             if promotion_status == 'atkt':
                 promotion_status = 'passed'
+            # Graduation records always read as 'passed' (the student has
+            # completed the course); 'detained' is allowed for students
+            # who did not graduate.
+            if is_graduation and promotion_status == 'promoted':
+                promotion_status = 'passed'
             if promotion_status not in valid_statuses:
                 return Response(
                     {"detail": f"Invalid promotion status '{sdata.get('promotion_status')}' for student {student.student_id}."},
@@ -387,17 +511,19 @@ class StudentPromotionProcessView(APIView):
                 student=student,
                 from_year=from_year,
                 to_year=to_year,
-                academic_year_id=academic_year_id,
+                academic_year=academic_year,
                 promotion_status=promotion_status,
                 failed_subjects=json.dumps(sdata.get('failed_subjects', [])),
                 remarks=sdata.get('remarks', '')
             )
 
-        return Response({"message": f"{len(valid_students_data)} promotion record(s) created. Await approval."})
+        return Response({
+            "message": f"{len(valid_students_data)} promotion record(s) created for academic year {academic_year.year}. Await approval.",
+            "academic_year": academic_year.year,
+            "academic_year_id": academic_year.id
+        })
 
         # Auto-promotion: process all eligible students from grade cards (when no students_data provided)
-        from fees.models import FeeAssignment
-
         grade_cards = GradeCard.objects.filter(
             course_year=from_year,
             is_published=True
@@ -406,12 +532,9 @@ class StudentPromotionProcessView(APIView):
         # Filter out students with pending fee balance AND existing promotions
         valid_grade_cards = []
         for gc in grade_cards:
-            # Check for pending fees
-            pending_fees = FeeAssignment.objects.filter(
-                student=gc.student,
-                fee_structure__year_number=from_year.year_number,
-                fee_structure__program=from_year.program,
-                status__in=['pending', 'partially_paid']
+            # Check for outstanding fees (full payment required across all years)
+            outstanding_fees = get_outstanding_fee_assignments(
+                gc.student, exclude_academic_year=academic_year
             )
 
             # Check for existing promotions
@@ -420,7 +543,7 @@ class StudentPromotionProcessView(APIView):
                 from_year=from_year
             ).exclude(status='rejected').first()
 
-            if not pending_fees.exists() and not existing_promotion:
+            if not outstanding_fees.exists() and not existing_promotion:
                 valid_grade_cards.append(gc)
 
         for gc in valid_grade_cards:
@@ -434,11 +557,15 @@ class StudentPromotionProcessView(APIView):
                 student=gc.student,
                 from_year=from_year,
                 to_year=to_year,
-                academic_year_id=academic_year_id,
+                academic_year=academic_year,
                 promotion_status=promotion_status
             )
 
-        return Response({"message": "Promotion records created. Await approval."})
+        return Response({
+            "message": f"Promotion records created for academic year {academic_year.year}. Await approval.",
+            "academic_year": academic_year.year,
+            "academic_year_id": academic_year.id
+        })
 
 class StudentPromotionListAPIView(generics.ListAPIView):
     queryset = StudentPromotion.objects.all()
@@ -473,61 +600,102 @@ class StudentPromotionApproveView(APIView):
         graduating_with_pending_fees = 0
         fees_carried_forward = 0
         subjects_carried_forward = 0
+        skipped_with_fees = []
 
         for promo in promotions:
             if promo.promotion_status in ['promoted', 'passed']:
                 student = promo.student
+
                 from_year = promo.from_year
                 to_year = promo.to_year
-                max_year_number = to_year.program.course_years.order_by('-year_number').values_list('year_number', flat=True).first()
-                is_graduating = max_year_number is not None and to_year.year_number >= max_year_number
+
+                # Graduation = the FROM year is the program's final year:
+                # there is no next year, the student completes the course.
+                # (Previously this was to_year-based, which wrongly treated
+                # Year 1 -> Year 2 promotions as graduating.)
+                max_year_number = from_year.program.course_years.order_by('-year_number').values_list('year_number', flat=True).first()
+                is_graduating = max_year_number is not None and from_year.year_number >= max_year_number
+
+                # Full-payment re-check at approval time: a student who
+                # acquired outstanding dues after processing is skipped and
+                # remains pending instead of being moved into the new year.
+                # The academic-year exclusion only waives fees pre-assigned
+                # for the promotion TARGET year - graduation has no target
+                # year, so all outstanding dues block approval.
+                outstanding_fees = get_outstanding_fee_assignments(
+                    student,
+                    exclude_academic_year=None if is_graduating else promo.academic_year
+                )
+                if outstanding_fees.exists():
+                    total_pending = sum(a.remaining_balance for a in outstanding_fees)
+                    skipped_with_fees.append(
+                        f"{student.user.first_name} {student.user.last_name} ({student.student_id}) - ₹{total_pending:.2f} pending"
+                    )
+                    continue
 
                 from student.services import (
                     assign_section_for_year, carry_subjects_to_year,
                 )
 
-                # Capture the student's current section NAME before clearing:
-                # promotion maps Section A -> Section A in the new year
-                previous_section_name = (
-                    student.current_section.name if student.current_section else None
-                )
+                if is_graduating:
+                    # Graduation: mark the student as having passed the
+                    # course and complete their final-year academic record.
+                    # No year/section move and no subject/fee carry-forward -
+                    # the student is done with the program.
+                    student.status = 'passed'
+                    student.is_active = True
+                    student.save(update_fields=['status', 'is_active'])
 
-                # Update student's current year + academic year. The old
-                # section belongs to the previous course year, so clear it and
-                # reassign below; otherwise promoted students keep polluting
-                # the Year-1 section lists and never appear in Year-2 sections.
-                student.current_year = to_year
-                student.academic_year = promo.academic_year
-                student.current_section = None
-                student.save()
+                    StudentAcademicRecord.objects.filter(
+                        student=student,
+                        course_year=from_year
+                    ).update(result_status='completed')
+                else:
+                    # Capture the student's current section NAME before clearing:
+                    # promotion maps Section A -> Section A in the new year
+                    previous_section_name = (
+                        student.current_section.name if student.current_section else None
+                    )
 
-                # Create academic record for new year
-                StudentAcademicRecord.objects.get_or_create(
-                    student=student,
-                    course_year=to_year,
-                    academic_year=promo.academic_year
-                )
+                    # Update student's current year + academic year. The old
+                    # section belongs to the previous course year, so clear it and
+                    # reassign below; otherwise promoted students keep polluting
+                    # the Year-1 section lists and never appear in Year-2 sections.
+                    student.current_year = to_year
+                    student.academic_year = promo.academic_year
+                    student.current_section = None
+                    student.save()
 
-                # Assign the same-named section in the new year (mirroring the
-                # previous year's sections when the new year has none);
-                # capacity-based only when the student had no section name
-                assign_section_for_year(student, to_year, preferred_name=previous_section_name)
+                    # Create academic record for new year (academic_year goes
+                    # in defaults: the DB unique constraint is (student,
+                    # course_year), so an existing record is adopted rather
+                    # than crashing on a duplicate create)
+                    StudentAcademicRecord.objects.get_or_create(
+                        student=student,
+                        course_year=to_year,
+                        defaults={'academic_year': promo.academic_year}
+                    )
 
-                # Year 2 keeps Year 1's subject mapping: register the SAME
-                # CourseSubject rows under the new academic year (core + the
-                # approved language elective). Failed-subject carry-forward
-                # runs below and skips anything already registered.
-                carry_subjects_to_year(student, from_year, promo.academic_year)
+                    # Assign the same-named section in the new year (mirroring the
+                    # previous year's sections when the new year has none);
+                    # capacity-based only when the student had no section name
+                    assign_section_for_year(student, to_year, preferred_name=previous_section_name)
 
-                # ✅ NEW: Carry forward failed subjects
-                # Automatically register student for failed subjects from previous year
-                carry_forward_results = CarryForwardService.carry_forward_all_failed_subjects(
-                    student=student,
-                    new_academic_year=promo.academic_year,
-                    dry_run=False
-                )
-                carried_forward_count = carry_forward_results.get('carried_forward', 0)
-                subjects_carried_forward += carried_forward_count
+                    # Year 2 keeps Year 1's subject mapping: register the SAME
+                    # CourseSubject rows under the new academic year (core + the
+                    # approved language elective). Failed-subject carry-forward
+                    # runs below and skips anything already registered.
+                    carry_subjects_to_year(student, from_year, promo.academic_year)
+
+                    # ✅ NEW: Carry forward failed subjects
+                    # Automatically register student for failed subjects from previous year
+                    carry_forward_results = CarryForwardService.carry_forward_all_failed_subjects(
+                        student=student,
+                        new_academic_year=promo.academic_year,
+                        dry_run=False
+                    )
+                    carried_forward_count = carry_forward_results.get('carried_forward', 0)
+                    subjects_carried_forward += carried_forward_count
 
                 # Fee carry-forward logic for non-graduating students
                 if not is_graduating:
@@ -629,8 +797,19 @@ class StudentPromotionApproveView(APIView):
             message += f" Carried forward {fees_carried_forward} pending fee records."
         if graduating_with_pending_fees > 0:
             message += f" Sent {graduating_with_pending_fees} graduation alerts for students with pending fees."
+        if skipped_with_fees:
+            message += (
+                f"\nSkipped {len(skipped_with_fees)} promotion(s) with outstanding fees (left pending):"
+                + "\n• " + "\n• ".join(skipped_with_fees[:10])
+            )
+            if len(skipped_with_fees) > 10:
+                message += f"\n... and {len(skipped_with_fees) - 10} more students"
 
-        return Response({"message": message, "subjects_carried_forward": subjects_carried_forward})
+        return Response({
+            "message": message,
+            "subjects_carried_forward": subjects_carried_forward,
+            "skipped_with_pending_fees": skipped_with_fees
+        })
 
 class StudentResultsView(APIView):
     permission_classes = [permissions.IsAuthenticated]

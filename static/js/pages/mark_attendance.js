@@ -8,6 +8,8 @@ const MarkAttendance = {
 
         programs: [],
 
+        courseYears: [],
+
         sections: [],
 
         students: [],
@@ -77,7 +79,6 @@ const MarkAttendance = {
     bindEvents() {
 
         console.log('[MarkAttendance] bindEvents called');
-
         // Academic Year change -> Load Departments
         document.getElementById('academicYear').addEventListener('change', (e) => {
 
@@ -88,6 +89,7 @@ const MarkAttendance = {
             // Reset downstream dropdowns
             const deptSelect = document.getElementById('department');
             const programSelect = document.getElementById('program');
+            const courseYearSelect = document.getElementById('courseYear');
             const sectionSelect = document.getElementById('section');
 
             deptSelect.innerHTML = '<option value="">-- Select --</option>';
@@ -96,7 +98,10 @@ const MarkAttendance = {
             programSelect.innerHTML = '<option value="">-- Select Department First --</option>';
             programSelect.disabled = true;
 
-            sectionSelect.innerHTML = '<option value="">-- Select Program First --</option>';
+            courseYearSelect.innerHTML = '<option value="">-- Select Program First --</option>';
+            courseYearSelect.disabled = true;
+
+            sectionSelect.innerHTML = '<option value="">-- Select Year First --</option>';
             sectionSelect.disabled = true;
 
 
@@ -116,12 +121,16 @@ const MarkAttendance = {
 
             // Reset downstream dropdowns
             const programSelect = document.getElementById('program');
+            const courseYearSelect = document.getElementById('courseYear');
             const sectionSelect = document.getElementById('section');
 
             programSelect.innerHTML = '<option value="">-- Select --</option>';
             programSelect.disabled = !deptId;
 
-            sectionSelect.innerHTML = '<option value="">-- Select Program First --</option>';
+            courseYearSelect.innerHTML = '<option value="">-- Select Program First --</option>';
+            courseYearSelect.disabled = true;
+
+            sectionSelect.innerHTML = '<option value="">-- Select Year First --</option>';
             sectionSelect.disabled = true;
 
 
@@ -132,23 +141,49 @@ const MarkAttendance = {
 
         });
 
-        // Program change -> Load Sections
+        // Program change -> Load Years (Course Years)
         document.getElementById('program').addEventListener('change', (e) => {
             console.log('[MarkAttendance] Program changed to:', e.target.value);
 
             const programId = e.target.value;
             const yearId = document.getElementById('academicYear').value;
 
-            // Reset downstream dropdown
+            // Reset downstream dropdowns
+            const courseYearSelect = document.getElementById('courseYear');
             const sectionSelect = document.getElementById('section');
 
-            sectionSelect.innerHTML = '<option value="">-- Select --</option>';
-            sectionSelect.disabled = !programId;
+            courseYearSelect.innerHTML = '<option value="">-- Select --</option>';
+            courseYearSelect.disabled = !programId;
+
+            sectionSelect.innerHTML = '<option value="">-- Select Year First --</option>';
+            sectionSelect.disabled = true;
 
 
 
             if (programId && yearId) {
-                this.loadSections(yearId, programId);
+                this.loadCourseYears(yearId, programId);
+            }
+
+        });
+
+        // Year (Course Year) change -> Load Sections
+        document.getElementById('courseYear').addEventListener('change', (e) => {
+            console.log('[MarkAttendance] Course year changed to:', e.target.value);
+
+            const courseYearId = e.target.value;
+            const yearId = document.getElementById('academicYear').value;
+            const programId = document.getElementById('program').value;
+
+            // Reset downstream dropdown
+            const sectionSelect = document.getElementById('section');
+
+            sectionSelect.innerHTML = '<option value="">-- Select --</option>';
+            sectionSelect.disabled = !courseYearId;
+
+
+
+            if (courseYearId && yearId) {
+                this.loadSections(yearId, programId, courseYearId);
             }
 
         });
@@ -494,7 +529,89 @@ const MarkAttendance = {
         }
     },
 
-    async loadSections(academicYearId, programId = null) {
+    async loadCourseYears(academicYearId, programId) {
+        console.log('[MarkAttendance] Loading course years for academic year:', academicYearId, 'program:', programId);
+
+        const select = document.getElementById('courseYear');
+
+        if (!academicYearId || !programId) {
+            select.innerHTML = '<option value="">-- Invalid Selection --</option>';
+            return;
+        }
+
+        try {
+            const params = { program: programId };
+            // Super admins see all institutions' data, so an auto-selected academic
+            // year may not match the chosen program; skip the year filter for them
+            // (mirrors the sections loading behavior below).
+            if (academicYearId && !Auth.hasRole('super_admin')) {
+                params.academic_year = academicYearId;
+            }
+
+            const response = await Api.get('/academic/course-years/', params);
+            const allYears = response.results || response;
+
+            // A program can have course-year rows across multiple academic years;
+            // dedupe by year_number (preferring the current row) so the dropdown
+            // shows "Year I" / "Year II" once each.
+            const seen = new Map();
+            allYears.forEach(y => {
+                const key = y.year_number;
+                const existing = seen.get(key);
+                if (!existing || (y.is_current && !existing.is_current)) {
+                    seen.set(key, y);
+                }
+            });
+            const years = [...seen.values()].sort((a, b) => (a.year_number || 0) - (b.year_number || 0));
+
+            this.state.courseYears = years;
+
+            select.innerHTML = '<option value="">-- Select --</option>';
+
+            years.forEach(y => {
+                const option = document.createElement('option');
+                option.value = y.id;
+                const label = y.name || `Year ${y.year_number}`;
+                option.textContent = Utils.escapeHtml(label);
+                select.appendChild(option);
+            });
+
+            console.log('[MarkAttendance] Loaded course years count:', years.length);
+
+            if (years.length === 0) {
+                select.innerHTML = '<option value="">-- No Years found --</option>';
+                return;
+            }
+
+            // Default the Year selection from the academic year's status:
+            // Current academic year -> Year 1, Upcoming academic year -> Year 2.
+            const selectedAy = (this.state.academicYears || []).find(
+                y => String(y.id) === String(academicYearId)
+            );
+            const isUpcoming = selectedAy && String(selectedAy.status || '').toLowerCase() === 'upcoming';
+            const targetYearNumber = isUpcoming ? 2 : 1;
+
+            let defaultYear = years.find(y => y.year_number === targetYearNumber);
+
+            // Fallback: if the mapped year doesn't exist and only one year is
+            // available, auto-select that one (keeps prior behavior).
+            if (!defaultYear && years.length === 1) {
+                defaultYear = years[0];
+            }
+
+            if (defaultYear) {
+                select.value = defaultYear.id;
+                // Cascade to sections automatically
+                select.dispatchEvent(new Event('change'));
+            }
+
+        } catch (error) {
+            console.error('[MarkAttendance] Failed to load course years:', error);
+            select.innerHTML = '<option value="">-- Error Loading --</option>';
+        }
+    },
+
+    async loadSections(academicYearId, programId = null, courseYearId = null) {
         console.log('[MarkAttendance] Loading sections for academic year:', academicYearId, 'program:', programId);
 
         const select = document.getElementById('section');
@@ -509,6 +626,9 @@ const MarkAttendance = {
             const params = {};
             if (programId) {
                 params.program = programId;
+            }
+            if (courseYearId) {
+                params.course_year = courseYearId;
             }
             // Super admins see all institutions' data, so an auto-selected academic
             // year may not match the chosen program. Load all sections for the program
