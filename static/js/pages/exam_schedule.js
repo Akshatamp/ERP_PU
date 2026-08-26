@@ -1280,9 +1280,12 @@ const ExamSchedule = {
             console.log('[viewSchedule] User role:', Auth.getRole());
             console.log('[viewSchedule] User object:', Api.getUser());
 
-            // Allow Super Admin, Admin Staff, Principal and HOD to change status
+            // Allow Super Admin, Admin Staff, Principal, HOD and Faculty to change status
             // Also check using hasAnyRole for more flexible matching
-            const canChangeStatus = Auth.hasAnyRole('super_admin', 'admin_staff', 'principal', 'hod');
+            const userRole = Auth.getRole();
+            console.log('[viewSchedule] Current user role:', userRole);
+            console.log('[viewSchedule] User object:', Api.getUser());
+            const canChangeStatus = Auth.hasAnyRole('super_admin', 'admin_staff', 'principal', 'hod', 'faculty');
             console.log('[viewSchedule] canChangeStatus (hasAnyRole):', canChangeStatus);
 
             if (canChangeStatus && statusChangeSection && updateStatusBtn && statusChangeSelect) {
@@ -1667,10 +1670,12 @@ const ExamSchedule = {
         console.log('[updateStatus] Auth.hasRole("admin_staff"):', Auth.hasRole('admin_staff'));
         console.log('[updateStatus] Auth.hasRole("principal"):', Auth.hasRole('principal'));
         console.log('[updateStatus] Auth.hasRole("hod"):', Auth.hasRole('hod'));
+        console.log('[updateStatus] Auth.hasRole("faculty"):', Auth.hasRole('faculty'));
         console.log('[updateStatus] User role:', Auth.getRole());
+        console.log('[updateStatus] User object:', Api.getUser());
 
         // Allow Super Admin, Admin Staff, Principal and HOD to change status
-        const canChangeStatus = Auth.hasAnyRole('super_admin', 'admin_staff', 'principal', 'hod');
+        const canChangeStatus = Auth.hasAnyRole('super_admin', 'admin_staff', 'principal', 'hod', 'faculty');
         if (!canChangeStatus) {
             console.log('[updateStatus] User does not have permission to change status');
             Utils.showToast('Only Super Admin, Admin Staff, Principal and HOD can change exam schedule status', 'danger');
@@ -1718,6 +1723,9 @@ const ExamSchedule = {
 
             // Reload the table data to reflect the change
             this.loadData();
+
+            // Close the modal after successful status update
+            this.closeViewModal();
 
         } catch (error) {
             console.error('Failed to update status:', error);

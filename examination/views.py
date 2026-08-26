@@ -14,7 +14,7 @@ from .serializers import (
     InvigilatorAssignmentSerializer, MarksEntryListSerializer, MarksEntryCreateSerializer,
     MarksEntryBulkCreateSerializer
 )
-from accounts.permissions import IsSuperAdmin, IsAdminStaff, IsHOD, IsFaculty, IsStudent, IsPrincipal, IsSuperAdminOrHODOrAdminStaffOrPrincipal, IsSuperAdminOrHODOrPrincipal, IsSuperAdminOrPrincipal
+from accounts.permissions import IsSuperAdmin, IsAdminStaff, IsHOD, IsFaculty, IsStudent, IsPrincipal, IsSuperAdminOrHODOrAdminStaffOrPrincipal, IsSuperAdminOrHODOrAdminStaffOrPrincipalOrFaculty, IsSuperAdminOrHODOrPrincipal, IsSuperAdminOrPrincipal
 from audit.utils import create_audit_log
 from academic.models import CourseSubject, Section
 from student.models import Student
@@ -200,7 +200,7 @@ class ExamScheduleDetailView(generics.RetrieveUpdateDestroyAPIView):
 
     def get_permissions(self):
         if getattr(self.request, 'method', None) in ['PUT', 'PATCH', 'DELETE']:
-            return [IsSuperAdminOrHODOrAdminStaffOrPrincipal()]
+            return [IsSuperAdminOrHODOrAdminStaffOrPrincipalOrFaculty()]
         return [permissions.IsAuthenticated()]
 
     def get_serializer_class(self):
@@ -211,8 +211,9 @@ class ExamScheduleDetailView(generics.RetrieveUpdateDestroyAPIView):
     def update(self, request, *args, **kwargs):
         user = request.user
         instance = self.get_object()
-        # Only HOD has department restrictions
-        if user.role.name == 'hod':
+        
+        # HOD and Faculty have department restrictions
+        if user.role.name in ['hod', 'faculty']:
             dept = None
             if hasattr(user, 'employee_profile') and user.employee_profile:
                 dept = user.employee_profile.department
@@ -220,6 +221,7 @@ class ExamScheduleDetailView(generics.RetrieveUpdateDestroyAPIView):
                 dept = user.headed_department
             if instance.course_year.program.department != dept:
                 return Response({"error": "Access denied"}, status=status.HTTP_403_FORBIDDEN)
+        
         # Super Admin, Admin Staff, and Principal can update any exam schedule
         return super().update(request, *args, **kwargs)
 

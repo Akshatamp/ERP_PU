@@ -1095,7 +1095,7 @@ const FeeCollection = {
             // Handle paginated response
             const assignments = assignmentsResponse.results || assignmentsResponse;
 
-            this.renderReceipt(allPayments, assignments);
+            await this.renderReceipt(allPayments, assignments);
             document.getElementById('receiptModal').classList.add('active');
         } catch (error) {
             Utils.showToast('Failed to load receipt', 'danger');
@@ -1104,10 +1104,30 @@ const FeeCollection = {
 
 
 
-    renderReceipt(payments, assignments = []) {
+    async renderReceipt(payments, assignments = []) {
         // Handle both single payment and array of payments (for consolidated receipts)
         const paymentArray = Array.isArray(payments) ? payments : [payments];
         const firstPayment = paymentArray[0];
+
+        // Ensure we have fresh user data with institution_full_name
+        let user = Api.getUser();
+        console.log('[renderReceipt] Current user data:', user);
+        console.log('[renderReceipt] institution_full_name:', user?.institution_full_name);
+        console.log('[renderReceipt] institution_name:', user?.institution_name);
+
+        // Always fetch fresh data to ensure we have the latest institution info
+        try {
+            const response = await Api.get('/auth/me/');
+            user = response.user;
+            console.log('[renderReceipt] Fresh user data fetched:', user);
+            console.log('[renderReceipt] Fresh institution_full_name:', user?.institution_full_name);
+            Api.setUser(user);
+        } catch (e) {
+            console.warn('[renderReceipt] Failed to fetch fresh user data:', e);
+        }
+
+        const institutionName = user?.institution_full_name || user?.institution_name || 'College';
+        console.log('[renderReceipt] Final institutionName:', institutionName);
 
         // Use flattened fields from FeePaymentSerializer
         const student = {
@@ -1184,18 +1204,18 @@ const FeeCollection = {
 
         // Generate a single receipt HTML template
 
-        const generateReceiptCopy = (copyType) => `
+        const generateReceiptCopy = (copyType) => {
+            return `
 
             <div class="receipt-document">
 
                 <div class="receipt-header">
 
-                    <h2>COLLEGE OF ENGINEERING - FEE RECEIPT (${copyType})</h2>
+                    <h2>${institutionName} - FEE RECEIPT (${copyType})</h2>
 
                     <p>Official Payment Receipt</p>
 
                 </div>
-
 
 
                 <div class="receipt-details">
@@ -1293,7 +1313,7 @@ const FeeCollection = {
             </div>
 
         `;
-
+        };
 
 
         // Generate 2 copies - Student Copy and Office Copy
