@@ -343,34 +343,68 @@ class FeePaymentSerializer(serializers.ModelSerializer):
         return value
 
     def validate(self, data):
-        """Validate minimum payment amount"""
+        """Validate minimum payment amount.
+
+        Minimum payment is 25% (total / 4) of the PENDING balance for the fee
+        year(s) being paid - matching the "Total Due / 4" rule of the Fees
+        Collection screen. Because the base is the remaining due (not the
+        gross assigned amount), the minimum shrinks with each installment and
+        paying off a small final balance always passes. The rule is applied to
+        both the bulk payment_components path used by the collection UI and
+        the legacy single-assignment path.
+        """
+        from decimal import Decimal
         from .models import FeeAssignment
-        from django.db.models import Sum, Q
+
+        student = data.get('student')
+        if not student:
+            return data
 
         payment_components = data.get('payment_components')
-        student = data.get('student')
 
-        if payment_components and student:
-            # Calculate total payment amount
-            total_payment = sum(float(comp.get('amount_paid', 0)) for comp in payment_components)
-
-            # Get all active fee assignments for the student
-            assignments = FeeAssignment.objects.filter(
-                student=student
-            ).exclude(
-                status__in=['paid', 'waived', 'refunded']
+        if payment_components:
+            total_payment = sum(
+                (Decimal(str(comp.get('amount_paid', 0))) for comp in payment_components),
+                Decimal('0')
             )
+            year_numbers = set(
+                FeeAssignment.objects.filter(
+                    id__in=[comp['fee_assignment'] for comp in payment_components]
+                ).values_list('fee_structure__year_number', flat=True)
+            )
+        elif data.get('fee_assignment') is not None and data.get('amount_paid') is not None:
+            # Legacy single-assignment path: enforce the same per-assignment
+            # sanity checks the bulk path applies per component
+            assignment = data['fee_assignment']
+            amount_paid = data['amount_paid']
+            if float(amount_paid) <= 0:
+                raise serializers.ValidationError("Amount paid must be greater than 0")
+            remaining_balance = assignment.amount - assignment.paid_amount
+            if float(amount_paid) > remaining_balance:
+                raise serializers.ValidationError(
+                    f"Amount paid (₹{amount_paid}) exceeds remaining balance (₹{remaining_balance}) for fee assignment"
+                )
+            total_payment = Decimal(str(amount_paid))
+            year_numbers = {assignment.fee_structure.year_number}
+        else:
+            return data
 
-            # Calculate total assigned amount across all fee structures
-            total_assigned = assignments.aggregate(Sum('amount'))['amount__sum'] or 0
+        # Pending balance across the student's open assignments for the same
+        # fee year(s) the payment targets (open = not paid/waived/refunded)
+        open_assignments = FeeAssignment.objects.filter(
+            student=student,
+            fee_structure__year_number__in=year_numbers
+        ).exclude(status__in=['paid', 'waived', 'refunded'])
 
-            # Minimum payment is total assigned / 4
-            if total_assigned > 0:
-                min_payment = total_assigned / 4
-                if total_payment < min_payment:
-                    raise serializers.ValidationError(
-                        f"Minimum payment amount is ₹{min_payment:.2f} (25% of total assigned amount ₹{total_assigned:.2f})"
-                    )
+        total_due = sum((a.remaining_balance for a in open_assignments), Decimal('0'))
+
+        if total_due > 0:
+            min_payment = total_due / Decimal('4')
+            if total_payment < min_payment:
+                years_label = ', '.join(f'Year {y}' for y in sorted(year_numbers))
+                raise serializers.ValidationError(
+                    f"Minimum payment amount is ₹{min_payment:.2f} (25% of the ₹{total_due:.2f} total due for {years_label})"
+                )
 
         return data
 

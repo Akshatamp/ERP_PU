@@ -27,6 +27,47 @@ def find_student_for_application(application):
     ).first()
 
 
+def filter_students_for_course_subject(students_qs, course_subject, academic_year=None):
+    """Restrict a student queryset to those actually enrolled in the subject.
+
+    Core (non-elective) subjects are taken by the whole section/course year,
+    so the queryset is returned unchanged. Elective subjects (e.g. language
+    options) are only taken by students who chose them, so the queryset is
+    filtered to:
+
+    1. Students with a StudentSubjectRegistration for this course_subject
+       (and academic year, when given).
+    2. Legacy fallback: students with an approved ElectiveSelection for the
+       same underlying subject (used before registrations were synced).
+    """
+    if not course_subject or not getattr(course_subject, 'is_elective', False):
+        return students_qs
+
+    eligible_ids = StudentSubjectRegistration.objects.filter(
+        course_subject=course_subject,
+        student__in=students_qs,
+    )
+    if academic_year:
+        eligible_ids = eligible_ids.filter(academic_year=academic_year)
+
+    eligible_ids = list(
+        eligible_ids.values_list('student_id', flat=True)
+    )
+
+    if not eligible_ids:
+        from enrollment.models import ElectiveSelection
+
+        eligible_ids = list(
+            ElectiveSelection.objects.filter(
+                student__in=students_qs,
+                is_approved=True,
+                chosen_elective_subject__subject=course_subject.subject,
+            ).values_list('student_id', flat=True)
+        )
+
+    return students_qs.filter(id__in=eligible_ids)
+
+
 class EnrollmentService:
     """Service for handling student enrollment operations"""
 

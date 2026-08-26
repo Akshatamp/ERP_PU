@@ -336,9 +336,10 @@ const StudentDetail = {
 
 
 
-        // Show edit button for admins
-
-        const canEdit = Auth.hasAnyRole('super_admin', 'admin_staff', 'hod');
+        // Show edit button for admins - but never for graduated students:
+        // their record is final/read-only once they have passed
+        const canEdit = Auth.hasAnyRole('super_admin', 'admin_staff', 'hod')
+            && student.status !== 'passed';
 
         document.getElementById('editBtn').style.display = canEdit ? 'inline-flex' : 'none';
 

@@ -203,10 +203,58 @@ class StudentDetailView(generics.RetrieveUpdateDestroyAPIView):
                 
         self.permission_denied(self.request)
 
+    # Fields that place a student academically. These are locked once the
+    # student has a promotion record, because editing them would desync the
+    # student from their promotion history (from_year/to_year).
+    PROMOTION_LOCKED_FIELDS = [
+        'student_id', 'department', 'program', 'current_year',
+        'current_section', 'academic_year', 'admission_cycle', 'status',
+    ]
+
+    def _check_promotion_lock(self, obj, data):
+        """Block CHANGES (not resubmissions of unchanged values) to academic
+        fields while a non-rejected promotion record exists for the student."""
+        from result.models import StudentPromotion
+
+        promotion = StudentPromotion.objects.filter(
+            student=obj
+        ).exclude(status='rejected').select_related('to_year').first()
+        if not promotion:
+            return
+
+        changed = []
+        for field in self.PROMOTION_LOCKED_FIELDS:
+            if field not in data:
+                continue
+            new_value = data.get(field)
+            if field.endswith('_id') or field in (
+                    'department', 'program', 'current_year', 'current_section',
+                    'academic_year', 'admission_cycle'):
+                try:
+                    current = getattr(obj, f'{field}_id')
+                    incoming = int(new_value) if new_value is not None else None
+                except (TypeError, ValueError):
+                    changed.append(field)
+                    continue
+            else:
+                current = str(getattr(obj, field) or '')
+                incoming = str(new_value) if new_value is not None else ''
+            if incoming != current:
+                changed.append(field)
+
+        if changed:
+            status_label = promotion.get_status_display()
+            raise ValidationError(
+                f"{obj.student_id} has a {status_label} promotion record to "
+                f"{promotion.to_year.name}. Academic details are locked — "
+                "reject/delete the promotion record (Promotions > Approval Queue) "
+                f"to edit them. Locked fields: {', '.join(changed)}."
+            )
+
     def update(self, request, *args, **kwargs):
         user = request.user
         obj = self.get_object()
-        
+
         if user.role.name == 'student':
             restricted_fields = ['student_id', 'department', 'program', 'current_year', 'current_section', 'status', 'is_active', 'academic_year']
             for field in restricted_fields:
@@ -215,9 +263,23 @@ class StudentDetailView(generics.RetrieveUpdateDestroyAPIView):
         elif user.role.name not in ['super_admin', 'admin_staff', 'platform_admin']:
              return Response({"error": "Only admins can update student profiles"}, status=status.HTTP_403_FORBIDDEN)
 
+        # Graduated students (status='passed', set when a graduation is
+        # approved): the record is final and entirely read-only.
+        if obj.status == 'passed':
+            return Response(
+                {"error": (
+                    f"{obj.student_id} has passed and completed the course. "
+                    "The student record is read-only and cannot be edited."
+                )},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        # Promoted students: academic placement fields are read-only
+        self._check_promotion_lock(obj, request.data)
+
         old_value = StudentDetailSerializer(obj).data
         response = super().update(request, *args, **kwargs)
-        
+
         create_audit_log(
             user=request.user,
             action='UPDATE',
@@ -228,6 +290,22 @@ class StudentDetailView(generics.RetrieveUpdateDestroyAPIView):
             new_value=response.data
         )
         return response
+
+    def destroy(self, request, *args, **kwargs):
+        obj = self.get_object()
+
+        # A graduated student's record is final - it must not be soft-deleted
+        # (withdrawn) either, or the graduation history loses its student.
+        if obj.status == 'passed':
+            return Response(
+                {"error": (
+                    f"{obj.student_id} has passed and completed the course. "
+                    "The student record is read-only and cannot be deleted."
+                )},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        return super().destroy(request, *args, **kwargs)
 
     def perform_destroy(self, instance):
         instance.is_active = False
@@ -564,8 +642,11 @@ class CarryForwardSubjectsView(APIView):
 
 class MySubjectsListView(APIView):
     """
-    GET: For the logged-in student, the subjects allocated to their section
-    (derived from the section's published timetable) plus the approved elective.
+    GET: For the logged-in student, their registered subjects UNION the
+    subjects allocated to their section via the published timetable, plus the
+    approved elective. A partially published timetable must not hide the
+    student's registrations, and stale registrations must not duplicate
+    subjects - so both sources are merged and rendered once per Subject.
     """
     permission_classes = [permissions.IsAuthenticated]
 
@@ -576,9 +657,8 @@ class MySubjectsListView(APIView):
         if user.role.name == 'student' and hasattr(user, 'student_profile') and user.student_profile:
             profile = user.student_profile
             subject_ids = set()
-            use_timetable = False
 
-            # Try to get subjects from published timetable
+            # Timetable contributions (non-elective, published, AY-scoped)
             if profile.current_section:
                 te_qs = TimetableEntry.objects.filter(
                     section=profile.current_section,
@@ -588,11 +668,7 @@ class MySubjectsListView(APIView):
                 academic_year = profile.academic_year or AcademicYear.objects.filter(is_current=True).first()
                 if academic_year:
                     te_qs = te_qs.filter(academic_year=academic_year)
-                timetable_count = te_qs.count()
-
-                if timetable_count > 0:
-                    use_timetable = True
-                    subject_ids.update(te_qs.values_list('course_subject_id', flat=True).distinct())
+                subject_ids.update(te_qs.values_list('course_subject_id', flat=True).distinct())
 
             # Add elective selections
             elective = profile.elective_selections.filter(
@@ -601,22 +677,52 @@ class MySubjectsListView(APIView):
             if elective:
                 subject_ids.add(elective.chosen_elective_subject_id)
 
-            # If timetable not published or no subjects, fall back to registered subjects
-            if not use_timetable or not subject_ids:
-                from student.models import StudentSubjectRegistration
-                # Include both elective and non-elective registered subjects
-                registered_subjects = StudentSubjectRegistration.objects.filter(
-                    student=profile
-                ).values_list('course_subject_id', flat=True)
-                subject_ids.update(registered_subjects)
+            # Always merge in the student's registrations: the section
+            # timetable may be missing or only partially published, in which
+            # case an exclusive either/or would hide subjects the student is
+            # genuinely registered for.
+            from student.models import StudentSubjectRegistration
+            from datetime import date as _date
+            # Promoted students accumulate registrations across years:
+            # Year-1 rows, Year-2 twin rows (different CourseSubject, same
+            # Subject) when twins exist, and carried rows that keep the
+            # Year-1 CourseSubject when they do not. Pick ONE
+            # CourseSubject per distinct Subject - preferring the one on
+            # the student's current course year, else the newest
+            # registration - so no subject is listed twice and none
+            # disappears for want of a current-year twin.
+            current_year_id = profile.current_year_id
+            chosen = {}  # subject_id -> (priority tuple, course_subject_id)
+            registrations = StudentSubjectRegistration.objects.filter(
+                student=profile
+            ).select_related('course_subject', 'academic_year')
+            for reg in registrations:
+                cs = reg.course_subject
+                if cs is None:
+                    continue
+                is_current = bool(current_year_id) and cs.course_year_id == current_year_id
+                ay_start = reg.academic_year.start_date if reg.academic_year else _date.min
+                candidate = ((1 if is_current else 0, ay_start, reg.id), cs.id)
+                existing = chosen.get(cs.subject_id)
+                if existing is None or candidate[0] > existing[0]:
+                    chosen[cs.subject_id] = candidate
+            subject_ids.update(cs_id for _, cs_id in chosen.values())
 
             course_subjects = CourseSubject.objects.filter(
                 id__in=subject_ids
             ).select_related('subject').order_by('subject__code')
 
+            seen_subject_ids = set()
             for cs in course_subjects:
+                # Final guard: the timetable and the registration dedupe can
+                # contribute different CourseSubject rows for the SAME
+                # Subject (e.g. a Year-1 timetable entry alongside a Year-2
+                # twin registration) - render each Subject only once
+                if cs.subject_id in seen_subject_ids:
+                    continue
                 if cs.is_elective and (not elective or elective.chosen_elective_subject_id != cs.id):
                     continue
+                seen_subject_ids.add(cs.subject_id)
                 subjects.append({
                     'id': cs.id,
                     'course_subject': cs.id,

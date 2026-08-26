@@ -139,7 +139,7 @@ class MySubjectsTests(TestCase):
             institution=self.institution
         )
 
-    def test_my_subjects_returns_section_timetable_and_approved_elective(self):
+    def test_my_subjects_unions_timetable_with_registered_subjects(self):
         ElectiveSelection.objects.create(
             student=self.student, course_year=self.course_year,
             chosen_elective_subject=self.kannada, is_approved=True,
@@ -149,11 +149,33 @@ class MySubjectsTests(TestCase):
         response = client.get('/api/student/my-subjects/')
         self.assertEqual(response.status_code, 200, response.data)
         codes = {s['subject_code'] for s in response.data}
+        # Timetable subjects (ENG, MATH), registered-but-not-timetabled
+        # subjects (PHY) and the approved elective (KAN) all appear; the
+        # non-chosen elective (HIN) stays hidden
         self.assertIn('ENG', codes)
         self.assertIn('MATH', codes)
         self.assertIn('KAN', codes)
-        self.assertNotIn('PHY', codes)
+        self.assertIn('PHY', codes)
         self.assertNotIn('HIN', codes)
+
+    def test_my_subjects_partial_timetable_does_not_hide_registrations(self):
+        # Section timetable has only ONE published subject while the student
+        # is registered for all cores + an approved elective: an exclusive
+        # either/or used to collapse My Subjects down to the timetable set
+        ElectiveSelection.objects.create(
+            student=self.student, course_year=self.course_year,
+            chosen_elective_subject=self.kannada, is_approved=True,
+            approved_by=self.super_admin, institution=self.institution
+        )
+        client = auth_client(self.student_user)
+        response = client.get('/api/student/my-subjects/')
+        self.assertEqual(response.status_code, 200, response.data)
+
+        codes = [s['subject_code'] for s in response.data]
+        self.assertEqual(sorted(codes), sorted(['ENG', 'MATH', 'PHY', 'KAN']), codes)
+
+        statuses = {s['subject_code']: s['status'] for s in response.data}
+        self.assertEqual(statuses['KAN'], 'approved')
 
     def test_my_subjects_excludes_unapproved_elective(self):
         ElectiveSelection.objects.create(
@@ -204,6 +226,169 @@ class MySubjectsTests(TestCase):
         self.assertIn('Kannada', subjects)
         self.assertNotIn('Hindi', subjects)
         self.assertNotIn('Physics', subjects)
+
+
+class MySubjectsPromotedStudentTests(TestCase):
+    """
+    My Subjects fallback (no published timetable for the new section) must be
+    scoped to the student's CURRENT course year. Promoted students keep their
+    Year-1 registration rows alongside the Year-2 twins created at promotion
+    (two CourseSubject rows with the same Subject), and without the scoping
+    every core subject is listed twice - the elective appeared once only
+    because the view drops electives not matching the approved selection.
+    """
+
+    def setUp(self):
+        set_allow_all(True)
+        self.institution = Institution.objects.create(name='Twin College', short_name='TW')
+        set_current_institution(self.institution)
+
+        self.super_admin_role = Role.objects.create(name='super_admin', hierarchy_level=1)
+        self.student_role = Role.objects.create(name='student', hierarchy_level=8)
+
+        self.super_admin = CustomUser.objects.create(
+            username='tw_super', email='tw_super@test.com', role=self.super_admin_role,
+            institution=self.institution, first_name='Super', last_name='Admin'
+        )
+
+        self.ay1 = AcademicYear.objects.create(
+            year='2025-26', start_date='2025-06-01', end_date='2026-03-31'
+        )
+        self.ay2 = AcademicYear.objects.create(
+            year='2026-27', start_date='2026-06-01', end_date='2027-03-31', is_current=True
+        )
+
+        self.department = Department.objects.create(code='SCI', name='Science', short_name='SCI')
+        self.program = Program.objects.create(
+            department=self.department, code='PCMB', name='PCMB', short_name='PCMB'
+        )
+        self.year1 = CourseYear.objects.create(
+            program=self.program, year_number=1, name='Year I', academic_year=self.ay1
+        )
+        self.year2 = CourseYear.objects.create(
+            program=self.program, year_number=2, name='Year II', academic_year=self.ay2
+        )
+        self.section1 = Section.objects.create(course_year=self.year1, name='A')
+        self.section2 = Section.objects.create(course_year=self.year2, name='A')
+
+        self.chem_master = SubjectMaster.objects.create(code='06', name='Chemistry')
+        self.bio_master = SubjectMaster.objects.create(code='BIO', name='Biology')
+        self.san_master = SubjectMaster.objects.create(code='SAN', name='Sanskrit')
+
+        # Year-1 CourseSubjects (created at admission time)
+        self.chem_y1 = CourseSubject.objects.create(course_year=self.year1, subject=self.chem_master)
+        self.bio_y1 = CourseSubject.objects.create(course_year=self.year1, subject=self.bio_master)
+        self.san_y1 = CourseSubject.objects.create(
+            course_year=self.year1, subject=self.san_master, is_elective=True
+        )
+        # Year-2 twins (mirrored by the promotion carry flow - same SubjectMaster)
+        self.chem_y2 = CourseSubject.objects.create(course_year=self.year2, subject=self.chem_master)
+        self.bio_y2 = CourseSubject.objects.create(course_year=self.year2, subject=self.bio_master)
+        self.san_y2 = CourseSubject.objects.create(
+            course_year=self.year2, subject=self.san_master, is_elective=True
+        )
+
+        self.student_user = CustomUser.objects.create(
+            username='taniya', email='taniya@test.com', role=self.student_role,
+            institution=self.institution, first_name='Taniya', last_name='D'
+        )
+        # Promoted student: current_year is Year 2 and the new section has no
+        # published timetable yet - exactly when the fallback kicks in
+        self.promoted = Student.objects.create(
+            user=self.student_user, student_id='TW2001', department=self.department,
+            program=self.program, current_year=self.year2, current_section=self.section2,
+            academic_year=self.ay2, admission_type='regular',
+            date_of_birth='2008-01-01', gender='female', institution=self.institution
+        )
+
+        # Year-1 registrations (kept after promotion) + Year-2 twins
+        for cs, ay in [
+            (self.chem_y1, self.ay1), (self.bio_y1, self.ay1), (self.san_y1, self.ay1),
+            (self.chem_y2, self.ay2), (self.bio_y2, self.ay2), (self.san_y2, self.ay2),
+        ]:
+            StudentSubjectRegistration.objects.create(
+                student=self.promoted, course_subject=cs, academic_year=ay,
+                institution=self.institution
+            )
+
+        # Approved elective on the CURRENT (Year-2) course year
+        ElectiveSelection.objects.create(
+            student=self.promoted, course_year=self.year2,
+            chosen_elective_subject=self.san_y2, is_approved=True,
+            approved_by=self.super_admin, institution=self.institution
+        )
+
+    def test_promoted_student_subjects_not_duplicated(self):
+        client = auth_client(self.student_user)
+        response = client.get('/api/student/my-subjects/')
+        self.assertEqual(response.status_code, 200, response.data)
+
+        # List (not set) assertions: any duplicate core subject fails loudly
+        codes = [s['subject_code'] for s in response.data]
+        self.assertEqual(sorted(codes), sorted(['06', 'BIO', 'SAN']), codes)
+
+        statuses = {s['subject_code']: s['status'] for s in response.data}
+        self.assertEqual(statuses['SAN'], 'approved')
+        self.assertEqual(statuses['06'], 'registered')
+
+    def test_promoted_student_not_duplicated_when_rows_share_academic_year(self):
+        # Historical data: promotions that stamped the carried rows with the
+        # SAME academic year as the Year-1 rows - AY-scoping would not fix
+        # this, course-year scoping must
+        StudentSubjectRegistration.objects.filter(student=self.promoted).update(academic_year=self.ay2)
+
+        client = auth_client(self.student_user)
+        response = client.get('/api/student/my-subjects/')
+        self.assertEqual(response.status_code, 200, response.data)
+
+        codes = [s['subject_code'] for s in response.data]
+        self.assertEqual(sorted(codes), sorted(['06', 'BIO', 'SAN']), codes)
+
+    def test_subjects_without_current_year_twins_still_listed(self):
+        # Not every subject has a Year-2 twin CourseSubject: the promotion
+        # carry registers those under the YEAR-1 CourseSubject with the new
+        # academic year. They must still be listed - a course-year-only
+        # scoping hid every subject except the twinned one.
+        # Simulate: Chemistry has no Year-2 twin; its carried row keeps chem_y1
+        StudentSubjectRegistration.objects.filter(
+            student=self.promoted, course_subject=self.chem_y2
+        ).delete()
+        self.chem_y2.delete()
+        StudentSubjectRegistration.objects.create(
+            student=self.promoted, course_subject=self.chem_y1,
+            academic_year=self.ay2, institution=self.institution
+        )
+
+        client = auth_client(self.student_user)
+        response = client.get('/api/student/my-subjects/')
+        self.assertEqual(response.status_code, 200, response.data)
+
+        # Chemistry (no twin, Year-1 row), Biology (twin) and the elective
+        # all appear exactly once
+        codes = [s['subject_code'] for s in response.data]
+        self.assertEqual(sorted(codes), sorted(['06', 'BIO', 'SAN']), codes)
+
+    def test_non_promoted_student_still_lists_year_subjects(self):
+        # Regression guard: a Year-1 student sees all their registered
+        # subjects through the fallback exactly as before
+        self.promoted.current_year = self.year1
+        self.promoted.current_section = self.section1
+        self.promoted.academic_year = self.ay1
+        self.promoted.save()
+
+        ElectiveSelection.objects.all().delete()
+        ElectiveSelection.objects.create(
+            student=self.promoted, course_year=self.year1,
+            chosen_elective_subject=self.san_y1, is_approved=True,
+            approved_by=self.super_admin, institution=self.institution
+        )
+
+        client = auth_client(self.student_user)
+        response = client.get('/api/student/my-subjects/')
+        self.assertEqual(response.status_code, 200, response.data)
+
+        codes = [s['subject_code'] for s in response.data]
+        self.assertEqual(sorted(codes), sorted(['06', 'BIO', 'SAN']), codes)
 
 
 def _make_students_xlsx(rows):
@@ -729,3 +914,243 @@ class StudentCreateElectiveAPITests(TestCase):
         student = Student.objects.get(institution=self.institution)
         registered = set(student.subject_registrations.values_list('course_subject_id', flat=True))
         self.assertEqual(registered, {self.english.id})
+
+from result.models import StudentPromotion
+from student.serializers import StudentDetailSerializer
+
+
+class PromotionLockTests(TestCase):
+    """Students with a (non-rejected) promotion record must not have their
+    academic placement fields edited via the Edit Student page."""
+
+    def setUp(self):
+        set_allow_all(True)
+        self.institution = Institution.objects.create(name='Lock College', short_name='LC')
+        set_current_institution(self.institution)
+
+        self.super_admin_role = Role.objects.create(name='super_admin', hierarchy_level=1)
+        self.student_role = Role.objects.create(name='student', hierarchy_level=8)
+        self.super_admin = CustomUser.objects.create(
+            username='locksuper', email='super@lock.com', role=self.super_admin_role,
+            institution=self.institution, first_name='Super', last_name='Admin'
+        )
+        self.student_user = CustomUser.objects.create(
+            username='lockstud', email='stud@lock.com', role=self.student_role,
+            institution=self.institution, first_name='Prom', last_name='Oted'
+        )
+
+        self.academic_year = AcademicYear.objects.create(
+            year='2026-27', start_date='2026-06-01', end_date='2027-03-31', is_current=True
+        )
+        self.department = Department.objects.create(code='SCI', name='Science', short_name='SCI')
+        self.program = Program.objects.create(
+            department=self.department, code='PCMB', name='PCMB', short_name='PCMB'
+        )
+        self.year1 = CourseYear.objects.create(
+            program=self.program, year_number=1, name='Year I',
+            academic_year=self.academic_year, is_current=True
+        )
+        self.year2 = CourseYear.objects.create(
+            program=self.program, year_number=2, name='Year II',
+            academic_year=self.academic_year
+        )
+        self.section = Section.objects.create(course_year=self.year1, name='A')
+
+        self.student = Student.objects.create(
+            user=self.student_user, student_id='LC1001', department=self.department,
+            program=self.program, current_year=self.year1, current_section=self.section,
+            academic_year=self.academic_year, admission_type='regular',
+            date_of_birth='2008-01-01', gender='female', institution=self.institution
+        )
+
+    def _make_promotion(self, status='pending'):
+        return StudentPromotion.objects.create(
+            student=self.student, from_year=self.year1, to_year=self.year2,
+            academic_year=self.academic_year, promotion_status='promoted',
+            status=status, institution=self.institution
+        )
+
+    def test_change_current_year_blocked_when_promoted(self):
+        self._make_promotion(status='approved')
+        client = auth_client(self.super_admin)
+        response = client.patch(
+            f'/api/student/students/{self.student.id}/',
+            {'current_year': self.year2.id},
+            format='json'
+        )
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertIn('locked', str(response.data))
+
+    def test_unchanged_fields_and_personal_edits_allowed(self):
+        self._make_promotion(status='approved')
+        client = auth_client(self.super_admin)
+        response = client.patch(
+            f'/api/student/students/{self.student.id}/',
+            {'current_year': self.year1.id, 'phone': '9800000000'},
+            format='json'
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.student.refresh_from_db()
+        self.assertEqual(self.student.phone, '9800000000')
+        self.assertEqual(self.student.current_year, self.year1)
+
+    def test_lock_released_when_promotion_rejected(self):
+        promotion = self._make_promotion(status='pending')
+        promotion.status = 'rejected'
+        promotion.save()
+
+        client = auth_client(self.super_admin)
+        response = client.patch(
+            f'/api/student/students/{self.student.id}/',
+            {'current_year': self.year2.id},
+            format='json'
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.student.refresh_from_db()
+        self.assertEqual(self.student.current_year, self.year2)
+
+    def test_serializer_reports_promotion_record(self):
+        serializer = StudentDetailSerializer(self.student)
+        self.assertFalse(serializer.data['has_promotion_record'])
+        self.assertIsNone(serializer.data['promotion_record_status'])
+
+        self._make_promotion(status='pending')
+        serializer = StudentDetailSerializer(self.student)
+        self.assertTrue(serializer.data['has_promotion_record'])
+        self.assertEqual(serializer.data['promotion_record_status'], 'pending')
+
+
+class PassedStudentReadonlyTests(TestCase):
+    """Students who have passed (graduated) must have entirely read-only
+    records: PATCH and DELETE are both blocked."""
+
+    def setUp(self):
+        set_allow_all(True)
+        self.institution = Institution.objects.create(name='Graded College', short_name='GC')
+        set_current_institution(self.institution)
+
+        self.super_admin_role = Role.objects.create(name='super_admin', hierarchy_level=1)
+        self.admin_staff_role = Role.objects.create(name='admin_staff', hierarchy_level=2)
+        self.super_admin = CustomUser.objects.create(
+            username='gradsuper', email='super@grad.com', role=self.super_admin_role,
+            institution=self.institution, first_name='Super', last_name='Admin'
+        )
+        self.admin_staff = CustomUser.objects.create(
+            username='gradadmin', email='admin@grad.com', role=self.admin_staff_role,
+            institution=self.institution, first_name='Admin', last_name='Staff'
+        )
+
+        self.academic_year = AcademicYear.objects.create(
+            year='2026-27', start_date='2026-06-01', end_date='2027-03-31', is_current=True
+        )
+        self.department = Department.objects.create(code='ENG', name='Engineering', short_name='ENG')
+        self.program = Program.objects.create(
+            department=self.department, code='CSE', name='Computer Science', short_name='CSE'
+        )
+        self.year1 = CourseYear.objects.create(
+            program=self.program, year_number=1, name='Year I',
+            academic_year=self.academic_year, is_current=True
+        )
+        self.year2 = CourseYear.objects.create(
+            program=self.program, year_number=2, name='Year II',
+            academic_year=self.academic_year
+        )
+        self.section = Section.objects.create(course_year=self.year1, name='A')
+
+        self.student_user = CustomUser.objects.create(
+            username='gradstud', email='stud@grad.com',
+            role=Role.objects.create(name='student', hierarchy_level=8),
+            institution=self.institution, first_name='Grad', last_name='Student'
+        )
+        self.student = Student.objects.create(
+            user=self.student_user, student_id='GC2001', department=self.department,
+            program=self.program, current_year=self.year2, current_section=self.section,
+            academic_year=self.academic_year, admission_type='regular',
+            date_of_birth='2007-05-15', gender='male', institution=self.institution,
+            status='passed'
+        )
+
+    def test_patch_phone_on_passed_student_returns_400(self):
+        client = auth_client(self.super_admin)
+        response = client.patch(
+            f'/api/student/students/{self.student.id}/',
+            {'phone': '9800000000'},
+            format='json'
+        )
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertIn('passed', str(response.data).lower())
+        self.student.refresh_from_db()
+        self.assertNotEqual(self.student.phone, '9800000000')
+
+    def test_patch_academic_field_on_passed_student_returns_400(self):
+        client = auth_client(self.super_admin)
+        response = client.patch(
+            f'/api/student/students/{self.student.id}/',
+            {'current_year': self.year1.id},
+            format='json'
+        )
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertIn('read-only', str(response.data).lower())
+
+    def test_patch_email_on_passed_student_returns_400(self):
+        client = auth_client(self.super_admin)
+        response = client.patch(
+            f'/api/student/students/{self.student.id}/',
+            {'user': {'email': 'new@grad.com'}},
+            format='json'
+        )
+        self.assertEqual(response.status_code, 400, response.data)
+
+    def test_admin_staff_cannot_edit_passed_student(self):
+        client = auth_client(self.admin_staff)
+        response = client.patch(
+            f'/api/student/students/{self.student.id}/',
+            {'phone': '9800000000'},
+            format='json'
+        )
+        self.assertEqual(response.status_code, 400, response.data)
+
+    def test_delete_passed_student_returns_400(self):
+        client = auth_client(self.super_admin)
+        response = client.delete(f'/api/student/students/{self.student.id}/')
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertIn('passed', str(response.data).lower())
+        self.student.refresh_from_db()
+        self.assertEqual(self.student.status, 'passed')
+
+    def test_active_student_still_editable(self):
+        self.student.status = 'active'
+        self.student.save()
+        client = auth_client(self.super_admin)
+        response = client.patch(
+            f'/api/student/students/{self.student.id}/',
+            {'phone': '9800000000'},
+            format='json'
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.student.refresh_from_db()
+        self.assertEqual(self.student.phone, '9800000000')
+
+    def test_enrolled_student_still_editable(self):
+        self.student.status = 'enrolled'
+        self.student.save()
+        client = auth_client(self.super_admin)
+        response = client.patch(
+            f'/api/student/students/{self.student.id}/',
+            {'phone': '9800000000'},
+            format='json'
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+
+    def test_student_role_cannot_update_restricted_fields_anyway(self):
+        """Even if status wasn't 'passed', a student-role user is blocked from
+        academic fields (existing guard still fires first)."""
+        self.student.status = 'active'
+        self.student.save()
+        client = auth_client(self.student_user)
+        response = client.patch(
+            f'/api/student/students/{self.student.id}/',
+            {'current_year': self.year1.id},
+            format='json'
+        )
+        self.assertEqual(response.status_code, 403, response.data)

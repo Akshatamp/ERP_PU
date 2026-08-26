@@ -53,6 +53,20 @@
         </button>
     </div>
 
+    <!-- Shown when no upcoming academic year exists: promotions always target the upcoming year -->
+    <div class="alert alert-warning" id="upcomingAyWarning" style="display: none; margin-top: 12px;">
+        <i class="fas fa-exclamation-triangle"></i>
+        No upcoming academic year found. Students are promoted into the <strong>upcoming</strong> academic year —
+        create it on the Academic Years page before processing promotions.
+        <strong>Graduation from the final year does not require an upcoming academic year.</strong>
+    </div>
+
+    <!-- Shown before the current academic year's end date has passed -->
+    <div class="alert alert-warning" id="ayInProgressWarning" style="display: none; margin-top: 12px;">
+        <i class="fas fa-lock"></i>
+        <span id="ayInProgressText"></span>
+    </div>
+
     <!-- Students Table -->
     <div class="card" id="studentsCard" style="display: none;">
         <div class="card-header d-flex justify-between align-center">
@@ -231,7 +245,7 @@
     </div>
 </div>
 
-<script src="{% static 'js/pages/promotions.js' %}?v=6"></script>
+<script src="{% static 'js/pages/promotions.js' %}?v=10"></script>
 <script>
     document.addEventListener('DOMContentLoaded', () => Promotions.init());
 </script>

@@ -18,6 +18,16 @@ const Promotions = {
 
         selectedAcademicYear: null,
 
+        resolvedUpcomingAy: null,
+
+        promotionGateMessage: null,
+
+        noUpcomingAyMessage: null,
+
+        existingPromotions: {},
+
+        isGraduationMode: false,
+
         selectedDepartment: null,
 
         selectedProgram: null,
@@ -214,7 +224,11 @@ const Promotions = {
 
             this.state.selectedToYear = null;
 
+            this.state.isGraduationMode = false;
+
             document.getElementById('toSemesterFilter').value = '';
+
+            document.getElementById('toSemesterFilter').disabled = true;
 
 
 
@@ -386,17 +400,141 @@ const Promotions = {
 
                 option.value = ay.id;
 
-                option.textContent = Utils.escapeHtml(ay.year);
+                let label = Utils.escapeHtml(ay.year || '');
 
-                if (ay.is_current) option.selected = true;
+                if (ay.is_current) {
+                    label += ' (Current)';
+                } else if (ay.status === 'completed') {
+                    label += ' (Completed)';
+                } else {
+                    label += ' (Upcoming)';
+                }
+
+                option.textContent = label;
 
                 aySelect.appendChild(option);
 
             });
 
-            if (this.state.academicYears.find(ay => ay.is_current)) {
 
-                this.state.selectedAcademicYear = this.state.academicYears.find(ay => ay.is_current).id;
+
+            // Promotions target the UPCOMING academic year: students finish
+            // the current year at the results stage and move into the next
+            // one. This mirrors the backend resolution exactly
+            // (result/views.py get_upcoming_academic_year) so the UI only
+            // ever claims the year the server will actually use:
+            //   1) earliest non-completed year starting after the current one
+            //   2) else earliest year with status 'upcoming'
+            //   3) else earliest non-completed non-current year
+            const byStartDate = (a, b) => (a.start_date || '').localeCompare(b.start_date || '');
+
+            const currentAy = this.state.academicYears
+                .filter(ay => ay.is_current)
+                .sort((a, b) => (b.start_date || '').localeCompare(a.start_date || ''))[0] || null;
+
+            let upcomingAy = null;
+
+            if (currentAy && currentAy.start_date) {
+                upcomingAy = this.state.academicYears
+                    .filter(ay => !ay.is_current && ay.status !== 'completed' &&
+                                  ay.start_date && ay.start_date > currentAy.start_date)
+                    .sort(byStartDate)[0] || null;
+            }
+
+            if (!upcomingAy) {
+                upcomingAy = this.state.academicYears
+                    .filter(ay => ay.status === 'upcoming')
+                    .sort(byStartDate)[0] || null;
+            }
+
+            if (!upcomingAy) {
+                upcomingAy = this.state.academicYears
+                    .filter(ay => !ay.is_current && ay.status !== 'completed')
+                    .sort(byStartDate)[0] || null;
+            }
+
+            const warningEl = document.getElementById('upcomingAyWarning');
+
+            const inProgressEl = document.getElementById('ayInProgressWarning');
+
+            const inProgressText = document.getElementById('ayInProgressText');
+
+            // The selector stays editable (e.g. used as a reference filter),
+            // but the backend resolves the promotion target server-side, so
+            // the resolved upcoming year is tracked separately for messaging
+            this.state.resolvedUpcomingAy = upcomingAy || null;
+
+            if (upcomingAy) {
+
+                this.state.selectedAcademicYear = upcomingAy.id;
+
+                aySelect.value = String(upcomingAy.id);
+
+                if (warningEl) warningEl.style.display = 'none';
+
+                this.state.promotionGateMessage = null;
+
+                this.state.noUpcomingAyMessage = null;
+
+            } else {
+
+                this.state.selectedAcademicYear = null;
+
+                if (warningEl) warningEl.style.display = 'block';
+
+                // Graduation does NOT need an upcoming academic year - this
+                // gate only applies to promotions into the next year. It is
+                // kept separate from promotionGateMessage so graduation
+                // submissions stay allowed.
+                this.state.noUpcomingAyMessage = 'No upcoming academic year configured. Create the next academic year on the Academic Years page before processing promotions.';
+
+                this.state.promotionGateMessage = null;
+
+            }
+
+
+
+            // Promotions are blocked until the CURRENT academic year has
+            // ended (today >= its end date). Mirrors the backend gate in
+            // StudentPromotionProcessView; takes precedence over the
+            // no-upcoming-year warning because it is the earlier blocker.
+            const todayStr = new Date().toISOString().slice(0, 10);
+
+            const formatEndDate = (iso) => {
+
+                const [y, m, d] = (iso || '').split('-');
+
+                return (d && m && y) ? `${d}-${m}-${y}` : (iso || '');
+
+            };
+
+            let gateMessage = null;
+
+            if (!currentAy) {
+
+                gateMessage = 'No current academic year found. Set the current academic year on the Academic Years page before processing promotions.';
+
+            } else if (currentAy.end_date && todayStr < currentAy.end_date) {
+
+                gateMessage = `Promotions open only after the current academic year ${currentAy.year} ends (${formatEndDate(currentAy.end_date)}). The current academic year is still in progress.`;
+
+            }
+
+            if (gateMessage) {
+
+                if (inProgressText) inProgressText.textContent = gateMessage;
+
+                if (inProgressEl) inProgressEl.style.display = 'block';
+
+                if (warningEl) warningEl.style.display = 'none';
+
+                // Keep the button clickable; clicking it shows a popup
+                // explaining why promotions are not available yet.
+                this.state.promotionGateMessage = gateMessage;
+
+            } else {
+
+                if (inProgressEl) inProgressEl.style.display = 'none';
 
             }
 
@@ -531,7 +669,6 @@ const Promotions = {
     },
 
 
-
     populateToYear(fromYearId) {
 
         const fromYear = this.state.years.find(s => String(s.id) === String(fromYearId));
@@ -548,28 +685,67 @@ const Promotions = {
 
 
 
-        this.state.years.forEach(sem => {
+        const higherYears = this.state.years.filter(sem => {
 
             const toNumber = parseInt(sem.year_number || (sem.year_number) || 0);
 
-            // Allow selecting any Year with higher number, not just next one
-            if (toNumber > fromNumber) {
-
-                const option = document.createElement('option');
-
-                option.value = sem.id;
-
-                option.textContent = `Year ${Utils.escapeHtml((sem.year_number) || '')} - ${Utils.escapeHtml(sem.academic_year_name || '')}`;
-
-                toSelect.appendChild(option);
-
-            }
+            return toNumber > fromNumber;
 
         });
 
 
 
+        if (higherYears.length === 0) {
+
+            // From Year is the program's final year: students graduate
+
+            // instead of moving to a next year. Auto-fill the To Year with a
+
+            // single graduation option (same year id) so the existing
+
+            // validation and submission flow keeps working unchanged.
+
+            this.state.isGraduationMode = true;
+
+            const option = document.createElement('option');
+
+            option.value = fromYearId;
+
+            option.textContent = 'Graduate (Complete Course)';
+
+            toSelect.appendChild(option);
+
+            toSelect.value = String(fromYearId);
+
+            toSelect.disabled = true;
+
+            this.state.selectedToYear = fromYearId;
+
+            Utils.showToast('Final year selected - students will be submitted for graduation', 'info');
+
+            return;
+
+        }
+
+
+
+        this.state.isGraduationMode = false;
+
         toSelect.disabled = false;
+
+
+
+        higherYears.forEach(sem => {
+
+            const option = document.createElement('option');
+
+            option.value = sem.id;
+
+            option.textContent = `Year ${Utils.escapeHtml((sem.year_number) || '')} - ${Utils.escapeHtml(sem.academic_year_name || '')}`;
+
+            toSelect.appendChild(option);
+
+        });
 
     },
 
@@ -613,6 +789,25 @@ const Promotions = {
 
             this.state.studentsPage = 1; // Reset to first page when loading new data
 
+
+            // Bulk-fetch existing promotion records for this from-year so the
+            // table can disable already-promoted students (scales to any
+            // number of promoted students - one request).
+            this.state.existingPromotions = {};
+            try {
+                const promResp = await Api.get('/result/promotions/', {
+                    from_year: this.state.selectedFromYear,
+                    page_size: 1000
+                });
+                const promoList = promResp.results || promResp || [];
+                promoList.forEach(p => {
+                    if (p.status !== 'rejected') {
+                        this.state.existingPromotions[p.student] = p;
+                    }
+                });
+            } catch (promoError) {
+                console.warn('Could not load existing promotions:', promoError);
+            }
 
 
             this.renderStudentsTable();
@@ -663,6 +858,21 @@ const Promotions = {
             const currentPct = student.current_percentage;
             const currentPctValue = currentPct === null || currentPct === undefined || currentPct === '' ? null : Number(currentPct);
 
+            // Students that already hold a promotion record for this
+            // from-year are shown greyed out and unselectable.
+            const existingPromo = this.state.existingPromotions
+                ? this.state.existingPromotions[student.id]
+                : null;
+            const isPromoted = Boolean(existingPromo);
+
+            const rowStyle = isPromoted ? 'style="opacity: 0.55; background: #f9fafb;"' : '';
+
+            const promotedBadge = existingPromo
+                ? (existingPromo.status === 'approved'
+                    ? ' <span class="badge" style="background: #6b7280; color: white;" title="Already promoted - awaiting nothing further">Promoted</span>'
+                    : ' <span class="badge" style="background: #f59e0b; color: white;" title="Promotion awaiting approval in the Approval Queue tab">Pending Approval</span>')
+                : '';
+
             // Fee status badge
             const feeStatus = student.fee_status || 'paid';
             const pendingAmount = student.pending_fee_amount || 0;
@@ -686,11 +896,11 @@ const Promotions = {
 
             return `
 
-            <tr>
+            <tr ${rowStyle} ${isPromoted ? 'title="This student already has a promotion record for the selected from-year"' : ''}>
 
-                <td><input type="checkbox" class="student-checkbox" data-student-id="${student.id}" data-student-name="${student.first_name || ''} ${student.last_name || ''}"></td>
+                <td><input type="checkbox" class="student-checkbox" data-student-id="${student.id}" data-student-name="${student.first_name || ''} ${student.last_name || ''}" ${isPromoted ? 'disabled' : ''}></td>
 
-                <td>${Utils.escapeHtml(student.roll_number || student.student_id || '-')}${graduatingIcon}</td>
+                <td>${Utils.escapeHtml(student.roll_number || student.student_id || '-')}${promotedBadge}${graduatingIcon}</td>
 
                 <td>${Utils.escapeHtml(student.first_name || '')} ${Utils.escapeHtml(student.last_name || '')}</td>
 
@@ -700,11 +910,11 @@ const Promotions = {
 
                 <td>
 
-                    <select class="promotion-status-select" data-student-id="${student.id}">
+                    <select class="promotion-status-select" data-student-id="${student.id}" ${isPromoted ? 'disabled' : ''}>
 
-                        <option value="promoted" class="promo-select-promoted">Promoted</option>
+                        <option value="${this.state.isGraduationMode ? 'passed' : 'promoted'}" class="promo-select-promoted">${this.state.isGraduationMode ? 'Graduate' : 'Promoted'}</option>
 
-                        <option value="detained" class="promo-select-detained">Not Promoted</option>
+                        <option value="detained" class="promo-select-detained">${this.state.isGraduationMode ? 'Not Graduated' : 'Not Promoted'}</option>
 
                     </select>
 
@@ -712,7 +922,7 @@ const Promotions = {
 
                 <td>
 
-                    <input type="text" class="form-control" data-student-id="${student.id}" placeholder="Optional remarks" style="font-size: 13px; padding: 6px 10px;">
+                    <input type="text" class="form-control" data-student-id="${student.id}" placeholder="Optional remarks" style="font-size: 13px; padding: 6px 10px;" ${isPromoted ? 'disabled' : ''}>
 
                 </td>
 
@@ -721,10 +931,42 @@ const Promotions = {
         `;
         }).join('');
 
+        // Persistent note about disabled (already promoted) students
+        this.renderPromotedStudentsNote();
 
 
         this.updatePaginationControls();
 
+    },
+
+    renderPromotedStudentsNote() {
+        const table = document.querySelector('#studentsCard table');
+        if (!table) return;
+
+        let note = document.getElementById('promotedStudentsNote');
+
+        const lockedCount = (this.state.students || []).filter(
+            s => this.state.existingPromotions && this.state.existingPromotions[s.id]
+        ).length;
+
+        if (lockedCount === 0) {
+            if (note) note.remove();
+            return;
+        }
+
+        if (!note) {
+            note = document.createElement('div');
+            note.id = 'promotedStudentsNote';
+            note.className = 'alert alert-info';
+            note.style.margin = '0 16px 12px 16px';
+            table.parentNode.insertBefore(note, table);
+        }
+
+        note.innerHTML = `
+            <i class="fas fa-info-circle"></i>
+            ${lockedCount} student(s) already have promotion records for this year — they are shown greyed out and cannot be selected again.
+            Manage their approvals in the <strong>Approval Queue</strong> tab.
+        `;
     },
 
 
@@ -776,6 +1018,24 @@ const Promotions = {
 
 
     async submitPromotions() {
+
+        // If a gate is active, explain it in a popup instead of a silently
+        // disabled button. The in-progress / no-current-AY gates apply to
+        // both flows; the no-upcoming-AY gate only applies to promotions -
+        // graduation completes the current year and needs no next year.
+        const gateMessage = this.state.isGraduationMode
+            ? this.state.promotionGateMessage
+            : (this.state.promotionGateMessage || this.state.noUpcomingAyMessage);
+
+        if (gateMessage) {
+            Utils.showPopup(
+                this.state.isGraduationMode ? 'Graduation Not Available' : 'Promotions Not Available',
+                gateMessage,
+                null,
+                'warning'
+            );
+            return;
+        }
 
         if (!this.state.selectedFromYear || !this.state.selectedToYear) {
 
@@ -872,10 +1132,24 @@ const Promotions = {
             }
         });
 
-        let confirmMessage = `Submit promotions for ${promotions.length} student(s)?`;
+        // The confirm dialog names the year the SERVER will promote into
+        // (resolved upcoming year), never the dropdown selection - the
+        // backend ignores the client-selected academic year
+        const targetAy = this.state.resolvedUpcomingAy;
+
+        let confirmMessage = this.state.isGraduationMode
+            ? `Submit graduation for ${promotions.length} student(s)?`
+            : `Submit promotions for ${promotions.length} student(s)?`;
+
+        if (this.state.isGraduationMode) {
+            confirmMessage += `\n\nUpon approval, graduating students' status becomes Passed (course completed).`;
+        } else if (targetAy) {
+            confirmMessage += `\n\nStudents will be promoted into academic year ${targetAy.year} (upcoming).`;
+        }
+
         if (selectedWithPendingFees > 0) {
             confirmMessage += `\n\n⚠️ ${selectedWithPendingFees} student(s) have pending fees totaling ₹${totalPendingAmount.toFixed(0)}.`;
-            confirmMessage += `\nThese fees will be carried forward to the next year.`;
+            confirmMessage += `\nStudents can only be promoted after full fee payment.`;
         }
         if (graduatingWithPending > 0) {
             confirmMessage += `\n\n🎓 ${graduatingWithPending} graduating student(s) with pending fees will receive alerts.`;
@@ -897,13 +1171,14 @@ const Promotions = {
 
         try {
 
-            await Api.post('/result/promotions/process/', {
+            const response = await Api.post('/result/promotions/process/', {
 
                 from_course_year_id: this.state.selectedFromYear,
 
                 to_course_year_id: this.state.selectedToYear,
 
-                academic_year_id: this.state.selectedAcademicYear,
+                // Target academic year is resolved server-side to the
+                // upcoming academic year; no academic_year_id is sent.
 
                 students: promotions
 
@@ -911,8 +1186,9 @@ const Promotions = {
 
 
 
-            // Show detailed result popup
-            this.showPromotionResultPopup(promotions);
+            // Show detailed result popup - use the academic year resolved by
+            // the SERVER, never a client-side selection
+            this.showPromotionResultPopup(promotions, response && response.academic_year);
 
             // Move to the Approval Queue so the next step is obvious
             const approvalTabBtn = document.querySelector('.tab-btn[data-tab="approvalTab"]');
@@ -1230,14 +1506,19 @@ const Promotions = {
 
 
 
-    showPromotionResultPopup(promotions) {
-        const promoted = promotions.filter(p => p.promotion_status === 'promoted');
-        const notPromoted = promotions.filter(p => p.promotion_status === 'detained' || p.promotion_status === 'detained');
+    showPromotionResultPopup(promotions, academicYearName) {
+        const isGraduation = this.state.isGraduationMode;
+        const promoted = promotions.filter(p => p.promotion_status === 'promoted' || p.promotion_status === 'passed');
+        const notPromoted = promotions.filter(p => p.promotion_status === 'detained');
+        const ayLine = !isGraduation && academicYearName
+            ? ` Upon approval they will move into academic year ${Utils.escapeHtml(String(academicYearName))} (upcoming).`
+            : '';
+        const actionWord = isGraduation ? 'graduation' : 'promotion';
 
         if (notPromoted.length === 0) {
             Utils.showPopup(
-                'All Students Promoted!',
-                `${promoted.length} student(s) have been successfully promoted.`,
+                isGraduation ? 'Graduation Submitted' : 'Promotions Submitted',
+                `${promoted.length} student(s) submitted for ${actionWord}.${ayLine} Awaiting approval.`,
                 null,
                 'success'
             );
@@ -1258,8 +1539,8 @@ const Promotions = {
             });
 
             Utils.showPopup(
-                'Promotion Results',
-                `${promoted.length} promoted, ${notPromoted.length} not promoted.`,
+                isGraduation ? 'Graduation Results' : 'Promotion Results',
+                `${promoted.length} submitted for ${actionWord}, ${notPromoted.length} not graduated.${ayLine} Awaiting approval.`,
                 detailsList,
                 'warning'
             );

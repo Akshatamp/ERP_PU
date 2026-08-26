@@ -251,3 +251,138 @@ class AssignmentCreateAcademicYearFallbackTests(TestCase):
         self.assertEqual(response.status_code, 201, response.data)
         assignment = Assignment.objects.get(id=response.data['id'])
         self.assertEqual(assignment.academic_year, self.academic_year)
+
+from student.models import StudentSubjectRegistration
+
+
+class ElectiveAssignmentTargetingTests(TestCase):
+    """Elective assignments must only be visible/submittable to the students
+    who registered for that elective. Core assignments stay visible to all."""
+
+    def setUp(self):
+        set_allow_all(True)
+        self.institution = Institution.objects.create(name='Elective College', short_name='EC')
+        set_current_institution(self.institution)
+
+        self.super_admin_role = Role.objects.create(name='super_admin', hierarchy_level=1)
+        self.faculty_role = Role.objects.create(name='faculty', hierarchy_level=4)
+        self.student_role = Role.objects.create(name='student', hierarchy_level=8)
+
+        self.faculty = CustomUser.objects.create(
+            username='ecfac', email='fac@ec.com', role=self.faculty_role,
+            institution=self.institution, first_name='Pro', last_name='F'
+        )
+
+        self.academic_year = AcademicYear.objects.create(
+            year='2026-27', start_date='2026-06-01', end_date='2027-03-31', is_current=True
+        )
+        self.department = Department.objects.create(code='SCI', name='Science', short_name='SCI')
+        self.program = Program.objects.create(
+            department=self.department, code='PCMB', name='PCMB', short_name='PCMB'
+        )
+        self.course_year = CourseYear.objects.create(
+            program=self.program, year_number=1, name='Year I',
+            academic_year=self.academic_year, is_current=True
+        )
+        self.section = Section.objects.create(
+            course_year=self.course_year, name='A', institution=self.institution
+        )
+
+        english_master = SubjectMaster.objects.create(code='ENG', name='English')
+        kannada_master = SubjectMaster.objects.create(code='KAN', name='Kannada')
+        hindi_master = SubjectMaster.objects.create(code='HIN', name='Hindi')
+        self.english = CourseSubject.objects.create(
+            course_year=self.course_year, subject=english_master, is_elective=False
+        )
+        self.kannada = CourseSubject.objects.create(
+            course_year=self.course_year, subject=kannada_master, is_elective=True
+        )
+        self.hindi = CourseSubject.objects.create(
+            course_year=self.course_year, subject=hindi_master, is_elective=True
+        )
+
+        def make_student(username, email, sid):
+            user = CustomUser.objects.create(
+                username=username, email=email, role=self.student_role,
+                institution=self.institution, first_name='Stu', last_name='Dent'
+            )
+            return Student.objects.create(
+                user=user, student_id=sid, department=self.department,
+                program=self.program, current_year=self.course_year,
+                current_section=self.section, academic_year=self.academic_year,
+                admission_type='regular', date_of_birth='2008-01-01',
+                gender='female', institution=self.institution
+            )
+
+        self.kannada_student = make_student('ec_kan', 'kan@ec.com', 'EC9001')
+        StudentSubjectRegistration.objects.create(
+            student=self.kannada_student, course_subject=self.kannada,
+            academic_year=self.academic_year, institution=self.institution
+        )
+
+        def make_assignment(course_subject, title):
+            return Assignment.objects.create(
+                title=title,
+                description='Do the exercises',
+                course_subject=course_subject,
+                section=self.section,
+                faculty=self.faculty,
+                academic_year=self.academic_year,
+                assignment_type='homework',
+                max_marks=25,
+                due_date='2026-08-20T23:59:00Z',
+                is_published=True,
+                status='published',
+                institution=self.institution
+            )
+
+        self.english_assignment = make_assignment(self.english, 'English Homework')
+        self.kannada_assignment = make_assignment(self.kannada, 'Kannada Homework')
+        self.hindi_assignment = make_assignment(self.hindi, 'Hindi Homework')
+
+    def test_my_assignments_excludes_other_electives(self):
+        client = auth_client(self.kannada_student.user)
+        response = client.get('/api/assignment/my-assignments/')
+        self.assertEqual(response.status_code, 200, response.data)
+
+        ids = {item['id'] for item in response.data}
+        self.assertIn(self.english_assignment.id, ids)
+        self.assertIn(self.kannada_assignment.id, ids)
+        self.assertNotIn(self.hindi_assignment.id, ids)
+
+    def test_submission_blocked_for_unregistered_elective(self):
+        client = auth_client(self.kannada_student.user)
+        response = client.post(
+            '/api/assignment/assignment-submissions/',
+            {
+                'assignment': self.hindi_assignment.id,
+                'submission_text': 'Attempted answers',
+            },
+            format='json'
+        )
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertIn('elective', str(response.data))
+
+    def test_submission_allowed_for_registered_elective(self):
+        client = auth_client(self.kannada_student.user)
+        response = client.post(
+            '/api/assignment/assignment-submissions/',
+            {
+                'assignment': self.kannada_assignment.id,
+                'submission_text': 'My Kannada answers',
+            },
+            format='json'
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+
+    def test_submission_allowed_for_core_subject(self):
+        client = auth_client(self.kannada_student.user)
+        response = client.post(
+            '/api/assignment/assignment-submissions/',
+            {
+                'assignment': self.english_assignment.id,
+                'submission_text': 'My English answers',
+            },
+            format='json'
+        )
+        self.assertEqual(response.status_code, 201, response.data)
