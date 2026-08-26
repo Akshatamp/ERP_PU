@@ -64,6 +64,10 @@ const FeeAssignment = {
 
         this.loadInitialFilters();
 
+        // Auto-load recently enrolled students without fees
+
+        this.loadRecentlyEnrolledStudents();
+
     },
 
 
@@ -292,6 +296,100 @@ const FeeAssignment = {
 
 
 
+    async loadRecentlyEnrolledStudents() {
+
+        try {
+
+            const response = await Api.get('/fees/fee-assignments/student-assignments/', { recently_enrolled: 'true' });
+
+            this.state.recentlyEnrolledStudents = response;
+
+            this.state.autoLoadedRecentlyEnrolled = true;
+
+            
+
+            // Show the students
+
+            document.getElementById('studentsCard').style.display = 'block';
+
+            document.getElementById('noStudents').style.display = 'none';
+
+            document.getElementById('noStudentsData').style.display = 'none';
+
+            document.getElementById('bulkAssignBtn').style.display = 'none';
+
+            
+
+            // Render with recently enrolled students
+
+            const tbody = document.getElementById('studentsTableBody');
+
+            if (response.length === 0) {
+
+                tbody.innerHTML = '<tr><td colspan="8" class="text-center text-secondary">No recently enrolled students found without fees</td></tr>';
+
+                return;
+
+            }
+
+            tbody.innerHTML = response.map(student => {
+
+                const totalAssigned = student.total_assigned || 0;
+
+                const totalPaid = student.total_paid || 0;
+
+                const balance = totalAssigned - totalPaid;
+
+                const status = totalAssigned <= 0 ? 'not_assigned' : balance <= 0 ? 'paid' : totalPaid > 0 ? 'partial' : 'pending';
+
+                return `
+
+                    <tr>
+
+                        <td>${Utils.escapeHtml(student.roll_number || student.student_id || '-')}</td>
+
+                        <td>${Utils.escapeHtml(student.first_name || '')} ${Utils.escapeHtml(student.last_name || '')} <span class="badge badge-info" style="margin-left: 5px;">Recently Enrolled</span></td>
+
+                        <td>${Utils.formatCurrency(totalAssigned)}</td>
+
+                        <td>${Utils.formatCurrency(totalPaid)}</td>
+
+                        <td class="${balance > 0 ? 'text-danger' : 'text-success'}"><strong>${Utils.formatCurrency(balance)}</strong></td>
+
+                        <td>${this.getStatusBadge(status)}</td>
+
+                        <td>
+
+                            <button class="btn btn-sm btn-secondary" onclick="FeeAssignment.openAssignmentModal('${student.id}')">
+
+                                <i class="fas fa-plus"></i>
+
+                            </button>
+
+                            <button class="btn btn-sm btn-primary" onclick="FeeAssignment.viewBreakdown('${student.id}')">
+
+                                <i class="fas fa-list"></i>
+
+                            </button>
+
+                        </td>
+
+                    </tr>
+
+                `;
+
+            }).join('');
+
+        } catch (error) {
+
+            console.error('Failed to load recently enrolled students:', error);
+
+        }
+
+    },
+
+
+
     resetFilters() {
 
         document.getElementById('departmentFilter').value = '';
@@ -315,6 +413,16 @@ const FeeAssignment = {
 
 
     hideStudentsCard() {
+
+        // Clear auto-loaded recently enrolled students when filters are changed
+
+        if (this.state.autoLoadedRecentlyEnrolled) {
+
+            this.state.autoLoadedRecentlyEnrolled = false;
+
+            this.state.recentlyEnrolledStudents = [];
+
+        }
 
         document.getElementById('studentsCard').style.display = 'none';
 

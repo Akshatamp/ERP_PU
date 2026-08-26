@@ -147,6 +147,7 @@ class StudentFeeAssignmentListView(APIView):
         academic_year = request.query_params.get('academic_year')
         search = request.query_params.get('search', '').strip()
         language = request.query_params.get('language')
+        recently_enrolled = request.query_params.get('recently_enrolled') == 'true'
 
         # Resolve the selected course year so fee totals can be scoped to it
         # (a promoted student must not show Year-1 totals in the Year-2 view)
@@ -173,6 +174,37 @@ class StudentFeeAssignmentListView(APIView):
             total_assigned = assignment_qs.aggregate(Sum('amount'))['amount__sum'] or 0
             total_paid = payment_qs.aggregate(Sum('amount_paid'))['amount_paid__sum'] or 0
             return total_assigned, total_paid
+        
+        # Special handling for recently_enrolled without fees
+        if recently_enrolled:
+            # Get students who were recently enrolled but have no fee assignments
+            students = Student.objects.select_related(
+                'user', 'department', 'program', 'current_year', 'academic_year'
+            ).filter(is_active=True).order_by('-created_at')[:10]
+            
+            data = []
+            for student in students:
+                total_assigned, total_paid = scoped_fee_totals(student)
+                
+                # Only include students with NO fee assignments
+                if total_assigned == 0:
+                    data.append({
+                        'id': student.id,
+                        'student_id': student.student_id,
+                        'roll_number': student.roll_number,
+                        'first_name': student.user.first_name,
+                        'last_name': student.user.last_name,
+                        'department': student.department.name if student.department else None,
+                        'course_year': student.current_year.id if student.current_year else None,
+                        'academic_year': student.academic_year.id if student.academic_year else None,
+                        'current_year': student.current_year_id,
+                        'current_year_number': student.current_year.year_number if student.current_year else None,
+                        'total_assigned': float(total_assigned),
+                        'total_paid': float(total_paid),
+                        'created_at': student.created_at.isoformat() if student.created_at else None,
+                    })
+            
+            return Response(data)
 
         # Get students with academic records
         records = StudentAcademicRecord.objects.select_related(
@@ -1058,6 +1090,9 @@ class FeeReceiptPDFView(APIView):
                 leading=14
             )
 
+            # Get institution name
+            institution_name = request.user.institution.name if request.user.institution else 'College'
+
             # Build content - Generate two copies (Student and Office)
             story = []
 
@@ -1065,7 +1100,7 @@ class FeeReceiptPDFView(APIView):
                 copy_type = "Student Copy" if copy_number == 0 else "Office Copy"
 
                 # Header
-                story.append(Paragraph("COLLEGE FEE RECEIPT", title_style))
+                story.append(Paragraph(f"{institution_name} - FEE RECEIPT", title_style))
                 story.append(Paragraph(f"({copy_type})", subtitle_style))
                 story.append(Spacer(1, 0.2*inch))
 

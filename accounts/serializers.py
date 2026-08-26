@@ -122,6 +122,7 @@ class UserListSerializer(serializers.ModelSerializer):
     role_name = serializers.CharField(source='role.display_name', read_only=True)
     role_hierarchy = serializers.IntegerField(source='role.hierarchy_level', read_only=True)
     institution_name = serializers.CharField(source='institution.short_name', read_only=True, default=None)
+    institution_full_name = serializers.CharField(source='institution.name', read_only=True, default=None)
     student_profile = serializers.SerializerMethodField()
     employee_profile = serializers.SerializerMethodField()
 
@@ -129,7 +130,7 @@ class UserListSerializer(serializers.ModelSerializer):
         model = CustomUser
         fields = [
             'id', 'email', 'username', 'first_name', 'last_name', 'role_name',
-            'role_hierarchy', 'institution', 'institution_name', 'phone', 'profile_picture', 'is_active', 'is_staff',
+            'role_hierarchy', 'institution', 'institution_name', 'institution_full_name', 'phone', 'profile_picture', 'is_active', 'is_staff',
             'is_verified', 'created_at', 'updated_at', 'student_profile', 'employee_profile'
         ]
         read_only_fields = ['id', 'created_at', 'updated_at']

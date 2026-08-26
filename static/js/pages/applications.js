@@ -195,7 +195,7 @@ const Applications = {
         } catch (error) {
             console.error('Failed to load applications:', error);
             document.getElementById('table-body').innerHTML =
-                '<tr><td colspan="9" class="text-center text-danger">Failed to load data</td></tr>';
+                '<tr><td colspan="8" class="text-center text-danger">Failed to load data</td></tr>';
         }
     },
 
@@ -203,7 +203,7 @@ const Applications = {
         const tbody = document.getElementById('table-body');
 
         if (this.data.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="9" class="text-center">No applications found</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="8" class="text-center">No applications found</td></tr>';
             return;
         }
 
@@ -228,12 +228,6 @@ const Applications = {
                     </td>
                     <td>${app.category_display || app.category || '-'}</td>
                     <td><span class="badge ${statusClass}">${app.status_display || app.status}</span></td>
-                    <td>
-                        <span class="${app.documents_count > 0 ? 'text-success' : 'text-warning'}">
-                            <i class="fas ${app.documents_count > 0 ? 'fa-check-circle' : 'fa-exclamation-circle'}"></i>
-                            ${app.documents_count || 0} docs
-                        </span>
-                    </td>
                     <td>
                         <button class="btn btn-sm btn-info" onclick="Applications.viewDetails(${app.id})">
                             <i class="fas fa-eye"></i>
@@ -636,7 +630,7 @@ const Applications = {
         const paginationContainer = document.getElementById('pagination-container');
 
         if (this.data.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="9" class="text-center">No applications found</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="8" class="text-center">No applications found</td></tr>';
             return;
         }
 
@@ -659,12 +653,6 @@ const Applications = {
                     </td>
                     <td>${app.category_display || app.category || '-'}</td>
                     <td><span class="badge ${statusClass}">${app.status_display || app.status}</span></td>
-                    <td>
-                        <span class="${app.documents_count > 0 ? 'text-success' : 'text-warning'}">
-                            <i class="fas ${app.documents_count > 0 ? 'fa-check-circle' : 'fa-exclamation-circle'}"></i>
-                            ${app.documents_count || 0} docs
-                        </span>
-                    </td>
                     <td><!-- Actions hidden for print --></td>
                 </tr>
             `;

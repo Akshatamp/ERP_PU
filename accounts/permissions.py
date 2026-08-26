@@ -245,6 +245,29 @@ class IsSuperAdminOrHODOrAdminStaffOrPrincipal(permissions.BasePermission):
         ]
 
 
+
+
+class IsSuperAdminOrHODOrAdminStaffOrPrincipalOrFaculty(permissions.BasePermission):
+    """
+    Allows access to Super Admin OR HOD OR Admin Staff OR Principal OR Faculty.
+    """
+
+    def has_permission(self, request, view):
+        if not request.user or not request.user.is_authenticated:
+            return False
+
+        if not hasattr(request.user, "role"):
+            return False
+
+        return request.user.role.name in [
+            "super_admin",
+            "hod",
+            "admin_staff",
+            "principal",
+            "faculty"
+        ]
+
+
 class IsSuperAdminOrAccountant(permissions.BasePermission):
     """
     Allows access to Super Admin OR Accountant.
