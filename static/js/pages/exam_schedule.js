@@ -378,10 +378,109 @@ const ExamSchedule = {
 
         });
 
+        // Exam Type change - get duration for auto-calculation
+
+        document.getElementById('exam_type').addEventListener('change', (e) => {
+
+            const examTypeId = e.target.value;
+
+            const examType = this.state.examTypes.find(et => et.id === parseInt(examTypeId));
+
+            const durationHint = document.getElementById('durationHint');
+
+
+
+            if (examType && examType.exam_duration_minutes) {
+
+                this.state.selectedExamDuration = examType.exam_duration_minutes;
+
+                if (durationHint) {
+
+                    durationHint.innerHTML = `Duration: <strong>${examType.exam_duration_minutes} minutes</strong>`;
+                }
+
+                // Auto-calculate end time if start time is already set
+
+                const startTimeInput = document.getElementById('start_time');
+
+                if (startTimeInput.value) {
+
+                    this.calculateEndTime(startTimeInput.value);
+
+                }
+
+            } else {
+
+                this.state.selectedExamDuration = null;
+
+                if (durationHint) {
+
+                    durationHint.innerHTML = '';
+
+                }
+
+            }
+
+        });
+
+
+
+        // Start Time change - auto-calculate end time
+
+        document.getElementById('start_time').addEventListener('change', (e) => {
+
+            const startTime = e.target.value;
+
+            if (startTime && this.state.selectedExamDuration) {
+
+                this.calculateEndTime(startTime);
+
+            }
+
+        });
+
     },
 
 
 
+    calculateEndTime(startTime) {
+
+        if (!startTime || !this.state.selectedExamDuration) return;
+
+
+
+        const [hours, minutes] = startTime.split(':').map(Number);
+
+        const startDate = new Date();
+
+        startDate.setHours(hours, minutes, 0, 0);
+
+
+
+        // Add duration in minutes
+
+        startDate.setMinutes(startDate.getMinutes() + this.state.selectedExamDuration);
+
+
+
+        const endHours = String(startDate.getHours()).padStart(2, '0');
+
+        const endMinutes = String(startDate.getMinutes()).padStart(2, '0');
+
+        const endTime = `${endHours}:${endMinutes}`;
+
+
+
+        const endTimeInput = document.getElementById('end_time');
+
+        if (endTimeInput) {
+
+            endTimeInput.value = endTime;
+
+        }
+
+    },
+    
     resetProgramFilter() {
 
         document.getElementById('programFilter').innerHTML = '<option value="">Program</option>';
@@ -1019,7 +1118,12 @@ const ExamSchedule = {
 
         this.resetModalSection();
 
-
+        // Clear duration hint
+        this.state.selectedExamDuration = null;
+        const durationHint = document.getElementById('durationHint');
+        if (durationHint) {
+            durationHint.innerHTML = '';
+        }
 
         if (id) {
 
