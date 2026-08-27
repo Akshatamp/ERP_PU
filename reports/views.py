@@ -692,6 +692,7 @@ class FacultyDashboardView(APIView):
         from assignment.models import Assignment
         from attendance.models import Attendance, FacultyDailyAttendance
         from examination.models import MarksEntry
+        from examination.views import auto_update_exam_statuses
         from hr.models import LeaveApplication
         from academic.models import Department
         from django.utils import timezone
@@ -699,6 +700,9 @@ class FacultyDashboardView(APIView):
         # Check if user is faculty
         if not getattr(faculty, 'role', None) or faculty.role.name != 'faculty':
             return Response({"error": "Access denied. Faculty role required."}, status=403)
+
+        # Auto-transition exam statuses (scheduled -> in_progress -> completed)
+        auto_update_exam_statuses()
 
         # Get faculty's department from employee_profile
         dept = None
@@ -777,12 +781,48 @@ class StudentDashboardView(APIView):
         semester_num = student.current_year.year_number if student.current_year else 1
         program_name = student.program.name if student.program else 'N/A'
 
+        # Student identity card data
+        student_info = {
+            'name': request.user.get_full_name() or request.user.username,
+            'student_id': student.student_id,
+            'roll_number': student.roll_number,
+            'program': program_name,
+            'year': f"Year {semester_num}",
+            'section': student.current_section.name if student.current_section else None,
+        }
+
         # Calculate actual attendance from database
         from attendance.models import AttendanceRecord
         attendance_records = AttendanceRecord.objects.filter(student=student)
         total_records = attendance_records.count()
         present_records = attendance_records.filter(status='present').count()
         attendance_percentage = (present_records / total_records * 100) if total_records > 0 else 0
+
+        # Subject-wise attendance breakdown
+        from django.db.models import Count, Q as DjQ
+        subject_rows = (
+            attendance_records
+            .exclude(attendance__course_subject__isnull=True)
+            .values(
+                'attendance__course_subject__subject__name',
+                'attendance__course_subject__subject__code',
+            )
+            .annotate(
+                total=Count('id'),
+                present=Count('id', filter=DjQ(status='present')),
+            )
+            .order_by('attendance__course_subject__subject__name')
+        )
+        subject_wise_attendance = [
+            {
+                'subject_name': row['attendance__course_subject__subject__name'],
+                'subject_code': row['attendance__course_subject__subject__code'],
+                'total_classes': row['total'],
+                'present': row['present'],
+                'percentage': round((row['present'] / row['total'] * 100), 2) if row['total'] else 0,
+            }
+            for row in subject_rows
+        ]
 
         # Calculate actual fee status from database
         from fees.models import FeeAssignment, FeePayment
@@ -814,18 +854,48 @@ class StudentDashboardView(APIView):
         # Calculate pending assignments
         from assignment.models import Assignment, AssignmentSubmission
         pending_count = 0
+        assignment_deadlines = []
         subject_ids = student.subject_registrations.values_list('course_subject_id', flat=True)
         assignments = Assignment.objects.filter(
             section__in=[student.current_section, None],
             is_published=True,
             course_subject__id__in=subject_ids
-        )
+        ).select_related('course_subject__subject').order_by('due_date')
         for assignment in assignments:
             has_submission = AssignmentSubmission.objects.filter(
                 assignment=assignment, student=student
             ).exclude(status='not_submitted').exists()
             if not has_submission:
                 pending_count += 1
+                if len(assignment_deadlines) < 5:
+                    assignment_deadlines.append({
+                        'id': assignment.id,
+                        'title': assignment.title,
+                        'subject_name': assignment.course_subject.subject.name,
+                        'due_date': assignment.due_date,
+                        'status': 'pending',
+                    })
+
+        # Upcoming exams for this student (elective-aware)
+        upcoming_exams = []
+        from examination.models import ExamSchedule
+        from examination.views import ExamScheduleListCreateView
+        from django.utils import timezone as dj_tz
+        if student.current_section:
+            exams_qs = ExamSchedule.objects.filter(
+                exam_date__gte=dj_tz.localdate(),
+                section=student.current_section,
+            ).select_related('exam_type', 'course_subject__subject').order_by('exam_date', 'start_time')
+            exams_qs = ExamScheduleListCreateView._filter_electives_for_student(exams_qs, student)
+            for exam in exams_qs[:5]:
+                upcoming_exams.append({
+                    'id': exam.id,
+                    'exam_type': exam.exam_type.name,
+                    'subject_name': exam.course_subject.subject.name,
+                    'date': exam.exam_date,
+                    'time': exam.start_time,
+                    'status': exam.status,
+                })
 
         # Calculate leave stats
         from student.models import StudentLeave
@@ -833,10 +903,11 @@ class StudentDashboardView(APIView):
         pending_leave_count = leaves.filter(status='pending').count()
 
         return Response({
+            "student_info": student_info,
             "attendance_percentage": round(attendance_percentage, 2),
-            "attendance": {"overall": round(attendance_percentage, 2), "subject_wise": []},
+            "attendance": {"overall": round(attendance_percentage, 2), "subject_wise": subject_wise_attendance},
             "attendance_summary": {"overall": round(attendance_percentage, 2)},
-            "subject_wise_attendance": [],
+            "subject_wise_attendance": subject_wise_attendance,
             "fee_status": {"total_due": float(total_due), "total_paid": float(total_paid_from_assignments), "pending": float(fee_due)},
             "fee_due": float(fee_due),
             "fee_paid": float(total_paid_from_assignments),
@@ -845,6 +916,8 @@ class StudentDashboardView(APIView):
             "semester": {"name": f"Semester {semester_num}"},
             "current_year_info": {"name": f"Semester {semester_num}", "program_name": program_name},
             "pending_assignments": pending_count,
+            "assignment_deadlines": assignment_deadlines,
+            "upcoming_exams": upcoming_exams,
             "pending_leave_count": pending_leave_count,
             "recent_leaves": [
                 {
@@ -1158,7 +1231,9 @@ class HODMarksVerificationView(APIView):
                 'subject__code'
             ).distinct()
 
-        # Get pending marks entries for verification
+        # Get pending marks entries for verification (not filtered by academic
+        # year: schedules may belong to any year, including duplicates flagged
+        # as current)
         if is_principal or is_super_admin:
             # Principal and Super Admin see all marks entries (both entered and verified)
             marks_entries = MarksEntry.objects.filter(status__in=['entered', 'verified']).select_related(
@@ -1182,13 +1257,13 @@ class HODMarksVerificationView(APIView):
                 'entered_by'
             )
 
-        if current_year:
-            marks_entries = marks_entries.filter(exam_schedule__academic_year=current_year)
-
         # Group by exam schedule
         from collections import defaultdict
         grouped_entries = defaultdict(list)
         for entry in marks_entries:
+            entered_by_name = 'System'
+            if entry.entered_by:
+                entered_by_name = f"{entry.entered_by.first_name or ''} {entry.entered_by.last_name or ''}".strip() or entry.entered_by.username
             grouped_entries[entry.exam_schedule.id].append({
                 'id': entry.id,
                 'student_id': entry.student.id,
@@ -1197,7 +1272,7 @@ class HODMarksVerificationView(APIView):
                 'marks_obtained': float(entry.marks_obtained),
                 'is_absent': entry.is_absent,
                 'status': entry.status,
-                'entered_by': f"{entry.entered_by.first_name or ''} {entry.entered_by.last_name or ''}".strip() or entry.entered_by.username,
+                'entered_by': entered_by_name,
                 'entered_at': entry.entered_at.isoformat() if entry.entered_at else None,
             })
 
@@ -1220,91 +1295,10 @@ class HODMarksVerificationView(APIView):
                 'entries': entries
             })
 
-        # If no actual data, return dummy data for demonstration
-        if not exam_schedules:
-            from datetime import datetime, timedelta
-            dummy_date = (datetime.now() + timedelta(days=7)).strftime('%Y-%m-%d')
-            dummy_entered_at = (datetime.now() - timedelta(hours=2)).strftime('%Y-%m-%dT%H:%M:%S')
-
-            exam_schedules = [
-                {
-                    'id': 1,
-                    'exam_type': 'Internal Test 1',
-                    'subject': 'Data Structures',
-                    'section': 'Section A',
-                    'exam_date': dummy_date,
-                    'max_marks': 30,
-                    'total_students': 3,
-                    'entries': [
-                        {
-                            'id': 1,
-                            'student_id': 1,
-                            'student_name': 'John Smith',
-                            'student_roll': 'CS2024001',
-                            'marks_obtained': 25.5,
-                            'is_absent': False,
-                            'entered_by': 'Dr. Johnson',
-                            'entered_at': dummy_entered_at
-                        },
-                        {
-                            'id': 2,
-                            'student_id': 2,
-                            'student_name': 'Emma Wilson',
-                            'student_roll': 'CS2024002',
-                            'marks_obtained': 28.0,
-                            'is_absent': False,
-                            'entered_by': 'Dr. Johnson',
-                            'entered_at': dummy_entered_at
-                        },
-                        {
-                            'id': 3,
-                            'student_id': 3,
-                            'student_name': 'Michael Brown',
-                            'student_roll': 'CS2024003',
-                            'marks_obtained': 0,
-                            'is_absent': True,
-                            'entered_by': 'Dr. Johnson',
-                            'entered_at': dummy_entered_at
-                        }
-                    ]
-                },
-                {
-                    'id': 2,
-                    'exam_type': 'Internal Test 1',
-                    'subject': 'Computer Networks',
-                    'section': 'Section B',
-                    'exam_date': dummy_date,
-                    'max_marks': 30,
-                    'total_students': 2,
-                    'entries': [
-                        {
-                            'id': 4,
-                            'student_id': 4,
-                            'student_name': 'Sarah Davis',
-                            'student_roll': 'CS2024004',
-                            'marks_obtained': 26.0,
-                            'is_absent': False,
-                            'entered_by': 'Prof. Williams',
-                            'entered_at': dummy_entered_at
-                        },
-                        {
-                            'id': 5,
-                            'student_id': 5,
-                            'student_name': 'James Miller',
-                            'student_roll': 'CS2024005',
-                            'marks_obtained': 24.5,
-                            'is_absent': False,
-                            'entered_by': 'Prof. Williams',
-                            'entered_at': dummy_entered_at
-                        }
-                    ]
-                }
-            ]
-
         return Response({
             'filter_options': {
-                'exam_types': list(exam_types) if exam_types else [{'id': 1, 'name': 'Internal Test 1', 'code': 'IT1'}],
-                'subjects': list(subjects) if subjects else [{'id': 1, 'subject__name': 'Data Structures', 'subject__code': 'CS201'}]
+                'exam_types': list(exam_types),
+                'subjects': list(subjects)
             },
             'pending_verification_count': len(exam_schedules),
             'exam_schedules': exam_schedules

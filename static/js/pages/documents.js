@@ -30,16 +30,18 @@ const Documents = {
 
         if (!Auth.requireAuth()) return;
 
-        // Show upload button for admins and students
-        if (Auth.hasAnyRole('super_admin', 'admin_staff', 'hod', 'principal', 'student')) {
+        // Show upload button for admins only (students cannot upload)
+        if (Auth.hasAnyRole('super_admin', 'admin_staff', 'hod', 'principal')) {
 
             document.getElementById('uploadBtn').style.display = 'inline-flex';
 
         }
 
-        // If student, pre-fill their student ID and simplify the form
+        // Students only ever see their own (student) documents - hide the
+        // doc-for filter for them
         if (Auth.hasRole('student')) {
-            this.setupStudentUpload();
+            const docForFilter = document.getElementById('docForFilter');
+            if (docForFilter) docForFilter.style.display = 'none';
         }
 
         this.bindEvents();

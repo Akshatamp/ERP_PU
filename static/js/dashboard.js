@@ -819,7 +819,9 @@ const Dashboard = {
             ${this.createStatCard('Department', d.department || 'N/A', 'fas fa-building', 'success')}
             ${this.createStatCard('Pending Attendance', d.pending_attendance || 0, 'fas fa-clock', 'warning', '', '/attendance/mark/')}
             ${this.createStatCard('Pending Assignments Check', d.pending_assignments_to_check || 0, 'fas fa-tasks', 'danger', '', '/assignments/')}
-            ${this.createStatCard('Pending Marks Entry', d.pending_marks_entry || 0, 'fas fa-edit', 'info', '', '/exams/marks/')}
+            ${this.createStatCard('Pending Marks Entry', d.pending_marks_entry || 0, 'fas fa-edit', 'info', '', '/exams/edit-marks/')}
+            ${this.createStatCard('Edit Marks', 'Manage', 'fas fa-pen-to-square', 'success', '', '/exams/edit-marks/')}
+            ${this.createStatCard('Display Marks', 'View', 'fas fa-table-list', 'primary', '', '/exams/view-marks/')}
             ${this.createStatCard('Pending Leaves', d.pending_leaves || 0, 'fas fa-calendar-minus', 'secondary', '', '/hr/leaves/')}
         `;
 
@@ -896,6 +898,9 @@ const Dashboard = {
 
         // Lists
         document.getElementById('lists-container').innerHTML = `
+            <div style="grid-column: 1 / -1;">
+                ${this.createListCard('list-student-info', 'Student Information')}
+            </div>
             ${this.createListCard('list-upcoming-exams', 'Upcoming Exams')}
             ${this.createListCard('list-assign-deadlines', 'Assignment Deadlines')}
             ${this.createListCard('list-recent-leaves', 'Recent Leave Applications')}
@@ -905,6 +910,26 @@ const Dashboard = {
                 </button>
             </div>
         `;
+
+        // Student info card
+        const info = d.student_info || {};
+        const studentInfoItems = [
+            { title: 'Name', sub: info.name || 'N/A' },
+            { title: 'Student ID', sub: info.student_id || 'N/A' },
+            { title: 'Roll Number', sub: info.roll_number || 'N/A' },
+            { title: 'Program', sub: info.program || 'N/A' },
+            { title: 'Year', sub: info.year || 'N/A' },
+            { title: 'Section', sub: info.section || 'N/A' },
+        ];
+
+        this.renderList('list-student-info', studentInfoItems, i => `
+            <li class="custom-list-item">
+                <div class="custom-list-item-left">
+                    <span class="custom-list-item-title">${Utils.escapeHtml(i.title)}</span>
+                    <span class="custom-list-item-sub">${Utils.escapeHtml(i.sub)}</span>
+                </div>
+            </li>
+        `);
 
         this.renderList('list-upcoming-exams', d.upcoming_exams || d.exams || [], e => `
             <li class="custom-list-item">

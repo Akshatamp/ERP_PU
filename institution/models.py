@@ -8,7 +8,10 @@ def set_current_institution(institution):
     _context.allow_all = False
 
 def set_allow_all(value=True):
+    # Allow-all must not keep a stale institution from a previous request
+    # on the same thread - clear it so the manager really returns everything
     _context.allow_all = value
+    _context.institution = None
 
 def get_current_allow_all():
     return getattr(_context, 'allow_all', False)

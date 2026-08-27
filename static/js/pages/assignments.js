@@ -128,27 +128,36 @@ const Assignments = {
 
     async loadDependencies() {
         try {
-            const response = await Api.get('/academic/academic-years/');
-            this.state.academicYears = response.results || response;
+            if (this.state.isFaculty) {
+                // Faculty: hide the AY filter and load subjects from ALL their
+                // active allocations (allocations may sit in a different
+                // academic year than the auto-selected "current" one)
+                const ayFilter = document.getElementById('academicYearFilter');
+                if (ayFilter) ayFilter.style.display = 'none';
+                this.loadFacultySubjects(null);
+            } else {
+                const response = await Api.get('/academic/academic-years/');
+                this.state.academicYears = response.results || response;
 
-            // Populate academic year filters (for faculty/admin view)
-            const facultyYearSelect = document.getElementById('academicYearFilter');
-            if (facultyYearSelect) {
-                facultyYearSelect.innerHTML = '<option value="">Academic Year</option>';
-                this.state.academicYears.forEach(year => {
-                    const option = document.createElement('option');
-                    option.value = year.id;
-                    option.textContent = Utils.escapeHtml(year.year);
-                    facultyYearSelect.appendChild(option);
-                });
+                // Populate academic year filters (for admin view)
+                const facultyYearSelect = document.getElementById('academicYearFilter');
+                if (facultyYearSelect) {
+                    facultyYearSelect.innerHTML = '<option value="">Academic Year</option>';
+                    this.state.academicYears.forEach(year => {
+                        const option = document.createElement('option');
+                        option.value = year.id;
+                        option.textContent = Utils.escapeHtml(year.year);
+                        facultyYearSelect.appendChild(option);
+                    });
 
-                // Auto-select current academic year
-                const currentYear = this.state.academicYears.find(y => y.is_current);
-                if (currentYear) {
-                    facultyYearSelect.value = currentYear.id;
-                    this.state.academicYearFilter = currentYear.id;
-                    if (this.state.isFaculty || this.state.isAdmin) {
-                        this.loadFacultySubjects(currentYear.id);
+                    // Auto-select current academic year
+                    const currentYear = this.state.academicYears.find(y => y.is_current);
+                    if (currentYear) {
+                        facultyYearSelect.value = currentYear.id;
+                        this.state.academicYearFilter = currentYear.id;
+                        if (this.state.isAdmin) {
+                            this.loadFacultySubjects(currentYear.id);
+                        }
                     }
                 }
             }
@@ -162,7 +171,11 @@ const Assignments = {
     async loadFacultySubjects(academicYearId) {
         try {
             const user = Api.getUser();
-            const response = await Api.get(`/academic/faculty-subject-allocations/?academic_year=${academicYearId}&faculty=${user.id}&is_active=true`);
+            let url = `/academic/faculty-subject-allocations/?faculty=${user.id}&is_active=true`;
+            if (academicYearId) {
+                url += `&academic_year=${academicYearId}`;
+            }
+            const response = await Api.get(url);
             this.state.facultyAllocations = response.results || response;
 
             // Get unique course subjects

@@ -24,8 +24,8 @@ const CourseSubjects = {
 
 
 
-        // Show Add button for Super Admin and Admin Staff
-        if (Auth.hasAnyRole('super_admin', 'admin_staff')) {
+        // Show Add button for Super Admin, Admin Staff, and HOD (create only)
+        if (Auth.hasAnyRole('super_admin', 'admin_staff', 'hod')) {
             document.getElementById('addBtn').style.display = 'inline-flex';
         }
 
@@ -460,7 +460,9 @@ const CourseSubjects = {
 
     async openModal(id = null) {
 
-        if (!Auth.hasAnyRole('super_admin', 'admin_staff')) {
+        // HOD can only create; edit stays Super Admin / Admin Staff
+        const canOpen = Auth.hasAnyRole('super_admin', 'admin_staff') || (Auth.hasRole('hod') && !id);
+        if (!canOpen) {
             Utils.showToast('You do not have permission to perform this action', 'danger');
             return;
         }

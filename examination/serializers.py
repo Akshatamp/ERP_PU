@@ -177,13 +177,24 @@ class InvigilatorAssignmentSerializer(serializers.ModelSerializer):
 class MarksEntryListSerializer(serializers.ModelSerializer):
     student_name = serializers.CharField(source='student.user.full_name', read_only=True)
     student_id = serializers.CharField(source='student.student_id', read_only=True)
+    roll_number = serializers.CharField(source='student.roll_number', read_only=True)
     max_marks = serializers.IntegerField(source='exam_schedule.exam_type.max_marks', read_only=True)
+    pass_marks = serializers.IntegerField(source='exam_schedule.exam_type.pass_marks', read_only=True)
+    subject_code = serializers.CharField(source='exam_schedule.course_subject.subject.code', read_only=True)
+    subject_name = serializers.CharField(source='exam_schedule.course_subject.subject.name', read_only=True)
+    exam_type_name = serializers.CharField(source='exam_schedule.exam_type.name', read_only=True)
+    exam_type_code = serializers.CharField(source='exam_schedule.exam_type.code', read_only=True)
+    exam_date = serializers.DateField(source='exam_schedule.exam_date', read_only=True)
+    section_name = serializers.CharField(source='exam_schedule.section.name', read_only=True)
+    entered_by_name = serializers.CharField(source='entered_by.full_name', read_only=True, default='System')
 
     class Meta:
         model = MarksEntry
         fields = [
-            'id', 'student', 'student_id', 'student_name', 'marks_obtained',
-            'is_absent', 'status', 'max_marks', 'remarks'
+            'id', 'exam_schedule', 'student', 'student_id', 'student_name', 'roll_number',
+            'marks_obtained', 'is_absent', 'status', 'max_marks', 'pass_marks', 'remarks',
+            'subject_code', 'subject_name', 'exam_type_name', 'exam_type_code',
+            'exam_date', 'section_name', 'entered_by_name'
         ]
 
 class MarksEntryCreateSerializer(serializers.ModelSerializer):

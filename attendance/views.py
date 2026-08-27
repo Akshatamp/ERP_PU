@@ -276,10 +276,18 @@ class AttendanceDefaulterListView(APIView):
 
         # Default to current academic year if not provided
         if not academic_year_id:
-            try:
-                current_year = AcademicYear.objects.get(is_current=True)
+            # Multiple institutions may each flag their own current year -
+            # prefer one in the requester's institution, else any current year
+            current_year = None
+            if request.user.institution_id:
+                current_year = AcademicYear.objects.filter(
+                    is_current=True, institution_id=request.user.institution_id
+                ).first()
+            if not current_year:
+                current_year = AcademicYear.objects.filter(is_current=True).first()
+            if current_year:
                 academic_year_id = current_year.id
-            except AcademicYear.DoesNotExist:
+            else:
                 # If no current year exists, use the latest academic year
                 latest_year = AcademicYear.objects.order_by('-year').first()
                 if latest_year:
@@ -305,6 +313,19 @@ class AttendanceDefaulterListView(APIView):
                 subject_registrations__course_subject__is_elective=True,
                 subject_registrations__course_subject__subject__code=language,
             )
+
+        # Faculty only see defaulters from their allocated sections
+        if request.user.role and request.user.role.name == 'faculty':
+            user = request.user
+            from academic.models import FacultySubjectAllocation
+            allocated_sections = FacultySubjectAllocation.objects.filter(
+                faculty=user, is_active=True
+            ).values_list('section_id', flat=True).distinct()
+            allocated_sections = [s for s in allocated_sections if s]
+            if allocated_sections:
+                students_query = students_query.filter(current_section_id__in=allocated_sections)
+            else:
+                students_query = students_query.none()
 
         students = students_query.select_related('user', 'current_section').distinct()
 
@@ -342,6 +363,7 @@ class AttendanceDefaulterListView(APIView):
                         section_name = section.name
 
                 defaulter_entry = {
+                    "id": student.id,
                     "student_id": student.student_id,
                     "first_name": student.user.first_name,
                     "last_name": student.user.last_name,
@@ -422,22 +444,16 @@ class AllStudentsAttendanceSummaryView(APIView):
         if user.role.name == 'student':
             students_query = students_query.filter(user=user)
         elif user.role.name == 'faculty':
-            dept = None
-            if hasattr(user, 'employee_profile') and user.employee_profile:
-                dept = user.employee_profile.department
-            if dept:
-                students_query = students_query.filter(
-                    current_section__course_year__program__department=dept
-                )
+            # Faculty only see students from their allocated sections
+            from academic.models import FacultySubjectAllocation
+            allocated_sections = FacultySubjectAllocation.objects.filter(
+                faculty=user, is_active=True
+            ).values_list('section_id', flat=True).distinct()
+            allocated_sections = [s for s in allocated_sections if s]
+            if allocated_sections:
+                students_query = students_query.filter(current_section_id__in=allocated_sections)
             else:
-                from academic.models import FacultySubjectAllocation
-                allocated_sections = FacultySubjectAllocation.objects.filter(
-                    faculty=user, is_active=True
-                ).values_list('section_id', flat=True).distinct()
-                if allocated_sections:
-                    students_query = students_query.filter(current_section_id__in=allocated_sections)
-                else:
-                    students_query = students_query.none()
+                students_query = students_query.none()
         elif user.role.name == 'hod':
             # HOD can see students in their department
             dept = None

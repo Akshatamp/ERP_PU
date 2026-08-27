@@ -19,11 +19,25 @@ const AttendanceSummary = {
         const user = Api.getUser();
         this.state.isStudent = Auth.hasRole('student');
         this.state.isPrincipal = Auth.hasRole('principal');
+        this.state.isFaculty = Auth.hasRole('faculty');
+        this.state.isHod = Auth.hasRole('hod');
 
         this.bindEvents();
-        await this.loadAcademicYears();
-        await this.loadDepartments();
-        await this.loadPrograms();
+
+        // Faculty: their students are fixed by allocated sections - hide the
+        // AY/Dept/Program selectors (and skip loading them so no stale params
+        // are sent). HOD: department is implicit - hide it only.
+        if (this.state.isFaculty) {
+            this.hideFilters(['academicYearFilter', 'departmentFilter', 'programFilter']);
+            this.toggleFacultyLanguageFilter();
+        } else {
+            if (this.state.isHod) {
+                this.hideFilters(['departmentFilter']);
+            }
+            await this.loadAcademicYears();
+            await this.loadDepartments();
+            await this.loadPrograms();
+        }
 
         if (this.state.isStudent && user?.student_profile?.id) {
             this.state.studentId = user.student_profile.id;
@@ -32,8 +46,71 @@ const AttendanceSummary = {
         } else {
             document.getElementById('filterBar').style.display = 'flex';
             this.setupSearch();
-            this.showStudentList();
-            this.loadAllStudentsSummary();
+
+            // Deep-link support (e.g. from Defaulter page): /attendance/summary/?student=<id>&name=<name>
+            const params = new URLSearchParams(window.location.search);
+            const linkedStudentId = params.get('student');
+            let linkedStudentName = params.get('name') || '';
+            try { linkedStudentName = decodeURIComponent(linkedStudentName); } catch (e) { /* keep raw */ }
+
+            if (linkedStudentId && !isNaN(parseInt(linkedStudentId))) {
+                this.selectStudent(parseInt(linkedStudentId), linkedStudentName);
+            } else {
+                this.showStudentList();
+                this.loadAllStudentsSummary();
+            }
+        }
+    },
+
+    hideFilters(ids) {
+        ids.forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.style.display = 'none';
+        });
+    },
+
+    // The Language filter only makes sense for faculty who teach a language
+    // elective; hide it for everyone else. For language faculty, rebuild the
+    // options from their own subjects so the values are the REAL subject
+    // codes (institutions use e.g. "01"/"02" instead of HIN/KAN/SAN).
+    async toggleFacultyLanguageFilter() {
+        try {
+            const response = await Api.get('/academic/faculty-subject-allocations/', { is_active: true });
+            const allocs = response.results || response || [];
+
+            const isLanguage = (a) => {
+                const code = (a.course_subject_code || '').toUpperCase();
+                const name = (a.course_subject_name || '').toUpperCase();
+                return ['HIN', 'KAN', 'SAN'].includes(code) || /HINDI|KANNADA|SANSKRIT/.test(name);
+            };
+
+            const languageAllocs = allocs.filter(isLanguage);
+
+            if (languageAllocs.length === 0) {
+                this.hideFilters(['languageFilter']);
+                return;
+            }
+
+            const byCode = new Map();
+            languageAllocs.forEach(a => {
+                const code = (a.course_subject_code || '').trim();
+                if (code && !byCode.has(code)) {
+                    byCode.set(code, a.course_subject_name || code);
+                }
+            });
+
+            const select = document.getElementById('languageFilter');
+            if (select) {
+                select.innerHTML = '<option value="">Language</option>';
+                byCode.forEach((name, code) => {
+                    const option = document.createElement('option');
+                    option.value = code;
+                    option.textContent = Utils.escapeHtml(name);
+                    select.appendChild(option);
+                });
+            }
+        } catch (error) {
+            console.warn('Could not determine language allocations:', error);
         }
     },
 

@@ -86,13 +86,12 @@
                     <th>Present</th>
                     <th>Absent</th>
                     <th>Percentage</th>
-                    <th>Shortfall</th>
                     <th>Status</th>
                 </tr>
             </thead>
             <tbody id="tableBody">
                 <tr>
-                    <td colspan="10" class="text-center text-secondary">Loading defaulters...</td>
+                    <td colspan="9" class="text-center text-secondary">Loading defaulters...</td>
                 </tr>
             </tbody>
         </table>
@@ -110,7 +109,7 @@
     </button>
 </div>
 
-<script src="{% static 'js/pages/defaulter_list.js' %}?v=4"></script>
+<script src="{% static 'js/pages/defaulter_list.js' %}?v=8"></script>
 <script>
     document.addEventListener('DOMContentLoaded', () => DefaultersList.init());
 </script>

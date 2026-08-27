@@ -80,8 +80,14 @@ class AttendanceCreateSerializer(serializers.ModelSerializer):
         }
 
     def validate_date(self, value):
-        if value > timezone.now().date():
+        today = timezone.localdate()
+        yesterday = today - timezone.timedelta(days=1)
+        if value > today:
             raise serializers.ValidationError("Date cannot be in the future.")
+        if value < yesterday:
+            raise serializers.ValidationError(
+                "Attendance can only be marked for today or the previous day."
+            )
         return value
 
     def validate(self, attrs):
@@ -150,7 +156,14 @@ class AttendanceUpdateSerializer(serializers.ModelSerializer):
     def update(self, instance, validated_data):
         if instance.status != 'draft':
             raise serializers.ValidationError("Only draft attendance can be updated.")
-            
+
+        # Attendance is markable for today and the previous day only
+        today = timezone.localdate()
+        if instance.date < today - timezone.timedelta(days=1):
+            raise serializers.ValidationError(
+                "Attendance can only be marked for today or the previous day."
+            )
+
         records_data = validated_data.pop('records', None)
         instance.remarks = validated_data.get('remarks', instance.remarks)
         instance.save()

@@ -206,8 +206,15 @@ const MarksEntryPage = {
             const absentCheck = row.querySelector('.absent-check');
             const remarksInput = row.querySelector('.remarks-input');
 
-            const isAbsent = absentCheck.checked;
+            const isAbsent = absentCheck.checked || marksInput.value.trim() === '' || isNaN(parseFloat(marksInput.value));
             const marksObtained = isAbsent ? 0 : parseFloat(marksInput.value);
+
+            // Reflect the auto-absent state on the checkbox
+            if (isAbsent) {
+                absentCheck.checked = true;
+                marksInput.disabled = true;
+                marksInput.value = '0';
+            }
 
             marksList.push({
                 student_id_val: studentId,
@@ -228,6 +235,11 @@ const MarksEntryPage = {
                 marks_list: marksList
             });
             this.showSuccessAlert(response.message || 'Marks saved successfully!');
+
+            // Redirect to the read-only scores view (pre-filtered to this exam)
+            setTimeout(() => {
+                window.location.href = `/exams/view-marks/?schedule=${this.state.scheduleId}`;
+            }, 1500);
         } catch (error) {
             const msg = error.data?.detail || (error.data ? JSON.stringify(error.data) : 'Please try again.');
             this.showAlert('Failed to save marks. ' + msg, 'danger');

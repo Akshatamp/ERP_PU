@@ -677,10 +677,25 @@ class CourseSubjectListCreateView(generics.ListCreateAPIView):
     
     def get_permissions(self):
         if getattr(self.request, 'method', None) == 'POST':
-            return [IsSuperAdminOrAdminStaff()]
+            return [IsSuperAdminOrHODOrAdminStaff()]
         return [permissions.IsAuthenticated()]
-    
+
     def perform_create(self, serializer):
+        user = self.request.user
+
+        # HOD can only create course subjects for their own department
+        if user.role.name == 'hod':
+            dept = None
+            if hasattr(user, 'employee_profile') and user.employee_profile:
+                dept = user.employee_profile.department
+            if not dept and hasattr(user, 'headed_department'):
+                dept = user.headed_department
+            course_year = serializer.validated_data.get('course_year')
+            if not dept or (course_year and course_year.program.department != dept):
+                raise permissions.exceptions.PermissionDenied(
+                    "You can only create course subjects for your department."
+                )
+
         course_subject = serializer.save()
 
         # Year 2 keeps Year 1's subject mapping - mirror the new row to the
@@ -782,40 +797,34 @@ class FacultySubjectAllocationListCreateView(generics.ListCreateAPIView):
         user = self.request.user
         course_subject = serializer.validated_data.get('course_subject')
 
-        # Check if user has a role
+        # perform_create's return value is ignored by DRF - validation
+        # failures MUST raise, otherwise serializer.data crashes (no instance)
         if not hasattr(user, 'role') or not user.role:
-            return Response(
-                {'error': 'User must have a role assigned'},
-                status=status.HTTP_403_FORBIDDEN
-            )
+            raise permissions.exceptions.PermissionDenied('User must have a role assigned')
 
         # Check if user is HOD of the department or super admin
         if user.role.name not in ['super_admin', 'admin_staff']:
             if user.role.name != 'hod':
-                return Response(
-                    {'error': 'Only HOD, Admin or super admin can allocate subjects'},
-                    status=status.HTTP_403_FORBIDDEN
+                raise permissions.exceptions.PermissionDenied(
+                    'Only HOD, Admin or super admin can allocate subjects'
                 )
 
             # Check if HOD is of the correct department
             if not (hasattr(user, 'employee_profile') and user.employee_profile and user.employee_profile.department):
-                return Response(
-                    {'error': 'You are not assigned as HOD to any department'},
-                    status=status.HTTP_403_FORBIDDEN
+                raise permissions.exceptions.PermissionDenied(
+                    'You are not assigned as HOD to any department'
                 )
 
             if course_subject.course_year.program.department != user.employee_profile.department:
-                return Response(
-                    {'error': 'You can only allocate subjects for your department'},
-                    status=status.HTTP_403_FORBIDDEN
+                raise permissions.exceptions.PermissionDenied(
+                    'You can only allocate subjects for your department'
                 )
 
         # Validate academic year is active
         academic_year = serializer.validated_data.get('academic_year')
         if academic_year and academic_year.status != 'active':
-            return Response(
-                {'error': 'Can only allocate subjects for active academic years'},
-                status=status.HTTP_400_BAD_REQUEST
+            raise permissions.exceptions.ValidationError(
+                {'academic_year': 'Can only allocate subjects for active academic years'}
             )
 
         allocation = serializer.save(allocated_by=user)
@@ -879,23 +888,18 @@ class FacultySubjectAllocationDetailView(generics.RetrieveUpdateDestroyAPIView):
 
         # Check if user has a role
         if not hasattr(user, 'role') or not user.role:
-            return Response(
-                {'error': 'User must have a role assigned'},
-                status=status.HTTP_403_FORBIDDEN
-            )
+            raise permissions.exceptions.PermissionDenied('User must have a role assigned')
 
         # Check permissions
         if user.role.name not in ['super_admin', 'admin_staff']:
             if user.role.name != 'hod':
-                return Response(
-                    {'error': 'Only HOD, Admin or super admin can update allocations'},
-                    status=status.HTTP_403_FORBIDDEN
+                raise permissions.exceptions.PermissionDenied(
+                    'Only HOD, Admin or super admin can update allocations'
                 )
 
             if not (hasattr(user, 'employee_profile') and user.employee_profile and user.employee_profile.department):
-                return Response(
-                    {'error': 'You are not assigned as HOD to any department'},
-                    status=status.HTTP_403_FORBIDDEN
+                raise permissions.exceptions.PermissionDenied(
+                    'You are not assigned as HOD to any department'
                 )
 
         allocation = serializer.save()
@@ -907,23 +911,19 @@ class FacultySubjectAllocationDetailView(generics.RetrieveUpdateDestroyAPIView):
             request=self.request
         )
         return allocation
-    
+
     def perform_destroy(self, instance):
         user = self.request.user
 
         # Check if user has a role
         if not hasattr(user, 'role') or not user.role:
-            return Response(
-                {'error': 'User must have a role assigned'},
-                status=status.HTTP_403_FORBIDDEN
-            )
+            raise permissions.exceptions.PermissionDenied('User must have a role assigned')
 
         # Check permissions
         if user.role.name not in ['super_admin', 'admin_staff']:
             if user.role.name != 'hod':
-                return Response(
-                    {'error': 'Only HOD, Admin or super admin can delete allocations'},
-                    status=status.HTTP_403_FORBIDDEN
+                raise permissions.exceptions.PermissionDenied(
+                    'Only HOD, Admin or super admin can delete allocations'
                 )
 
         # Soft delete (temporary delete) - deactivates the record
@@ -1038,6 +1038,7 @@ class FacultyAllocatedSectionsView(APIView):
                 'course_year_program': section.course_year.program.short_name or section.course_year.program.name,
                 'program_name': section.course_year.program.name,
                 'year_name': f"Year {section.course_year.year_number or ''}",
+                'academic_year': section.course_year.academic_year_id,
             })
 
         return Response({

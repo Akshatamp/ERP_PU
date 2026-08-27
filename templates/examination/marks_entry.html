@@ -81,6 +81,9 @@
                 </tbody>
             </table>
         </div>
+        <div class="text-secondary" style="margin-top: 8px; font-size: 12px;">
+            <i class="fas fa-info-circle"></i> Students with blank marks will be marked <strong>Absent</strong> on save.
+        </div>
 
         <div style="margin-top: 20px; text-align: right;">
             <button class="btn btn-primary" id="saveBtn" style="display: none;">
@@ -91,7 +94,7 @@
     </div>
 </div>
 
-<script src="{% static 'js/pages/marks_entry.js' %}?v=2"></script>
+<script src="{% static 'js/pages/marks_entry.js' %}?v=4"></script>
 <script>
     document.addEventListener('DOMContentLoaded', () => MarksEntryPage.init());
 </script>
