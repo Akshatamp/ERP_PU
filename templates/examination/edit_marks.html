@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Edit Marks - Haegl CampusOS{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>Edit Marks</h1>
+        <p class="text-secondary">Select an exam to enter or update student marks</p>
+    </div>
+    <div class="stat-badge" id="totalBadge">
+        <i class="fas fa-pen-to-square"></i>
+        <span id="totalCount">--</span>
+        <span>Exams</span>
+    </div>
+</div>
+
+<!-- Filter Bar -->
+<div class="filter-bar">
+    <select id="examTypeFilter">
+        <option value="">All Exam Types</option>
+        <option value="" disabled>Loading...</option>
+    </select>
+    <select id="statusFilter">
+        <option value="">All Status</option>
+        <option value="scheduled">Scheduled</option>
+        <option value="in_progress">In Progress</option>
+        <option value="completed">Completed</option>
+        <option value="cancelled">Cancelled</option>
+    </select>
+    <select id="entryFilter">
+        <option value="">All Exams</option>
+        <option value="entered">Marks Entered</option>
+        <option value="pending">Marks Not Entered</option>
+    </select>
+    <input type="text" id="searchInput" class="form-control" placeholder="Search subject, program, section..." style="max-width: 240px;">
+    <button class="btn btn-secondary" id="resetFilters">
+        <i class="fas fa-redo"></i>
+        Reset
+    </button>
+</div>
+
+<!-- Exams Table -->
+<div class="card">
+    <div class="table-container">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Program</th>
+                    <th>Exam Type</th>
+                    <th>Subject</th>
+                    <th>Section</th>
+                    <th>Exam Date</th>
+                    <th>Time</th>
+                    <th>Status</th>
+                    <th>Marks Entered</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody id="tableBody">
+                <tr><td colspan="9" class="text-center text-secondary">Loading exams...</td></tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Pagination -->
+<div id="pagination-container"></div>
+
+<script src="{% static 'js/pages/edit_marks.js' %}?v=1"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => EditMarksPage.init());
+</script>
+{% endblock %}

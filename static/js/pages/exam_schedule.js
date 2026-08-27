@@ -64,6 +64,23 @@ const ExamSchedule = {
 
 
 
+        // Trim filters to what each role actually needs:
+        // faculty/student lists are already scoped server-side, so the
+        // AY/Program/Year/Subject cascade is unnecessary for them
+        if (Auth.hasRole('faculty')) {
+            ['academicYearFilter', 'programFilter', 'yearFilter', 'subjectFilter'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.style.display = 'none';
+            });
+        } else if (Auth.hasRole('student')) {
+            ['academicYearFilter', 'examTypeFilter', 'programFilter', 'yearFilter', 'subjectFilter'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.style.display = 'none';
+            });
+        }
+
+
+
         this.bindEvents();
 
         this.loadDependencies();
@@ -1209,11 +1226,11 @@ const ExamSchedule = {
                     </div>
                     <div class="detail-row">
                         <span class="detail-label">Program:</span>
-                        <span class="detail-value">${Utils.escapeHtml(data.course_semester_details?.program?.name || '-')}</span>
+                        <span class="detail-value">${Utils.escapeHtml(data.course_year_details?.program?.name || '-')}</span>
                     </div>
                     <div class="detail-row">
                         <span class="detail-label">Year:</span>
-                        <span class="detail-value">Year ${data.course_semester_details?.year_number || '-'}</span>
+                        <span class="detail-value">Year ${data.course_year_details?.year_number || '-'}</span>
                     </div>
                     <div class="detail-row">
                         <span class="detail-label">Subject:</span>
@@ -1595,27 +1612,27 @@ const ExamSchedule = {
                 }
             }
 
-            // Load and populate program/semester/subject
-            if (data.course_semester) {
+            // Load and populate program/year/subject
+            if (data.course_year) {
                 // Load programs for the academic year
                 await this.loadPrograms(data.academic_year, 'program');
-                document.getElementById('program').value = data.course_semester?.program || '';
+                document.getElementById('program').value = data.course_year_details?.program?.id || data.course_year_details?.program || '';
 
                 // Load years for the program
-                if (data.course_semester?.program) {
-                    await this.loadYears(data.course_semester.program, 'year');
-                    document.getElementById('year').value = data.course_semester || '';
+                if (data.course_year_details?.program?.id || data.course_year_details?.program) {
+                    await this.loadYears(data.course_year_details?.program?.id || data.course_year_details?.program, 'year');
+                    document.getElementById('year').value = data.course_year || '';
 
                     // Load subjects for the year
-                    if (data.course_semester) {
-                        await this.loadSubjects(data.course_semester, 'course_subject');
+                    if (data.course_year) {
+                        await this.loadSubjects(data.course_year, 'course_subject');
                         document.getElementById('course_subject').value = data.course_subject || '';
                     }
                 }
 
                 // Load sections for the year
-                if (data.course_semester) {
-                    await this.loadSections(data.course_semester);
+                if (data.course_year) {
+                    await this.loadSections(data.course_year);
                     document.getElementById('section').value = data.section || '';
                 }
             }

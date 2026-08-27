@@ -21,6 +21,7 @@ from accounts.permissions import (
     IsSuperAdminOrAdminStaff, IsSuperAdminOrHODOrAdminStaff
 )
 from audit.utils import create_audit_log
+from config.authentication import QueryParamsJWTAuthentication
 from drf_yasg.utils import swagger_auto_schema
 from drf_yasg import openapi
 from academic.models import FacultySubjectAllocation, CourseSubject, AcademicYear
@@ -831,27 +832,45 @@ class DocumentDetailView(generics.RetrieveUpdateDestroyAPIView):
 
 
 class DocumentDownloadView(views.APIView):
+    # Accepts the JWT via ?token= (downloads can't send Authorization
+    # headers). This runs BEFORE the handler, so request.user is resolved
+    # and the institution context is set correctly for the object lookup.
     permission_classes = [permissions.AllowAny]
+    authentication_classes = [QueryParamsJWTAuthentication]
 
     def get(self, request, pk):
-        doc = get_object_or_404(
-            Document.objects.select_related('student__user', 'employee'),
-            pk=pk
-        )
         user = request.user
 
+        # Fallback token validation (e.g. if the authentication class did
+        # not run); also fixes the institution context from the token user
         token_param = request.query_params.get('token')
         if not user.is_authenticated and token_param:
             from rest_framework_simplejwt.authentication import JWTAuthentication
             from rest_framework_simplejwt.exceptions import InvalidToken
+            from institution.models import set_current_institution, set_allow_all
             try:
                 validated_token = JWTAuthentication().get_validated_token(token_param)
                 user = JWTAuthentication().get_user(validated_token)
+                if getattr(user, 'institution', None):
+                    set_current_institution(user.institution)
+                elif getattr(user, 'student_profile', None) and user.student_profile.institution:
+                    set_current_institution(user.student_profile.institution)
+                elif getattr(user, 'employee_profile', None) and getattr(user.employee_profile, 'institution', None):
+                    set_current_institution(user.employee_profile.institution)
+                else:
+                    set_allow_all(True)
             except (InvalidToken, Exception):
                 return Response({"error": "Invalid or expired token"}, status=status.HTTP_401_UNAUTHORIZED)
 
         if not user.is_authenticated:
             return Response({"error": "Authentication required"}, status=status.HTTP_401_UNAUTHORIZED)
+
+        # Institution-aware lookup happens AFTER the user is resolved so the
+        # scoping uses the downloader's institution, not the anonymous default
+        doc = get_object_or_404(
+            Document.objects.select_related('student__user', 'employee'),
+            pk=pk
+        )
 
         if user.role.name not in ['super_admin', 'admin_staff', 'hr_manager']:
             if doc.doc_for == 'student' and doc.student and doc.student.user == user:

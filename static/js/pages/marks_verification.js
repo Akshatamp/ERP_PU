@@ -23,9 +23,9 @@ const MarksVerification = {
         console.log('MarksVerification.init() called');
         if (!Auth.requireAuth()) return;
 
-        // Check if user has permission - Super Admin, Admin Staff, Principal, and HOD
-        const hasViewPermission = Auth.hasAnyRole('super_admin', 'admin_staff', 'principal', 'hod');
-        const canVerify = Auth.hasAnyRole('super_admin', 'hod', 'admin_staff', 'principal'); // All can verify except maybe some roles
+        // Check if user has permission - Super Admin, Admin Staff, Principal, HOD, and Faculty (read-only)
+        const hasViewPermission = Auth.hasAnyRole('super_admin', 'admin_staff', 'principal', 'hod', 'faculty');
+        const canVerify = Auth.hasAnyRole('super_admin', 'hod', 'admin_staff', 'principal'); // Faculty can only view
         const canApprove = Auth.hasAnyRole('super_admin', 'admin_staff', 'principal'); // HOD CANNOT approve
 
         if (!hasViewPermission) {

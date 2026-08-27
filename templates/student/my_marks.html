@@ -1,0 +1,66 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}My Marks - Haegl CampusOS{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>My Marks</h1>
+        <p class="text-secondary" id="studentInfo">Marks of completed exams will appear here once approved</p>
+    </div>
+</div>
+
+<div id="accessDenied" class="card" style="display: none;">
+    <div class="card-body text-center">
+        <p class="text-secondary">This page is only available to students.</p>
+    </div>
+</div>
+
+<div id="marksSection" style="display: none;">
+    <!-- Filter Bar -->
+    <div class="filter-bar">
+        <input type="text" id="searchInput" placeholder="Search by subject name or code...">
+        <select id="examTypeFilter">
+            <option value="">All Exam Types</option>
+        </select>
+        <button class="btn btn-secondary" id="resetFilters">
+            <i class="fas fa-redo"></i>
+            Reset
+        </button>
+    </div>
+
+    <!-- Marks Table -->
+    <div class="card">
+        <div class="table-container">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Exam Date</th>
+                        <th>Subject</th>
+                        <th>Exam Type</th>
+                        <th>Marks Obtained</th>
+                        <th>Max Marks</th>
+                        <th>Result</th>
+                    </tr>
+                </thead>
+                <tbody id="marksBody">
+                    <tr>
+                        <td colspan="6" class="text-center text-secondary">Loading...</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Pagination -->
+    <div id="pagination-container"></div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/pages/my_marks.js' %}"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => MyMarks.init());
+</script>
+{% endblock %}

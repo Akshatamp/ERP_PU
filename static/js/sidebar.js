@@ -167,6 +167,7 @@ const MENU_CONFIG = {
             { label: 'Programs', icon: 'fas fa-book', url: '/programs/' },
             { label: 'Faculty Allocation', icon: 'fas fa-user-check', url: '/faculty-allocations/' },
             { label: 'Subjects', icon: 'fas fa-book-open', url: '/subjects/' },
+            { label: 'Course Subjects', icon: 'fas fa-link', url: '/course-subjects/' },
         ]},
         { group: 'Students', items: [
             { label: 'Students', icon: 'fas fa-user-graduate', url: '/students/' },
@@ -227,6 +228,8 @@ const MENU_CONFIG = {
         ]},
         { group: 'Examinations', items: [
             { label: 'Exam Schedule', icon: 'fas fa-calendar-check', url: '/exams/' },
+            { label: 'Edit Marks', icon: 'fas fa-pen-to-square', url: '/exams/edit-marks/' },
+            { label: 'View Marks', icon: 'fas fa-table-list', url: '/exams/view-marks/' },
         ]},
         { group: 'HR', items: [
             { label: 'My Leaves', icon: 'fas fa-calendar-minus', url: '/my-leaves/' },
@@ -252,6 +255,7 @@ const MENU_CONFIG = {
         ]},
         { group: 'Examinations', items: [
               { label: 'Exam Schedule', icon: 'fas fa-calendar-check', url: '/exams/' },
+              { label: 'My Marks', icon: 'fas fa-percent', url: '/my-marks/' },
               { label: 'My Results', icon: 'fas fa-certificate', url: '/results/' },
               { label: 'Hall Tickets', icon: 'fas fa-ticket-alt', url: '/exams/hall-tickets/' },
           ]},

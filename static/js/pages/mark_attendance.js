@@ -62,9 +62,17 @@ const MarkAttendance = {
 
         this.bindEvents();
 
-        console.log('[MarkAttendance] Loading academic years...');
-
-        this.loadAcademicYears();
+        // Faculty only need Section + Date + Language: their sections come
+        // directly from their allocations, so skip the AY/Dept/Program/Year
+        // cascade entirely (avoids mismatched-year empty dropdowns)
+        if (Auth.hasRole('faculty')) {
+            this.simplifyFacultyControls();
+            this.loadFacultySections();
+            this.toggleFacultyLanguageFilter();
+        } else {
+            console.log('[MarkAttendance] Loading academic years...');
+            this.loadAcademicYears();
+        }
 
         console.log('[MarkAttendance] Setting default date...');
 
@@ -72,6 +80,157 @@ const MarkAttendance = {
 
         console.log('[MarkAttendance] Init complete');
 
+    },
+
+
+
+    simplifyFacultyControls() {
+        // Hide the AY/Dept/Program cascade; the Year select stays visible and
+        // is repopulated from the faculty's allocated sections
+        ['academicYear', 'department', 'program'].forEach(id => {
+            const group = document.getElementById(id)?.closest('.form-group');
+            if (group) group.style.display = 'none';
+        });
+    },
+
+
+
+    // The Language filter only makes sense for faculty who teach a language
+    // elective; hide it for everyone else. For language faculty, rebuild the
+    // options from their own subjects so the values are the REAL subject
+    // codes (institutions use e.g. "01"/"02" instead of HIN/KAN/SAN).
+    async toggleFacultyLanguageFilter() {
+        try {
+            const response = await Api.get('/academic/faculty-subject-allocations/', { is_active: true });
+            const allocs = response.results || response || [];
+
+            const isLanguage = (a) => {
+                const code = (a.course_subject_code || '').toUpperCase();
+                const name = (a.course_subject_name || '').toUpperCase();
+                return ['HIN', 'KAN', 'SAN'].includes(code) || /HINDI|KANNADA|SANSKRIT/.test(name);
+            };
+
+            const languageAllocs = allocs.filter(isLanguage);
+
+            if (languageAllocs.length === 0) {
+                const group = document.getElementById('languageFilter')?.closest('.form-group');
+                if (group) group.style.display = 'none';
+                return;
+            }
+
+            // Dedupe language subjects by real code
+            const byCode = new Map();
+            languageAllocs.forEach(a => {
+                const code = (a.course_subject_code || '').trim();
+                if (code && !byCode.has(code)) {
+                    byCode.set(code, a.course_subject_name || code);
+                }
+            });
+
+            const select = document.getElementById('languageFilter');
+            select.innerHTML = '<option value="">All Languages</option>';
+            byCode.forEach((name, code) => {
+                const option = document.createElement('option');
+                option.value = code;
+                option.textContent = Utils.escapeHtml(name);
+                select.appendChild(option);
+            });
+
+            // Auto-select when the faculty teaches exactly one language so
+            // the roster loads with only their language students
+            if (byCode.size === 1) {
+                const code = [...byCode.keys()][0];
+                select.value = code;
+                this.state.languageFilter = code;
+            }
+        } catch (error) {
+            console.warn('[MarkAttendance] Could not determine language allocations:', error);
+        }
+    },
+
+
+
+    async loadFacultySections() {
+        const select = document.getElementById('section');
+        select.innerHTML = '<option value="">-- Select --</option>';
+        try {
+            // No filters: the API already scopes to this faculty's allocations
+            const response = await Api.get('/academic/faculty-allocated-sections/');
+            const allSections = response.results || response;
+            this.state.sections = allSections;
+
+            // Populate the Year filter from the faculty's allocated sections
+            this.populateFacultyYearFilter(allSections);
+
+            this.renderFacultySections(allSections);
+        } catch (error) {
+            console.error('[MarkAttendance] Failed to load faculty sections:', error);
+            select.innerHTML = '<option value="">-- Error loading sections --</option>';
+        }
+    },
+
+
+
+    populateFacultyYearFilter(sections) {
+        const yearSelect = document.getElementById('courseYear');
+        const yearNumbers = [...new Set(
+            (sections || []).map(s => s.course_year_year_number).filter(Boolean)
+        )].sort((a, b) => a - b);
+
+        yearSelect.innerHTML = '<option value="">All Years</option>';
+        yearNumbers.forEach(yn => {
+            const option = document.createElement('option');
+            option.value = yn;
+            option.textContent = `Year ${yn}`;
+            yearSelect.appendChild(option);
+        });
+        // The template ships this select disabled (admin cascade enables it
+        // via Program change) - faculty must enable it explicitly
+        yearSelect.disabled = false;
+        yearSelect.value = '';
+    },
+
+
+
+    filterFacultySectionsByYear(yearNumber) {
+        const sections = this.state.sections || [];
+        const filtered = yearNumber
+            ? sections.filter(s => String(s.course_year_year_number) === String(yearNumber))
+            : sections;
+        this.renderFacultySections(filtered);
+    },
+
+
+
+    renderFacultySections(sections) {
+        const select = document.getElementById('section');
+        const sorted = [...(sections || [])].sort((a, b) => {
+            const nameA = a.name || '';
+            const nameB = b.name || '';
+            return nameA.localeCompare(nameB);
+        });
+
+        select.innerHTML = '<option value="">-- Select --</option>';
+
+        sorted.forEach(sec => {
+            const option = document.createElement('option');
+            option.value = sec.id;
+            const section = sec.name || '';
+            const displaySection = section.toUpperCase().startsWith('SECTION')
+                ? Utils.escapeHtml(section)
+                : `Section ${Utils.escapeHtml(section)}`;
+            option.textContent = displaySection;
+            select.appendChild(option);
+        });
+
+        select.disabled = sorted.length === 0;
+
+        if (sorted.length === 0) {
+            select.innerHTML = '<option value="">-- No sections allocated to you --</option>';
+            console.warn('Faculty has no allocated sections for this filter');
+        } else if (sorted.length === 1) {
+            select.value = sorted[0].id;
+        }
     },
 
 
@@ -171,6 +330,14 @@ const MarkAttendance = {
             console.log('[MarkAttendance] Course year changed to:', e.target.value);
 
             const courseYearId = e.target.value;
+
+            // Faculty: the Year filter narrows their allocated sections in
+            // the Section dropdown (values are year numbers, not course-year ids)
+            if (Auth.hasRole('faculty')) {
+                this.filterFacultySectionsByYear(courseYearId);
+                return;
+            }
+
             const yearId = document.getElementById('academicYear').value;
             const programId = document.getElementById('program').value;
 
@@ -283,15 +450,22 @@ const MarkAttendance = {
 
     setDefaultDate() {
 
-        const today = new Date().toISOString().split('T')[0];
+        const now = new Date();
+        const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 
-        console.log('Setting default date to:', today);
+        // Attendance is markable for today and yesterday only
+        const yesterdayDate = new Date(now);
+        yesterdayDate.setDate(now.getDate() - 1);
+        const yesterday = `${yesterdayDate.getFullYear()}-${String(yesterdayDate.getMonth() + 1).padStart(2, '0')}-${String(yesterdayDate.getDate()).padStart(2, '0')}`;
+
+        console.log('Setting default date to:', today, '| min date:', yesterday);
 
         const dateInput = document.getElementById('attDate');
 
         dateInput.value = today;
 
-        // Prevent selecting future dates
+        // Only today and the previous day are selectable
+        dateInput.min = yesterday;
         dateInput.max = today;
 
     },
@@ -759,6 +933,17 @@ const MarkAttendance = {
 
             return;
 
+        }
+
+        // Attendance can only be marked for today or the previous day
+        const selDate = new Date(attDate + 'T00:00:00');
+        const now = new Date();
+        const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        const minStart = new Date(todayStart);
+        minStart.setDate(todayStart.getDate() - 1);
+        if (selDate < minStart || selDate > todayStart) {
+            this.showAlert('Attendance can only be marked for today or the previous day.', 'danger');
+            return;
         }
 
         console.log('[MarkAttendance] Validation passed, loading students...');

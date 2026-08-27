@@ -21,6 +21,42 @@ from student.models import Student
 from student.services import filter_students_for_course_subject
 import random
 
+def auto_update_exam_statuses():
+    """Automatically transition exam schedule statuses based on the
+    current date/time:
+
+    - scheduled/in_progress -> completed when exam date + end time has passed
+    - scheduled -> in_progress while the exam window is running
+      (start time <= now < end time on the exam date)
+
+    Cancelled schedules are never touched. This runs lazily on exam
+    schedule API reads so no cron/celery worker is required.
+    """
+    from django.db.models import Q
+
+    try:
+        now = timezone.localtime()
+        today = now.date()
+        current_time = now.time()
+
+        # Exams fully finished: exam date already passed, or exam date is
+        # today and the end time has passed
+        finished_q = Q(exam_date__lt=today) | Q(exam_date=today, end_time__lt=current_time)
+        completed_count = ExamSchedule.objects.filter(
+            finished_q, status__in=['scheduled', 'in_progress']
+        ).update(status='completed', updated_at=timezone.now())
+
+        # Exams currently running (today, between start and end time)
+        in_progress_q = Q(exam_date=today, start_time__lte=current_time, end_time__gt=current_time)
+        in_progress_count = ExamSchedule.objects.filter(
+            in_progress_q, status='scheduled'
+        ).update(status='in_progress', updated_at=timezone.now())
+
+        return completed_count, in_progress_count
+    except Exception:
+        # Never break the API request because of the auto-transition
+        return 0, 0
+
 class ExamTypeListCreateView(generics.ListCreateAPIView):
     queryset = ExamType.objects.all()
     serializer_class = ExamTypeSerializer
@@ -49,6 +85,7 @@ class ExamScheduleListCreateView(generics.ListCreateAPIView):
 
     def get_queryset(self):
         user = self.request.user
+        auto_update_exam_statuses()
         queryset = ExamSchedule.objects.all().select_related(
             'exam_type',
             'course_subject__subject',
@@ -207,6 +244,10 @@ class ExamScheduleDetailView(generics.RetrieveUpdateDestroyAPIView):
         if getattr(self.request, 'method', None) in ['PUT', 'PATCH']:
             return ExamScheduleCreateUpdateSerializer
         return ExamScheduleDetailSerializer
+
+    def retrieve(self, request, *args, **kwargs):
+        auto_update_exam_statuses()
+        return super().retrieve(request, *args, **kwargs)
 
     def update(self, request, *args, **kwargs):
         user = request.user
@@ -650,7 +691,10 @@ class MarksEntryListCreateView(generics.ListCreateAPIView):
 
     def get_queryset(self):
         user = self.request.user
-        queryset = MarksEntry.objects.all().select_related('student__user', 'exam_schedule__exam_type')
+        queryset = MarksEntry.objects.all().select_related(
+            'student__user', 'exam_schedule__exam_type',
+            'exam_schedule__course_subject__subject', 'exam_schedule__section', 'entered_by'
+        ).order_by('-entered_at', '-id')
 
         if user.role.name == 'student':
             return queryset.filter(student__user=user, status='approved')
@@ -731,10 +775,11 @@ class UnifiedMarksVerificationView(APIView):
     def get(self, request):
         user = request.user
 
-        if user.role.name not in ['hod', 'super_admin', 'admin_staff', 'principal']:
+        if user.role.name not in ['hod', 'super_admin', 'admin_staff', 'principal', 'faculty']:
             return Response({"error": "Access denied"}, status=status.HTTP_403_FORBIDDEN)
 
         dept = None
+        is_faculty = user.role.name == 'faculty'
         if user.role.name == 'hod':
             if hasattr(user, 'employee_profile') and user.employee_profile:
                 dept = user.employee_profile.department
@@ -753,6 +798,12 @@ class UnifiedMarksVerificationView(APIView):
                 exam_schedule__course_year__program__department=dept
             )
 
+        # Faculty only see marks for their allocated subjects (read-only)
+        if is_faculty:
+            exam_marks_queryset = exam_marks_queryset.filter(
+                exam_schedule__course_subject__faculty_allocations__faculty=user
+            ).distinct()
+
         assignment_marks_queryset = AssignmentSubmission.objects.filter(
             status='evaluated'
         ).select_related(
@@ -764,6 +815,12 @@ class UnifiedMarksVerificationView(APIView):
         if dept:
             assignment_marks_queryset = assignment_marks_queryset.filter(
                 assignment__course_subject__course_year__program__department=dept
+            )
+
+        # Faculty only see marks for their own assignments (read-only)
+        if is_faculty:
+            assignment_marks_queryset = assignment_marks_queryset.filter(
+                assignment__faculty=user
             )
 
         exam_marks = []

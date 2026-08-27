@@ -136,6 +136,9 @@ const HODMarksVerification = {
         if (filters.subject) {
             filtered = filtered.filter(s => s.subject === filters.subject);
         }
+        if (filters.status) {
+            filtered = filtered.filter(s => s.status === filters.status);
+        }
 
         if (filtered.length === 0) {
             container.innerHTML = `

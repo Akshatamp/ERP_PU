@@ -42,7 +42,116 @@ const DefaultersList = {
 
         this.bindEvents();
 
-        this.loadAcademicYears();
+
+
+        // Faculty: sections/subjects come from their allocations - the
+        // AY/Program/Year cascade is unnecessary
+        if (Auth.hasRole('faculty')) {
+            this.setupFacultyFilters();
+        } else {
+            this.loadAcademicYears();
+        }
+
+    },
+
+
+
+    setupFacultyFilters() {
+
+        ['academicYearFilter', 'programFilter', 'yearFilter'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.style.display = 'none';
+        });
+
+        this.loadFacultyFilterOptions();
+        this.loadDefaulters();
+
+    },
+
+
+
+    async loadFacultyFilterOptions() {
+
+        try {
+
+            const [secResp, allocResp] = await Promise.all([
+                Api.get('/academic/faculty-allocated-sections/'),
+                Api.get('/academic/faculty-subject-allocations/', { is_active: true })
+            ]);
+
+
+
+            // Sections from this faculty's allocations
+            const sections = secResp.results || secResp || [];
+            this.state.sections = sections;
+
+            const secSelect = document.getElementById('sectionFilter');
+            secSelect.innerHTML = '<option value="">Section</option>';
+            sections.forEach(sec => {
+                const option = document.createElement('option');
+                option.value = sec.id;
+                option.textContent = `Section ${Utils.escapeHtml(sec.name)}`;
+                secSelect.appendChild(option);
+            });
+
+
+
+            // Subjects from the course years this faculty teaches
+            const allocs = allocResp.results || allocResp || [];
+            const yearIds = [...new Set(allocs.map(a => a.course_year).filter(Boolean))];
+
+            // Language filter only makes sense if this faculty teaches a
+            // language elective; hide it otherwise. For language faculty,
+            // rebuild the options with their REAL subject codes (institutions
+            // use e.g. "01"/"02" instead of HIN/KAN/SAN).
+            const isLanguage = (a) => {
+                const code = (a.course_subject_code || '').toUpperCase();
+                const name = (a.course_subject_name || '').toUpperCase();
+                return ['HIN', 'KAN', 'SAN'].includes(code) || /HINDI|KANNADA|SANSKRIT/.test(name);
+            };
+            const languageAllocs = allocs.filter(isLanguage);
+
+            const langSelect = document.getElementById('languageFilter');
+            if (languageAllocs.length === 0) {
+                if (langSelect) langSelect.style.display = 'none';
+            } else if (langSelect) {
+                const byCode = new Map();
+                languageAllocs.forEach(a => {
+                    const code = (a.course_subject_code || '').trim();
+                    if (code && !byCode.has(code)) {
+                        byCode.set(code, a.course_subject_name || code);
+                    }
+                });
+                langSelect.innerHTML = '<option value="">All Languages</option>';
+                byCode.forEach((name, code) => {
+                    const option = document.createElement('option');
+                    option.value = code;
+                    option.textContent = Utils.escapeHtml(name);
+                    langSelect.appendChild(option);
+                });
+            }
+
+            const subjMap = new Map();
+            for (const yid of yearIds) {
+                const resp = await Api.get(`/academic/course-subjects/?course_year=${yid}`);
+                (resp.results || resp || []).forEach(cs => subjMap.set(cs.subject, cs));
+            }
+            this.state.subjects = [...subjMap.values()];
+
+            const subjSelect = document.getElementById('subjectFilter');
+            subjSelect.innerHTML = '<option value="">All Subjects</option>';
+            this.state.subjects.forEach(subj => {
+                const option = document.createElement('option');
+                option.value = subj.subject;
+                option.textContent = `${Utils.escapeHtml(subj.subject_code)} - ${Utils.escapeHtml(subj.subject_name)}`;
+                subjSelect.appendChild(option);
+            });
+
+        } catch (error) {
+
+            console.error('Failed to load faculty filter options:', error);
+
+        }
 
     },
 
@@ -466,7 +575,7 @@ const DefaultersList = {
 
         const tbody = document.getElementById('tableBody');
 
-        tbody.innerHTML = '<tr><td colspan="10" class="text-center text-secondary">Loading...</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="9" class="text-center text-secondary">Loading...</td></tr>';
 
 
 
@@ -518,7 +627,7 @@ const DefaultersList = {
 
         } catch (error) {
 
-            tbody.innerHTML = '<tr><td colspan="10" class="text-center text-danger">Failed to load defaulters list</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="9" class="text-center text-danger">Failed to load defaulters list</td></tr>';
 
             console.error('Failed to load defaulters:', error);
 
@@ -536,7 +645,7 @@ const DefaultersList = {
 
         if (this.state.defaulters.length === 0) {
 
-            tbody.innerHTML = '<tr><td colspan="10" class="text-center text-secondary">No defaulters found matching the criteria</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="9" class="text-center text-secondary">No defaulters found matching the criteria</td></tr>';
 
             return;
 
@@ -548,19 +657,25 @@ const DefaultersList = {
 
             const percentage = defaulter.percentage || 0;
 
-            const shortfall = this.state.threshold - percentage;
-
-            const shortfallDisplay = shortfall > 0 ? `-${shortfall.toFixed(1)}%` : '0%';
-
             const isCritical = percentage < 50;
 
-            const rowClass = isCritical ? 'style="background: #fee;"' : '';
+            const studentName = defaulter.student_name || (defaulter.first_name && defaulter.last_name ? `${defaulter.first_name} ${defaulter.last_name}` : defaulter.first_name || defaulter.last_name || '-');
+
+            // Link each defaulter row to their attendance summary
+            const rowStyles = [
+                isCritical ? 'background: #fee;' : '',
+                defaulter.id ? 'cursor: pointer;' : ''
+            ].filter(Boolean).join(' ');
+
+            const rowClick = defaulter.id
+                ? ` onclick="DefaultersList.viewSummary(${defaulter.id}, '${Utils.escapeHtml(studentName).replace(/'/g, "\\'")}')"`
+                : '';
 
 
 
             return `
 
-                <tr ${rowClass}>
+                <tr style="${rowStyles}"${rowClick} data-student-id="${defaulter.id || ''}">
 
                     <td><span class="badge badge-info">${Utils.escapeHtml(defaulter.student_id || '-')}</span></td>
 
@@ -570,7 +685,7 @@ const DefaultersList = {
 
                             <div>
 
-                                <div class="font-weight-bold">${Utils.escapeHtml(defaulter.student_name || (defaulter.first_name && defaulter.last_name ? `${defaulter.first_name} ${defaulter.last_name}` : defaulter.first_name || defaulter.last_name || '-'))}</div>
+                                <div class="font-weight-bold">${Utils.escapeHtml(studentName)}</div>
 
                             </div>
 
@@ -604,8 +719,6 @@ const DefaultersList = {
 
                     </td>
 
-                    <td style="color: ${shortfall > 0 ? 'var(--danger)' : 'var(--success)'}; font-weight: 600;">${shortfallDisplay}</td>
-
                     <td>${this.getStatusBadge(percentage)}</td>
 
                 </tr>
@@ -613,6 +726,15 @@ const DefaultersList = {
             `;
 
         }).join('');
+
+    },
+
+
+
+    viewSummary(studentId, studentName) {
+
+        // Open the attendance summary page for this student
+        window.location.href = `/attendance/summary/?student=${studentId}&name=${encodeURIComponent(studentName || '')}`;
 
     },
 
@@ -754,7 +876,7 @@ const DefaultersList = {
 
 
 
-        document.getElementById('tableBody').innerHTML = '<tr><td colspan="10" class="text-center text-secondary">Reloading defaulters...</td></tr>';
+        document.getElementById('tableBody').innerHTML = '<tr><td colspan="9" class="text-center text-secondary">Reloading defaulters...</td></tr>';
 
         document.getElementById('statsSummary').innerHTML = '';
 
@@ -764,9 +886,13 @@ const DefaultersList = {
 
 
 
-        // Reload academic years and auto-select current
-
-        this.loadAcademicYears();
+        // Reload filters (faculty reload their allocation-based options)
+        if (Auth.hasRole('faculty')) {
+            this.loadFacultyFilterOptions();
+            this.loadDefaulters();
+        } else {
+            this.loadAcademicYears();
+        }
 
     },
 
@@ -784,15 +910,11 @@ const DefaultersList = {
 
 
 
-        const headers = ['Student ID', 'Name', 'Section', 'Subject', 'Total Classes', 'Present', 'Absent', 'Percentage', 'Shortfall', 'Status'];
+        const headers = ['Student ID', 'Name', 'Section', 'Subject', 'Total Classes', 'Present', 'Absent', 'Percentage', 'Status'];
 
         const rows = this.state.defaulters.map(d => {
 
             const percentage = d.percentage || 0;
-
-            const shortfall = this.state.threshold - percentage;
-
-            const shortfallDisplay = shortfall > 0 ? `-${shortfall.toFixed(1)}%` : '0%';
 
             const status = percentage >= this.state.threshold ? 'Safe' : (percentage >= 50 ? 'Warning' : 'Critical');
 
@@ -815,8 +937,6 @@ const DefaultersList = {
                 d.absent || 0,
 
                 `${percentage.toFixed(1)}%`,
-
-                shortfallDisplay,
 
                 status
 
