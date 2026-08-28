@@ -138,6 +138,38 @@ const FacultyAllocations = {
 
         document.getElementById('modalClose').addEventListener('click', () => this.closeModal());
 
+
+
+        const selectAllSections = document.getElementById('selectAllSections');
+
+        if (selectAllSections) {
+
+            selectAllSections.addEventListener('click', (e) => {
+
+                e.preventDefault();
+
+                Array.from(document.getElementById('section').options).forEach(opt => { opt.selected = true; });
+
+            });
+
+        }
+
+
+
+        const clearSections = document.getElementById('clearSections');
+
+        if (clearSections) {
+
+            clearSections.addEventListener('click', (e) => {
+
+                e.preventDefault();
+
+                Array.from(document.getElementById('section').options).forEach(opt => { opt.selected = false; });
+
+            });
+
+        }
+
         document.getElementById('cancelBtn').addEventListener('click', () => this.closeModal());
 
         document.getElementById('modal').addEventListener('click', (e) => {
@@ -182,7 +214,7 @@ const FacultyAllocations = {
 
                     document.getElementById('subject').innerHTML = '<option value="">-- Select Subject --</option>';
 
-                    document.getElementById('section').innerHTML = '<option value="">-- Select Section --</option>';
+                    document.getElementById('section').innerHTML = '';
 
 
 
@@ -232,49 +264,49 @@ const FacultyAllocations = {
 
 
 
-                subjectSelect.innerHTML = '<option value="">-- Select Subject --</option>';
+                    subjectSelect.innerHTML = '<option value="">-- Select Subject --</option>';
 
-                sectionSelect.innerHTML = '<option value="">-- Select Section --</option>';
-
-
-
-                if (semesterId) {
-
-                    subjectSelect.innerHTML = '<option value="" disabled>Loading...</option>';
-
-                    sectionSelect.innerHTML = '<option value="" disabled>Loading...</option>';
+                    sectionSelect.innerHTML = '';
 
 
 
-                    try {
+                    if (semesterId) {
 
-                        const [subjectResp, sectionResp] = await Promise.all([
+                        subjectSelect.innerHTML = '<option value="" disabled>Loading...</option>';
 
-                            Api.get(`/academic/course-subjects/?course_year=${semesterId}`),
-
-                            Api.get(`/academic/sections/?course_year=${semesterId}&program=${programId}`)
-
-                        ]);
+                        sectionSelect.innerHTML = '<option value="" disabled>Loading...</option>';
 
 
 
-                        this.state.courseSubjects = subjectResp.results || subjectResp;
+                        try {
 
-                        this.state.sections = sectionResp.results || sectionResp;
+                            const [subjectResp, sectionResp] = await Promise.all([
+
+                                Api.get(`/academic/course-subjects/?course_year=${semesterId}`),
+
+                                Api.get(`/academic/sections/?course_year=${semesterId}&program=${programId}`)
+
+                            ]);
 
 
 
-                        this.populateSubjectSelect(subjectSelect);
+                            this.state.courseSubjects = subjectResp.results || subjectResp;
 
-                        this.populateSectionSelect(sectionSelect);
+                            this.state.sections = sectionResp.results || sectionResp;
 
-                    } catch (error) {
 
-                        subjectSelect.innerHTML = '<option value="">-- Select Subject --</option>';
 
-                        sectionSelect.innerHTML = '<option value="">-- Select Section --</option>';
+                            this.populateSubjectSelect(subjectSelect);
 
-                    }
+                            this.populateSectionSelect(sectionSelect);
+
+                        } catch (error) {
+
+                            subjectSelect.innerHTML = '<option value="">-- Select Subject --</option>';
+
+                            sectionSelect.innerHTML = '';
+
+                        }
 
                 }
 
@@ -528,7 +560,7 @@ const FacultyAllocations = {
 
         if (!select) return;
 
-        select.innerHTML = '<option value="">-- Select Section --</option>';
+        select.innerHTML = '';
 
         this.state.sections.forEach(sec => {
 
@@ -686,7 +718,7 @@ const FacultyAllocations = {
 
         document.getElementById('subject').innerHTML = '<option value="">-- Select Subject --</option>';
 
-        document.getElementById('section').innerHTML = '<option value="">All Sections</option>';
+        document.getElementById('section').innerHTML = '';
 
 
 
@@ -826,7 +858,7 @@ const FacultyAllocations = {
 
         document.getElementById('subject').innerHTML = '<option value="">-- Select Subject --</option>';
 
-        document.getElementById('section').innerHTML = '<option value="">All Sections</option>';
+        document.getElementById('section').innerHTML = '';
 
 
 
@@ -908,8 +940,6 @@ const FacultyAllocations = {
 
             faculty: document.getElementById('faculty').value || null,
 
-            section: document.getElementById('section').value || null,
-
             is_active: document.getElementById('is_active').checked
 
         };
@@ -958,6 +988,16 @@ const FacultyAllocations = {
 
 
 
+        const sectionSelect = document.getElementById('section');
+
+        const selectedSections = Array.from(sectionSelect.selectedOptions)
+
+            .map(opt => opt.value)
+
+            .filter(Boolean);
+
+
+
         try {
 
             const btn = e.target.querySelector('button[type="submit"]');
@@ -972,12 +1012,86 @@ const FacultyAllocations = {
 
             if (this.state.editingId) {
 
+                if (selectedSections.length > 1) {
+
+                    this.showError('section', 'Select only one section when editing (or clear for "All Sections")');
+
+                    return;
+
+                }
+
+                formData.section = selectedSections[0] || null;
+
                 await Api.patch(`/academic/faculty-subject-allocations/${this.state.editingId}/`, formData);
 
                 Utils.showToast('Faculty allocation updated successfully', 'success');
 
+            } else if (selectedSections.length > 0) {
+
+                // One allocation per selected section
+                let created = 0;
+
+                let duplicates = 0;
+
+                let failed = 0;
+
+
+
+                for (const sectionId of selectedSections) {
+
+                    try {
+
+                        await Api.post('/academic/faculty-subject-allocations/', { ...formData, section: sectionId });
+
+                        created++;
+
+                    } catch (err) {
+
+                        const nonField = err.data?.non_field_errors || err.data?.detail;
+
+                        const isDuplicate = !!nonField;
+
+                        if (isDuplicate) duplicates++;
+
+                        else failed++;
+
+                        console.error('Failed to allocate section:', sectionId, err.data);
+
+                    }
+
+                }
+
+
+
+                const parts = [];
+
+                if (created) parts.push(`${created} created`);
+
+                if (duplicates) parts.push(`${duplicates} already exist (skipped)`);
+
+                if (failed) parts.push(`${failed} failed`);
+
+
+
+                if (created > 0) {
+
+                    Utils.showToast(`Faculty allocation: ${parts.join(', ')}`, failed ? 'warning' : 'success');
+
+                } else if (duplicates > 0 && failed === 0) {
+
+                    Utils.showToast('Allocation already exists for the selected section(s)', 'warning');
+
+                } else {
+
+                    Utils.showToast('Failed to create faculty allocation', 'danger');
+
+                    return;
+
+                }
+
             } else {
 
+                // No section selected -> allocation for All Sections
                 await Api.post('/academic/faculty-subject-allocations/', formData);
 
                 Utils.showToast('Faculty allocation created successfully', 'success');

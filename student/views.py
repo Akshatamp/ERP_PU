@@ -27,6 +27,7 @@ from drf_yasg import openapi
 from academic.models import FacultySubjectAllocation, CourseSubject, AcademicYear
 from timetable.models import TimetableEntry
 from enrollment.models import ElectiveSelection
+from .services import get_registered_subjects
 import os
 
 class StudentListCreateView(generics.ListCreateAPIView):
@@ -35,7 +36,7 @@ class StudentListCreateView(generics.ListCreateAPIView):
     POST: Create a student (SuperAdmin/AdminStaff only).
     """
     filter_backends = [DjangoFilterBackend, filters.SearchFilter]
-    filterset_fields = ['department', 'program', 'current_year', 'current_section', 'status', 'admission_type', 'is_active']
+    filterset_fields = ['department', 'program', 'current_year', 'current_section', 'status', 'admission_type', 'is_active', 'academic_year']
     search_fields = ['student_id', 'user__first_name', 'user__last_name', 'roll_number']
 
     def get_serializer_class(self):
@@ -59,6 +60,16 @@ class StudentListCreateView(generics.ListCreateAPIView):
             queryset = queryset.filter(
                 subject_registrations__course_subject__is_elective=True,
                 subject_registrations__course_subject__subject__code=language,
+            ).distinct()
+
+        # Elective roster filter by course_subject id: when marking
+        # attendance for an elective subject, only students registered
+        # for that elective should be listed
+        elective_subject = self.request.query_params.get('elective_subject')
+        if elective_subject:
+            queryset = queryset.filter(
+                subject_registrations__course_subject_id=elective_subject,
+                subject_registrations__course_subject__is_elective=True,
             ).distinct()
 
         if user.role.name == 'super_admin' or user.role.name == 'admin_staff' or user.role.name == 'platform_admin':
@@ -648,92 +659,31 @@ class MySubjectsListView(APIView):
     approved elective. A partially published timetable must not hide the
     student's registrations, and stale registrations must not duplicate
     subjects - so both sources are merged and rendered once per Subject.
+
+    Staff roles (super_admin / admin_staff / hod / principal / accountant)
+    may pass ?student_id=<id> to fetch any student's subject list (used by
+    the Attendance Summary drill-down).
     """
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request, *args, **kwargs):
         user = request.user
-        subjects = []
+        role_name = user.role.name if user.role else None
 
-        if user.role.name == 'student' and hasattr(user, 'student_profile') and user.student_profile:
+        if role_name == 'student':
+            if not hasattr(user, 'student_profile') or not user.student_profile:
+                return Response([])
             profile = user.student_profile
-            subject_ids = set()
+        else:
+            student_id = request.query_params.get('student_id')
+            if student_id:
+                if role_name not in ('super_admin', 'admin_staff', 'hod', 'principal', 'accountant', 'platform_admin'):
+                    return Response({"error": "Access denied"}, status=status.HTTP_403_FORBIDDEN)
+                profile = get_object_or_404(Student, pk=student_id)
+            else:
+                return Response([])
 
-            # Timetable contributions (non-elective, published, AY-scoped)
-            if profile.current_section:
-                te_qs = TimetableEntry.objects.filter(
-                    section=profile.current_section,
-                    is_published=True,
-                    course_subject__is_elective=False,
-                )
-                academic_year = profile.academic_year or AcademicYear.objects.filter(is_current=True).first()
-                if academic_year:
-                    te_qs = te_qs.filter(academic_year=academic_year)
-                subject_ids.update(te_qs.values_list('course_subject_id', flat=True).distinct())
-
-            # Add elective selections
-            elective = profile.elective_selections.filter(
-                is_approved=True
-            ).select_related('chosen_elective_subject__subject').first()
-            if elective:
-                subject_ids.add(elective.chosen_elective_subject_id)
-
-            # Always merge in the student's registrations: the section
-            # timetable may be missing or only partially published, in which
-            # case an exclusive either/or would hide subjects the student is
-            # genuinely registered for.
-            from student.models import StudentSubjectRegistration
-            from datetime import date as _date
-            # Promoted students accumulate registrations across years:
-            # Year-1 rows, Year-2 twin rows (different CourseSubject, same
-            # Subject) when twins exist, and carried rows that keep the
-            # Year-1 CourseSubject when they do not. Pick ONE
-            # CourseSubject per distinct Subject - preferring the one on
-            # the student's current course year, else the newest
-            # registration - so no subject is listed twice and none
-            # disappears for want of a current-year twin.
-            current_year_id = profile.current_year_id
-            chosen = {}  # subject_id -> (priority tuple, course_subject_id)
-            registrations = StudentSubjectRegistration.objects.filter(
-                student=profile
-            ).select_related('course_subject', 'academic_year')
-            for reg in registrations:
-                cs = reg.course_subject
-                if cs is None:
-                    continue
-                is_current = bool(current_year_id) and cs.course_year_id == current_year_id
-                ay_start = reg.academic_year.start_date if reg.academic_year else _date.min
-                candidate = ((1 if is_current else 0, ay_start, reg.id), cs.id)
-                existing = chosen.get(cs.subject_id)
-                if existing is None or candidate[0] > existing[0]:
-                    chosen[cs.subject_id] = candidate
-            subject_ids.update(cs_id for _, cs_id in chosen.values())
-
-            course_subjects = CourseSubject.objects.filter(
-                id__in=subject_ids
-            ).select_related('subject').order_by('subject__code')
-
-            seen_subject_ids = set()
-            for cs in course_subjects:
-                # Final guard: the timetable and the registration dedupe can
-                # contribute different CourseSubject rows for the SAME
-                # Subject (e.g. a Year-1 timetable entry alongside a Year-2
-                # twin registration) - render each Subject only once
-                if cs.subject_id in seen_subject_ids:
-                    continue
-                if cs.is_elective and (not elective or elective.chosen_elective_subject_id != cs.id):
-                    continue
-                seen_subject_ids.add(cs.subject_id)
-                subjects.append({
-                    'id': cs.id,
-                    'course_subject': cs.id,
-                    'subject_code': cs.subject.code,
-                    'subject_name': cs.subject.name,
-                    'is_elective': cs.is_elective,
-                    'status': 'approved' if cs.is_elective else 'registered',
-                })
-
-        return Response(subjects)
+        return Response(get_registered_subjects(profile))
 
 class DocumentListCreateView(generics.ListCreateAPIView):
     filter_backends = [DjangoFilterBackend, filters.SearchFilter]

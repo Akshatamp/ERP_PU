@@ -109,10 +109,10 @@
                     </div>
                     <div class="form-group">
                         <label for="section">Section</label>
-                        <select id="section" name="section">
-                            <option value="">-- Select Year First --</option>
-                        </select>
-                        <small class="text-secondary">Leave empty for "All Sections"</small>
+                        <select id="section" name="section" multiple size="5"></select>
+                        <small class="text-secondary">
+                            Leave empty for "All Sections"
+                        </small>
                     </div>
                     <div class="form-group">
                         <label class="form-check">
@@ -136,7 +136,7 @@
     </div>
 </div>
 
-<script src="{% static 'js/pages/faculty_allocations.js' %}"></script>
+<script src="{% static 'js/pages/faculty_allocations.js' %}?v=2"></script>
 <script>
     document.addEventListener('DOMContentLoaded', () => FacultyAllocations.init());
 </script>

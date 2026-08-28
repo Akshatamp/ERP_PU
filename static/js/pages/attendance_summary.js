@@ -29,7 +29,7 @@ const AttendanceSummary = {
         // are sent). HOD: department is implicit - hide it only.
         if (this.state.isFaculty) {
             this.hideFilters(['academicYearFilter', 'departmentFilter', 'programFilter']);
-            this.toggleFacultyLanguageFilter();
+            await this.toggleFacultyLanguageFilter();
         } else {
             if (this.state.isHod) {
                 this.hideFilters(['departmentFilter']);
@@ -41,6 +41,18 @@ const AttendanceSummary = {
 
         if (this.state.isStudent && user?.student_profile?.id) {
             this.state.studentId = user.student_profile.id;
+            document.getElementById('filterBar').style.display = 'flex';
+
+            // Students only need the Subject / Language / Academic Year /
+            // date filters - the search box and dept/program selectors are
+            // staff tools
+            this.hideFilters(['studentSearch', 'departmentFilter', 'programFilter']);
+            await this.loadAcademicYears();
+            // No explicit AY selection: the backend resolves the student's
+            // own section year (auto-selecting "current" could hide data)
+            document.getElementById('academicYearFilter').value = '';
+
+            await this.loadStudentSubjects();
             document.getElementById('studentView').style.display = 'block';
             this.loadSummary();
         } else {
@@ -65,8 +77,69 @@ const AttendanceSummary = {
     hideFilters(ids) {
         ids.forEach(id => {
             const el = document.getElementById(id);
-            if (el) el.style.display = 'none';
+            if (el) {
+                // Hide the wrapping group (e.g. search box wrapper) so no
+                // leftover icons/containers stay visible
+                const wrapper = el.closest('.student-search-wrapper, .form-group');
+                (wrapper || el).style.display = 'none';
+            }
         });
+    },
+
+    // Load the given student's registered subjects (My Subjects semantics)
+    // and use them to build the Subject dropdown + scope the Language
+    // dropdown to the student's registered language elective(s) only.
+    // Without studentId the logged-in student's own subjects are used.
+    async loadStudentSubjects(studentId = null) {
+        const subjectSelect = document.getElementById('subjectFilter');
+        const languageSelect = document.getElementById('languageFilter');
+        if (!subjectSelect || !languageSelect) return;
+
+        try {
+            const params = studentId ? { student_id: studentId } : {};
+            const response = await Api.get('/student/my-subjects/', params);
+            const subjects = response.results || response || [];
+
+            this.state.studentSubjects = subjects;
+            subjectSelect.innerHTML = '<option value="">All Subjects</option>';
+            subjects.forEach(sub => {
+                const option = document.createElement('option');
+                option.value = sub.course_subject;
+                option.textContent = `${Utils.escapeHtml(sub.subject_code || '')} - ${Utils.escapeHtml(sub.subject_name || '')}`;
+                subjectSelect.appendChild(option);
+            });
+            subjectSelect.style.display = subjects.length > 0 ? 'inline-block' : 'none';
+
+            // Scope the Language dropdown to the student's registered
+            // language electives only (institutions use real subject codes
+            // like "01"/"02", so match by name too)
+            const isLanguage = (s) => {
+                const code = (s.subject_code || '').toUpperCase();
+                const name = (s.subject_name || '').toUpperCase();
+                return ['HIN', 'KAN', 'SAN'].includes(code) || /HINDI|KANNADA|SANSKRIT/.test(name);
+            };
+
+            const languageSubjects = subjects.filter(s => s.is_elective && isLanguage(s));
+
+            if (languageSubjects.length === 0) {
+                languageSelect.style.display = 'none';
+                return;
+            }
+
+            languageSelect.style.display = 'inline-block';
+            languageSelect.innerHTML = '<option value="">Language</option>';
+            languageSubjects.forEach(sub => {
+                const option = document.createElement('option');
+                // Value is the course_subject id: in detail mode choosing a
+                // language is a shortcut for selecting that subject
+                option.value = sub.course_subject;
+                option.textContent = Utils.escapeHtml(sub.subject_name || sub.subject_code);
+                languageSelect.appendChild(option);
+            });
+        } catch (error) {
+            console.warn('Could not load student subjects:', error);
+            subjectSelect.style.display = 'none';
+        }
     },
 
     // The Language filter only makes sense for faculty who teach a language
@@ -75,7 +148,7 @@ const AttendanceSummary = {
     // codes (institutions use e.g. "01"/"02" instead of HIN/KAN/SAN).
     async toggleFacultyLanguageFilter() {
         try {
-            const response = await Api.get('/academic/faculty-subject-allocations/', { is_active: true });
+            const response = await Api.get('/academic/faculty-subject-allocations/', { is_active: true, page_size: 100 });
             const allocs = response.results || response || [];
 
             const isLanguage = (a) => {
@@ -108,6 +181,12 @@ const AttendanceSummary = {
                     option.textContent = Utils.escapeHtml(name);
                     select.appendChild(option);
                 });
+
+                // Auto-select when the faculty teaches exactly one language so
+                // the roster loads with only their language students
+                if (byCode.size === 1) {
+                    select.value = [...byCode.keys()][0];
+                }
             }
         } catch (error) {
             console.warn('Could not determine language allocations:', error);
@@ -191,6 +270,23 @@ const AttendanceSummary = {
                 if (this.state.viewMode === 'list') {
                     this.loadAllStudentsSummary();
                 } else if (this.state.studentId) {
+                    // In detail mode the option value is a course_subject id
+                    // (the student's registered language elective) - select
+                    // the same subject in the Subject dropdown
+                    const subjectFilter = document.getElementById('subjectFilter');
+                    if (subjectFilter && languageFilter.value) {
+                        subjectFilter.value = languageFilter.value;
+                    }
+                    this.loadSummary();
+                }
+            });
+        }
+
+        // Subject filter handler (single-student detail view)
+        const subjectFilter = document.getElementById('subjectFilter');
+        if (subjectFilter) {
+            subjectFilter.addEventListener('change', () => {
+                if (this.state.studentId) {
                     this.loadSummary();
                 }
             });
@@ -205,6 +301,31 @@ const AttendanceSummary = {
     showStudentList() {
         this.state.viewMode = 'list';
         this.state.studentId = null;
+
+        // Restore staff list-mode filters: subject dropdown hidden, language
+        // dropdown back to the generic code-based list (it filters the
+        // student list server-side)
+        const subjectFilter = document.getElementById('subjectFilter');
+        if (subjectFilter) {
+            subjectFilter.value = '';
+            subjectFilter.style.display = 'none';
+        }
+        const languageSelect = document.getElementById('languageFilter');
+        if (languageSelect && !this.state.isFaculty) {
+            languageSelect.style.display = 'inline-block';
+            languageSelect.innerHTML = `
+                <option value="">Language</option>
+                <option value="HIN">Hindi</option>
+                <option value="KAN">Kannada</option>
+                <option value="SAN">Sanskrit</option>`;
+            languageSelect.value = '';
+        } else if (this.state.isFaculty) {
+            // Faculty language options are their own allocated language
+            // subjects (code-based) - rebuild them after drill-down replaced
+            // the dropdown with the student's electives
+            this.toggleFacultyLanguageFilter();
+        }
+
         document.getElementById('studentView').style.display = 'none';
         document.getElementById('studentListView').style.display = 'block';
         document.getElementById('studentSearch').value = '';
@@ -234,7 +355,10 @@ const AttendanceSummary = {
         document.getElementById('selectedStudentId').value = studentId;
         document.getElementById('studentSearch').value = name;
         this.showStudentDetail();
-        this.loadSummary();
+
+        // Build the subject dropdown + scope the language dropdown to THIS
+        // student's registered subjects, then load the summary
+        this.loadStudentSubjects(studentId).then(() => this.loadSummary());
     },
 
     async loadAcademicYears() {
@@ -315,6 +439,10 @@ const AttendanceSummary = {
             if (departmentId) params.department_id = departmentId;
             if (programId) params.program_id = programId;
 
+            // Subject filter (student self-view / staff drill-down)
+            const subjectId = document.getElementById('subjectFilter')?.value;
+            if (subjectId) params.course_subject_id = subjectId;
+
             // Add date filters
             const dateFrom = document.getElementById('dateFromFilter')?.value;
             const dateTo = document.getElementById('dateToFilter')?.value;
@@ -346,13 +474,19 @@ const AttendanceSummary = {
         }
 
         tbody.innerHTML = subjectWise.map(subject => {
-            const percentage = subject.percentage || 0;
+            const hasClasses = subject.percentage !== null && subject.percentage !== undefined;
+            const percentage = hasClasses ? subject.percentage : 0;
             const progressClass = this.getProgressClass(percentage);
-            const statusBadge = this.getStatusBadge(percentage);
+            const statusBadge = hasClasses
+                ? this.getStatusBadge(percentage)
+                : '<span class="badge badge-secondary">No Classes</span>';
+            const codeLabel = subject.subject_code
+                ? Utils.escapeHtml(subject.subject_code)
+                : (subject.subject_name === 'General (Section-wide)' ? 'GENERAL' : '-');
 
             return `
                 <tr>
-                    <td><span class="badge badge-info">${Utils.escapeHtml(subject.subject_code || '-')}</span></td>
+                    <td><span class="badge badge-info">${codeLabel}</span></td>
                     <td>${Utils.escapeHtml(subject.subject_name || '-')}</td>
                     <td>${subject.total_classes || 0}</td>
                     <td style="color: var(--success); font-weight: 600;">${subject.present_count || 0}</td>
@@ -363,7 +497,7 @@ const AttendanceSummary = {
                             <div class="progress-container" style="flex: 1;">
                                 <div class="progress-bar ${progressClass}" style="width: ${percentage}%"></div>
                             </div>
-                            <span style="font-weight: 600; font-size: 13px; min-width: 45px;">${percentage.toFixed(1)}%</span>
+                            <span style="font-weight: 600; font-size: 13px; min-width: 45px;">${hasClasses ? percentage.toFixed(1) + '%' : '—'}</span>
                         </div>
                     </td>
                     <td>${statusBadge}</td>
@@ -401,8 +535,11 @@ const AttendanceSummary = {
         document.getElementById('dateFromFilter').value = '';
         document.getElementById('dateToFilter').value = '';
         document.getElementById('languageFilter').value = '';
+        const subjectFilter = document.getElementById('subjectFilter');
+        if (subjectFilter) subjectFilter.value = '';
 
         if (this.state.isStudent) {
+            // Students keep the default AY resolution (no explicit selection)
             this.loadSummary();
         } else {
             this.showStudentList();

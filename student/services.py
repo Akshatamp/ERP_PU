@@ -68,6 +68,94 @@ def filter_students_for_course_subject(students_qs, course_subject, academic_yea
     return students_qs.filter(id__in=eligible_ids)
 
 
+def get_registered_subjects(profile):
+    """
+    Merge the student's registered subjects (published timetable for their
+    section + approved elective + StudentSubjectRegistration rows) into a
+    de-duplicated list - the same merge the /student/my-subjects/ endpoint
+    returns. Shared by MySubjectsListView and the attendance summary so a
+    student's subject list looks identical everywhere.
+
+    Returns a list of dicts:
+    {id, course_subject, subject_code, subject_name, is_elective, status}
+    """
+    from academic.models import CourseSubject
+    from timetable.models import TimetableEntry
+
+    subjects = []
+    subject_ids = set()
+
+    # Timetable contributions (non-elective, published, AY-scoped)
+    if profile.current_section:
+        te_qs = TimetableEntry.objects.filter(
+            section=profile.current_section,
+            is_published=True,
+            course_subject__is_elective=False,
+        )
+        academic_year = profile.academic_year or AcademicYear.objects.filter(is_current=True).first()
+        if academic_year:
+            te_qs = te_qs.filter(academic_year=academic_year)
+        subject_ids.update(te_qs.values_list('course_subject_id', flat=True).distinct())
+
+    # Add elective selections
+    elective = profile.elective_selections.filter(
+        is_approved=True
+    ).select_related('chosen_elective_subject__subject').first()
+    if elective:
+        subject_ids.add(elective.chosen_elective_subject_id)
+
+    # Always merge in the student's registrations: the section
+    # timetable may be missing or only partially published, in which
+    # case an exclusive either/or would hide subjects the student is
+    # genuinely registered for. Promoted students accumulate
+    # registrations across years - pick ONE CourseSubject per distinct
+    # Subject, preferring the student's current course year.
+    from datetime import date as _date
+
+    current_year_id = profile.current_year_id
+    chosen = {}  # subject_id -> (priority tuple, course_subject_id)
+    registrations = StudentSubjectRegistration.objects.filter(
+        student=profile
+    ).select_related('course_subject', 'academic_year')
+    for reg in registrations:
+        cs = reg.course_subject
+        if cs is None:
+            continue
+        is_current = bool(current_year_id) and cs.course_year_id == current_year_id
+        ay_start = reg.academic_year.start_date if reg.academic_year else _date.min
+        candidate = ((1 if is_current else 0, ay_start, reg.id), cs.id)
+        existing = chosen.get(cs.subject_id)
+        if existing is None or candidate[0] > existing[0]:
+            chosen[cs.subject_id] = candidate
+    subject_ids.update(cs_id for _, cs_id in chosen.values())
+
+    course_subjects = CourseSubject.objects.filter(
+        id__in=subject_ids
+    ).select_related('subject').order_by('subject__code')
+
+    seen_subject_ids = set()
+    for cs in course_subjects:
+        # Final guard: the timetable and the registration dedupe can
+        # contribute different CourseSubject rows for the SAME Subject
+        # (e.g. a Year-1 timetable entry alongside a Year-2 twin
+        # registration) - render each Subject only once
+        if cs.subject_id in seen_subject_ids:
+            continue
+        if cs.is_elective and (not elective or elective.chosen_elective_subject_id != cs.id):
+            continue
+        seen_subject_ids.add(cs.subject_id)
+        subjects.append({
+            'id': cs.id,
+            'course_subject': cs.id,
+            'subject_code': cs.subject.code,
+            'subject_name': cs.subject.name,
+            'is_elective': cs.is_elective,
+            'status': 'approved' if cs.is_elective else 'registered',
+        })
+
+    return subjects
+
+
 class EnrollmentService:
     """Service for handling student enrollment operations"""
 

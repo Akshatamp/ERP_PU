@@ -12,6 +12,8 @@ const Students = {
 
         yearFilter: '',
 
+        academicYearFilter: '',
+
         statusFilter: '',
 
         sectionFilter: '',
@@ -30,7 +32,7 @@ const Students = {
 
 
 
-    init() {
+    async init() {
 
         if (!Auth.requireAuth()) return;
 
@@ -97,6 +99,8 @@ const Students = {
         if (this.state.sectionFilter) this.loadSection();
 
         this.loadDepartments();
+
+        await this.loadAcademicYears();
 
         this.loadData();
 
@@ -204,6 +208,24 @@ const Students = {
 
 
 
+        const academicYearFilter = document.getElementById('academicYearFilter');
+
+        if (academicYearFilter) {
+
+            academicYearFilter.addEventListener('change', (e) => {
+
+                this.state.academicYearFilter = e.target.value;
+
+                this.state.page = 1;
+
+                this.loadData();
+
+            });
+
+        }
+
+
+
         document.getElementById('statusFilter').addEventListener('change', (e) => {
 
             // Sanitize the status value - remove any colon and following characters
@@ -246,6 +268,8 @@ const Students = {
 
             document.getElementById('languageFilter').value = '';
 
+            document.getElementById('academicYearFilter').value = '';
+
 
 
             this.state.search = '';
@@ -264,6 +288,8 @@ const Students = {
 
             this.state.yearFilter = '';
 
+            this.state.academicYearFilter = '';
+
             this.state.statusFilter = '';
 
             this.state.languageFilter = '';
@@ -275,6 +301,59 @@ const Students = {
             this.loadData();
 
         });
+
+    },
+
+
+
+    async loadAcademicYears() {
+
+        const select = document.getElementById('academicYearFilter');
+
+        if (!select) return;
+
+        try {
+
+            const response = await Api.get('/academic/academic-years/');
+
+            const academicYears = response.results || response;
+
+            select.innerHTML = '<option value="">All Academic Years</option>';
+
+            academicYears.forEach(ay => {
+
+                const option = document.createElement('option');
+
+                option.value = ay.id;
+
+                option.textContent = Utils.escapeHtml(ay.year || `AY ${ay.id}`);
+
+                if (ay.is_current) option.textContent += ' (Current)';
+
+                select.appendChild(option);
+
+            });
+
+
+
+            // Auto-select the current academic year if one is marked
+            const current = academicYears.find(ay => ay.is_current);
+
+            if (current) {
+
+                select.value = current.id;
+
+                this.state.academicYearFilter = current.id;
+
+            }
+
+        } catch (error) {
+
+            console.error('Failed to load academic years:', error);
+
+            select.innerHTML = '<option value="">All Academic Years</option>';
+
+        }
 
     },
 
@@ -453,6 +532,8 @@ const Students = {
             if (this.state.programFilter) params.program = this.state.programFilter;
 
             if (this.state.yearFilter) params.current_year = this.state.yearFilter;
+
+            if (this.state.academicYearFilter) params.academic_year = this.state.academicYearFilter;
 
             if (this.state.sectionFilter) params.current_section = this.state.sectionFilter;
 

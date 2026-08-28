@@ -18,11 +18,68 @@ from accounts.permissions import IsSuperAdmin, IsAdminStaff, IsHOD, IsFaculty, I
 from audit.utils import create_audit_log
 from institution.models import get_current_institution
 from student.models import Student
-from academic.models import AcademicYear, CourseSubject, Section, Department
+from academic.models import AcademicYear, CourseSubject, Section, Department, FacultySubjectAllocation
+
+
+def scope_students_for_faculty(user, students_query):
+    """
+    Restrict a Student queryset so a faculty only sees students they teach:
+    - Students in sections of their non-elective (core) allocations, plus
+    - Students registered for their elective subjects in the allocated sections
+      (e.g. only the Hindi-enrolled students for a language faculty).
+    """
+    allocations = FacultySubjectAllocation.objects.filter(
+        faculty=user, is_active=True
+    ).select_related('course_subject')
+
+    core_section_ids = set()
+    elective_section_ids = set()
+    elective_course_subject_ids = set()
+    for alloc in allocations:
+        if not alloc.section_id:
+            continue
+        if alloc.course_subject and alloc.course_subject.is_elective:
+            elective_section_ids.add(alloc.section_id)
+            elective_course_subject_ids.add(alloc.course_subject_id)
+        else:
+            core_section_ids.add(alloc.section_id)
+
+    if elective_course_subject_ids:
+        criteria = []
+        if core_section_ids:
+            criteria.append(Q(current_section_id__in=core_section_ids))
+        criteria.append(
+            Q(
+                current_section_id__in=elective_section_ids,
+                subject_registrations__course_subject_id__in=elective_course_subject_ids
+            )
+        )
+        query = criteria[0]
+        for c in criteria[1:]:
+            query = query | c
+        return students_query.filter(query).distinct()
+    elif core_section_ids:
+        return students_query.filter(current_section_id__in=core_section_ids)
+    return students_query.none()
+
+
+def resolve_student_academic_year_id(student, fallback_year_id=None):
+    """
+    Default academic year for a student's attendance: the year their section's
+    course year belongs to (that is where their attendance is recorded),
+    falling back to a provided year or any current year.
+    """
+    section = getattr(student, 'current_section', None)
+    if section and section.course_year_id and section.course_year.academic_year_id:
+        return section.course_year.academic_year_id
+    if fallback_year_id:
+        return fallback_year_id
+    current_year = AcademicYear.objects.filter(is_current=True).first()
+    return current_year.id if current_year else None
 
 class AttendanceListCreateView(generics.ListCreateAPIView):
     filter_backends = [DjangoFilterBackend]
-    filterset_fields = ['faculty', 'section', 'status', 'academic_year', 'date']
+    filterset_fields = ['faculty', 'section', 'status', 'academic_year', 'date', 'course_subject']
 
     def get_serializer_class(self):
         if getattr(self.request, 'method', None) == 'POST':
@@ -190,13 +247,7 @@ class StudentAttendanceSummaryView(APIView):
         date_from = request.query_params.get('date_from')
         date_to = request.query_params.get('date_to')
 
-        if not academic_year_id:
-            current_year = AcademicYear.objects.filter(is_current=True).first()
-            if current_year:
-                academic_year_id = current_year.id
-            else:
-                return Response({"error": "No academic year found"}, status=status.HTTP_400_BAD_REQUEST)
-
+        # Resolve the student first (needed for per-student year resolution)
         user = request.user
         if not student_id:
             if user.role.name == 'student':
@@ -205,6 +256,16 @@ class StudentAttendanceSummaryView(APIView):
                 return Response({"error": "student_id is required"}, status=status.HTTP_400_BAD_REQUEST)
         else:
             student = get_object_or_404(Student, pk=student_id)
+
+        if not academic_year_id:
+            # Default to the student's own section year (where attendance is
+            # recorded), falling back to the current academic year
+            fallback_year = AcademicYear.objects.filter(is_current=True).first()
+            academic_year_id = resolve_student_academic_year_id(
+                student, fallback_year.id if fallback_year else None
+            )
+            if not academic_year_id:
+                return Response({"error": "No academic year found"}, status=status.HTTP_400_BAD_REQUEST)
 
         # Permission check
         if user.role.name == 'student' and student != user.student_profile:
@@ -234,27 +295,89 @@ class StudentAttendanceSummaryView(APIView):
             absent_count=Count('id', filter=Q(status='absent')),
             leave_count=Count('id', filter=Q(status__in=['leave', 'medical_leave'])),
         )
-        
-        results = []
-        overall_present = 0
-        overall_total = 0
-        
-        for item in summary:
-            total = item['total_classes']
-            present = item['present_count']
-            percentage = (present / total * 100) if total > 0 else 0
-            results.append({
-                "subject_code": item['attendance__course_subject__subject__code'],
-                "subject_name": item['attendance__course_subject__subject__name'],
+
+        # Aggregate map keyed by course_subject id (None = section-wide
+        # "General" sessions that were not tagged with a subject)
+        agg_map = {item['attendance__course_subject_id']: item for item in summary}
+        general_agg = agg_map.pop(None, None)
+
+        def build_row(subject_id, code, name, is_elective, agg):
+            total = agg['total_classes'] if agg else 0
+            present = agg['present_count'] if agg else 0
+            percentage = (present / total * 100) if total > 0 else None
+            return {
+                "subject_id": subject_id,
+                "subject_code": code,
+                "subject_name": name,
+                "is_elective": is_elective,
                 "total_classes": total,
                 "present_count": present,
-                "absent_count": item['absent_count'],
-                "leave_count": item['leave_count'],
-                "percentage": round(percentage, 2)
-            })
-            overall_present += present
-            overall_total += total
-            
+                "absent_count": agg['absent_count'] if agg else 0,
+                "leave_count": agg['leave_count'] if agg else 0,
+                "percentage": round(percentage, 2) if percentage is not None else None
+            }
+
+        # Merge in the student's registered subjects (mirrors My Subjects)
+        # so every enrolled subject appears even with zero attendance
+        from student.services import get_registered_subjects
+
+        registered = get_registered_subjects(student)
+
+        results = []
+        if subject_id:
+            # Single-subject view: only the requested subject's row
+            for sub in registered:
+                if str(sub['course_subject']) == str(subject_id):
+                    results.append(build_row(
+                        sub['course_subject'], sub['subject_code'],
+                        sub['subject_name'], sub['is_elective'],
+                        agg_map.get(sub['course_subject'])
+                    ))
+                    break
+            else:
+                try:
+                    agg = agg_map.get(int(subject_id))
+                except (TypeError, ValueError):
+                    agg = None
+                if agg:
+                    results.append(build_row(
+                        subject_id,
+                        agg['attendance__course_subject__subject__code'],
+                        agg['attendance__course_subject__subject__name'],
+                        False, agg
+                    ))
+        else:
+            for sub in registered:
+                results.append(build_row(
+                    sub['course_subject'], sub['subject_code'],
+                    sub['subject_name'], sub['is_elective'],
+                    agg_map.pop(sub['course_subject'], None)
+                ))
+
+            # Tagged attendance for subjects the student is not (yet)
+            # registered for - surfaced so no attendance data is hidden
+            if agg_map:
+                from academic.models import CourseSubject
+                leftover_cs = CourseSubject.objects.filter(
+                    id__in=list(agg_map.keys())
+                ).select_related('subject')
+                for cs in leftover_cs:
+                    agg = agg_map.get(cs.id)
+                    if agg:
+                        results.append(build_row(
+                            cs.id, cs.subject.code, cs.subject.name,
+                            cs.is_elective, agg
+                        ))
+
+            # Legacy section-wide sessions (no subject tag)
+            if general_agg:
+                results.append(build_row(
+                    None, None, "General (Section-wide)", False, general_agg
+                ))
+
+        overall_present = sum(r['present_count'] for r in results)
+        overall_total = sum(r['total_classes'] for r in results)
+
         overall_percentage = (overall_present / overall_total * 100) if overall_total > 0 else 0
         
         return Response({
@@ -268,6 +391,7 @@ class AttendanceDefaulterListView(APIView):
     def get(self, request):
         # Get parameters with flexible naming
         academic_year_id = request.query_params.get('academic_year_id') or request.query_params.get('academic_year')
+        academic_year_explicit = bool(academic_year_id)
         program_id = request.query_params.get('program')
         semester_id = request.query_params.get('course_year')
         section_id = request.query_params.get('section_id') or request.query_params.get('section')
@@ -314,28 +438,25 @@ class AttendanceDefaulterListView(APIView):
                 subject_registrations__course_subject__subject__code=language,
             )
 
-        # Faculty only see defaulters from their allocated sections
+        # Faculty only see defaulters from their allocated sections/subjects
         if request.user.role and request.user.role.name == 'faculty':
-            user = request.user
-            from academic.models import FacultySubjectAllocation
-            allocated_sections = FacultySubjectAllocation.objects.filter(
-                faculty=user, is_active=True
-            ).values_list('section_id', flat=True).distinct()
-            allocated_sections = [s for s in allocated_sections if s]
-            if allocated_sections:
-                students_query = students_query.filter(current_section_id__in=allocated_sections)
-            else:
-                students_query = students_query.none()
+            students_query = scope_students_for_faculty(request.user, students_query)
 
-        students = students_query.select_related('user', 'current_section').distinct()
+        students = students_query.select_related('user', 'current_section', 'current_section__course_year').distinct()
 
         defaulters = []
         for student in students:
+            # When no year was explicitly requested, default to the student's
+            # own section year (that is where their attendance is recorded)
+            student_ay_id = academic_year_id if academic_year_explicit else resolve_student_academic_year_id(
+                student, academic_year_id
+            )
+
             # Get attendance records for this student in the academic year
             queryset = AttendanceRecord.objects.filter(
                 student=student,
-                attendance__academic_year_id=academic_year_id
-            )
+                attendance__academic_year_id=student_ay_id
+            ) if student_ay_id else AttendanceRecord.objects.filter(student=student)
 
             # Apply subject filter if provided
             if subject_id:
@@ -444,16 +565,9 @@ class AllStudentsAttendanceSummaryView(APIView):
         if user.role.name == 'student':
             students_query = students_query.filter(user=user)
         elif user.role.name == 'faculty':
-            # Faculty only see students from their allocated sections
-            from academic.models import FacultySubjectAllocation
-            allocated_sections = FacultySubjectAllocation.objects.filter(
-                faculty=user, is_active=True
-            ).values_list('section_id', flat=True).distinct()
-            allocated_sections = [s for s in allocated_sections if s]
-            if allocated_sections:
-                students_query = students_query.filter(current_section_id__in=allocated_sections)
-            else:
-                students_query = students_query.none()
+            # Faculty only see students they teach (section for core subjects,
+            # registered students for electives)
+            students_query = scope_students_for_faculty(user, students_query)
         elif user.role.name == 'hod':
             # HOD can see students in their department
             dept = None
@@ -473,23 +587,29 @@ class AllStudentsAttendanceSummaryView(APIView):
         page_obj = paginator.get_page(page)
         students = list(page_obj.object_list)
 
-        # If no academic year specified, get current academic year
-        if not academic_year_id:
-            from academic.models import AcademicYear
+        # If no academic year specified, get current academic year (used as a
+        # fallback when a student has no section year to resolve from)
+        academic_year_fallback_id = academic_year_id
+        if not academic_year_fallback_id:
             current_year = AcademicYear.objects.filter(is_current=True).first()
             if current_year:
-                academic_year_id = current_year.id
+                academic_year_fallback_id = current_year.id
 
         # Build results
         results = []
         for student in students:
+            # Default each student's year to their own section's academic year
+            student_ay_id = academic_year_id or resolve_student_academic_year_id(
+                student, academic_year_fallback_id
+            )
+
             # Get attendance records for this student
             records_query = AttendanceRecord.objects.filter(
                 student=student
             )
 
-            if academic_year_id:
-                records_query = records_query.filter(attendance__academic_year_id=academic_year_id)
+            if student_ay_id:
+                records_query = records_query.filter(attendance__academic_year_id=student_ay_id)
 
             # NEW: Apply date/month filters
             if month and year:
@@ -575,9 +695,14 @@ class MonthWiseAttendanceView(APIView):
             attendance__date__month=month
         )
 
-        # Apply academic year filter if provided
+        # Apply academic year filter if provided; otherwise default to the
+        # student's own section year (where their attendance is recorded)
         if academic_year_id:
             records_query = records_query.filter(attendance__academic_year_id=academic_year_id)
+        else:
+            student_ay_id = resolve_student_academic_year_id(student)
+            if student_ay_id:
+                records_query = records_query.filter(attendance__academic_year_id=student_ay_id)
 
         records = records_query.values('attendance__date', 'status')
 
@@ -805,22 +930,9 @@ class DailyAttendanceSummaryView(APIView):
         if user.role.name == 'student':
             students_query = students_query.filter(user=user)
         elif user.role.name == 'faculty':
-            dept = None
-            if hasattr(user, 'employee_profile') and user.employee_profile:
-                dept = user.employee_profile.department
-            if dept:
-                students_query = students_query.filter(
-                    current_section__course_year__program__department=dept
-                )
-            else:
-                from academic.models import FacultySubjectAllocation
-                allocated_sections = FacultySubjectAllocation.objects.filter(
-                    faculty=user, is_active=True
-                ).values_list('section_id', flat=True).distinct()
-                if allocated_sections:
-                    students_query = students_query.filter(current_section_id__in=allocated_sections)
-                else:
-                    students_query = students_query.none()
+            # Faculty only see students they teach (section for core subjects,
+            # registered students for electives)
+            students_query = scope_students_for_faculty(user, students_query)
         elif user.role.name == 'hod':
             dept = None
             if hasattr(user, 'employee_profile') and user.employee_profile:
@@ -858,8 +970,9 @@ class DailyAttendanceSummaryView(APIView):
 
             # Get overall attendance stats for the academic year
             overall_records = AttendanceRecord.objects.filter(student=student)
-            if academic_year_id:
-                overall_records = overall_records.filter(attendance__academic_year_id=academic_year_id)
+            student_ay_id = academic_year_id or resolve_student_academic_year_id(student, academic_year_id)
+            if student_ay_id:
+                overall_records = overall_records.filter(attendance__academic_year_id=student_ay_id)
 
             total_classes = overall_records.count()
             present_count = overall_records.filter(status='present').count()
@@ -944,22 +1057,9 @@ class MonthlyAttendanceReportView(APIView):
         if user.role.name == 'student':
             students_query = students_query.filter(user=user)
         elif user.role.name == 'faculty':
-            dept = None
-            if hasattr(user, 'employee_profile') and user.employee_profile:
-                dept = user.employee_profile.department
-            if dept:
-                students_query = students_query.filter(
-                    current_section__course_year__program__department=dept
-                )
-            else:
-                from academic.models import FacultySubjectAllocation
-                allocated_sections = FacultySubjectAllocation.objects.filter(
-                    faculty=user, is_active=True
-                ).values_list('section_id', flat=True).distinct()
-                if allocated_sections:
-                    students_query = students_query.filter(current_section_id__in=allocated_sections)
-                else:
-                    students_query = students_query.none()
+            # Faculty only see students they teach (section for core subjects,
+            # registered students for electives)
+            students_query = scope_students_for_faculty(user, students_query)
         elif user.role.name == 'hod':
             dept = None
             if hasattr(user, 'employee_profile') and user.employee_profile:

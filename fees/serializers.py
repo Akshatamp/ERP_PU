@@ -218,6 +218,10 @@ class FeePaymentSerializer(serializers.ModelSerializer):
     student_name = serializers.SerializerMethodField(read_only=True)
     component_name = serializers.CharField(source='fee_assignment.fee_structure.fee_component.name', read_only=True)
 
+    # Course year (1, 2, ...) the payment belongs to - used by the
+    # Year 1 / Year 2 toggle in Fee Collection & Fee Summary payment history
+    year_number = serializers.IntegerField(source='fee_assignment.fee_structure.year_number', read_only=True)
+
     # Student details
     student_first_name = serializers.CharField(source='student.user.first_name', read_only=True)
     student_last_name = serializers.CharField(source='student.user.last_name', read_only=True)

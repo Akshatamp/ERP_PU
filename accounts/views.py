@@ -1,4 +1,4 @@
-from rest_framework import generics, status, permissions, serializers
+from rest_framework import generics, status, permissions, serializers, exceptions
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -6,6 +6,8 @@ from rest_framework_simplejwt.views import TokenBlacklistView
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework.generics import GenericAPIView
 from django.db.models import Q
+from django.shortcuts import get_object_or_404
+from django.utils.crypto import get_random_string
 
 from .models import Role, ModulePermission, CustomUser
 from .serializers import (
@@ -103,8 +105,10 @@ class CurrentUserView(APIView):
 
     def get(self, request):
         user = request.user
-        # Use UserListSerializer for consistent role format (role as string)
-        serializer = UserListSerializer(user)
+        # Use UserListSerializer for consistent role format (role as string).
+        # Request context is required so URLs (e.g. institution_logo) are
+        # rendered as absolute URLs usable outside the SPA (print windows).
+        serializer = UserListSerializer(user, context={'request': request})
 
         # Get user's permissions
         module_permissions = ModulePermission.objects.filter(role=user.role)
@@ -514,6 +518,14 @@ class UserDetailView(generics.RetrieveUpdateDestroyAPIView):
         return CustomUser.objects.filter(id=user.id)
     
     def perform_update(self, serializer):
+        # Only super admins may activate/deactivate users
+        if 'is_active' in serializer.validated_data:
+            requester_role = self.request.user.role.name if self.request.user.role else None
+            if requester_role not in ('super_admin', 'platform_admin'):
+                raise exceptions.PermissionDenied(
+                    'Only super admin can activate or deactivate users'
+                )
+
         # Pass user_id to serializer context for email/username uniqueness validation
         serializer.context['user_id'] = self.get_object().id
         user = serializer.save()
@@ -605,4 +617,58 @@ class HRUserCreateView(generics.CreateAPIView):
         )
 
         return user
+
+
+class UserResetPasswordView(APIView):
+    """
+    API endpoint for Super Admin / Platform Admin to reset another user's password.
+    A new random password is generated, applied and returned once so the admin
+    can share it with the user (faculty / accountant / admin staff / hr, etc.).
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    @swagger_auto_schema(request_body=serializers.Serializer, responses={200: 'New password'})
+    def post(self, request, id):
+        requester = request.user
+        requester_role = requester.role.name if requester.role else None
+        if requester_role not in ('super_admin', 'platform_admin'):
+            return Response(
+                {'detail': 'Only super admin can reset passwords'},
+                status=status.HTTP_403_FORBIDDEN
+            )
+
+        target_user = get_object_or_404(CustomUser, id=id)
+        target_role = target_user.role.name if target_user.role else None
+
+        if target_role == 'platform_admin' and requester_role != 'platform_admin':
+            return Response(
+                {'detail': 'Platform admin passwords can only be reset by a platform admin'},
+                status=status.HTTP_403_FORBIDDEN
+            )
+
+        if requester_role == 'super_admin' and target_user.institution_id and requester.institution_id \
+                and target_user.institution_id != requester.institution_id:
+            return Response(
+                {'detail': 'Cannot reset the password of a user from another institution'},
+                status=status.HTTP_403_FORBIDDEN
+            )
+
+        new_password = get_random_string(length=10)
+        target_user.set_password(new_password)
+        target_user.save(update_fields=['password'])
+
+        create_audit_log(
+            user=requester,
+            action='PASSWORD_RESET',
+            module='user',
+            description=f'Reset password for user {target_user.email}',
+            request=request,
+            new_value={'email': target_user.email, 'role': target_role}
+        )
+
+        return Response({
+            'message': f'Password reset successfully for {target_user.first_name or ""} {target_user.last_name or ""}'.strip(),
+            'username': target_user.username,
+            'password': new_password
+        }, status=status.HTTP_200_OK)
 

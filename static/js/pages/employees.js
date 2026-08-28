@@ -157,6 +157,21 @@ const Employees = {
 
         document.getElementById('employeeSubmitBtn').addEventListener('click', () => this.saveEmployee());
 
+        // Reset Password Modal events (Super Admin)
+        const resetPwdModalClose = document.getElementById('resetPasswordModalClose');
+        if (resetPwdModalClose) resetPwdModalClose.addEventListener('click', () => this.closeResetPasswordModal());
+
+        const resetPwdDoneBtn = document.getElementById('resetPasswordDoneBtn');
+        if (resetPwdDoneBtn) resetPwdDoneBtn.addEventListener('click', () => this.closeResetPasswordModal());
+
+        const resetPwdModal = document.getElementById('resetPasswordModal');
+        if (resetPwdModal) resetPwdModal.addEventListener('click', (e) => {
+            if (e.target.id === 'resetPasswordModal') this.closeResetPasswordModal();
+        });
+
+        const copyPwdBtn = document.getElementById('copyPasswordBtn');
+        if (copyPwdBtn) copyPwdBtn.addEventListener('click', () => this.copyResetPassword());
+
         // Create User Modal events (for Principals)
         const createUserBtn = document.getElementById('createUserBtn');
         if (createUserBtn) {
@@ -568,6 +583,16 @@ const Employees = {
                             <i class="fas fa-edit"></i>
 
                         </button>
+
+                        ${(emp.user_id && Auth.hasAnyRole('super_admin', 'platform_admin')) ? `
+
+                        <button class="btn btn-sm btn-warning action-btn" title="Reset Password" onclick="event.stopPropagation(); Employees.resetPassword(${emp.user_id}, '${Utils.escapeHtml(`${user.first_name || ''} ${user.last_name || ''}`.trim() || 'this user').replace(/'/g, "\\'")}')">
+
+                            <i class="fas fa-key"></i>
+
+                        </button>
+
+                        ` : ''}
 
                     </td>
 
@@ -1038,6 +1063,51 @@ const Employees = {
             const btn = document.getElementById('createUserSubmitBtn');
             btn.disabled = false;
             btn.innerHTML = 'Create Account';
+        }
+    },
+
+    async resetPassword(userId, userName) {
+        if (!Auth.hasAnyRole('super_admin', 'platform_admin')) {
+            Utils.showToast('Only Super Admin can reset passwords', 'danger');
+            return;
+        }
+
+        const confirmed = await Utils.confirm(`Generate a new password for "${userName}"? Their old password will stop working immediately.`);
+        if (!confirmed) return;
+
+        try {
+            const response = await Api.post(`/auth/users/${userId}/reset-password/`, {});
+
+            document.getElementById('resetPasswordName').textContent = userName;
+            document.getElementById('resetPasswordUsername').textContent = response.username || '-';
+            document.getElementById('resetPasswordValue').textContent = response.password || '-';
+            document.getElementById('resetPasswordModal').classList.add('active');
+        } catch (error) {
+            Utils.showToast(error.data?.detail || 'Failed to reset password', 'danger');
+        }
+    },
+
+    closeResetPasswordModal() {
+        const modal = document.getElementById('resetPasswordModal');
+        if (modal) modal.classList.remove('active');
+        document.getElementById('resetPasswordValue').textContent = '';
+        document.getElementById('resetPasswordUsername').textContent = '';
+    },
+
+    async copyResetPassword() {
+        const password = document.getElementById('resetPasswordValue').textContent.trim();
+        if (!password) return;
+        try {
+            await navigator.clipboard.writeText(password);
+            Utils.showToast('Password copied to clipboard', 'success');
+        } catch (e) {
+            const textarea = document.createElement('textarea');
+            textarea.value = password;
+            document.body.appendChild(textarea);
+            textarea.select();
+            document.execCommand('copy');
+            document.body.removeChild(textarea);
+            Utils.showToast('Password copied to clipboard', 'success');
         }
     }
 

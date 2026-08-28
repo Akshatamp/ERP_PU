@@ -184,6 +184,15 @@ const Institutions = {
                 document.getElementById('email').value = data.email || '';
                 document.getElementById('address').value = data.address || '';
                 document.getElementById('is_active').checked = data.is_active !== false;
+                const previewWrap = document.getElementById('logoPreviewWrap');
+                const previewImg = document.getElementById('logoPreview');
+                if (data.logo) {
+                    previewImg.src = data.logo;
+                    previewWrap.style.display = 'flex';
+                } else {
+                    previewImg.src = '';
+                    previewWrap.style.display = 'none';
+                }
                 document.getElementById('modalForm').querySelector('.btn-text').textContent = 'Update';
             } catch (error) {
                 Utils.showToast('Failed to load institution details', 'danger');
@@ -192,6 +201,8 @@ const Institutions = {
         } else {
             title.textContent = 'Add Institution';
             document.getElementById('modalForm').querySelector('.btn-text').textContent = 'Save';
+            document.getElementById('logoPreviewWrap').style.display = 'none';
+            document.getElementById('logoPreview').src = '';
         }
 
         const inputs = form.querySelectorAll('input, textarea, button[type="submit"]');
@@ -231,13 +242,16 @@ const Institutions = {
 
         this.clearErrors();
 
-        const payload = {
-            name: document.getElementById('name').value.trim(),
-            short_name: document.getElementById('short_name').value.trim(),
-            email: document.getElementById('email').value.trim(),
-            address: document.getElementById('address').value.trim(),
-            is_active: document.getElementById('is_active').checked
-        };
+        // Send as multipart FormData so the logo file can be uploaded
+        const payload = new FormData();
+        payload.append('name', document.getElementById('name').value.trim());
+        payload.append('short_name', document.getElementById('short_name').value.trim());
+        payload.append('email', document.getElementById('email').value.trim());
+        payload.append('address', document.getElementById('address').value.trim());
+        payload.append('is_active', document.getElementById('is_active').checked ? 'true' : 'false');
+
+        const logoFile = document.getElementById('logo').files[0];
+        if (logoFile) payload.append('logo', logoFile);
 
         try {
             if (this.state.editingId) {

@@ -35,6 +35,9 @@
     <select id="academicYearFilter">
         <option value="">Academic Year</option>
     </select>
+    <select id="subjectFilter" style="display: none;">
+        <option value="">All Subjects</option>
+    </select>
     <select id="languageFilter">
         <option value="">Language</option>
         <option value="HIN">Hindi</option>
@@ -112,7 +115,7 @@
     </div>
 </div>
 
-<script src="{% static 'js/pages/attendance_summary.js' %}?v=10"></script>
+<script src="{% static 'js/pages/attendance_summary.js' %}?v=12"></script>
 <script>
     document.addEventListener('DOMContentLoaded', () => AttendanceSummary.init());
 </script>

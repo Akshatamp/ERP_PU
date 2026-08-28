@@ -33,6 +33,10 @@
         <option value="1">Year I</option>
         <option value="2">Year II</option>
     </select>
+    <select id="academicYearFilter">
+        <option value="">All Academic Years</option>
+        <option value="" disabled>Loading...</option>
+    </select>
     <select id="statusFilter">
         <option value="">All Status</option>
         <option value="active">Active</option>
@@ -81,7 +85,7 @@
 <!-- Pagination -->
 <div id="pagination-container"></div>
 
-<script src="{% static 'js/pages/students.js' %}?v=7"></script>
+<script src="{% static 'js/pages/students.js' %}?v=8"></script>
 <script>
     document.addEventListener('DOMContentLoaded', () => Students.init());
 </script>

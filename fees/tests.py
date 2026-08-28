@@ -580,3 +580,97 @@ class FeePaymentMinimumTests(TestCase):
         self.assertEqual(response.status_code, 201, response.data)
         self.a1_tuition.refresh_from_db()
         self.assertEqual(self.a1_tuition.status, 'partially_paid')
+
+
+class PaymentHistoryYearNumberTests(TestCase):
+    """
+    The student-summary payments must carry the course year (year_number) so
+    the Fee Collection / Fee Summary Year 1 / Year 2 toggle can filter the
+    payment history.
+    """
+
+    def setUp(self):
+        from fees.models import FeeComponent, FeeStructure, FeeAssignment, FeePayment
+
+        set_allow_all(True)
+        self.institution = Institution.objects.create(name='Year College', short_name='YC')
+        set_current_institution(self.institution)
+
+        self.super_admin_role = Role.objects.create(name='super_admin', hierarchy_level=1)
+        self.student_role = Role.objects.create(name='student', hierarchy_level=8)
+        self.super_admin = CustomUser.objects.create(
+            username='super_y', email='super@year.com', role=self.super_admin_role,
+            institution=self.institution, first_name='Super', last_name='Admin'
+        )
+
+        self.academic_year = AcademicYear.objects.create(
+            year='2026-27', start_date='2026-06-01', end_date='2027-03-31', is_current=True
+        )
+        self.department = Department.objects.create(code='SCI', name='Science', short_name='SCI')
+        self.program = Program.objects.create(
+            department=self.department, code='PCMB', name='PCMB', short_name='PCMB'
+        )
+        self.year1 = CourseYear.objects.create(
+            program=self.program, year_number=1, name='Year I', academic_year=self.academic_year
+        )
+        self.year2 = CourseYear.objects.create(
+            program=self.program, year_number=2, name='Year II', academic_year=self.academic_year
+        )
+
+        self.tuition = FeeComponent.objects.create(name='Tuition Fee', code='TUT')
+        self.fs_year1 = FeeStructure.objects.create(
+            academic_year=self.academic_year, program=self.program, year_number=1,
+            fee_component=self.tuition, amount=50000
+        )
+        self.fs_year2 = FeeStructure.objects.create(
+            academic_year=self.academic_year, program=self.program, year_number=2,
+            fee_component=self.tuition, amount=55000
+        )
+
+        user = CustomUser.objects.create(
+            username='year_stu', email='yearstu@test.com', role=self.student_role,
+            institution=self.institution, first_name='Year', last_name='Student'
+        )
+        self.student = Student.objects.create(
+            user=user, student_id='YC1001', department=self.department,
+            program=self.program, current_year=self.year2,
+            academic_year=self.academic_year, admission_type='regular',
+            date_of_birth='2008-01-01', gender='female', institution=self.institution
+        )
+
+        self.a_year1 = FeeAssignment.objects.create(
+            student=self.student, fee_structure=self.fs_year1,
+            amount=50000, original_amount=50000, status='paid',
+            institution=self.institution
+        )
+        self.a_year2 = FeeAssignment.objects.create(
+            student=self.student, fee_structure=self.fs_year2,
+            amount=55000, original_amount=55000, status='pending',
+            institution=self.institution
+        )
+        self.p_year1 = FeePayment.objects.create(
+            receipt_number='RCP-Y1-001', student=self.student,
+            fee_assignment=self.a_year1, amount_paid=50000,
+            institution=self.institution
+        )
+        self.p_year2 = FeePayment.objects.create(
+            receipt_number='RCP-Y2-001', student=self.student,
+            fee_assignment=self.a_year2, amount_paid=20000,
+            institution=self.institution
+        )
+
+    def test_summary_payments_expose_year_number(self):
+        client = auth_client(self.super_admin)
+        response = client.get('/api/fees/fee-payments/student-summary/', {'student_id': self.student.id})
+        self.assertEqual(response.status_code, 200, response.data)
+
+        payments = response.data['payments']
+        by_receipt = {p['receipt_number']: p for p in payments}
+        self.assertEqual(by_receipt['RCP-Y1-001']['year_number'], 1)
+        self.assertEqual(by_receipt['RCP-Y2-001']['year_number'], 2)
+
+    def test_fee_payment_detail_exposes_year_number(self):
+        client = auth_client(self.super_admin)
+        response = client.get(f'/api/fees/fee-payments/{self.p_year1.id}/')
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['year_number'], 1)

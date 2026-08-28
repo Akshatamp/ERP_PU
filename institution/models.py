@@ -29,6 +29,7 @@ class Institution(models.Model):
     short_name = models.CharField(max_length=50, unique=True)
     email = models.EmailField(blank=True, default='')
     address = models.TextField(blank=True, default='')
+    logo = models.ImageField(upload_to='institution/logos/', null=True, blank=True)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

@@ -612,15 +612,13 @@ const MonthWiseAttendance = {
 
 
 
-            // Auto-select current academic year
+            // Do NOT auto-select a current academic year: the backend now
 
-            const currentYear = this.state.academicYears.find(y => y.is_current);
+            // defaults to the student's own section year (where attendance is
 
-            if (currentYear) {
+            // actually recorded), which may differ from the flagged current year.
 
-                select.value = currentYear.id;
-
-            }
+            // Users can still filter explicitly.
 
         } catch (error) {
 
