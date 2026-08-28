@@ -2,6 +2,7 @@ import secrets
 import string
 from django.db.models import Q
 from rest_framework import generics, permissions, status
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from rest_framework.views import APIView as DRFAPIView
 from .models import Institution
@@ -90,6 +91,13 @@ class InstitutionDetailView(generics.RetrieveUpdateDestroyAPIView):
         if hasattr(user, 'role') and user.role and user.role.name == 'platform_admin':
             return Institution.objects.all()
         return Institution.objects.filter(id=getattr(user, 'institution_id', None))
+
+    def perform_update(self, serializer):
+        # Only platform admin / super admin may change institution details (incl. logo)
+        role_name = self.request.user.role.name if getattr(self.request.user, 'role', None) else None
+        if role_name not in ('platform_admin', 'super_admin'):
+            raise PermissionDenied('Only platform admin or super admin can update institution details')
+        serializer.save()
 
     def destroy(self, request, *args, **kwargs):
         institution = self.get_object()

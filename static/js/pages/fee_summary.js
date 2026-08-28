@@ -687,13 +687,19 @@ const FeeSummary = {
 
         const tbody = document.getElementById(historyId);
 
-        const payments = summary.payments || [];
+        // Follow the Year 1 / Year 2 toggle - only show payments belonging
+        // to the selected course year (payments without a year are kept)
+        const payments = (summary.payments || []).filter(p =>
+
+            p.year_number == null || parseInt(p.year_number) === this.state.selectedFeeYear
+
+        );
 
 
 
         if (payments.length === 0) {
 
-            tbody.innerHTML = '<tr><td colspan="5" class="text-center text-secondary">No payment history</td></tr>';
+            tbody.innerHTML = `<tr><td colspan="5" class="text-center text-secondary">No payment history for Year ${this.state.selectedFeeYear}</td></tr>`;
 
         } else {
 
@@ -789,6 +795,15 @@ const FeeSummary = {
         }
 
         const institutionName = user?.institution_full_name || user?.institution_name || 'College';
+        // The print window is opened at about:blank, so a relative logo URL
+        // would not resolve - make it absolute before injecting. Fall back to
+        // the app logo when the institution has no logo uploaded so receipts
+        // always carry a logo.
+        let institutionLogo = user?.institution_logo
+            || (window.location.origin + '/static/images/ERP-Logo.png');
+        if (institutionLogo && institutionLogo.startsWith('/')) {
+            institutionLogo = window.location.origin + institutionLogo;
+        }
         console.log('[renderReceipt] Final institutionName:', institutionName);
 
         // Use flattened fields from FeePaymentSerializer
@@ -851,10 +866,20 @@ const FeeSummary = {
         // Generate 2 copies - Student Copy and Office Copy
         // Each receipt-document has page-break-after to ensure they print on separate pages
         const generateReceiptCopy = (copyType) => {
+            const logoHtml = institutionLogo
+                ? `<img src="${Utils.escapeHtml(institutionLogo)}" alt="Logo" style="width: 72px; height: 72px; object-fit: contain; border: 1px solid #ccc; border-radius: 6px; padding: 3px; background: #fff; flex-shrink: 0;">`
+                : '';
+
             return `
             <div class="receipt-document">
                 <div class="receipt-header">
-                    <h2>${institutionName} - FEE RECEIPT (${copyType})</h2>
+                    <div style="display: flex; align-items: center; justify-content: center; gap: 14px;">
+                        ${logoHtml}
+                        <div>
+                            <h2 style="margin: 0; text-align: center;">${Utils.escapeHtml(institutionName)}</h2>
+                            <p style="margin: 4px 0 0; text-align: center; font-weight: 600; letter-spacing: 2px;">FEE RECEIPT (${copyType})</p>
+                        </div>
+                    </div>
                     <p>Official Payment Receipt</p>
                 </div>
 

@@ -332,7 +332,7 @@ const FeeAssignment = {
 
             }
 
-            tbody.innerHTML = response.map(student => {
+            tbody.innerHTML = this.sortByStatus(response).map(student => {
 
                 const totalAssigned = student.total_assigned || 0;
 
@@ -340,7 +340,7 @@ const FeeAssignment = {
 
                 const balance = totalAssigned - totalPaid;
 
-                const status = totalAssigned <= 0 ? 'not_assigned' : balance <= 0 ? 'paid' : totalPaid > 0 ? 'partial' : 'pending';
+                const status = this.getFeeStatus(student);
 
                 return `
 
@@ -711,7 +711,7 @@ const FeeAssignment = {
 
 
 
-        tbody.innerHTML = this.state.students.map(student => {
+        tbody.innerHTML = this.sortByStatus(this.state.students).map(student => {
 
             const totalAssigned = student.total_assigned || 0;
 
@@ -720,7 +720,7 @@ const FeeAssignment = {
             const balance = totalAssigned - totalPaid;
 
             // If no fees are assigned, show as 'not_assigned'
-            const status = totalAssigned <= 0 ? 'not_assigned' : balance <= 0 ? 'paid' : totalPaid > 0 ? 'partial' : 'pending';
+            const status = this.getFeeStatus(student);
 
 
 
@@ -780,6 +780,42 @@ const FeeAssignment = {
             `;
 
         }).join('');
+
+    },
+
+
+
+    getFeeStatus(student) {
+
+        const totalAssigned = student.total_assigned || 0;
+
+        const totalPaid = student.total_paid || 0;
+
+        const balance = totalAssigned - totalPaid;
+
+        return totalAssigned <= 0 ? 'not_assigned' : balance <= 0 ? 'paid' : totalPaid > 0 ? 'partial' : 'pending';
+
+    },
+
+
+
+    sortByStatus(students) {
+
+        const statusRank = { not_assigned: 0, partial: 1, pending: 2, paid: 3 };
+
+        return [...students].sort((a, b) => {
+
+            const rankDiff = (statusRank[this.getFeeStatus(a)] ?? 4) - (statusRank[this.getFeeStatus(b)] ?? 4);
+
+            if (rankDiff !== 0) return rankDiff;
+
+            const nameA = `${a.first_name || ''} ${a.last_name || ''}`.trim().toLowerCase();
+
+            const nameB = `${b.first_name || ''} ${b.last_name || ''}`.trim().toLowerCase();
+
+            return nameA.localeCompare(nameB);
+
+        });
 
     },
 

@@ -321,7 +321,39 @@
     </div>
 </div>
 
-<script src="{% static 'js/pages/employees.js' %}?v=2"></script>
+<!-- Reset Password Modal (Super Admin) -->
+<div class="modal" id="resetPasswordModal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h2>Password Reset</h2>
+            <button class="modal-close" id="resetPasswordModalClose">&times;</button>
+        </div>
+        <div class="modal-body">
+            <p style="margin-bottom: 12px;">
+                A new password has been generated for <strong id="resetPasswordName">-</strong>.
+                Share it with them securely &mdash; it will not be shown again.
+            </p>
+            <div class="form-group">
+                <label>Username</label>
+                <div id="resetPasswordUsername" style="font-weight: 600; padding: 8px; background: var(--bg-secondary, #f5f5f5); border-radius: 6px;">-</div>
+            </div>
+            <div class="form-group">
+                <label>New Password</label>
+                <div style="display: flex; gap: 8px; align-items: center;">
+                    <code id="resetPasswordValue" style="flex: 1; padding: 8px; font-size: 15px; background: var(--bg-secondary, #f5f5f5); border-radius: 6px; user-select: all;">-</code>
+                    <button class="btn btn-secondary" id="copyPasswordBtn" type="button" title="Copy password">
+                        <i class="fas fa-copy"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-primary" id="resetPasswordDoneBtn">Done</button>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/employees.js' %}?v=3"></script>
 <script>
     document.addEventListener('DOMContentLoaded', () => Employees.init());
 </script>

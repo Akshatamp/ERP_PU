@@ -483,6 +483,18 @@ const Documents = {
 
         }
 
+        const file = fileInput.files[0];
+        const allowedExts = ['pdf', 'jpg', 'jpeg', 'png'];
+        const ext = file.name.split('.').pop().toLowerCase();
+        if (!allowedExts.includes(ext)) {
+            Utils.showToast('Invalid file type. Only PDF, JPG, JPEG, and PNG are allowed.', 'danger');
+            return;
+        }
+        if (file.size > 5 * 1024 * 1024) {
+            Utils.showToast('File size cannot exceed 5MB.', 'danger');
+            return;
+        }
+
         const docFor = document.getElementById('docForStudent').checked ? 'student' : 'employee';
 
         const entityId = document.getElementById('entityIdInput').value.trim();

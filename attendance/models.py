@@ -27,7 +27,12 @@ class Attendance(InstitutionAwareModel):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        unique_together = ('section', 'date')
+        constraints = [
+            models.UniqueConstraint(
+                fields=['section', 'date', 'course_subject'],
+                name='unique_section_date_course_subject'
+            )
+        ]
         ordering = ['-date']
         verbose_name_plural = 'Attendance Sessions'
 

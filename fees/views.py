@@ -1090,8 +1090,10 @@ class FeeReceiptPDFView(APIView):
                 leading=14
             )
 
-            # Get institution name
-            institution_name = request.user.institution.name if request.user.institution else 'College'
+            # Get institution name and logo
+            institution = getattr(request.user, 'institution', None)
+            institution_name = institution.name if institution else 'College'
+            institution_logo = getattr(institution, 'logo', None) if institution else None
 
             # Build content - Generate two copies (Student and Office)
             story = []
@@ -1099,10 +1101,29 @@ class FeeReceiptPDFView(APIView):
             for copy_number in range(2):
                 copy_type = "Student Copy" if copy_number == 0 else "Office Copy"
 
-                # Header
-                story.append(Paragraph(f"{institution_name} - FEE RECEIPT", title_style))
-                story.append(Paragraph(f"({copy_type})", subtitle_style))
-                story.append(Spacer(1, 0.2*inch))
+                # Header (logo + institution name, if a logo is uploaded)
+                if institution_logo:
+                    try:
+                        from reportlab.platypus import Image as RLImage
+                        logo_img = RLImage(institution_logo.path, width=0.75*inch, height=0.75*inch)
+                        header_table = Table(
+                            [[logo_img, Paragraph(f"{institution_name}<br/><font size=12>FEE RECEIPT ({copy_type})</font>", title_style)]],
+                            colWidths=[1.0*inch, 5.0*inch]
+                        )
+                        header_table.setStyle(TableStyle([
+                            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                            ('ALIGN', (0, 0), (0, 0), 'CENTER'),
+                            ('ALIGN', (1, 0), (1, 0), 'CENTER'),
+                        ]))
+                        story.append(header_table)
+                        story.append(Spacer(1, 0.2*inch))
+                    except Exception:
+                        story.append(Paragraph(f"{institution_name} - FEE RECEIPT ({copy_type})", title_style))
+                        story.append(Spacer(1, 0.2*inch))
+                else:
+                    story.append(Paragraph(f"{institution_name} - FEE RECEIPT", title_style))
+                    story.append(Paragraph(f"({copy_type})", subtitle_style))
+                    story.append(Spacer(1, 0.2*inch))
 
                 # Receipt info box
                 receipt_info = [

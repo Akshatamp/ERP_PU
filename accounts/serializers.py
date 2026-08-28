@@ -123,6 +123,7 @@ class UserListSerializer(serializers.ModelSerializer):
     role_hierarchy = serializers.IntegerField(source='role.hierarchy_level', read_only=True)
     institution_name = serializers.CharField(source='institution.short_name', read_only=True, default=None)
     institution_full_name = serializers.CharField(source='institution.name', read_only=True, default=None)
+    institution_logo = serializers.SerializerMethodField()
     student_profile = serializers.SerializerMethodField()
     employee_profile = serializers.SerializerMethodField()
 
@@ -130,10 +131,23 @@ class UserListSerializer(serializers.ModelSerializer):
         model = CustomUser
         fields = [
             'id', 'email', 'username', 'first_name', 'last_name', 'role_name',
-            'role_hierarchy', 'institution', 'institution_name', 'institution_full_name', 'phone', 'profile_picture', 'is_active', 'is_staff',
+            'role_hierarchy', 'institution', 'institution_name', 'institution_full_name', 'institution_logo', 'phone', 'profile_picture', 'is_active', 'is_staff',
             'is_verified', 'created_at', 'updated_at', 'student_profile', 'employee_profile'
         ]
         read_only_fields = ['id', 'created_at', 'updated_at']
+
+    def get_institution_logo(self, obj):
+        logo = getattr(obj.institution, 'logo', None) if obj.institution else None
+        if not logo:
+            return None
+        request = self.context.get('request')
+        try:
+            url = logo.url
+            if request is not None:
+                return request.build_absolute_uri(url)
+            return url
+        except ValueError:
+            return None
 
     def get_student_profile(self, obj):
         if hasattr(obj, 'student_profile') and obj.student_profile:
@@ -195,7 +209,7 @@ class UserUpdateSerializer(serializers.ModelSerializer):
 
     class Meta(metaclass=LiveExampleMeta):
         model = CustomUser
-        fields = ['first_name', 'last_name', 'email', 'username', 'phone', 'profile_picture', 'role_id']
+        fields = ['first_name', 'last_name', 'email', 'username', 'phone', 'profile_picture', 'role_id', 'is_active']
         swagger_schema_fields = {
             'example': {
                 'first_name': 'Ramesh',
@@ -205,6 +219,7 @@ class UserUpdateSerializer(serializers.ModelSerializer):
                 'phone': '+919876543210',
                 'profile_picture': 'profile_pics/ramesh.jpg',
                 'role_id': 4,
+                'is_active': False,
             }
         }
 

@@ -14,7 +14,7 @@ const MarkAttendance = {
 
         students: [],
 
-        languageFilter: '',
+        subjects: [], // subjects markable in the selected section
 
         records: {}, // student_id -> status
 
@@ -62,13 +62,12 @@ const MarkAttendance = {
 
         this.bindEvents();
 
-        // Faculty only need Section + Date + Language: their sections come
+        // Faculty only need Section + Date + Subject: their sections come
         // directly from their allocations, so skip the AY/Dept/Program/Year
         // cascade entirely (avoids mismatched-year empty dropdowns)
         if (Auth.hasRole('faculty')) {
             this.simplifyFacultyControls();
             this.loadFacultySections();
-            this.toggleFacultyLanguageFilter();
         } else {
             console.log('[MarkAttendance] Loading academic years...');
             this.loadAcademicYears();
@@ -95,56 +94,80 @@ const MarkAttendance = {
 
 
 
-    // The Language filter only makes sense for faculty who teach a language
-    // elective; hide it for everyone else. For language faculty, rebuild the
-    // options from their own subjects so the values are the REAL subject
-    // codes (institutions use e.g. "01"/"02" instead of HIN/KAN/SAN).
-    async toggleFacultyLanguageFilter() {
+    // Load the subjects that can be marked for the selected section.
+    // Faculty see only their own allocated subjects for that section;
+    // admins see every subject of the selected course year. Selecting a
+    // subject tags the attendance session with it (per-subject attendance),
+    // and elective subjects narrow the roster to registered students.
+    async loadSubjectsForSection(sectionId) {
+        const subjectSelect = document.getElementById('subject');
+        this.state.subjects = [];
+
+        if (!sectionId) {
+            subjectSelect.innerHTML = '<option value="">-- Select Section First --</option>';
+            subjectSelect.disabled = true;
+            return;
+        }
+
+        subjectSelect.disabled = true;
+        subjectSelect.innerHTML = '<option value="">Loading subjects...</option>';
+
         try {
-            const response = await Api.get('/academic/faculty-subject-allocations/', { is_active: true });
-            const allocs = response.results || response || [];
+            let subjects = [];
 
-            const isLanguage = (a) => {
-                const code = (a.course_subject_code || '').toUpperCase();
-                const name = (a.course_subject_name || '').toUpperCase();
-                return ['HIN', 'KAN', 'SAN'].includes(code) || /HINDI|KANNADA|SANSKRIT/.test(name);
-            };
-
-            const languageAllocs = allocs.filter(isLanguage);
-
-            if (languageAllocs.length === 0) {
-                const group = document.getElementById('languageFilter')?.closest('.form-group');
-                if (group) group.style.display = 'none';
-                return;
+            if (Auth.hasRole('faculty')) {
+                const resp = await Api.get('/academic/faculty-subject-allocations/', {
+                    section: sectionId,
+                    is_active: true,
+                    page_size: 100
+                });
+                const allocs = resp.results || resp || [];
+                const seen = new Set();
+                allocs.forEach(a => {
+                    if (a.course_subject && !seen.has(a.course_subject)) {
+                        seen.add(a.course_subject);
+                        subjects.push({
+                            id: a.course_subject,
+                            code: a.course_subject_code,
+                            name: a.course_subject_name,
+                            is_elective: !!a.course_subject_is_elective
+                        });
+                    }
+                });
+            } else {
+                const courseYearId = document.getElementById('courseYear').value;
+                const resp = await Api.get('/academic/course-subjects/', {
+                    course_year: courseYearId,
+                    page_size: 100
+                });
+                const courseSubjects = resp.results || resp || [];
+                subjects = courseSubjects.map(cs => ({
+                    id: cs.id,
+                    code: cs.subject_code,
+                    name: cs.subject_name,
+                    is_elective: !!cs.is_elective
+                }));
             }
 
-            // Dedupe language subjects by real code
-            const byCode = new Map();
-            languageAllocs.forEach(a => {
-                const code = (a.course_subject_code || '').trim();
-                if (code && !byCode.has(code)) {
-                    byCode.set(code, a.course_subject_name || code);
-                }
-            });
-
-            const select = document.getElementById('languageFilter');
-            select.innerHTML = '<option value="">All Languages</option>';
-            byCode.forEach((name, code) => {
+            this.state.subjects = subjects;
+            subjectSelect.innerHTML = '<option value="">-- Select Subject --</option>';
+            subjects.forEach(s => {
                 const option = document.createElement('option');
-                option.value = code;
-                option.textContent = Utils.escapeHtml(name);
-                select.appendChild(option);
+                option.value = s.id;
+                option.textContent = `${Utils.escapeHtml(s.code || '')} - ${Utils.escapeHtml(s.name || '')}`.replace(/^ - /, '');
+                subjectSelect.appendChild(option);
             });
 
-            // Auto-select when the faculty teaches exactly one language so
-            // the roster loads with only their language students
-            if (byCode.size === 1) {
-                const code = [...byCode.keys()][0];
-                select.value = code;
-                this.state.languageFilter = code;
+            subjectSelect.disabled = subjects.length === 0;
+            if (subjects.length === 0) {
+                subjectSelect.innerHTML = '<option value="">-- No subjects available --</option>';
+            } else if (subjects.length === 1) {
+                subjectSelect.value = subjects[0].id;
             }
         } catch (error) {
-            console.warn('[MarkAttendance] Could not determine language allocations:', error);
+            console.error('[MarkAttendance] Failed to load subjects:', error);
+            subjectSelect.innerHTML = '<option value="">-- Failed to load subjects --</option>';
+            subjectSelect.disabled = true;
         }
     },
 
@@ -225,11 +248,15 @@ const MarkAttendance = {
 
         select.disabled = sorted.length === 0;
 
+        // Section list changed - the subject dropdown no longer matches
+        this.loadSubjectsForSection(null);
+
         if (sorted.length === 0) {
             select.innerHTML = '<option value="">-- No sections allocated to you --</option>';
             console.warn('Faculty has no allocated sections for this filter');
         } else if (sorted.length === 1) {
             select.value = sorted[0].id;
+            this.loadSubjectsForSection(sorted[0].id);
         }
     },
 
@@ -250,6 +277,7 @@ const MarkAttendance = {
             const programSelect = document.getElementById('program');
             const courseYearSelect = document.getElementById('courseYear');
             const sectionSelect = document.getElementById('section');
+            const subjectSelect = document.getElementById('subject');
 
             deptSelect.innerHTML = '<option value="">-- Select --</option>';
             deptSelect.disabled = !yearId;
@@ -262,6 +290,9 @@ const MarkAttendance = {
 
             sectionSelect.innerHTML = '<option value="">-- Select Year First --</option>';
             sectionSelect.disabled = true;
+
+            subjectSelect.innerHTML = '<option value="">-- Select Section First --</option>';
+            subjectSelect.disabled = true;
 
 
 
@@ -282,6 +313,7 @@ const MarkAttendance = {
             const programSelect = document.getElementById('program');
             const courseYearSelect = document.getElementById('courseYear');
             const sectionSelect = document.getElementById('section');
+            const subjectSelect = document.getElementById('subject');
 
             programSelect.innerHTML = '<option value="">-- Select --</option>';
             programSelect.disabled = !deptId;
@@ -291,6 +323,9 @@ const MarkAttendance = {
 
             sectionSelect.innerHTML = '<option value="">-- Select Year First --</option>';
             sectionSelect.disabled = true;
+
+            subjectSelect.innerHTML = '<option value="">-- Select Section First --</option>';
+            subjectSelect.disabled = true;
 
 
 
@@ -310,12 +345,16 @@ const MarkAttendance = {
             // Reset downstream dropdowns
             const courseYearSelect = document.getElementById('courseYear');
             const sectionSelect = document.getElementById('section');
+            const subjectSelect = document.getElementById('subject');
 
             courseYearSelect.innerHTML = '<option value="">-- Select --</option>';
             courseYearSelect.disabled = !programId;
 
             sectionSelect.innerHTML = '<option value="">-- Select Year First --</option>';
             sectionSelect.disabled = true;
+
+            subjectSelect.innerHTML = '<option value="">-- Select Section First --</option>';
+            subjectSelect.disabled = true;
 
 
 
@@ -343,9 +382,13 @@ const MarkAttendance = {
 
             // Reset downstream dropdown
             const sectionSelect = document.getElementById('section');
+            const subjectSelect = document.getElementById('subject');
 
             sectionSelect.innerHTML = '<option value="">-- Select --</option>';
             sectionSelect.disabled = !courseYearId;
+
+            subjectSelect.innerHTML = '<option value="">-- Select Section First --</option>';
+            subjectSelect.disabled = true;
 
 
 
@@ -357,14 +400,16 @@ const MarkAttendance = {
 
 
 
-        // Language change -> Reset grid
-
-        document.getElementById('languageFilter').addEventListener('change', (e) => {
-
-            this.state.languageFilter = e.target.value;
-
+        // Section change -> load the subjects markable in that section
+        document.getElementById('section').addEventListener('change', (e) => {
             this.resetGrid();
+            this.loadSubjectsForSection(e.target.value);
+        });
 
+        // Subject change -> reset grid (roster / existing session differ
+        // per subject)
+        document.getElementById('subject').addEventListener('change', () => {
+            this.resetGrid();
         });
 
 
@@ -922,14 +967,16 @@ const MarkAttendance = {
 
         const attDate = document.getElementById('attDate').value;
 
-        console.log('[MarkAttendance] Filters - academicYear:', academicYear, 'section:', section, 'date:', attDate);
+        const subjectId = document.getElementById('subject').value;
+
+        console.log('[MarkAttendance] Filters - academicYear:', academicYear, 'section:', section, 'subject:', subjectId, 'date:', attDate);
 
 
 
-        if (!academicYear || !section || !attDate) {
+        if (!academicYear || !section || !subjectId || !attDate) {
 
             console.log('[MarkAttendance] Validation failed - missing filters');
-            this.showAlert('Please select all filters (Academic Year, Section, Date) before loading students', 'danger');
+            this.showAlert('Please select all filters (Academic Year, Section, Subject, Date) before loading students', 'danger');
 
             return;
 
@@ -958,11 +1005,15 @@ const MarkAttendance = {
 
         try {
 
-            // Load students
-
+            // Load students. Elective subjects (e.g. language options) are
+            // only taken by students who registered for them, so the roster
+            // is narrowed server-side; core subjects take the whole section.
             console.log('[MarkAttendance] Fetching students for section:', section);
             const studentsParams = { current_section: section, is_active: true };
-            if (this.state.languageFilter) studentsParams.language = this.state.languageFilter;
+            const selectedSubject = (this.state.subjects || []).find(s => String(s.id) === String(subjectId));
+            if (selectedSubject && selectedSubject.is_elective) {
+                studentsParams.elective_subject = subjectId;
+            }
             const studentsResponse = await Api.get('/student/students/', studentsParams);
 
             console.log('[MarkAttendance] Students response:', studentsResponse);
@@ -972,13 +1023,19 @@ const MarkAttendance = {
 
 
 
-            // Check if attendance already exists for this section and date
+            // Check if attendance already exists for this section, date and
+            // subject - scope the lookup to this subject's own session so a
+            // different subject's session on the same day neither blocks
+            // nor shadows it.
 
-            console.log('[MarkAttendance] Checking existing attendance for section:', section, 'date:', attDate);
-            const attResponse = await Api.get(`/attendance/?section=${section}&date=${attDate}`);
+            console.log('[MarkAttendance] Checking existing attendance for section:', section, 'date:', attDate, 'subject:', subjectId);
+            const courseSubjectId = subjectId;
+            let attUrl = `/attendance/?section=${section}&date=${attDate}&course_subject=${courseSubjectId}`;
+            const attResponse = await Api.get(attUrl);
 
             console.log('[MarkAttendance] Attendance response:', attResponse);
-            const existingAttendance = attResponse.results ? attResponse.results[0] : null;
+            const sessions = attResponse.results || [];
+            const existingAttendance = sessions.find(s => String(s.course_subject) === String(courseSubjectId)) || null;
 
             console.log('[MarkAttendance] Existing attendance:', existingAttendance);
 
@@ -1337,19 +1394,29 @@ const MarkAttendance = {
 
 
 
-        const academicYear = document.getElementById('academicYear').value;
-
+        // For faculty the Academic Year dropdown is hidden — derive it from
+        // the selected section (same fallback as loadStudents)
         const section = document.getElementById('section').value;
 
+        const sectionObj = this.state.sections.find(s => String(s.id) === String(section));
+
+        const academicYear = (sectionObj && sectionObj.academic_year)
+
+            ? sectionObj.academic_year
+
+            : document.getElementById('academicYear').value;
+
         const attDate = document.getElementById('attDate').value;
+
+        const courseSubjectId = document.getElementById('subject').value;
 
 
 
         // Validate all required fields before saving
 
-        if (!academicYear || !section || !attDate) {
+        if (!academicYear || !section || !courseSubjectId || !attDate) {
 
-            this.showAlert('Please ensure all fields are selected (Academic Year, Section, Date)', 'danger');
+            this.showAlert('Please ensure all fields are selected (Academic Year, Section, Subject, Date)', 'danger');
 
             return;
 
@@ -1379,6 +1446,9 @@ const MarkAttendance = {
 
 
 
+        // Every session is tagged with its subject so attendance is
+        // recorded per subject (multiple subjects can be marked for the
+        // same section on the same day)
         const payload = {
 
             section: section,
@@ -1386,6 +1456,8 @@ const MarkAttendance = {
             date: attDate,
 
             academic_year: academicYear,
+
+            course_subject: courseSubjectId,
 
             records: records
 

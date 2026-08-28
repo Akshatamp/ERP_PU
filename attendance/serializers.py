@@ -61,7 +61,7 @@ class AttendanceCreateSerializer(serializers.ModelSerializer):
 
     class Meta(metaclass=LiveExampleMeta):
         model = Attendance
-        fields = ['section', 'date', 'academic_year', 'remarks', 'records']
+        fields = ['section', 'date', 'course_subject', 'academic_year', 'remarks', 'records']
         extra_kwargs = {
             'course_subject': {'required': False, 'allow_null': True},
             'time_slot': {'required': False, 'allow_null': True}
@@ -71,6 +71,7 @@ class AttendanceCreateSerializer(serializers.ModelSerializer):
                 'section': 1,
                 'date': '2026-08-20',
                 'academic_year': 1,
+                'course_subject': 5,
                 'remarks': '',
                 'records': [
                     {'student': 1, 'status': 'present', 'remarks': ''},
@@ -100,12 +101,19 @@ class AttendanceCreateSerializer(serializers.ModelSerializer):
         if not attrs.get('academic_year'):
             raise serializers.ValidationError({"academic_year": "Academic year is required."})
 
-        # Check if attendance already exists for this section and date
-        if Attendance.objects.filter(
-            section=attrs['section'],
-            date=attrs['date']
-        ).exists():
-            raise serializers.ValidationError("Daily attendance already exists for this section and date.")
+        # Check if attendance already exists for this section, date and
+        # subject (subject may be None for section-wide daily attendance)
+        course_subject = attrs.get('course_subject')
+        duplicate_filter = Q(section=attrs['section'], date=attrs['date'])
+        if course_subject:
+            duplicate_filter &= Q(course_subject=course_subject)
+        else:
+            duplicate_filter &= Q(course_subject__isnull=True)
+        if Attendance.objects.filter(duplicate_filter).exists():
+            label = f"{course_subject}" if course_subject else "daily attendance"
+            raise serializers.ValidationError(
+                f"Attendance already exists for this section, date and subject ({label})."
+            )
 
         return attrs
 

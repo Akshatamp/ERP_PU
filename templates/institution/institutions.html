@@ -85,6 +85,15 @@
                         <label for="address">Address</label>
                         <textarea id="address" name="address" rows="3" placeholder="Institution address..."></textarea>
                     </div>
+                    <div class="form-group full-width">
+                        <label for="logo">College Logo</label>
+                        <input type="file" id="logo" name="logo" accept="image/*">
+                        <small class="text-secondary">Shown on fee receipts and other documents. PNG/JPG, ideally square.</small>
+                        <div id="logoPreviewWrap" style="display: none; margin-top: 8px; align-items: center; gap: 10px;">
+                            <img id="logoPreview" src="" alt="Logo" style="width: 56px; height: 56px; object-fit: contain; border: 1px solid var(--border-soft, #ddd); border-radius: 8px; background: #fff; padding: 4px;">
+                            <span class="text-secondary" style="font-size: 12px;">Current logo — upload a new file to replace it</span>
+                        </div>
+                    </div>
                     <div class="form-group">
                         <label class="form-check">
                             <input type="checkbox" id="is_active" name="is_active" checked>
@@ -103,7 +112,7 @@
     </div>
 </div>
 
-<script src="{% static 'js/pages/institutions.js' %}?v=3"></script>
+<script src="{% static 'js/pages/institutions.js' %}?v=4"></script>
 <script>
     document.addEventListener('DOMContentLoaded', () => Institutions.init());
 </script>

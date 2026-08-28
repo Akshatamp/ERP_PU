@@ -385,6 +385,7 @@ class FacultySubjectAllocationSerializer(serializers.ModelSerializer):
     faculty_email = serializers.CharField(source='faculty.email', read_only=True, allow_null=True, default='')
     course_subject_name = serializers.SerializerMethodField()
     course_subject_code = serializers.SerializerMethodField()
+    course_subject_is_elective = serializers.BooleanField(source='course_subject.is_elective', read_only=True, default=False)
     section_name = serializers.CharField(source='section.name', read_only=True, allow_null=True, default='')
     course_year = serializers.IntegerField(source='course_subject.course_year_id', read_only=True)
     year_name = serializers.SerializerMethodField()
@@ -441,7 +442,7 @@ class FacultySubjectAllocationSerializer(serializers.ModelSerializer):
     class Meta(metaclass=LiveExampleMeta):
         model = FacultySubjectAllocation
         fields = [
-            'id', 'course_subject', 'course_subject_name', 'course_subject_code',
+            'id', 'course_subject', 'course_subject_name', 'course_subject_code', 'course_subject_is_elective',
             'faculty', 'faculty_name', 'faculty_first_name', 'faculty_last_name', 'faculty_email',
             'section', 'section_name', 'course_year', 'year_name', 'year_number', 'program_name',
             'academic_year', 'academic_year_year',

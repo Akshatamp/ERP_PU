@@ -79,6 +79,30 @@ class ExamTypeDetailView(generics.RetrieveUpdateDestroyAPIView):
             return [IsSuperAdminOrPrincipal()]
         return [permissions.IsAuthenticated()]
 
+    def destroy(self, request, *args, **kwargs):
+        from django.db.models import ProtectedError
+
+        instance = self.get_object()
+
+        # ExamSchedule references ExamType via a PROTECT FK - refuse deletion
+        # with a clear message instead of an unhandled ProtectedError (500).
+        schedule_count = instance.schedules.count()
+        if schedule_count > 0:
+            return Response(
+                {
+                    'detail': f'Cannot delete exam type "{instance.code}" because it is used by {schedule_count} exam schedule(s). Delete or reassign those schedules first.'
+                },
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        try:
+            return super().destroy(request, *args, **kwargs)
+        except ProtectedError:
+            return Response(
+                {'detail': 'Cannot delete this exam type because it is referenced by existing exam schedules.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
 class ExamScheduleListCreateView(generics.ListCreateAPIView):
     filter_backends = [DjangoFilterBackend]
     filterset_fields = ['exam_type', 'course_year', 'course_subject', 'section', 'academic_year', 'status']
