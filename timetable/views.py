@@ -1,13 +1,15 @@
 from django.db.models import Q
+from django.utils.text import slugify
 from rest_framework import generics, permissions, status, filters
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from django_filters.rest_framework import DjangoFilterBackend
 from django.db import transaction
 from django.shortcuts import get_object_or_404
-from .models import Classroom, Laboratory, TimeSlot, TimetableEntry
+from institution.models import Institution, get_current_institution
+from .models import Classroom, Laboratory, TimeSlot, TimetableColumn, TimetableEntry
 from .serializers import (
-    ClassroomSerializer, LaboratorySerializer, TimeSlotSerializer,
+    ClassroomSerializer, LaboratorySerializer, TimeSlotSerializer, TimetableColumnSerializer,
     TimetableEntryListSerializer, TimetableEntryCreateUpdateSerializer
 )
 from accounts.permissions import IsSuperAdmin, IsAdminStaff, IsHOD, IsFaculty, IsStudent, IsPrincipal, IsSuperAdminOrHODOrPrincipal
@@ -139,6 +141,71 @@ class TimeSlotDetailView(generics.RetrieveUpdateDestroyAPIView):
         if getattr(self.request, 'method', None) in ['PUT', 'PATCH', 'DELETE']:
             return [IsSuperAdminOrHODOrPrincipal()]
         return [permissions.IsAuthenticated()]
+
+def ensure_default_columns():
+    """Seed Monday-Saturday columns once per institution.
+
+    Called before any read of the timetable columns so a fresh institution
+    gets the standard day headers without a manual setup step.
+    """
+    institution = get_current_institution()
+    if institution is None:
+        return
+    if TimetableColumn.objects.filter(institution=institution).exists():
+        return
+    TimetableColumn.objects.bulk_create([
+        TimetableColumn(institution=institution, name=label, day_code=code, column_number=index + 1)
+        for index, (code, label) in enumerate(TimetableEntry.DAY_CHOICES)
+    ])
+
+class TimetableColumnListCreateView(generics.ListCreateAPIView):
+    serializer_class = TimetableColumnSerializer
+
+    def get_queryset(self):
+        ensure_default_columns()
+        return TimetableColumn.objects.all().order_by('column_number')
+
+    def get_permissions(self):
+        if getattr(self.request, 'method', None) == 'POST':
+            return [IsSuperAdminOrHODOrPrincipal()]
+        return [permissions.IsAuthenticated()]
+
+    def perform_create(self, serializer):
+        institution = get_current_institution() or Institution.objects.first()
+        existing = list(TimetableColumn.objects.filter(institution=institution))
+        # Derive a unique day_code from the display name ("Extra Lab" -> "extra-lab")
+        base = slugify(serializer.validated_data.get('name', '')) or 'column'
+        day_code = base
+        suffix = 2
+        taken = {col.day_code for col in existing}
+        while day_code in taken:
+            day_code = f"{base}-{suffix}"
+            suffix += 1
+        next_number = max((col.column_number for col in existing), default=0) + 1
+        serializer.save(institution=institution, day_code=day_code, column_number=next_number)
+
+class TimetableColumnDetailView(generics.RetrieveUpdateDestroyAPIView):
+    serializer_class = TimetableColumnSerializer
+
+    def get_queryset(self):
+        return TimetableColumn.objects.all()
+
+    def get_permissions(self):
+        if getattr(self.request, 'method', None) in ['PUT', 'PATCH', 'DELETE']:
+            return [IsSuperAdminOrHODOrPrincipal()]
+        return [permissions.IsAuthenticated()]
+
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        entries = TimetableEntry.objects.filter(
+            institution=instance.institution, day=instance.day_code
+        ).count()
+        if entries:
+            return Response(
+                {"error": f"Cannot delete column '{instance.name}': {entries} timetable entr{'y' if entries == 1 else 'ies'} use it. Delete those entries first."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        return super().destroy(request, *args, **kwargs)
 
 class TimetableEntryListCreateView(generics.ListCreateAPIView):
     permission_classes = [permissions.IsAuthenticated]
@@ -389,8 +456,11 @@ class TimetableViewBySection(APIView):
             )
             entries = entries.filter(course_subject_id__in=subject_ids)
 
+        ensure_default_columns()
+        columns = list(TimetableColumn.objects.filter(is_active=True).order_by('column_number'))
+        day_pairs = [(col.day_code, col.name) for col in columns] or list(TimetableEntry.DAY_CHOICES)
         data = {}
-        for day_code, day_name in TimetableEntry.DAY_CHOICES:
+        for day_code, day_name in day_pairs:
             day_entries = entries.filter(day=day_code).order_by('time_slot__slot_number')
             data[day_code] = [
                 {
@@ -429,8 +499,11 @@ class TimetableViewByFaculty(APIView):
             is_published=True
         ).select_related('course_subject__subject', 'section', 'classroom', 'laboratory', 'time_slot')
 
+        ensure_default_columns()
+        columns = list(TimetableColumn.objects.filter(is_active=True).order_by('column_number'))
+        day_pairs = [(col.day_code, col.name) for col in columns] or list(TimetableEntry.DAY_CHOICES)
         data = {}
-        for day_code, day_name in TimetableEntry.DAY_CHOICES:
+        for day_code, day_name in day_pairs:
             day_entries = entries.filter(day=day_code).order_by('time_slot__slot_number')
             data[day_code] = [
                 {

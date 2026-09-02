@@ -1,6 +1,6 @@
 from rest_framework import serializers
 from utils.swagger import LiveExampleMeta
-from .models import Classroom, Laboratory, TimeSlot, TimetableEntry
+from .models import Classroom, Laboratory, TimeSlot, TimetableColumn, TimetableEntry
 from academic.models import CourseSubject, FacultySubjectAllocation
 from accounts.models import CustomUser
 
@@ -90,7 +90,30 @@ class TimeSlotSerializer(serializers.ModelSerializer):
                     f"Slot number {slot_number} already exists in this institution."
                 )
 
+        # Break slots cannot hold entries - block turning a used slot into a break
+        if self.instance is not None:
+            new_break_type = data.get('break_type', self.instance.break_type)
+            if new_break_type != 'none' and self.instance.break_type == 'none':
+                entry_count = TimetableEntry.objects.filter(time_slot=self.instance).count()
+                if entry_count:
+                    raise serializers.ValidationError(
+                        f"Cannot mark this slot as a break: {entry_count} timetable "
+                        f"entr{'y' if entry_count == 1 else 'ies'} exist{'s' if entry_count == 1 else ''} here. Delete them first."
+                    )
+
         return data
+
+class TimetableColumnSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = TimetableColumn
+        fields = ['id', 'name', 'day_code', 'column_number', 'is_active']
+        read_only_fields = ['day_code', 'column_number']
+        swagger_schema_fields = {
+            'example': {
+                'name': 'Monday',
+                'is_active': True,
+            }
+        }
 
 class TimetableEntryListSerializer(serializers.ModelSerializer):
     subject_code = serializers.CharField(source='course_subject.subject.code', read_only=True)
