@@ -59,20 +59,11 @@
         <select id="academicYearFilter">
             <option value="">Academic Year</option>
         </select>
-        <select id="departmentFilter">
-            <option value="">Department</option>
-        </select>
         <select id="programFilter" disabled>
             <option value="">Program</option>
         </select>
         <select id="yearFilter" disabled>
             <option value="">Year</option>
-        </select>
-        <select id="languageFilter">
-            <option value="">All Languages</option>
-            <option value="HIN">Hindi</option>
-            <option value="KAN">Kannada</option>
-            <option value="SAN">Sanskrit</option>
         </select>
         <button class="btn btn-primary" id="loadStudentsBtn">
             <i class="fas fa-search"></i>
@@ -129,7 +120,7 @@
     </div>
 </div>
 
-<script src="{% static 'js/pages/grade_cards.js' %}?v=4"></script>
+<script src="{% static 'js/pages/grade_cards.js' %}?v=5"></script>
 <script>
     document.addEventListener('DOMContentLoaded', () => GradeCards.init());
 </script>

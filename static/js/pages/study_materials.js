@@ -399,7 +399,7 @@ const StudyMaterials = {
         }
     },
 
-    async downloadMaterial(id) {
+     async downloadMaterial(id) {
         try {
             const material = this.state.materials.find(m => m.id === id);
             if (!material || !material.file) {
@@ -407,13 +407,21 @@ const StudyMaterials = {
                 return;
             }
 
-            // Create download link
+            const response = await Api.request(`/academic/study-materials/${id}/download/`);
+            const blob = await response.blob();
+
+            const disposition = response.headers?.get('Content-Disposition') || '';
+            const match = disposition.match(/filename="?([^"]+)"?/);
+            const filename = match ? match[1] : (material.file_name || material.title || 'download');
+
+            const url = URL.createObjectURL(blob);
             const link = document.createElement('a');
-            link.href = material.file;
-            link.download = material.file_name || material.title;
+            link.href = url;
+            link.download = filename;
             document.body.appendChild(link);
             link.click();
             document.body.removeChild(link);
+            URL.revokeObjectURL(url);
         } catch (error) {
             Utils.showToast('Failed to download file', 'danger');
         }

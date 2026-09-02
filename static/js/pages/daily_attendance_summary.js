@@ -1,5 +1,6 @@
 const DailyAttendanceSummary = {
     state: {
+        isStudent: false,
         selectedDate: null,
         selectedSection: null,
         selectedDepartment: null,
@@ -23,17 +24,40 @@ const DailyAttendanceSummary = {
         const user = Api.getUser();
         if (!user) return;
 
+        // Students are auto-scoped to their own record by the backend -
+        // management filters are meaningless for them.
+        this.state.isStudent = Auth.hasRole('student');
+        if (this.state.isStudent) {
+            this.hideFilters([
+                'departmentFilter', 'programFilter', 'sectionFilter', 'academicYearFilter', 'languageFilter', 'searchInput',
+                'departmentFilterMonth', 'programFilterMonth', 'sectionFilterMonth', 'academicYearFilterMonth', 'languageFilterMonth'
+            ]);
+        }
+
         this.bindEvents();
-        await this.loadAcademicYears();
-        await this.loadDepartments();
-        await this.loadPrograms();
-        await this.loadSections();
+        if (!this.state.isStudent) {
+            await this.loadAcademicYears();
+            await this.loadDepartments();
+            await this.loadPrograms();
+            await this.loadSections();
+        }
 
         // Set today's date as default
         this.setTodayDate();
 
         // Load initial data
         await this.loadDailySummary();
+    },
+
+    hideFilters(ids) {
+        ids.forEach(id => {
+            const el = document.getElementById(id);
+            if (el) {
+                // Hide the wrapping filter-group so the label goes too
+                const wrapper = el.closest('.filter-group');
+                (wrapper || el).style.display = 'none';
+            }
+        });
     },
 
     setTodayDate() {
@@ -86,13 +110,12 @@ const DailyAttendanceSummary = {
             }, 300));
         }
 
-        // Academic year filter change (daily)
+        // Academic year filter change (daily) - the AY is the primary filter:
+        // reload the program/section dropdowns scoped to it, then the data
         const academicYearFilter = document.getElementById('academicYearFilter');
         if (academicYearFilter) {
             academicYearFilter.addEventListener('change', () => {
-                if (this.state.viewMode === 'daily') {
-                    this.loadDailySummary();
-                }
+                this.onAcademicYearChange();
             });
         }
 
@@ -100,9 +123,7 @@ const DailyAttendanceSummary = {
         const academicYearFilterMonth = document.getElementById('academicYearFilterMonth');
         if (academicYearFilterMonth) {
             academicYearFilterMonth.addEventListener('change', () => {
-                if (this.state.viewMode === 'monthly') {
-                    this.loadMonthlyReport();
-                }
+                this.onAcademicYearChange();
             });
         }
 
@@ -243,11 +264,10 @@ const DailyAttendanceSummary = {
                     select.appendChild(option);
                 });
 
-                // Select current year
-                const currentYear = this.state.academicYears.find(y => y.is_current);
-                if (currentYear) {
-                    select.value = currentYear.id;
-                }
+                // No default selection: the roster stays unscoped until the
+                // user picks a year (auto-selecting "current" could hide
+                // sections that belong to a different academic year)
+                select.value = '';
             }
 
             // Also populate monthly filter
@@ -260,9 +280,7 @@ const DailyAttendanceSummary = {
                     option.textContent = Utils.escapeHtml(year.year || year.name);
                     selectMonth.appendChild(option);
                 });
-                if (currentYear) {
-                    selectMonth.value = currentYear.id;
-                }
+                selectMonth.value = '';
             }
         } catch (error) {
             console.error('Failed to load academic years:', error);
@@ -302,9 +320,49 @@ const DailyAttendanceSummary = {
         }
     },
 
-    async loadPrograms() {
+    // The Academic Year is the primary filter: when it changes, reload the
+    // program/section dropdowns scoped to it (resetting stale selections)
+    // and refresh the data for the active view mode.
+    async onAcademicYearChange() {
+        const dailyAy = document.getElementById('academicYearFilter')?.value || '';
+        const monthlyAy = document.getElementById('academicYearFilterMonth')?.value || '';
+        // Keep both AY selects in sync (whichever fired the change)
+        const ayId = dailyAy || monthlyAy;
+        if (dailyAy) {
+            const m = document.getElementById('academicYearFilterMonth');
+            if (m) m.value = ayId;
+        } else {
+            const d = document.getElementById('academicYearFilter');
+            if (d) d.value = ayId;
+        }
+
+        // Reset dependent selections - they belong to the previous AY
+        this.state.selectedSection = null;
+        this.state.selectedProgram = null;
+
+        await this.loadPrograms(ayId);
+        await this.loadSections(ayId);
+
+        // Keep the monthly section filter in sync with the reloaded options
+        const dailySection = document.getElementById('sectionFilter');
+        const monthlySection = document.getElementById('sectionFilterMonth');
+        if (dailySection && monthlySection) {
+            monthlySection.innerHTML = dailySection.innerHTML;
+            monthlySection.value = '';
+        }
+
+        if (this.state.viewMode === 'monthly') {
+            this.loadMonthlyReport();
+        } else {
+            this.loadDailySummary();
+        }
+    },
+
+    async loadPrograms(ayId = null) {
         try {
-            const response = await Api.get('/academic/programs/');
+            const params = {};
+            if (ayId) params.academic_year = ayId;
+            const response = await Api.get('/academic/programs/', params);
             this.state.programs = response.results || response;
 
             // Daily filter
@@ -335,9 +393,11 @@ const DailyAttendanceSummary = {
         }
     },
 
-    async loadSections() {
+    async loadSections(ayId = null) {
         try {
-            const response = await Api.get('/academic/sections/');
+            const params = {};
+            if (ayId) params.academic_year_id = ayId;
+            const response = await Api.get('/academic/sections/', params);
             this.state.sections = response.results || response;
 
             const select = document.getElementById('sectionFilter');

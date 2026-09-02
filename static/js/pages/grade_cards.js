@@ -16,8 +16,6 @@ const GradeCards = {
 
         selectedAcademicYear: null,
 
-        selectedDepartment: null,
-
         selectedProgram: null,
 
         selectedYear: null,
@@ -26,11 +24,7 @@ const GradeCards = {
 
         studentResults: [],
 
-        performanceData: null,
-
-        scienceDepartmentId: null,
-
-        languageFilter: ''
+        performanceData: null
 
     },
 
@@ -66,8 +60,6 @@ const GradeCards = {
 
             this.state.selectedYear = null;
 
-            const currentDept = this.state.selectedDepartment;
-
             document.getElementById('programFilter').innerHTML = '<option value="">Program</option>';
 
             document.getElementById('programFilter').disabled = true;
@@ -82,45 +74,7 @@ const GradeCards = {
 
             document.getElementById('selectedStudentGradeCard').style.display = 'none';
 
-            if (currentDept) {
-
-                await this.loadPrograms(currentDept);
-
-            }
-
-        });
-
-
-
-        document.getElementById('departmentFilter').addEventListener('change', async (e) => {
-
-            this.state.selectedDepartment = e.target.value || null;
-
-            this.state.selectedProgram = null;
-
-            this.state.selectedYear = null;
-
-            document.getElementById('programFilter').innerHTML = '<option value="">Program</option>';
-
-            document.getElementById('yearFilter').innerHTML = '<option value="">Year</option>';
-
-
-
-            if (e.target.value) {
-
-                await this.loadPrograms(e.target.value);
-
-            } else {
-
-                document.getElementById('programFilter').disabled = true;
-
-                document.getElementById('yearFilter').disabled = true;
-
-            }
-
-            document.getElementById('actionButtons').style.display = 'none';
-
-            document.getElementById('studentsCard').style.display = 'none';
+            await this.loadPrograms();
 
         });
 
@@ -187,20 +141,6 @@ const GradeCards = {
             }
 
             this.loadStudentsForYear();
-
-        });
-
-
-
-        document.getElementById('languageFilter').addEventListener('change', (e) => {
-
-            this.state.languageFilter = e.target.value;
-
-            if (this.state.selectedYear) {
-
-                this.loadStudentsForYear();
-
-            }
 
         });
 
@@ -399,6 +339,8 @@ const GradeCards = {
 
         const hasFailed = results.some(r => r.result === 'F' || r.result === 'FAIL' || !r.is_pass);
 
+        const institutionName = (Api.getUser() && Api.getUser().institution_full_name) || 'College';
+
 
 
         return `
@@ -407,7 +349,7 @@ const GradeCards = {
 
                 <div class="gc-college-header">
 
-                    <h1>PUC College of Science & Commerce</h1>
+                    <h1>${Utils.escapeHtml(institutionName)}</h1>
 
                     <p>Statement of Grades</p>
 
@@ -589,45 +531,19 @@ const GradeCards = {
 
                 this.state.selectedAcademicYear = this.state.academicYears.find(ay => ay.is_current).id;
 
+            } else if (this.state.academicYears.length > 0) {
+
+                this.state.selectedAcademicYear = this.state.academicYears[0].id;
+
+                document.getElementById('academicYearFilter').value = this.state.academicYears[0].id;
+
             }
-
-            const deptResponse = await Api.get('/academic/departments/');
-
-            this.state.departments = deptResponse.results || deptResponse;
-
-            // Find Science department
-            let scienceDept = this.state.departments.find(dept => dept.code === 'SCI');
-            if (scienceDept) {
-                this.state.scienceDepartmentId = scienceDept.id;
-                this.state.selectedDepartment = scienceDept.id;
-            }
-
-            const deptSelect = document.getElementById('departmentFilter');
-
-            deptSelect.innerHTML = '<option value="">Department</option>';
-
-            this.state.departments.forEach(dept => {
-
-                const option = document.createElement('option');
-
-                option.value = dept.id;
-
-                option.textContent = Utils.escapeHtml(dept.name);
-
-                deptSelect.appendChild(option);
-
-            });
 
             document.getElementById('managementView').style.display = 'block';
 
-            if (this.state.selectedAcademicYear && this.state.departments.length > 0) {
-                // Use Science department as default, or first department if Science not found
-                const defaultDept = scienceDept || this.state.departments[0];
-                document.getElementById('departmentFilter').value = defaultDept.id;
+            if (this.state.selectedAcademicYear) {
 
-                this.state.selectedDepartment = defaultDept.id;
-
-                await this.loadPrograms(defaultDept.id);
+                await this.loadPrograms();
 
             }
 
@@ -643,11 +559,11 @@ const GradeCards = {
 
 
 
-    async loadPrograms(departmentId) {
+    async loadPrograms() {
 
         try {
 
-            const response = await Api.get(`/academic/programs/?department=${departmentId}`);
+            const response = await Api.get('/academic/programs/');
 
             this.state.programs = response.results || response;
 
@@ -695,8 +611,14 @@ const GradeCards = {
 
         try {
 
-            // Fixed: use 'program' parameter instead of 'course'
-            const response = await Api.get(`/academic/course-years/?program=${programId}`);
+            // Filter course years by the selected academic year so the Year
+            // options actually change when Academic Year filter changes
+            let url = `/academic/course-years/?program=${programId}`;
+            if (this.state.selectedAcademicYear) {
+                url += `&academic_year=${this.state.selectedAcademicYear}`;
+            }
+
+            const response = await Api.get(url);
 
             this.state.years = response.results || response;
 
@@ -759,7 +681,7 @@ const GradeCards = {
 
             };
 
-            if (this.state.languageFilter) params.language = this.state.languageFilter;
+            if (this.state.selectedAcademicYear) params.academic_year = this.state.selectedAcademicYear;
 
             const response = await Api.get('/result/grade-cards/student-results/', params);
 

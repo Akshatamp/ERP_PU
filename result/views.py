@@ -816,6 +816,7 @@ class StudentResultsView(APIView):
 
     def get(self, request):
         course_year_id = request.query_params.get('course_year')
+        academic_year_id = request.query_params.get('academic_year')
         
         if not course_year_id:
             return Response({"error": "course_year parameter is required"}, status=status.HTTP_400_BAD_REQUEST)
@@ -834,10 +835,14 @@ class StudentResultsView(APIView):
         
         results_data = []
         for student in students:
-            grade_card = GradeCard.objects.filter(
+            grade_card_qs = GradeCard.objects.filter(
                 student=student,
                 course_year=course_year
-            ).first()
+            )
+            # Scope to the selected academic year when provided
+            if academic_year_id:
+                grade_card_qs = grade_card_qs.filter(academic_year_id=academic_year_id)
+            grade_card = grade_card_qs.first()
             
             results_data.append({
                 'id': grade_card.id if grade_card else None,

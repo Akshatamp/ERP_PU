@@ -7,7 +7,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}Haegl CampusOS{% endblock %}</title>
     <link rel="icon" type="image/x-icon" href="{% static 'favicon.ico' %}">
-    <link rel="stylesheet" href="{% static 'css/style.css' %}?v=10">
+    <link rel="stylesheet" href="{% static 'css/style.css' %}?v=11">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
@@ -50,12 +50,23 @@
                     <button class="hamburger" id="hamburgerBtn">
                         <i class="fas fa-bars"></i>
                     </button>
+
+                    <!-- Brand logo (student navbar layout only) -->
+                    <a href="/dashboard/" class="navbar-brand" id="navbarBrand">
+                        <img src="/static/images/ERP-Logo.png" alt="Haegl CampusOS" class="navbar-brand-img">
+                    </a>
+
                     <div class="breadcrumb" id="breadcrumb">
                         <span class="breadcrumb-item">Dashboard</span>
                     </div>
                 </div>
 
                 <div class="header-right">
+                    <!-- Top navbar menu (student role only, rendered by sidebar.js) -->
+                    <nav class="app-navbar" id="appNavbar" aria-label="Primary">
+                        <div class="app-navbar-nav" id="appNavbarNav"></div>
+                    </nav>
+
                     <!-- Notifications -->
                     <button class="header-btn notification-btn" id="notificationBtn">
                         <i class="fas fa-bell"></i>
@@ -138,7 +149,7 @@
     <script src="{% static 'js/api.js' %}?v=2"></script>
     <script src="{% static 'js/auth.js' %}?v=4"></script>
     <script src="{% static 'js/utils.js' %}?v=2"></script>
-    <script src="{% static 'js/sidebar.js' %}?v=6"></script>
+    <script src="{% static 'js/sidebar.js' %}?v=7"></script>
     <script src="{% static 'js/notifications.js' %}?v=2"></script>
     <script src="{% static 'js/import-helper.js' %}?v=2"></script>
     <script src="{% static 'js/print-export.js' %}?v=1"></script>

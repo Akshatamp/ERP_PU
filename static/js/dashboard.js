@@ -392,7 +392,7 @@ const Dashboard = {
             ${this.createStatCard("Today's Absent", d.today_absent_students || 0, 'fas fa-user-times', 'danger')}
             ${this.createStatCard('Upcoming Exams', d.upcoming_exams || 0, 'fas fa-clipboard-list', 'warning', '', '/exams/')}
             ${this.createStatCard('Pending Leave Requests', d.pending_leave_requests || 0, 'fas fa-calendar-minus', 'danger', '', '/hr/leaves/')}
-            ${this.createStatCard('Pending Document Verifications', d.pending_document_verifications || 0, 'fas fa-file-alt', 'warning', '', '/documents/')}
+            ${this.createStatCard('Documents', d.pending_document_verifications || 0, 'fas fa-file-alt', 'warning', '', '/documents/')}
             ${this.createStatCard('Pending Fee Collections', d.pending_fee_collections || 0, 'fas fa-rupee-sign', 'danger', '', '/fees/collect/')}
             ${this.createStatCard('Total Notifications', d.total_notifications || 0, 'fas fa-bell', 'info', '', '/notifications/')}
             ${this.createStatCard('Active Sections', d.active_sections || 0, 'fas fa-layer-group', 'success', '', '/sections/')}

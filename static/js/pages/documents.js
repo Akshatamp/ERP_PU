@@ -158,9 +158,19 @@ const Documents = {
 
                 document.getElementById('entityIdInput').placeholder = 'Enter Employee ID';
 
+                this.setEntityLookupFeedback('', '');
+
             }
 
         });
+
+        // Live student name feedback for the entered Student ID
+        const entityIdInput = document.getElementById('entityIdInput');
+        if (entityIdInput) {
+            entityIdInput.addEventListener('input', Utils.debounce((e) => {
+                this.lookupEntityFeedback(e.target.value.trim());
+            }, 400));
+        }
 
         this.setupFileUpload();
 
@@ -271,6 +281,67 @@ const Documents = {
             // Change label to indicate it's pre-filled
             const label = studentSearchGroup?.querySelector('label');
             if (label) label.textContent = 'Your Student ID';
+
+            // Show the student's own name under the read-only ID
+            const ownName = `${user.first_name || ''} ${user.last_name || ''}`.trim();
+            if (ownName) {
+                this.setEntityLookupFeedback(`<i class="fas fa-check-circle"></i> ${Utils.escapeHtml(ownName)}`, 'var(--success)');
+            }
+        }
+    },
+
+    setEntityLookupFeedback(html, color) {
+        const feedback = document.getElementById('entityLookupFeedback');
+        if (!feedback) return;
+        feedback.innerHTML = html || '';
+        feedback.style.color = color || '';
+    },
+
+    async lookupEntityFeedback(query) {
+        const feedback = document.getElementById('entityLookupFeedback');
+        if (!feedback) return;
+
+        // Only student mode supports live lookup
+        const docForStudent = document.getElementById('docForStudent');
+        if (!docForStudent || !docForStudent.checked) {
+            this.setEntityLookupFeedback('', '');
+            return;
+        }
+
+        // Students' own read-only ID - nothing to look up
+        const input = document.getElementById('entityIdInput');
+        if (input && input.readOnly) return;
+
+        if (!query) {
+            this.setEntityLookupFeedback('', '');
+            return;
+        }
+
+        this.state.lookupSeq = (this.state.lookupSeq || 0) + 1;
+        const seq = this.state.lookupSeq;
+
+        this.setEntityLookupFeedback('<i class="fas fa-spinner fa-spin"></i> Searching...', 'var(--text-secondary)');
+
+        try {
+            const resp = await Api.get('/student/students/', { search: query });
+            // Ignore stale responses if the user kept typing
+            if (seq !== this.state.lookupSeq) return;
+
+            const students = resp.results || resp;
+            const match = students.find(s => s.student_id && s.student_id.toLowerCase() === query.toLowerCase());
+
+            if (match) {
+                const fullName = `${match.first_name || ''} ${match.last_name || ''}`.trim() || 'Unknown name';
+                const program = match.program_short_name || match.program_name || '';
+                this.setEntityLookupFeedback(
+                    `<i class="fas fa-check-circle"></i> ${Utils.escapeHtml(fullName)}${program ? ' — ' + Utils.escapeHtml(program) : ''}`,
+                    'var(--success)'
+                );
+            } else {
+                this.setEntityLookupFeedback('<i class="fas fa-times-circle"></i> No student found with this ID', 'var(--danger)');
+            }
+        } catch (error) {
+            if (seq === this.state.lookupSeq) this.setEntityLookupFeedback('', '');
         }
     },
 
@@ -458,6 +529,8 @@ const Documents = {
         document.getElementById('studentSearchGroup').style.display = 'block';
 
         document.getElementById('employeeSearchGroup').style.display = 'none';
+
+        this.setEntityLookupFeedback('', '');
 
     },
 

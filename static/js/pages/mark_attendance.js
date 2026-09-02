@@ -759,13 +759,7 @@ const MarkAttendance = {
         }
 
         try {
-            const params = { program: programId };
-            // Super admins see all institutions' data, so an auto-selected academic
-            // year may not match the chosen program; skip the year filter for them
-            // (mirrors the sections loading behavior below).
-            if (academicYearId && !Auth.hasRole('super_admin')) {
-                params.academic_year = academicYearId;
-            }
+            const params = { program: programId, academic_year: academicYearId };
 
             const response = await Api.get('/academic/course-years/', params);
             const allYears = response.results || response;
@@ -849,10 +843,7 @@ const MarkAttendance = {
             if (courseYearId) {
                 params.course_year = courseYearId;
             }
-            // Super admins see all institutions' data, so an auto-selected academic
-            // year may not match the chosen program. Load all sections for the program
-            // and let loadStudents derive the year from the selected section instead.
-            if (academicYearId && !Auth.hasRole('super_admin')) {
+            if (academicYearId) {
                 params.academic_year = academicYearId;
             }
 
@@ -1010,6 +1001,9 @@ const MarkAttendance = {
             // is narrowed server-side; core subjects take the whole section.
             console.log('[MarkAttendance] Fetching students for section:', section);
             const studentsParams = { current_section: section, is_active: true };
+            if (academicYear) {
+                studentsParams.academic_year = academicYear;
+            }
             const selectedSubject = (this.state.subjects || []).find(s => String(s.id) === String(subjectId));
             if (selectedSubject && selectedSubject.is_elective) {
                 studentsParams.elective_subject = subjectId;
@@ -1030,7 +1024,7 @@ const MarkAttendance = {
 
             console.log('[MarkAttendance] Checking existing attendance for section:', section, 'date:', attDate, 'subject:', subjectId);
             const courseSubjectId = subjectId;
-            let attUrl = `/attendance/?section=${section}&date=${attDate}&course_subject=${courseSubjectId}`;
+            let attUrl = `/attendance/?section=${section}&date=${attDate}&course_subject=${courseSubjectId}&academic_year=${academicYear}`;
             const attResponse = await Api.get(attUrl);
 
             console.log('[MarkAttendance] Attendance response:', attResponse);

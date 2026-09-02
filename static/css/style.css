@@ -8869,4 +8869,212 @@ tr.late-submission-row:hover td {
         font-size: 0.7rem;
     }
 }
+
+/* ============================================
+   STUDENT TOP NAVBAR LAYOUT
+   Only applies to body.topnav-layout (student role menu).
+   All desktop rules are scoped to min-width: 1025px so the
+   existing mobile sidebar drawer behavior is untouched.
+   ============================================ */
+.app-navbar {
+    display: none;
+}
+
+@media (min-width: 1025px) {
+    body.topnav-layout .sidebar {
+        display: none !important;
+    }
+
+    body.topnav-layout .main-content {
+        margin-left: 0 !important;
+        width: 100% !important;
+    }
+
+    body.topnav-layout #breadcrumb {
+        display: none !important;
+    }
+
+    body.topnav-layout .header-left {
+        gap: 0.75rem;
+    }
+
+    body.topnav-layout .navbar-brand {
+        display: flex;
+        align-items: center;
+        flex-shrink: 0;
+        text-decoration: none;
+        margin-right: 0.75rem;
+    }
+
+    body.topnav-layout .app-navbar {
+        display: flex;
+        align-items: center;
+        gap: 0.4rem;
+    }
+}
+
+/* Brand */
+.navbar-brand {
+    display: none;
+    align-items: center;
+    flex-shrink: 0;
+    text-decoration: none;
+    margin-right: 0.5rem;
+}
+
+.navbar-brand-img {
+    height: 38px;
+    width: auto;
+    object-fit: contain;
+    border-radius: 8px;
+}
+
+/* Nav container */
+.app-navbar-nav {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+}
+
+/* Direct (top-level) links */
+.nav-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5rem 0.8rem;
+    border-radius: var(--radius-md);
+    color: var(--text-secondary);
+    font-size: 0.875rem;
+    font-weight: 500;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: color var(--transition), background-color var(--transition);
+}
+
+.nav-link:hover {
+    color: var(--primary);
+    background-color: var(--primary-50);
+}
+
+.nav-link.active {
+    color: var(--primary);
+    background-color: var(--primary-100);
+    font-weight: 600;
+}
+
+/* Grouped dropdown */
+.nav-dropdown {
+    position: relative;
+}
+
+.nav-drop-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.5rem 0.8rem;
+    border: none;
+    background: none;
+    cursor: pointer;
+    border-radius: var(--radius-md);
+    color: var(--text-secondary);
+    font-size: 0.875rem;
+    font-weight: 500;
+    font-family: inherit;
+    white-space: nowrap;
+    transition: color var(--transition), background-color var(--transition);
+}
+
+.nav-drop-btn:hover,
+.nav-dropdown:focus-within .nav-drop-btn,
+.nav-dropdown.open .nav-drop-btn {
+    color: var(--primary);
+    background-color: var(--primary-50);
+}
+
+.nav-drop-btn.active {
+    color: var(--primary);
+    font-weight: 600;
+}
+
+.nav-drop-btn .drop-arrow {
+    font-size: 0.7rem;
+    transition: transform var(--transition);
+}
+
+.nav-dropdown.open .nav-drop-btn .drop-arrow {
+    transform: rotate(180deg);
+}
+
+.nav-drop-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    min-width: 230px;
+    background: var(--card-bg);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-lg);
+    padding: 0.4rem;
+    z-index: 1100;
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(8px);
+    transition: opacity var(--transition), transform var(--transition), visibility var(--transition);
+}
+
+.nav-dropdown:hover .nav-drop-menu,
+.nav-dropdown:focus-within .nav-drop-menu,
+.nav-dropdown.open .nav-drop-menu {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0);
+}
+
+.nav-drop-menu .menu-item {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    padding: 0.55rem 0.75rem;
+    border-radius: var(--radius-md);
+    color: var(--text-primary);
+    font-size: 0.85rem;
+    font-weight: 500;
+    text-decoration: none;
+    margin: 2px 0;
+    transition: background-color var(--transition), color var(--transition);
+}
+
+.nav-drop-menu .menu-item::before {
+    display: none;
+}
+
+.nav-drop-menu .menu-item:hover {
+    background-color: var(--primary-50);
+    color: var(--primary);
+}
+
+.nav-drop-menu .menu-item.active {
+    background-color: var(--primary-100);
+    color: var(--primary);
+    font-weight: 600;
+}
+
+.nav-drop-menu .menu-item i {
+    width: 18px;
+    text-align: center;
+    color: var(--text-secondary);
+    font-size: 0.9rem;
+}
+
+.nav-drop-menu .menu-item.active i {
+    color: var(--primary);
+}
+
+/* On small screens the top navbar is hidden and the existing
+   hamburger + slide-in drawer (sidebar) is used instead. */
+@media (max-width: 1024px) {
+    body.topnav-layout .app-navbar {
+        display: none !important;
+    }
+}
 }

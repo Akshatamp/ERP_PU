@@ -147,6 +147,7 @@ def get_registered_subjects(profile):
         subjects.append({
             'id': cs.id,
             'course_subject': cs.id,
+            'subject_id': cs.subject_id,
             'subject_code': cs.subject.code,
             'subject_name': cs.subject.name,
             'is_elective': cs.is_elective,

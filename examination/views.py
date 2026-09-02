@@ -1,6 +1,7 @@
 from rest_framework import generics, permissions, status, filters
 from rest_framework.views import APIView
 from rest_framework.response import Response
+from datetime import datetime, time
 from django.db import transaction
 from django.utils import timezone
 from django.shortcuts import get_object_or_404
@@ -276,7 +277,7 @@ class ExamScheduleDetailView(generics.RetrieveUpdateDestroyAPIView):
     def update(self, request, *args, **kwargs):
         user = request.user
         instance = self.get_object()
-        
+
         # HOD and Faculty have department restrictions
         if user.role.name in ['hod', 'faculty']:
             dept = None
@@ -286,7 +287,47 @@ class ExamScheduleDetailView(generics.RetrieveUpdateDestroyAPIView):
                 dept = user.headed_department
             if instance.course_year.program.department != dept:
                 return Response({"error": "Access denied"}, status=status.HTTP_403_FORBIDDEN)
-        
+
+        # Time-aware status validation: status cannot jump ahead of the
+        # exam's actual schedule. Uses the NEW date/time values when the
+        # same PATCH also reschedules the exam.
+        if 'status' in request.data:
+            new_status = request.data.get('status')
+            if new_status in ('completed', 'in_progress'):
+                exam_date = request.data.get('exam_date') or instance.exam_date
+                start_time = request.data.get('start_time') or instance.start_time
+                end_time = request.data.get('end_time') or instance.end_time
+                try:
+                    exam_start = datetime.combine(
+                        datetime.strptime(str(exam_date), '%Y-%m-%d').date(),
+                        start_time if isinstance(start_time, time) else datetime.strptime(str(start_time), '%H:%M:%S').time(),
+                        tzinfo=timezone.get_current_timezone()
+                    )
+                    exam_end = datetime.combine(
+                        datetime.strptime(str(exam_date), '%Y-%m-%d').date(),
+                        end_time if isinstance(end_time, time) else datetime.strptime(str(end_time), '%H:%M:%S').time(),
+                        tzinfo=timezone.get_current_timezone()
+                    )
+                except (TypeError, ValueError):
+                    return Response(
+                        {"error": "Invalid exam date/time values."},
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+
+                now = timezone.localtime()
+                if new_status == 'completed' and now < exam_end:
+                    return Response(
+                        {"error": f"Cannot mark as Completed - the exam ends at "
+                                  f"{exam_end.strftime('%d %b %Y, %I:%M %p')}. Status can only be changed after the exam end time."},
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+                if new_status == 'in_progress' and now < exam_start:
+                    return Response(
+                        {"error": f"Cannot mark as In Progress - the exam starts at "
+                                  f"{exam_start.strftime('%d %b %Y, %I:%M %p')}."},
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+
         # Super Admin, Admin Staff, and Principal can update any exam schedule
         return super().update(request, *args, **kwargs)
 
@@ -745,6 +786,43 @@ class MarksEntryBulkUpdateView(APIView):
     @swagger_auto_schema(request_body=MarksEntryBulkCreateSerializer)
     def put(self, request):
         return self.post(request)
+def notify_marks_verified(request, entries_qs):
+    """Send ONE generic notification per exam schedule when marks are
+    verified/approved - targeted at all affected students (instead of one
+    notification per student, which flooded admins' notification lists).
+    Failures never bubble up to the API response.
+    """
+    try:
+        from notification.models import Notification
+
+        schedules = ExamSchedule.objects.filter(
+            marks_entries__in=entries_qs
+        ).select_related('course_subject__subject', 'exam_type').distinct()
+
+        for schedule in schedules:
+            student_user_ids = list(
+                entries_qs.filter(exam_schedule=schedule)
+                .exclude(student__user_id=None)
+                .values_list('student__user_id', flat=True)
+                .distinct()
+            )
+            if not student_user_ids:
+                continue
+
+            subject_name = schedule.course_subject.subject.name
+            exam_type_name = schedule.exam_type.name
+            Notification.objects.create(
+                title=f'Marks Verified: {subject_name}',
+                message=f'Your marks for {subject_name} ({exam_type_name}) have been verified. Check "My Marks" for details.',
+                notification_type='exam',
+                priority='medium',
+                sent_by=request.user,
+                target_users=student_user_ids,
+                sent_at=timezone.now()
+            )
+    except Exception:
+        pass
+
 
 class MarksEntryVerifyView(APIView):
     # HOD, AdminStaff, Principal, and Super Admin can verify/approve
@@ -753,16 +831,21 @@ class MarksEntryVerifyView(APIView):
     def post(self, request):
         entry_ids = request.data.get('marks_entry_ids', [])
         schedule_id = request.data.get('exam_schedule_id')
-        
+
         if schedule_id:
             entries = MarksEntry.objects.filter(exam_schedule_id=schedule_id, status='entered')
         else:
             entries = MarksEntry.objects.filter(id__in=entry_ids, status='entered')
-            
+
+        # Snapshot the affected entries before the update flips their status
+        affected_ids = list(entries.values_list('id', flat=True))
+
         # Directly approve instead of verify
         count = entries.update(status='approved', approved_by=request.user, approved_at=timezone.now())
+        notify_marks_verified(request, MarksEntry.objects.filter(id__in=affected_ids))
         create_audit_log(user=request.user, action='UPDATE', module='marks_entry', description=f"Verified {count} marks entries", request=request)
         return Response({"message": f"Approved {count} entries."})
+
 
 class MarksEntryApproveView(APIView):
     permission_classes = [IsSuperAdmin | IsPrincipal | IsAdminStaff]
@@ -776,7 +859,11 @@ class MarksEntryApproveView(APIView):
         else:
             entries = MarksEntry.objects.filter(id__in=entry_ids, status__in=['entered', 'verified'])
 
+        # Snapshot the affected entries before the update flips their status
+        affected_ids = list(entries.values_list('id', flat=True))
+
         count = entries.update(status='approved', approved_by=request.user, approved_at=timezone.now())
+        notify_marks_verified(request, MarksEntry.objects.filter(id__in=affected_ids))
         create_audit_log(user=request.user, action='UPDATE', module='marks_entry', description=f"Approved {count} marks entries", request=request)
         return Response({"message": f"Approved {count} entries."})
 
@@ -814,7 +901,9 @@ class UnifiedMarksVerificationView(APIView):
                 dept = Department.objects.filter(hod=user, is_active=True).first()
 
         exam_marks_queryset = MarksEntry.objects.all().select_related(
-            'student__user', 'exam_schedule__exam_type', 'exam_schedule__course_subject__subject'
+            'student__user', 'exam_schedule__exam_type', 'exam_schedule__course_subject__subject',
+            'exam_schedule__course_subject__course_year__program__department',
+            'exam_schedule__course_subject__course_year__academic_year',
         )
 
         if dept:
@@ -833,6 +922,7 @@ class UnifiedMarksVerificationView(APIView):
         ).select_related(
             'assignment__course_subject__subject',
             'assignment__course_subject__course_year__program__department',
+            'assignment__course_subject__course_year__academic_year',
             'student__user'
         )
 
@@ -849,14 +939,28 @@ class UnifiedMarksVerificationView(APIView):
 
         exam_marks = []
         for entry in exam_marks_queryset:
+            course_subject = entry.exam_schedule.course_subject
+            course_year = course_subject.course_year if course_subject else None
+            program = course_year.program if course_year else None
+            department = program.department if program else None
+
             exam_marks.append({
                 'id': entry.id,
                 'type': 'exam',
                 'student_id': entry.student.student_id,
                 'student_name': entry.student.user.full_name,
-                'subject_code': entry.exam_schedule.course_subject.subject.code,
-                'subject_name': entry.exam_schedule.course_subject.subject.name,
+                'subject_id': course_subject.subject_id if course_subject else None,
+                'subject_code': course_subject.subject.code if course_subject else '',
+                'subject_name': course_subject.subject.name if course_subject else '',
+                'exam_type_id': entry.exam_schedule.exam_type_id,
                 'exam_type': entry.exam_schedule.exam_type.name,
+                'department_id': department.id if department else None,
+                'department_name': department.name if department else '',
+                'program_id': program.id if program else None,
+                'program_name': program.short_name or program.name if program else '',
+                'course_year_id': course_year.id if course_year else None,
+                'year_name': course_year.name if course_year else '',
+                'academic_year_id': course_year.academic_year_id if course_year else None,
                 'marks_obtained': float(entry.marks_obtained),
                 'max_marks': entry.exam_schedule.exam_type.max_marks,
                 'is_absent': entry.is_absent,
@@ -872,15 +976,28 @@ class UnifiedMarksVerificationView(APIView):
 
         assignment_marks = []
         for submission in assignment_marks_queryset:
+            course_subject = submission.assignment.course_subject
+            course_year = course_subject.course_year if course_subject else None
+            program = course_year.program if course_year else None
+            department = program.department if program else None
+
             assignment_marks.append({
                 'id': submission.id,
                 'type': 'assignment',
                 'student_id': submission.student.student_id,
                 'student_name': submission.student.user.full_name,
-                'subject_code': submission.assignment.course_subject.subject.code,
-                'subject_name': submission.assignment.course_subject.subject.name,
+                'subject_id': course_subject.subject_id if course_subject else None,
+                'subject_code': course_subject.subject.code if course_subject else '',
+                'subject_name': course_subject.subject.name if course_subject else '',
                 'assignment_title': submission.assignment.title,
                 'assignment_type': submission.assignment.assignment_type,
+                'department_id': department.id if department else None,
+                'department_name': department.name if department else '',
+                'program_id': program.id if program else None,
+                'program_name': program.short_name or program.name if program else '',
+                'course_year_id': course_year.id if course_year else None,
+                'year_name': course_year.name if course_year else '',
+                'academic_year_id': course_year.academic_year_id if course_year else None,
                 'marks_obtained': float(submission.marks) if submission.marks else 0,
                 'max_marks': submission.assignment.max_marks,
                 'status': 'approved' if submission.is_approved else 'evaluated',

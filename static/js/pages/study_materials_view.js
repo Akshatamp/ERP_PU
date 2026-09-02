@@ -260,7 +260,7 @@ const StudyMaterialsView = {
                     <td>${Utils.formatDate(material.uploaded_at)}</td>
                     <td>${fileSize}</td>
                     <td>
-                        <button class="btn btn-sm btn-primary" onclick="downloadMaterial('${material.file}', '${Utils.escapeHtml(material.file_name || material.title)}')" title="Download">
+                        <button class="btn btn-sm btn-primary" onclick="downloadMaterial(${material.id}, '${Utils.escapeHtml(material.file_name || material.title)}')" title="Download">
                             <i class="fas fa-download"></i>
                             Download
                         </button>

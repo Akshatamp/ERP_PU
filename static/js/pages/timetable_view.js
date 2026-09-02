@@ -22,7 +22,9 @@ const TimetableView = {
 
         facultyContext: null,
 
-        canAddEntry: false
+        canAddEntry: false,
+
+        canManageTimeSlots: false
 
     },
 
@@ -148,6 +150,28 @@ const TimetableView = {
         const saveTimeSlot = document.getElementById('saveTimeSlot');
         if (saveTimeSlot) {
             saveTimeSlot.addEventListener('click', () => this.saveTimeSlot());
+        }
+
+        // Add Timetable Entry modal (the + icon on empty grid cells)
+        const closeTtEntryModal = document.getElementById('closeTtEntryModal');
+        if (closeTtEntryModal) {
+            closeTtEntryModal.addEventListener('click', () => this.hideEntryModal());
+        }
+        const cancelTtEntry = document.getElementById('cancelTtEntry');
+        if (cancelTtEntry) {
+            cancelTtEntry.addEventListener('click', () => this.hideEntryModal());
+        }
+        const saveTtEntry = document.getElementById('saveTtEntry');
+        if (saveTtEntry) {
+            saveTtEntry.addEventListener('click', () => this.saveEntryModal());
+        }
+        const ttEntryFaculty = document.getElementById('ttEntryFaculty');
+        if (ttEntryFaculty) {
+            ttEntryFaculty.addEventListener('change', () => this.onEntryFacultyChange());
+        }
+        const ttEntryRoomType = document.getElementById('ttEntryRoomType');
+        if (ttEntryRoomType) {
+            ttEntryRoomType.addEventListener('change', () => this.onEntryRoomTypeChange());
         }
 
 
@@ -512,6 +536,22 @@ const TimetableView = {
 
 
 
+            // Faculty can only view their own timetable - restrict the dropdown to self
+            if (Auth.getRole() === 'faculty') {
+                const me = Api.getUser();
+                if (me && me.id) {
+                    const option = document.createElement('option');
+                    option.value = me.id;
+                    const parts = [me.first_name, me.last_name].filter(n => n && n.trim());
+                    option.textContent = parts.length > 0 ? parts.join(' ') : (me.username || me.email || 'My Timetable');
+                    select.appendChild(option);
+                    select.value = me.id;
+                }
+                return;
+            }
+
+
+
             this.state.faculty.forEach(fac => {
                 const option = document.createElement('option');
                 option.value = fac.id;
@@ -760,7 +800,12 @@ const TimetableView = {
 
             html += '<tr>';
 
-            html += `<td>${slotLabel}</td>`;
+            // Time-slot cell: privileged roles can click it to add a new time slot
+            if (this.state.canManageTimeSlots) {
+                html += `<td class="tt-slot-cell" role="button" tabindex="0" title="Add time slot" onclick="TimetableView.showAddTimeSlotModal()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();TimetableView.showAddTimeSlotModal()}"><i class="fas fa-plus tt-slot-add-icon"></i>${slotLabel}</td>`;
+            } else {
+                html += `<td>${slotLabel}</td>`;
+            }
 
 
 
@@ -802,8 +847,7 @@ const TimetableView = {
                     html += '</td>';
                 } else {
                     if (this.state.canAddEntry) {
-                        const url = this.buildCreateUrl(day, slot);
-                        html += `<td class="tt-empty-cell"><a class="tt-empty tt-add" href="${url}" title="Add timetable entry in this slot"><i class="fas fa-plus"></i></a></td>`;
+                        html += `<td class="tt-empty-cell"><a class="tt-empty tt-add" role="button" tabindex="0" title="Add timetable entry in this slot" onclick="TimetableView.openAddEntryModal('${day}', ${slot.id})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();TimetableView.openAddEntryModal('${day}', ${slot.id})}"><i class="fas fa-plus"></i></a></td>`;
                     } else {
                         html += '<td><span class="tt-empty">-</span></td>';
                     }
@@ -893,11 +937,8 @@ const TimetableView = {
 
 
 
-    editEntry(entryId) {
-
-        window.location.href = `/timetable/create/?edit_id=${entryId}`;
-
-    },
+    // editEntry(entryId) is defined with the Add/Edit Entry modal below -
+    // clicking a filled cell opens the edit popup (no page redirect)
 
 
 
@@ -914,6 +955,8 @@ const TimetableView = {
     checkPermissions() {
         // Super Admin / Platform Admin / HOD can add entries by clicking empty slots
         this.state.canAddEntry = Auth.hasRole('super_admin') || Auth.hasRole('platform_admin') || Auth.hasRole('hod');
+        // Roles allowed by the API to create time slots (POST /timetable/time-slots/)
+        this.state.canManageTimeSlots = Auth.hasAnyRole('super_admin', 'hod', 'principal');
     },
 
 
@@ -962,9 +1005,345 @@ const TimetableView = {
             await Api.post('/timetable/time-slots/', data);
             Utils.showToast('Time slot created successfully', 'success');
             this.hideTimeSlotModal();
-            this.loadTimeSlots(); // Reload time slots
+            await this.loadTimeSlots(); // Reload time slots
+            this.renderGrid(); // Re-render grid so the new slot row appears
         } catch (error) {
             Utils.showToast('Failed to create time slot: ' + (error.data?.detail || error.message), 'error');
+        }
+    },
+
+    // ---- Add/Edit Timetable Entry modal (+ icon / clicking an entry) ----
+
+    async openAddEntryModal(day, slotId) {
+        const slot = (this.state.timeSlots || []).find(s => s.id === slotId);
+        if (!slot) {
+            Utils.showToast('Time slot not found', 'warning');
+            return;
+        }
+
+        const ctx = this.state.viewType === 'section' ? this.state.sectionContext : this.state.facultyContext;
+        if (!ctx) {
+            Utils.showToast('Please fetch a timetable first', 'warning');
+            return;
+        }
+
+        this.state.entryModal = {
+            mode: 'add',
+            entryId: null,
+            day,
+            slotId,
+            slotLabel: `${this.formatTime(slot.start_time)} - ${this.formatTime(slot.end_time)}`,
+            allocations: [],
+            classrooms: [],
+            laboratories: [],
+            // Fixed context for section-view saves (edit mode fills its own)
+            academicYear: this.state.viewType === 'section' ? ctx.academic_year : undefined,
+            courseYear: this.state.viewType === 'section' ? ctx.course_year : undefined,
+            section: this.state.viewType === 'section' ? ctx.section : undefined
+        };
+
+        const dayLabel = day.charAt(0).toUpperCase() + day.slice(1);
+        let contextHtml = `<strong>${dayLabel}</strong> &middot; ${this.state.entryModal.slotLabel}`;
+        if (this.state.viewType === 'section') {
+            const sectionSelect = document.getElementById('section');
+            const sectionText = sectionSelect && sectionSelect.selectedIndex >= 0
+                ? sectionSelect.options[sectionSelect.selectedIndex].textContent
+                : (ctx.section || '');
+            contextHtml += ` &middot; Section: <strong>${Utils.escapeHtml(sectionText)}</strong>`;
+        } else {
+            contextHtml += ` &middot; Faculty view`;
+        }
+        document.getElementById('ttEntryContext').innerHTML = contextHtml;
+
+        document.getElementById('ttEntryModalTitle').textContent = 'Add Timetable Entry';
+        document.getElementById('ttEntryPublished').checked = true;
+
+        // Load allocations + rooms in parallel, then populate the modal
+        const modal = document.getElementById('ttEntryModal');
+        modal.classList.add('active');
+
+        try {
+            const allocOpts = this.state.viewType === 'section'
+                ? { courseYear: ctx.course_year, section: ctx.section }
+                : { faculty: ctx.faculty, academicYear: ctx.academic_year };
+            await Promise.all([
+                this.loadEntryAllocations(allocOpts),
+                this.loadEntryRooms()
+            ]);
+            this.populateEntryFaculty();
+            this.onEntryFacultyChange();
+            document.getElementById('ttEntryRoomType').value = 'classroom';
+            this.onEntryRoomTypeChange();
+        } catch (error) {
+            console.error('Failed to prepare entry modal:', error);
+            Utils.showToast('Failed to load options. ' + (error.data?.detail || error.message || ''), 'danger');
+        }
+    },
+
+    async editEntry(entryId) {
+        let entry;
+        try {
+            entry = await Api.get(`/timetable/timetable-entries/${entryId}/`);
+        } catch (error) {
+            Utils.showToast('Failed to load entry. ' + (error.data?.detail || error.message || ''), 'danger');
+            return;
+        }
+
+        const slotInfo = entry.time_slot_info || {};
+        this.state.entryModal = {
+            mode: 'edit',
+            entryId: entry.id,
+            day: entry.day,
+            slotId: entry.time_slot,
+            slotLabel: (slotInfo.start_time && slotInfo.end_time)
+                ? `${this.formatTime(slotInfo.start_time)} - ${this.formatTime(slotInfo.end_time)}`
+                : '',
+            allocations: [],
+            classrooms: [],
+            laboratories: [],
+            academicYear: entry.academic_year,
+            courseYear: entry.course_year,
+            section: entry.section
+        };
+
+        const dayLabel = entry.day ? (entry.day.charAt(0).toUpperCase() + entry.day.slice(1)) : '';
+        document.getElementById('ttEntryContext').innerHTML =
+            `<strong>${dayLabel}</strong> &middot; ${this.state.entryModal.slotLabel}` +
+            ` &middot; Section: <strong>${Utils.escapeHtml(entry.section_name || entry.section || '')}</strong>`;
+
+        document.getElementById('ttEntryModalTitle').textContent = 'Edit Timetable Entry';
+
+        const modal = document.getElementById('ttEntryModal');
+        modal.classList.add('active');
+
+        try {
+            await Promise.all([
+                this.loadEntryAllocations({ courseYear: entry.course_year, section: entry.section }),
+                this.loadEntryRooms()
+            ]);
+            this.populateEntryFaculty(entry.faculty);
+            this.onEntryFacultyChange(entry.faculty_subject_allocation);
+
+            const roomType = entry.is_lab ? 'laboratory' : 'classroom';
+            document.getElementById('ttEntryRoomType').value = roomType;
+            this.onEntryRoomTypeChange();
+            const roomId = roomType === 'laboratory' ? entry.laboratory : entry.classroom;
+            document.getElementById('ttEntryRoom').value = roomId || '';
+
+            document.getElementById('ttEntryPublished').checked = !!entry.is_published;
+        } catch (error) {
+            console.error('Failed to prepare edit modal:', error);
+            Utils.showToast('Failed to load options. ' + (error.data?.detail || error.message || ''), 'danger');
+        }
+    },
+
+    hideEntryModal() {
+        const modal = document.getElementById('ttEntryModal');
+        if (modal) modal.classList.remove('active');
+    },
+
+    // Options: { courseYear, section } scopes to one section's allocations;
+    // { faculty, academicYear } scopes to one faculty's allocations
+    async loadEntryAllocations({ courseYear, section, faculty, academicYear } = {}) {
+        let url;
+        if (courseYear) {
+            // Section scope (add in section view / any edit)
+            url = `/academic/faculty-subject-allocations/?course_year=${courseYear}&is_active=true`;
+            if (section) url += `&section=${section}`;
+        } else if (faculty) {
+            // Faculty scope (add in faculty view)
+            url = `/academic/faculty-subject-allocations/?faculty=${faculty}&is_active=true`;
+        } else {
+            url = `/academic/faculty-subject-allocations/?is_active=true`;
+        }
+        const response = await Api.get(url);
+        let allocations = response.results || response || [];
+
+        // Client-side scoping for the faculty view (AY not a server filter)
+        if (!courseYear && academicYear) {
+            allocations = allocations.filter(a => String(a.academic_year) === String(academicYear));
+        }
+
+        this.state.entryModal.allocations = allocations;
+    },
+
+    async loadEntryRooms() {
+        const [classroomRes, labRes] = await Promise.all([
+            Api.get('/timetable/classrooms/', { is_active: true }),
+            Api.get('/timetable/laboratories/', { is_active: true })
+        ]);
+        this.state.entryModal.classrooms = classroomRes.results || classroomRes || [];
+        this.state.entryModal.laboratories = labRes.results || labRes || [];
+    },
+
+    populateEntryFaculty(selectedFacultyId = null) {
+        const em = this.state.entryModal;
+        const facultySelect = document.getElementById('ttEntryFaculty');
+        const subjectSelect = document.getElementById('ttEntrySubject');
+
+        const ctx = this.state.viewType === 'section' ? this.state.sectionContext : this.state.facultyContext;
+
+        // Distinct faculties from the scoped allocations
+        const seen = new Set();
+        const faculties = [];
+        em.allocations.forEach(a => {
+            if (a.faculty && !seen.has(a.faculty)) {
+                seen.add(a.faculty);
+                faculties.push({ id: a.faculty, name: a.faculty_name || `Faculty #${a.faculty}` });
+            }
+        });
+
+        facultySelect.innerHTML = '<option value="">-- Select Faculty --</option>';
+        faculties.forEach(f => {
+            const option = document.createElement('option');
+            option.value = f.id;
+            option.textContent = Utils.escapeHtml(f.name);
+            facultySelect.appendChild(option);
+        });
+
+        if (selectedFacultyId) {
+            facultySelect.value = selectedFacultyId;
+        }
+
+        // Faculty view ADD: the faculty is fixed by the filter - lock it.
+        // Edit mode keeps it selectable (options are scoped to the entry's
+        // section, so any listed faculty is valid).
+        if (em.mode !== 'edit' && this.state.viewType === 'faculty' && ctx.faculty) {
+            facultySelect.value = ctx.faculty;
+            facultySelect.disabled = true;
+        } else {
+            facultySelect.disabled = faculties.length === 0;
+        }
+
+        subjectSelect.innerHTML = '<option value="">-- Select Subject --</option>';
+        subjectSelect.disabled = true;
+
+        if (em.allocations.length === 0) {
+            facultySelect.innerHTML = '<option value="">No faculty allocations for this context</option>';
+            Utils.showToast('No active faculty-subject allocations found for the selected filters', 'warning');
+        }
+    },
+
+    onEntryFacultyChange(selectedAllocationId = null) {
+        const em = this.state.entryModal;
+        if (!em) return;
+        const facultyId = document.getElementById('ttEntryFaculty').value;
+        const subjectSelect = document.getElementById('ttEntrySubject');
+
+        const options = em.allocations.filter(a => String(a.faculty) === String(facultyId));
+        subjectSelect.innerHTML = '<option value="">-- Select Subject --</option>';
+        options.forEach(a => {
+            const option = document.createElement('option');
+            option.value = a.id; // allocation id - the API resolves faculty+subject from it
+            const label = this.state.viewType === 'section'
+                ? `${a.course_subject_code || ''} - ${a.course_subject_name || ''}`
+                : `${a.course_subject_code || ''} - ${a.course_subject_name || ''} (${a.section_name || 'Section ' + a.section})`;
+            option.textContent = Utils.escapeHtml(label);
+            subjectSelect.appendChild(option);
+        });
+        if (selectedAllocationId) {
+            subjectSelect.value = selectedAllocationId;
+        }
+        subjectSelect.disabled = options.length === 0;
+    },
+
+    onEntryRoomTypeChange() {
+        const em = this.state.entryModal;
+        if (!em) return;
+        const roomType = document.getElementById('ttEntryRoomType').value;
+        const roomSelect = document.getElementById('ttEntryRoom');
+        const rooms = roomType === 'laboratory' ? em.laboratories : em.classrooms;
+
+        roomSelect.innerHTML = rooms.length
+            ? '<option value="">-- Select Room --</option>'
+            : `<option value="">No ${roomType === 'laboratory' ? 'laboratories' : 'classrooms'} available</option>`;
+        rooms.forEach(r => {
+            const option = document.createElement('option');
+            option.value = r.id;
+            option.textContent = Utils.escapeHtml(r.room_number || r.lab_code || r.name || `#${r.id}`);
+            roomSelect.appendChild(option);
+        });
+        roomSelect.disabled = rooms.length === 0;
+    },
+
+    async saveEntryModal() {
+        const em = this.state.entryModal;
+        if (!em) return;
+
+        const allocationId = document.getElementById('ttEntrySubject').value;
+        const roomType = document.getElementById('ttEntryRoomType').value;
+        const roomId = document.getElementById('ttEntryRoom').value;
+        const isPublished = document.getElementById('ttEntryPublished').checked;
+
+        if (!allocationId || !roomId) {
+            Utils.showToast('Please select faculty, subject and room', 'warning');
+            return;
+        }
+
+        const isEdit = em.mode === 'edit' && em.entryId;
+        const payload = {
+            faculty_subject_allocation: parseInt(allocationId),
+            day: em.day,
+            time_slot: em.slotId,
+            is_published: isPublished
+        };
+        if (roomType === 'laboratory') {
+            payload.laboratory = parseInt(roomId);
+            // Clear the other room type (model forbids both being set)
+            payload.classroom = null;
+        } else {
+            payload.classroom = parseInt(roomId);
+            payload.laboratory = null;
+        }
+        if (em.courseYear && em.section) {
+            // Fixed context: section view / edit mode
+            payload.academic_year = em.academicYear;
+            payload.course_year = em.courseYear;
+            payload.section = em.section;
+        } else {
+            // Faculty view add: the allocation carries section/course year/AY
+            const alloc = em.allocations.find(a => String(a.id) === String(allocationId));
+            if (alloc) {
+                payload.academic_year = alloc.academic_year;
+                payload.course_year = alloc.course_year;
+                payload.section = alloc.section;
+            }
+        }
+
+        const saveBtn = document.getElementById('saveTtEntry');
+        saveBtn.disabled = true;
+        saveBtn.textContent = 'Saving...';
+
+        try {
+            if (isEdit) {
+                await Api.patch(`/timetable/timetable-entries/${em.entryId}/`, payload);
+                Utils.showToast('Timetable entry updated successfully', 'success');
+            } else {
+                await Api.post('/timetable/timetable-entries/', payload);
+                Utils.showToast('Timetable entry added successfully', 'success');
+            }
+            this.hideEntryModal();
+            // Refresh the grid for the active view
+            if (this.state.viewType === 'faculty') {
+                await this.fetchFacultyTimetable();
+            } else {
+                await this.fetchSectionTimetable();
+            }
+        } catch (error) {
+            const detail = error.data?.detail || error.data?.error || error.message || (isEdit ? 'Failed to update entry' : 'Failed to add entry');
+            // DRF validation errors may come as an object of field -> [msgs]
+            if (error.data && typeof error.data === 'object' && !error.data.detail && !error.data.error) {
+                const firstKey = Object.keys(error.data)[0];
+                if (firstKey) {
+                    const val = error.data[firstKey];
+                    Utils.showToast(Array.isArray(val) ? val[0] : `${firstKey}: ${val}`, 'danger');
+                    return;
+                }
+            }
+            Utils.showToast(String(detail), 'danger');
+        } finally {
+            saveBtn.disabled = false;
+            saveBtn.textContent = 'Save Entry';
         }
     }
 

@@ -9,9 +9,13 @@ const HODMarksVerification = {
         },
         filters: {
             examType: '',
+            program: '',
+            year: '',
             subject: '',
             status: ''
-        }
+        },
+        programs: [],
+        courseYears: []
     },
 
     init() {
@@ -70,6 +74,21 @@ const HODMarksVerification = {
             this.renderExamSchedules();
         });
 
+        addListener('programFilter', 'change', async (e) => {
+            this.state.filters.program = e.target.value;
+            this.state.filters.year = '';
+            this.state.filters.subject = '';
+            await this.loadYears(e.target.value);
+            this.renderExamSchedules();
+        });
+
+        addListener('yearFilter', 'change', async (e) => {
+            this.state.filters.year = e.target.value;
+            this.state.filters.subject = '';
+            await this.loadSubjects();
+            this.renderExamSchedules();
+        });
+
         addListener('subjectFilter', 'change', (e) => {
             this.state.filters.subject = e.target.value;
             this.renderExamSchedules();
@@ -101,6 +120,7 @@ const HODMarksVerification = {
             document.getElementById('pendingCount').textContent = response.pending_verification_count || 0;
 
             this.populateFilters();
+            this.loadPrograms();
             this.renderExamSchedules();
         } catch (error) {
             console.error('Failed to load marks verification data:', error);
@@ -117,11 +137,109 @@ const HODMarksVerification = {
             examTypeFilter.innerHTML += `<option value="${type.name}">${type.name}</option>`;
         });
 
+        this.renderSubjectOptions((filterOptions.subjects || []).map(s => ({
+            code: s.subject__code,
+            name: s.subject__name
+        })));
+    },
+
+    renderSubjectOptions(subjects) {
+        // Dedupe by subject code (same subject may exist for Year 1 and Year 2)
+        const seen = new Set();
         const subjectFilter = document.getElementById('subjectFilter');
         subjectFilter.innerHTML = '<option value="">All Subjects</option>';
-        filterOptions.subjects.forEach(subject => {
-            subjectFilter.innerHTML += `<option value="${subject.subject__name}">${subject.subject__name}</option>`;
-        });
+        subjects
+            .filter(s => s && s.code && !seen.has(s.code) && seen.add(s.code))
+            .sort((a, b) => String(a.code).localeCompare(String(b.code)))
+            .forEach(s => {
+                subjectFilter.innerHTML += `<option value="${Utils.escapeHtml(s.code)}">${Utils.escapeHtml(s.code)} - ${Utils.escapeHtml(s.name || '')}</option>`;
+            });
+    },
+
+    async loadPrograms() {
+        try {
+            const response = await Api.get('/academic/programs/');
+            this.state.programs = response.results || response || [];
+
+            const programSelect = document.getElementById('programFilter');
+            programSelect.innerHTML = '<option value="">All Programs</option>';
+            this.state.programs.forEach(prog => {
+                const option = document.createElement('option');
+                option.value = prog.id;
+                option.textContent = prog.short_name || prog.name;
+                programSelect.appendChild(option);
+            });
+        } catch (error) {
+            console.error('Failed to load programs:', error);
+        }
+    },
+
+    async loadYears(programId) {
+        const yearSelect = document.getElementById('yearFilter');
+
+        if (!programId) {
+            yearSelect.innerHTML = '<option value="">All Years</option>';
+            yearSelect.disabled = true;
+            this.renderSubjectOptions((this.state.filterOptions.subjects || []).map(s => ({
+                code: s.subject__code,
+                name: s.subject__name
+            })));
+            return;
+        }
+
+        try {
+            const response = await Api.get(`/academic/course-years/?program=${programId}`);
+            this.state.courseYears = response.results || response || [];
+
+            yearSelect.innerHTML = '<option value="">All Years</option>';
+            this.state.courseYears.forEach(yr => {
+                const option = document.createElement('option');
+                option.value = yr.id;
+                option.textContent = `Year ${yr.year_number || ''}${yr.academic_year_year ? ' - ' + yr.academic_year_year : ''}`;
+                yearSelect.appendChild(option);
+            });
+            yearSelect.disabled = false;
+
+            await this.loadSubjects();
+        } catch (error) {
+            console.error('Failed to load years:', error);
+            yearSelect.innerHTML = '<option value="">All Years</option>';
+        }
+    },
+
+    async loadSubjects() {
+        try {
+            let courseSubjectList = [];
+
+            if (this.state.filters.year) {
+                // Scope subjects to the selected course year (no duplicates)
+                const response = await Api.get(`/academic/course-subjects/?course_year=${this.state.filters.year}`);
+                courseSubjectList = response.results || response || [];
+            } else if (this.state.filters.program) {
+                // All years of the selected program; deduped by code below
+                const yearsResponse = await Api.get(`/academic/course-years/?program=${this.state.filters.program}`);
+                const years = yearsResponse.results || yearsResponse || [];
+                for (const year of years) {
+                    const response = await Api.get(`/academic/course-subjects/?course_year=${year.id}`);
+                    courseSubjectList = courseSubjectList.concat(response.results || response || []);
+                }
+            } else {
+                // No scope selected: fall back to the (backend-deduped) full list
+                this.renderSubjectOptions((this.state.filterOptions.subjects || []).map(s => ({
+                    code: s.subject__code,
+                    name: s.subject__name
+                })));
+                return;
+            }
+
+            // The course-subjects API returns 'subject' as a plain ID;
+            // use the flat subject_code / subject_name fields
+            this.renderSubjectOptions(courseSubjectList
+                .filter(cs => cs && cs.subject_code)
+                .map(cs => ({ code: cs.subject_code, name: cs.subject_name })));
+        } catch (error) {
+            console.error('Failed to load subjects:', error);
+        }
     },
 
     renderExamSchedules() {
@@ -133,8 +251,15 @@ const HODMarksVerification = {
         if (filters.examType) {
             filtered = filtered.filter(s => s.exam_type === filters.examType);
         }
+        if (filters.program) {
+            filtered = filtered.filter(s => String(s.program_id) === String(filters.program));
+        }
+        if (filters.year) {
+            filtered = filtered.filter(s => String(s.course_year_id) === String(filters.year));
+        }
         if (filters.subject) {
-            filtered = filtered.filter(s => s.subject === filters.subject);
+            // Subject filter option value is the subject code
+            filtered = filtered.filter(s => s.subject_code === filters.subject);
         }
         if (filters.status) {
             filtered = filtered.filter(s => s.status === filters.status);
@@ -337,9 +462,15 @@ const HODMarksVerification = {
     },
 
     resetFilters() {
-        this.state.filters = { examType: '', subject: '', status: '' };
+        this.state.filters = { examType: '', program: '', year: '', subject: '', status: '' };
         document.getElementById('examTypeFilter').value = '';
-        document.getElementById('subjectFilter').value = '';
+        document.getElementById('programFilter').value = '';
+        document.getElementById('yearFilter').innerHTML = '<option value="">All Years</option>';
+        document.getElementById('yearFilter').disabled = true;
+        this.renderSubjectOptions((this.state.filterOptions.subjects || []).map(s => ({
+            code: s.subject__code,
+            name: s.subject__name
+        })));
         document.getElementById('statusFilter').value = '';
         this.renderExamSchedules();
     },

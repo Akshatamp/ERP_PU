@@ -5,7 +5,6 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from institution.models import Institution, set_current_institution, set_allow_all
 from accounts.models import CustomUser, Role
 
-
 def auth_client(user):
     client = APIClient()
     client.credentials(HTTP_AUTHORIZATION='Bearer ' + str(RefreshToken.for_user(user).access_token))
@@ -77,3 +76,141 @@ class UserStatusAndResetPasswordTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn('institution_logo', response.data['user'])
         self.assertIsNone(response.data['user']['institution_logo'])
+
+
+class ForgotPasswordFlowTests(TestCase):
+    """Self-service password reset verified by email + date of birth."""
+
+    def setUp(self):
+        set_allow_all(True)
+        self.institution = Institution.objects.create(name='Test College', short_name='TFP')
+        set_current_institution(self.institution)
+
+        # Reset throttle counters so rate limiting never fails the tests
+        from django.core.cache import cache
+        cache.clear()
+
+        from academic.models import Department, Program, CourseYear, AcademicYear
+        from student.models import Student
+        from hr.models import Employee
+
+        self.student_role = Role.objects.create(name='student', hierarchy_level=8)
+        self.faculty_role = Role.objects.create(name='faculty', hierarchy_level=5)
+
+        self.department = Department.objects.create(code='SCI', name='Science', short_name='SCI')
+        self.program = Program.objects.create(
+            department=self.department, code='PCMB', name='PCMB', short_name='PCMB'
+        )
+        self.academic_year = AcademicYear.objects.create(
+            year='2026-27', start_date='2026-06-01', end_date='2027-03-31', is_current=True
+        )
+        self.course_year = CourseYear.objects.create(
+            program=self.program, year_number=1, name='Year I', academic_year=self.academic_year
+        )
+
+        self.student_user = CustomUser.objects.create(
+            username='stu1', email='stu1@test.com', role=self.student_role,
+            institution=self.institution, first_name='Stu', last_name='Dent'
+        )
+        self.student_user.set_password('OldPass@123')
+        self.student_user.save()
+        Student.objects.create(
+            user=self.student_user, student_id='TFP1001',
+            department=self.department, program=self.program,
+            current_year=self.course_year, academic_year=self.academic_year,
+            admission_type='regular', date_of_birth='2008-05-20', gender='female',
+            institution=self.institution
+        )
+
+        self.faculty_user = CustomUser.objects.create(
+            username='fac1', email='fac1@test.com', role=self.faculty_role,
+            institution=self.institution, first_name='Fac', last_name='Ulti'
+        )
+        self.faculty_user.set_password('OldPass@123')
+        self.faculty_user.save()
+        Employee.objects.create(
+            user=self.faculty_user, employee_id='EMP001',
+            date_of_joining='2020-06-01', date_of_birth='1985-03-15',
+            institution=self.institution
+        )
+
+        self.reset_url = '/api/auth/forgot-password/'
+        self.client = APIClient()
+
+    def test_student_can_reset_with_email_and_dob(self):
+        response = self.client.post(self.reset_url, {
+            'email': 'stu1@test.com',
+            'date_of_birth': '2008-05-20',
+            'new_password': 'NewPass@123',
+            'new_password_confirm': 'NewPass@123',
+        }, format='json')
+        self.assertEqual(response.status_code, 200, response.data)
+        self.student_user.refresh_from_db()
+        self.assertTrue(self.student_user.check_password('NewPass@123'))
+        self.assertFalse(self.student_user.check_password('OldPass@123'))
+
+    def test_faculty_can_reset_with_employee_dob(self):
+        response = self.client.post(self.reset_url, {
+            'email': 'fac1@test.com',
+            'date_of_birth': '1985-03-15',
+            'new_password': 'NewPass@123',
+            'new_password_confirm': 'NewPass@123',
+        }, format='json')
+        self.assertEqual(response.status_code, 200, response.data)
+        self.faculty_user.refresh_from_db()
+        self.assertTrue(self.faculty_user.check_password('NewPass@123'))
+
+    def test_wrong_dob_rejected_with_generic_error(self):
+        response = self.client.post(self.reset_url, {
+            'email': 'stu1@test.com',
+            'date_of_birth': '2008-01-01',
+            'new_password': 'NewPass@123',
+            'new_password_confirm': 'NewPass@123',
+        }, format='json')
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('Invalid email or date of birth', str(response.data))
+        self.student_user.refresh_from_db()
+        self.assertTrue(self.student_user.check_password('OldPass@123'))
+
+    def test_unknown_email_rejected_with_same_generic_error(self):
+        response = self.client.post(self.reset_url, {
+            'email': 'nobody@test.com',
+            'date_of_birth': '2008-05-20',
+            'new_password': 'NewPass@123',
+            'new_password_confirm': 'NewPass@123',
+        }, format='json')
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('Invalid email or date of birth', str(response.data))
+
+    def test_weak_password_rejected(self):
+        response = self.client.post(self.reset_url, {
+            'email': 'stu1@test.com',
+            'date_of_birth': '2008-05-20',
+            'new_password': 'short',
+            'new_password_confirm': 'short',
+        }, format='json')
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('new_password', response.data)
+
+    def test_can_login_with_new_password_after_reset(self):
+        reset = self.client.post(self.reset_url, {
+            'email': 'stu1@test.com',
+            'date_of_birth': '2008-05-20',
+            'new_password': 'NewPass@123',
+            'new_password_confirm': 'NewPass@123',
+        }, format='json')
+        self.assertEqual(reset.status_code, 200, reset.data)
+
+        login = self.client.post('/api/auth/login/', {
+            'email': 'stu1@test.com',
+            'password': 'NewPass@123',
+        }, format='json')
+        self.assertEqual(login.status_code, 200, login.data)
+        self.assertIn('access', login.data)
+
+        old_login = self.client.post('/api/auth/login/', {
+            'email': 'stu1@test.com',
+            'password': 'OldPass@123',
+        }, format='json')
+        self.assertNotEqual(old_login.status_code, 200)
+        self.assertNotIn('access', old_login.data)

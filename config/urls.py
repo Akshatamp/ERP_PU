@@ -1,5 +1,7 @@
 from django.contrib import admin
 from django.urls import path, include
+from django.conf import settings
+from django.conf.urls.static import static
 from rest_framework import permissions
 from drf_yasg.views import get_schema_view
 from drf_yasg import openapi
@@ -23,7 +25,9 @@ schema_view = get_schema_view(
 urlpatterns = [
     # Template view routes - serve HTML pages
     path("", TemplateView.as_view(template_name='landing.html'), name='landing'),
-    path("login/", TemplateView.as_view(template_name='login.html'), name='login'),
+    # Login lives in the landing page modal - /login/ redirects there
+    path("login/", RedirectView.as_view(url='/?login=1', permanent=False), name='login'),
+    path("forgot-password/", TemplateView.as_view(template_name='forgot_password.html'), name='forgot_password'),
     path("logout/", RedirectView.as_view(url='/', permanent=False), name='logout'),
     path("dashboard/", TemplateView.as_view(template_name='dashboard.html'), name='dashboard'),
     path("users/", TemplateView.as_view(template_name='user_management/users.html'), name='users'),
@@ -148,3 +152,6 @@ urlpatterns = [
     path("api/swagger.json", schema_view.without_ui(cache_timeout=0), name='schema-json'),
     path("test-api/", TemplateView.as_view(template_name='test_api.html'), name='test-api'),
 ]
+
+if settings.DEBUG:
+    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

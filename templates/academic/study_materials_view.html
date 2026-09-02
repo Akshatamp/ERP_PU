@@ -5,13 +5,32 @@
 
 {% block content %}
 <script>
-function downloadMaterial(url, filename) {
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename || 'download';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+function downloadMaterial(materialId, filename) {
+    fetch(`/api/academic/study-materials/${materialId}/download/`, {
+        headers: {
+            'Authorization': 'Bearer ' + localStorage.getItem('access_token')
+        }
+    })
+    .then(response => {
+        if (!response.ok) throw new Error('Download failed');
+        const disposition = response.headers.get('Content-Disposition') || '';
+        const match = disposition.match(/filename="?([^"]+)"?/);
+        const name = match ? match[1] : filename || 'download';
+        return response.blob().then(blob => ({ blob, name }));
+    })
+    .then(({ blob, name }) => {
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = name;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+    })
+    .catch(() => {
+        if (typeof Utils !== 'undefined') Utils.showToast('Failed to download file', 'danger');
+    });
 }
 </script>
 

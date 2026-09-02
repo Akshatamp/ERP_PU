@@ -387,6 +387,14 @@
                 <!-- Daily Controls -->
                 <div id="dailyControls">
                     <div class="filter-row">
+                        <!-- Academic Year Filter (primary - scopes other filters) -->
+                        <div class="filter-group">
+                            <label for="academicYearFilter" class="form-label text-muted">Academic Year</label>
+                            <select class="form-select" id="academicYearFilter">
+                                <option value="">Academic Year</option>
+                            </select>
+                        </div>
+
                         <!-- Date Navigator -->
                         <div class="filter-group">
                             <label class="form-label text-muted">Select Date</label>
@@ -425,14 +433,6 @@
                             </select>
                         </div>
 
-                        <!-- Academic Year Filter -->
-                        <div class="filter-group">
-                            <label for="academicYearFilter" class="form-label text-muted">Academic Year</label>
-                            <select class="form-select" id="academicYearFilter">
-                                <option value="">Academic Year</option>
-                            </select>
-                        </div>
-
                         <!-- Language Filter -->
                         <div class="filter-group">
                             <label for="languageFilter" class="form-label text-muted">Language</label>
@@ -455,6 +455,14 @@
                 <!-- Monthly Controls -->
                 <div id="monthlyControls" style="display: none;">
                     <div class="filter-row">
+                        <!-- Academic Year Filter (primary - scopes other filters) -->
+                        <div class="filter-group">
+                            <label for="academicYearFilterMonth" class="form-label text-muted">Academic Year</label>
+                            <select class="form-select" id="academicYearFilterMonth">
+                                <option value="">Academic Year</option>
+                            </select>
+                        </div>
+
                         <!-- Month Selector -->
                         <div class="filter-group">
                             <label for="monthSelect" class="form-label text-muted">Select Month</label>
@@ -492,14 +500,6 @@
                             <label for="sectionFilterMonth" class="form-label text-muted">Section</label>
                             <select class="form-select" id="sectionFilterMonth">
                                 <option value="">All Sections</option>
-                            </select>
-                        </div>
-
-                        <!-- Academic Year Filter -->
-                        <div class="filter-group">
-                            <label for="academicYearFilterMonth" class="form-label text-muted">Academic Year</label>
-                            <select class="form-select" id="academicYearFilterMonth">
-                                <option value="">Academic Year</option>
                             </select>
                         </div>
 
@@ -587,5 +587,5 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="{% static 'js/pages/daily_attendance_summary.js' %}?v=10"></script>
+<script src="{% static 'js/pages/daily_attendance_summary.js' %}?v=13"></script>
 {% endblock %}

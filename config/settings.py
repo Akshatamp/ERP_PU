@@ -13,6 +13,12 @@ https://docs.djangoproject.com/en/6.0/ref/settings/
 import os
 from pathlib import Path
 
+import mimetypes
+
+# Windows does not register some modern media types in the registry,
+# which makes the dev server send e.g. .webp logos as octet-stream.
+mimetypes.add_type("image/webp", ".webp")
+
 from dotenv import load_dotenv
 
 # Load environment variables from the .env file (DB credentials, etc.)

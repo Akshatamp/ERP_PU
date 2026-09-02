@@ -29,7 +29,7 @@ class AttendanceListSerializer(serializers.ModelSerializer):
         model = Attendance
         fields = [
             'id', 'faculty', 'faculty_name', 'course_subject', 'subject_code', 'subject_name',
-            'section', 'section_name', 'date', 'time_slot', 'status', 'total_present',
+            'section', 'section_name', 'date', 'time_slot', 'status', 'academic_year', 'total_present',
             'total_students', 'created_at', 'records'
         ]
 

@@ -98,7 +98,7 @@ const NotificationsPage = {
             const canEdit = Auth.hasAnyRole('super_admin', 'admin_staff', 'principal');
 
             return `
-                <div class="notification-item ${notif.is_read ? '' : 'unread'}" data-id="${notif.id}" onclick="Notifications.handleClick('${notif.id}', ${notif.is_read})">
+                <div class="notification-item ${notif.is_read ? '' : 'unread'}" data-id="${notif.id}" onclick="NotificationsPage.handleClick('${notif.id}', ${notif.is_read})">
                     <div class="noti-icon">
                         <i class="fas ${iconClass}"></i>
                     </div>
@@ -279,22 +279,16 @@ const NotificationsPage = {
     },
 
     async markAllAsRead() {
-        if (this.state.unreadCount === 0) {
-            Utils.showToast('All notifications are already read', 'info');
+        if (this.state.notifications.length === 0) {
+            Utils.showToast('No notifications to mark as read', 'info');
             return;
         }
 
         try {
             await Api.post('/notifications/mark-all-read/', {});
 
-            // Update local state
-            this.state.notifications.forEach(n => n.is_read = true);
-
-            // Refresh count from API
-            await this.fetchUnreadCountFromAPI();
-
-            this.renderNotifications();
-            this.updateHeaderBadge();
+            // Reload from the server so read state reflects persisted data
+            await this.loadNotifications();
             Utils.showToast('All notifications marked as read', 'success');
         } catch (error) {
             console.error('Failed to mark all as read:', error);

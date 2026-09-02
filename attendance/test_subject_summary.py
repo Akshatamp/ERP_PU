@@ -17,8 +17,9 @@ from attendance.models import Attendance, AttendanceRecord
 class StudentAttendanceSubjectSummaryTests(TestCase):
     """
     The student attendance summary must list ALL of the student's registered
-    subjects (even with zero attendance), keep a General row for legacy
-    section-wide sessions, and support the course_subject_id filter.
+    subjects (even with zero attendance), merge twin CourseSubject rows into
+    a single row per subject, hide legacy section-wide (untagged) sessions,
+    and support the twin-agnostic course_subject_id filter.
     """
 
     def setUp(self):
@@ -120,7 +121,7 @@ class StudentAttendanceSubjectSummaryTests(TestCase):
             status='present', institution=self.institution
         )
 
-    def test_summary_lists_all_registered_subjects_plus_general(self):
+    def test_summary_lists_all_registered_subjects(self):
         # The student fetches her own summary (no student_id param)
         token = str(RefreshToken.for_user(self.student.user).access_token)
         client = APIClient()
@@ -142,10 +143,48 @@ class StudentAttendanceSubjectSummaryTests(TestCase):
         self.assertEqual(by_code['01']['present_count'], 1)
         self.assertEqual(by_code['01']['is_elective'], True)
 
-        # Legacy section-wide sessions collapse into the General row
-        general = next(s for s in subjects if s['subject_name'] == 'General (Section-wide)')
-        self.assertEqual(general['total_classes'], 2)
-        self.assertEqual(general['present_count'], 1)
+        # Legacy section-wide (untagged) sessions are NOT surfaced as a row
+        names = [s['subject_name'] for s in subjects]
+        self.assertNotIn('General (Section-wide)', names)
+
+        # Overall % excludes the untagged sessions (Hindi 1/1 = 100%)
+        self.assertEqual(response.data['overall_percentage'], 100.0)
+
+    def test_twin_course_subjects_merge_into_single_row(self):
+        # The same Subject can exist as multiple CourseSubject rows (one per
+        # course year). Attendance tagged against a twin must merge into the
+        # registered subject's row instead of duplicating it.
+        year2 = CourseYear.objects.create(
+            program=self.program, year_number=2, name='Year II',
+            academic_year=self.academic_year, is_current=False
+        )
+        hindi_subject = SubjectMaster.objects.get(id=self.hindi.subject_id)
+        hindi_twin = CourseSubject.objects.create(
+            course_year=year2, subject=hindi_subject, is_elective=True
+        )
+        twin_session = Attendance.objects.create(
+            section=self.section, date='2026-08-04',
+            academic_year=self.academic_year, faculty=self.super_admin,
+            course_subject=hindi_twin, institution=self.institution
+        )
+        AttendanceRecord.objects.create(
+            attendance=twin_session, student=self.student,
+            status='absent', institution=self.institution
+        )
+
+        client = auth_client(self.super_admin)
+        response = client.get(
+            '/api/attendance/student-summary/',
+            {'student_id': self.student.id}
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+
+        hindi_rows = [s for s in response.data['subjects'] if s['subject_code'] == '01']
+        self.assertEqual(len(hindi_rows), 1)
+        # Merged: original session (present) + twin session (absent)
+        self.assertEqual(hindi_rows[0]['total_classes'], 2)
+        self.assertEqual(hindi_rows[0]['present_count'], 1)
+        self.assertEqual(hindi_rows[0]['absent_count'], 1)
 
     def test_summary_subject_filter_returns_single_row(self):
         client = auth_client(self.super_admin)
@@ -160,6 +199,27 @@ class StudentAttendanceSubjectSummaryTests(TestCase):
 
     def test_staff_can_fetch_other_students_subjects(self):
         client = auth_client(self.super_admin)
+        response = client.get('/api/student/my-subjects/', {'student_id': self.student.id})
+        self.assertEqual(response.status_code, 200, response.data)
+        codes = {s['subject_code'] for s in response.data}
+        self.assertEqual(codes, {'PHY101', '06', '01'})
+
+    def test_faculty_can_fetch_other_students_subjects(self):
+        # A faculty member drilling into a student from the Attendance
+        # Summary "View" must be able to fetch that student's subject list.
+        from academic.models import FacultySubjectAllocation
+        faculty_role = Role.objects.create(name='faculty', hierarchy_level=4)
+        faculty = CustomUser.objects.create(
+            username='acs_faculty', email='acs_faculty@test.com',
+            role=faculty_role, institution=self.institution,
+            first_name='Raj', last_name='K'
+        )
+        FacultySubjectAllocation.objects.create(
+            course_subject=self.physics, faculty=faculty, section=self.section,
+            academic_year=self.academic_year
+        )
+
+        client = auth_client(faculty)
         response = client.get('/api/student/my-subjects/', {'student_id': self.student.id})
         self.assertEqual(response.status_code, 200, response.data)
         codes = {s['subject_code'] for s in response.data}

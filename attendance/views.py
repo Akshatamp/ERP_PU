@@ -18,7 +18,7 @@ from accounts.permissions import IsSuperAdmin, IsAdminStaff, IsHOD, IsFaculty, I
 from audit.utils import create_audit_log
 from institution.models import get_current_institution
 from student.models import Student
-from academic.models import AcademicYear, CourseSubject, Section, Department, FacultySubjectAllocation
+from academic.models import AcademicYear, CourseSubject, Section, Department, FacultySubjectAllocation, SubjectMaster
 
 
 def scope_students_for_faculty(user, students_query):
@@ -282,11 +282,22 @@ class StudentAttendanceSummaryView(APIView):
         if date_to:
             queryset = queryset.filter(attendance__date__lte=date_to)
 
+        selected_subject_id = None
         if subject_id:
-            queryset = queryset.filter(attendance__course_subject_id=subject_id)
-            
+            # Filter by the SUBJECT of the selected course subject so the
+            # filter is twin-agnostic: the same Subject may exist as
+            # multiple CourseSubject rows (one per course year) and
+            # attendance may be tagged against any of them.
+            selected_subject_id = CourseSubject.objects.filter(
+                id=subject_id
+            ).values_list('subject_id', flat=True).first()
+            if selected_subject_id:
+                queryset = queryset.filter(attendance__course_subject__subject_id=selected_subject_id)
+            else:
+                queryset = queryset.filter(attendance__course_subject_id=subject_id)
+
         summary = queryset.values(
-            'attendance__course_subject_id',
+            'attendance__course_subject__subject_id',
             'attendance__course_subject__subject__code',
             'attendance__course_subject__subject__name'
         ).annotate(
@@ -296,10 +307,16 @@ class StudentAttendanceSummaryView(APIView):
             leave_count=Count('id', filter=Q(status__in=['leave', 'medical_leave'])),
         )
 
-        # Aggregate map keyed by course_subject id (None = section-wide
-        # "General" sessions that were not tagged with a subject)
-        agg_map = {item['attendance__course_subject_id']: item for item in summary}
-        general_agg = agg_map.pop(None, None)
+        # Aggregate map keyed by SUBJECT id - the same Subject can exist as
+        # multiple CourseSubject rows (per course year) and attendance may be
+        # tagged against any twin, so registered subjects match their
+        # attendance at subject level. Untagged section-wide sessions
+        # (subject None) are not surfaced.
+        agg_map = {
+            item['attendance__course_subject__subject_id']: item
+            for item in summary
+            if item['attendance__course_subject__subject_id'] is not None
+        }
 
         def build_row(subject_id, code, name, is_elective, agg):
             total = agg['total_classes'] if agg else 0
@@ -329,19 +346,18 @@ class StudentAttendanceSummaryView(APIView):
             for sub in registered:
                 if str(sub['course_subject']) == str(subject_id):
                     results.append(build_row(
-                        sub['course_subject'], sub['subject_code'],
+                        sub['subject_id'], sub['subject_code'],
                         sub['subject_name'], sub['is_elective'],
-                        agg_map.get(sub['course_subject'])
+                        agg_map.get(sub['subject_id'])
                     ))
                     break
             else:
-                try:
-                    agg = agg_map.get(int(subject_id))
-                except (TypeError, ValueError):
-                    agg = None
+                # Selected course subject is not in the registered list -
+                # surface its aggregated attendance directly (if any)
+                agg = agg_map.get(selected_subject_id)
                 if agg:
                     results.append(build_row(
-                        subject_id,
+                        selected_subject_id,
                         agg['attendance__course_subject__subject__code'],
                         agg['attendance__course_subject__subject__name'],
                         False, agg
@@ -349,31 +365,25 @@ class StudentAttendanceSummaryView(APIView):
         else:
             for sub in registered:
                 results.append(build_row(
-                    sub['course_subject'], sub['subject_code'],
+                    sub['subject_id'], sub['subject_code'],
                     sub['subject_name'], sub['is_elective'],
-                    agg_map.pop(sub['course_subject'], None)
+                    agg_map.pop(sub['subject_id'], None)
                 ))
 
             # Tagged attendance for subjects the student is not (yet)
-            # registered for - surfaced so no attendance data is hidden
+            # registered for - surfaced so no attendance data is hidden.
+            # Matched at subject level so twins never duplicate a row.
             if agg_map:
-                from academic.models import CourseSubject
-                leftover_cs = CourseSubject.objects.filter(
+                leftover_subjects = SubjectMaster.objects.filter(
                     id__in=list(agg_map.keys())
-                ).select_related('subject')
-                for cs in leftover_cs:
-                    agg = agg_map.get(cs.id)
+                )
+                for subj in leftover_subjects:
+                    agg = agg_map.get(subj.id)
                     if agg:
                         results.append(build_row(
-                            cs.id, cs.subject.code, cs.subject.name,
-                            cs.is_elective, agg
+                            subj.id, subj.code, subj.name,
+                            False, agg
                         ))
-
-            # Legacy section-wide sessions (no subject tag)
-            if general_agg:
-                results.append(build_row(
-                    None, None, "General (Section-wide)", False, general_agg
-                ))
 
         overall_present = sum(r['present_count'] for r in results)
         overall_total = sum(r['total_classes'] for r in results)
@@ -560,6 +570,25 @@ class AllStudentsAttendanceSummaryView(APIView):
                 subject_registrations__course_subject__is_elective=True,
                 subject_registrations__course_subject__subject__code=language,
             ).distinct()
+
+        # The Academic Year is the primary filter - it scopes the roster to
+        # students whose section belongs to that academic year
+        if academic_year_id:
+            students_query = students_query.filter(
+                current_section__course_year__academic_year_id=academic_year_id
+            )
+
+        # Department / Program filters
+        department_id = request.query_params.get('department_id')
+        program_id = request.query_params.get('program_id')
+        if department_id:
+            students_query = students_query.filter(
+                current_section__course_year__program__department_id=department_id
+            )
+        if program_id:
+            students_query = students_query.filter(
+                current_section__course_year__program_id=program_id
+            )
 
         # Apply role-based filtering
         if user.role.name == 'student':
@@ -903,6 +932,9 @@ class DailyAttendanceSummaryView(APIView):
         date = request.query_params.get('date')
         section_id = request.query_params.get('section_id')
         academic_year_id = request.query_params.get('academic_year_id')
+        department_id = request.query_params.get('department_id')
+        program_id = request.query_params.get('program_id')
+        academic_year_explicit = bool(academic_year_id)
 
         if not date:
             return Response({"error": "date parameter is required (format: YYYY-MM-DD)"}, status=status.HTTP_400_BAD_REQUEST)
@@ -917,6 +949,23 @@ class DailyAttendanceSummaryView(APIView):
         # Apply section filter if provided
         if section_id:
             students_query = students_query.filter(current_section_id=section_id)
+
+        # The Academic Year is the primary filter - it scopes the roster to
+        # students whose section belongs to that academic year
+        if academic_year_id:
+            students_query = students_query.filter(
+                current_section__course_year__academic_year_id=academic_year_id
+            )
+
+        # Department / Program filters
+        if department_id:
+            students_query = students_query.filter(
+                current_section__course_year__program__department_id=department_id
+            )
+        if program_id:
+            students_query = students_query.filter(
+                current_section__course_year__program_id=program_id
+            )
 
         # Apply language (elective) filter by subject code, e.g. HIN/KAN/SAN
         language = request.query_params.get('language')
@@ -1030,6 +1079,8 @@ class MonthlyAttendanceReportView(APIView):
         month = int(request.query_params.get('month'))
         section_id = request.query_params.get('section_id')
         academic_year_id = request.query_params.get('academic_year_id')
+        department_id = request.query_params.get('department_id')
+        program_id = request.query_params.get('program_id')
 
         if not all([year, month]):
             return Response({"error": "year and month parameters are required"}, status=status.HTTP_400_BAD_REQUEST)
@@ -1044,6 +1095,23 @@ class MonthlyAttendanceReportView(APIView):
         # Apply section filter
         if section_id:
             students_query = students_query.filter(current_section_id=section_id)
+
+        # The Academic Year is the primary filter - it scopes the roster to
+        # students whose section belongs to that academic year
+        if academic_year_id:
+            students_query = students_query.filter(
+                current_section__course_year__academic_year_id=academic_year_id
+            )
+
+        # Department / Program filters
+        if department_id:
+            students_query = students_query.filter(
+                current_section__course_year__program__department_id=department_id
+            )
+        if program_id:
+            students_query = students_query.filter(
+                current_section__course_year__program_id=program_id
+            )
 
         # Apply language (elective) filter by subject code, e.g. HIN/KAN/SAN
         language = request.query_params.get('language')
@@ -1094,7 +1162,8 @@ class MonthlyAttendanceReportView(APIView):
                 date_str = f"{year}-{month:02d}-{day:02d}"
                 attendance_records = AttendanceRecord.objects.filter(
                     student=student,
-                    attendance__date=date_str
+                    attendance__date=date_str,
+                    attendance__academic_year_id=academic_year_id
                 )
 
                 if attendance_records.exists():
@@ -1111,7 +1180,8 @@ class MonthlyAttendanceReportView(APIView):
             overall_records = AttendanceRecord.objects.filter(
                 student=student,
                 attendance__date__gte=month_start,
-                attendance__date__lte=month_end
+                attendance__date__lte=month_end,
+                attendance__academic_year_id=academic_year_id
             )
 
             total_classes = overall_records.count()

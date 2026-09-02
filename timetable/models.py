@@ -68,7 +68,7 @@ class TimeSlot(InstitutionAwareModel):
     is_active = models.BooleanField(default=True)
 
     class Meta:
-        ordering = ['slot_number']
+        ordering = ['start_time', 'end_time']
 
     def __str__(self):
         return f"Slot {self.slot_number}: {self.start_time.strftime('%H:%M')} - {self.end_time.strftime('%H:%M')}"
@@ -167,3 +167,38 @@ class TimetableEntry(InstitutionAwareModel):
 
         if self.faculty.role.name != 'faculty':
             raise ValidationError("The selected user must have the 'faculty' role")
+
+    def save(self, *args, **kwargs):
+        # Guard the one-subject/one-faculty-per-cell rule even when
+        # full_clean() is bypassed (bulk creates, imports, direct saves).
+        # Mirrors the checks in clean(): electives may run in parallel
+        # within a section cell, non-electives may not; a faculty can never
+        # be double-booked for the same day/slot/academic year.
+        if self.section_id and self.day and self.time_slot_id and self.academic_year_id:
+            is_elective = getattr(self.course_subject, 'is_elective', False)
+
+            if not is_elective:
+                section_conflict = TimetableEntry.objects.filter(
+                    section=self.section,
+                    day=self.day,
+                    time_slot=self.time_slot,
+                    academic_year=self.academic_year
+                ).exclude(pk=self.pk)
+                if section_conflict.exists():
+                    raise ValidationError(
+                        f"Section {self.section.name} already has another entry on {self.day} at {self.time_slot}"
+                    )
+
+            if self.faculty_id:
+                faculty_conflict = TimetableEntry.objects.filter(
+                    faculty=self.faculty,
+                    day=self.day,
+                    time_slot=self.time_slot,
+                    academic_year=self.academic_year
+                ).exclude(pk=self.pk)
+                if faculty_conflict.exists():
+                    raise ValidationError(
+                        f"Faculty {self.faculty.get_full_name()} already has another entry on {self.day} at {self.time_slot}"
+                    )
+
+        super().save(*args, **kwargs)

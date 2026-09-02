@@ -378,6 +378,31 @@ const TimetableList = {
 
 
 
+        // Section change: reload the Subject & Faculty dropdown scoped to
+        // the selected section (same faculty in Sections A and B then only
+        // shows the selected section's allocation)
+        document.getElementById('section').addEventListener('change', async (e) => {
+
+            const sectionId = e.target.value;
+            const yearId = document.getElementById('year').value;
+            if (!yearId) return;
+
+            const allocationSelect = document.getElementById('subject_faculty_allocation');
+            allocationSelect.innerHTML = '<option value="" disabled>Loading...</option>';
+            allocationSelect.disabled = true;
+
+            try {
+                await this.loadFacultyAllocations(yearId, sectionId || null);
+            } catch (error) {
+                allocationSelect.innerHTML = '<option value="">-- Select Subject & Faculty --</option>';
+            } finally {
+                allocationSelect.disabled = false;
+            }
+
+        });
+
+
+
         // Room type toggle
 
         document.getElementById('room_type').addEventListener('change', (e) => {
@@ -658,25 +683,55 @@ const TimetableList = {
 
 
 
-    async loadFacultyAllocations(yearId) {
+    async loadFacultyAllocations(yearId, sectionId = null) {
 
         try {
+            // Filter by the selected section (and the form's Academic Year -
+            // a course year spans multiple AYs) so only that scope's
+            // faculty/subject allocations are listed. Without this, the same
+            // faculty+subject appears once per section/year.
+            let url = `/academic/faculty-subject-allocations/?course_year=${yearId}&is_active=true`;
+            if (sectionId) {
+                url += `&section=${sectionId}`;
+            }
+            const academicYearId = document.getElementById('academic_year')?.value;
+            if (academicYearId) {
+                url += `&academic_year=${academicYearId}`;
+            }
+            const response = await Api.get(url);
 
-            console.log('Loading faculty allocations for year:', yearId);
-            const response = await Api.get(`/academic/faculty-subject-allocations/?course_year=${yearId}&is_active=true`);
+            let allocations = response.results || response || [];
 
-            this.state.facultyAllocations = response.results || response;
-            console.log('Faculty allocations response:', this.state.facultyAllocations);
-            console.log('Number of allocations:', this.state.facultyAllocations.length);
+            // Belt-and-braces: never render identical faculty+subject options
+            // twice (dedupe by faculty+course_subject+section, keep first)
+            const seen = new Set();
+            allocations = allocations.filter(a => {
+                const key = `${a.faculty}|${a.course_subject}|${a.section}`;
+                if (seen.has(key)) return false;
+                seen.add(key);
+                return true;
+            });
+
+            this.state.facultyAllocations = allocations;
+            console.log('Faculty allocations loaded:', this.state.facultyAllocations.length, '(section:', sectionId + ')');
 
             const select = document.getElementById('subject_faculty_allocation');
 
             select.innerHTML = '<option value="">-- Select Subject & Faculty --</option>';
 
-
+            if (this.state.facultyAllocations.length === 0) {
+                const option = document.createElement('option');
+                option.value = '';
+                option.disabled = true;
+                option.textContent = sectionId
+                    ? 'No faculty allocations for this section'
+                    : 'No faculty allocations found for this year';
+                option.style.color = '#94A3B8';
+                select.appendChild(option);
+                return;
+            }
 
             this.state.facultyAllocations.forEach(alloc => {
-                console.log('Allocation data:', alloc); // Debug log
 
                 const option = document.createElement('option');
                 option.value = alloc.id;
@@ -694,7 +749,13 @@ const TimetableList = {
                     facultyName = parts.join(' ').trim();
                 }
 
-                option.textContent = `${Utils.escapeHtml(subjectCode)} - ${Utils.escapeHtml(subjectName)} (${Utils.escapeHtml(facultyName)})`;
+                // When no section is selected yet, allocations across
+                // sections are listed - suffix the section name so the
+                // same faculty+subject is clearly distinguishable
+                const base = `${Utils.escapeHtml(subjectCode)} - ${Utils.escapeHtml(subjectName)} (${Utils.escapeHtml(facultyName)})`;
+                option.textContent = sectionId
+                    ? base
+                    : `${base} - ${Utils.escapeHtml(alloc.section_name || 'Section ' + alloc.section)}`;
 
                 select.appendChild(option);
             });
@@ -1175,13 +1236,11 @@ const TimetableList = {
 
             try {
 
-                await Promise.all([
+                await this.loadSections(data.course_year, 'section');
 
-                    this.loadSections(data.course_year, 'section'),
-
-                    this.loadFacultyAllocations(data.course_year)
-
-                ]);
+                // Scope the allocations to the entry's section so the
+                // dropdown shows only that section's faculty/subjects
+                await this.loadFacultyAllocations(data.course_year, data.section || null);
 
             } catch (error) {
 

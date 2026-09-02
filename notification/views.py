@@ -223,9 +223,11 @@ class NotificationMarkAllReadView(APIView):
             return Response({"message": "All notifications are already read."})
 
         # Create read records for unread notifications
+        # NOTE: institution is required (NOT NULL) and bulk_create bypasses
+        # InstitutionAwareModel.save(), so it must be set explicitly here.
         unread_notifications = Notification.objects.filter(id__in=unread_notification_ids)
         read_records = [
-            NotificationRead(notification=n, user=user)
+            NotificationRead(notification=n, user=user, institution_id=n.institution_id)
             for n in unread_notifications
         ]
 

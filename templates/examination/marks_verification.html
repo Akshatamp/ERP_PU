@@ -37,6 +37,14 @@
         <option value="">All Departments</option>
         <option value="" disabled>Loading...</option>
     </select>
+    <select id="programFilter" disabled>
+        <option value="">All Programs</option>
+        <option value="" disabled>Select Department First</option>
+    </select>
+    <select id="yearFilter" disabled>
+        <option value="">All Years</option>
+        <option value="" disabled>Select Program First</option>
+    </select>
     <select id="subjectFilter">
         <option value="">All Subjects</option>
         <option value="" disabled>Select Department First</option>
@@ -118,7 +126,7 @@
     }
 </script>
 
-<script src="{% static 'js/pages/marks_verification.js' %}?v=1002"></script>
+<script src="{% static 'js/pages/marks_verification.js' %}?v=1004"></script>
 <script>
     console.log('Template loaded, timestamp:', Date.now());
     document.addEventListener('DOMContentLoaded', () => {

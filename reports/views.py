@@ -1212,10 +1212,12 @@ class HODMarksVerificationView(APIView):
         exam_types = ExamType.objects.all().values('id', 'name', 'code')
 
         # Get subjects - all departments for Principal/Super Admin, specific department for HOD
+        # NOTE: exclude 'id' from values() so .distinct() actually dedupes by
+        # name+code (the same subject exists once per year as separate
+        # CourseSubject rows, which previously produced duplicate options)
         if is_principal or is_super_admin:
             # Show all subjects for Principal and Super Admin
             subjects = CourseSubject.objects.select_related('subject').values(
-                'id',
                 'subject__name',
                 'subject__code'
             ).distinct()
@@ -1226,7 +1228,6 @@ class HODMarksVerificationView(APIView):
             subjects = CourseSubject.objects.filter(
                 course_year__in=dept_course_years
             ).select_related('subject').values(
-                'id',
                 'subject__name',
                 'subject__code'
             ).distinct()
@@ -1254,6 +1255,7 @@ class HODMarksVerificationView(APIView):
                 'exam_schedule__exam_type',
                 'exam_schedule__course_subject__subject',
                 'exam_schedule__section',
+                'exam_schedule__course_year__program',
                 'entered_by'
             )
 
@@ -1283,11 +1285,18 @@ class HODMarksVerificationView(APIView):
             # Determine overall status based on entries (if any entry is verified, mark as verified)
             statuses = [e['status'] for e in entries]
             schedule_status = 'verified' if any(s == 'verified' for s in statuses) else 'entered'
+            course_year = schedule.course_year
+            program = course_year.program if course_year else None
             exam_schedules.append({
                 'id': schedule.id,
                 'exam_type': schedule.exam_type.name,
                 'subject': schedule.course_subject.subject.name,
+                'subject_code': schedule.course_subject.subject.code,
                 'section': schedule.section.name if schedule.section else 'All Sections',
+                'program_id': program.id if program else None,
+                'program_name': program.short_name or program.name if program else '',
+                'course_year_id': course_year.id if course_year else None,
+                'year_number': course_year.year_number if course_year else None,
                 'exam_date': schedule.exam_date.isoformat() if schedule.exam_date else None,
                 'max_marks': schedule.exam_type.max_marks,
                 'total_students': len(entries),

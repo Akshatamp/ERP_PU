@@ -8,6 +8,8 @@ const MarksVerification = {
             type: 'all',
             status: 'all',
             department: '',
+            program: '',
+            year: '',
             subject: '',
             examType: '',
             academicYear: ''
@@ -71,10 +73,29 @@ const MarksVerification = {
         });
 
         // Department filter
-        document.getElementById('departmentFilter').addEventListener('change', (e) => {
+        document.getElementById('departmentFilter').addEventListener('change', async (e) => {
             this.state.filters.department = e.target.value;
+            this.state.filters.program = '';
+            this.state.filters.year = '';
             this.state.filters.subject = '';
-            this.loadSubjects(e.target.value);
+            await this.loadPrograms(e.target.value);
+            this.applyFilters();
+        });
+
+        // Program filter
+        document.getElementById('programFilter').addEventListener('change', async (e) => {
+            this.state.filters.program = e.target.value;
+            this.state.filters.year = '';
+            this.state.filters.subject = '';
+            await this.loadYears(e.target.value);
+            this.applyFilters();
+        });
+
+        // Year filter
+        document.getElementById('yearFilter').addEventListener('change', (e) => {
+            this.state.filters.year = e.target.value;
+            this.state.filters.subject = '';
+            this.loadSubjects();
             this.applyFilters();
         });
 
@@ -150,8 +171,8 @@ const MarksVerification = {
             // Set Science as default
             if (scienceDept) {
                 deptSelect.value = scienceDept.id;
-                // Load subjects for Science department
-                this.loadSubjects(scienceDept.id);
+                // Load programs for Science department
+                this.loadPrograms(scienceDept.id);
             }
 
             // Load exam types
@@ -195,48 +216,117 @@ const MarksVerification = {
         }
     },
 
-    async loadSubjects(departmentId) {
+    async loadPrograms(departmentId) {
+        const programSelect = document.getElementById('programFilter');
+        const yearSelect = document.getElementById('yearFilter');
         const subjectSelect = document.getElementById('subjectFilter');
 
+        yearSelect.innerHTML = '<option value="">All Years</option>';
+        yearSelect.disabled = true;
+        subjectSelect.innerHTML = '<option value="">All Subjects</option>';
+        subjectSelect.disabled = true;
+
         if (!departmentId) {
-            subjectSelect.innerHTML = '<option value="">All Subjects</option><option value="" disabled>Select Department First</option>';
+            programSelect.innerHTML = '<option value="">All Programs</option><option value="" disabled>Select Department First</option>';
+            programSelect.disabled = true;
             return;
         }
 
         try {
-            // Load programs for this department
-            const programsResponse = await Api.get('academic/programs/', { department: departmentId });
-            const programs = programsResponse.results || programsResponse || [];
+            const response = await Api.get('academic/programs/', { department: departmentId });
+            const programs = response.results || response || [];
 
-            // Load course subjects for these programs
-            const subjects = new Set();
-            for (const program of programs) {
-                const yearsResponse = await Api.get('academic/course-years/', { program: program.id });
+            programSelect.innerHTML = '<option value="">All Programs</option>';
+            programs.forEach(prog => {
+                const option = document.createElement('option');
+                option.value = prog.id;
+                option.textContent = prog.short_name || prog.name;
+                programSelect.appendChild(option);
+            });
+            programSelect.disabled = false;
+        } catch (error) {
+            console.error('Failed to load programs:', error);
+            programSelect.innerHTML = '<option value="">All Programs</option>';
+        }
+    },
+
+    async loadYears(programId) {
+        const yearSelect = document.getElementById('yearFilter');
+        const subjectSelect = document.getElementById('subjectFilter');
+
+        subjectSelect.innerHTML = '<option value="">All Subjects</option>';
+        subjectSelect.disabled = true;
+
+        if (!programId) {
+            yearSelect.innerHTML = '<option value="">All Years</option>';
+            yearSelect.disabled = true;
+            return;
+        }
+
+        try {
+            const response = await Api.get('academic/course-years/', { program: programId });
+            const years = response.results || response || [];
+
+            yearSelect.innerHTML = '<option value="">All Years</option>';
+            years.forEach(yr => {
+                const option = document.createElement('option');
+                option.value = yr.id;
+                option.textContent = `Year ${yr.year_number || ''}${yr.academic_year_year ? ' - ' + yr.academic_year_year : ''}`;
+                yearSelect.appendChild(option);
+            });
+            yearSelect.disabled = false;
+        } catch (error) {
+            console.error('Failed to load years:', error);
+            yearSelect.innerHTML = '<option value="">All Years</option>';
+        }
+    },
+
+    async loadSubjects() {
+        const subjectSelect = document.getElementById('subjectFilter');
+
+        if (!this.state.filters.program) {
+            subjectSelect.innerHTML = '<option value="">All Subjects</option><option value="" disabled>Select Program First</option>';
+            subjectSelect.disabled = true;
+            return;
+        }
+
+        try {
+            let courseSubjectList = [];
+
+            if (this.state.filters.year) {
+                // Scope subjects to the selected course year (no duplicates)
+                const subjectsResponse = await Api.get('academic/course-subjects/', { course_year: this.state.filters.year });
+                courseSubjectList = subjectsResponse.results || subjectsResponse || [];
+            } else {
+                // All years of the selected program; dedupe by subject code below
+                const yearsResponse = await Api.get('academic/course-years/', { program: this.state.filters.program });
                 const years = yearsResponse.results || yearsResponse || [];
-
                 for (const year of years) {
                     const subjectsResponse = await Api.get('academic/course-subjects/', { course_year: year.id });
-                    const subjectList = subjectsResponse.results || subjectsResponse || [];
-
-                    subjectList.forEach(cs => {
-                        subjects.add(JSON.stringify({
-                            id: cs.subject.id,
-                            code: cs.subject.code,
-                            name: cs.subject.name
-                        }));
-                    });
+                    courseSubjectList = courseSubjectList.concat(subjectsResponse.results || subjectsResponse || []);
                 }
             }
 
+            // Dedupe by subject code (same subject may exist for Year 1 and Year 2)
+            // NOTE: course-subjects API returns 'subject' as a plain ID;
+            // use the flat subject_code / subject_name fields
+            const seen = new Set();
+            const subjects = [];
+            courseSubjectList.forEach(cs => {
+                const code = cs.subject_code;
+                if (!code || seen.has(code)) return;
+                seen.add(code);
+                subjects.push({ code: code, name: cs.subject_name });
+            });
+            subjects.sort((a, b) => String(a.code).localeCompare(String(b.code)));
+
             subjectSelect.innerHTML = '<option value="">All Subjects</option>';
-            Array.from(subjects).forEach(s => {
-                const subject = JSON.parse(s);
+            subjects.forEach(s => {
                 const option = document.createElement('option');
-                option.value = subject.id;
-                option.textContent = `${subject.code} - ${subject.name}`;
+                option.value = s.code;
+                option.textContent = `${s.code} - ${s.name}`;
                 subjectSelect.appendChild(option);
             });
-
             subjectSelect.disabled = false;
         } catch (error) {
             console.error('Failed to load subjects:', error);
@@ -313,22 +403,32 @@ const MarksVerification = {
 
         // Department filter
         if (this.state.filters.department) {
-            // This would need to be implemented based on your data structure
-            // For now, we'll skip this as the API might not include department info
+            filtered = filtered.filter(m => String(m.department_id) === String(this.state.filters.department));
         }
 
-        // Subject filter
+        // Program filter
+        if (this.state.filters.program) {
+            filtered = filtered.filter(m => String(m.program_id) === String(this.state.filters.program));
+        }
+
+        // Year filter
+        if (this.state.filters.year) {
+            filtered = filtered.filter(m => String(m.course_year_id) === String(this.state.filters.year));
+        }
+
+        // Subject filter (option value is the subject code)
         if (this.state.filters.subject) {
-            filtered = filtered.filter(m => {
-                // For exam marks, check subject_code
-                // For assignment marks, we need to check the subject_id
-                return m.subject_code === this.state.filters.subject || m.subject_name === this.state.filters.subject;
-            });
+            filtered = filtered.filter(m => m.subject_code === this.state.filters.subject);
+        }
+
+        // Exam type filter (only exam marks have an exam type)
+        if (this.state.filters.examType) {
+            filtered = filtered.filter(m => m.type === 'exam' && String(m.exam_type_id) === String(this.state.filters.examType));
         }
 
         // Academic year filter
         if (this.state.filters.academicYear) {
-            // This would need to be implemented based on your data structure
+            filtered = filtered.filter(m => String(m.academic_year_id) === String(this.state.filters.academicYear));
         }
 
         this.state.filteredMarks = filtered;
@@ -339,7 +439,12 @@ const MarksVerification = {
         document.getElementById('typeFilter').value = 'all';
         document.getElementById('statusFilter').value = 'all';
         document.getElementById('departmentFilter').value = '';
-        document.getElementById('subjectFilter').innerHTML = '<option value="">All Subjects</option><option value="" disabled>Select Department First</option>';
+        document.getElementById('programFilter').innerHTML = '<option value="">All Programs</option><option value="" disabled>Select Department First</option>';
+        document.getElementById('programFilter').disabled = true;
+        document.getElementById('yearFilter').innerHTML = '<option value="">All Years</option>';
+        document.getElementById('yearFilter').disabled = true;
+        document.getElementById('subjectFilter').innerHTML = '<option value="">All Subjects</option>';
+        document.getElementById('subjectFilter').disabled = true;
         document.getElementById('examTypeFilter').value = '';
         document.getElementById('academicYearFilter').value = '';
 
@@ -353,6 +458,8 @@ const MarksVerification = {
             type: 'all',
             status: 'all',
             department: '',
+            program: '',
+            year: '',
             subject: '',
             examType: '',
             academicYear: currentAY ? currentAY.id : ''
