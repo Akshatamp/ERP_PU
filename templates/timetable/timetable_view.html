@@ -76,6 +76,14 @@
             display: none !important;
         }
 
+        /* Hide builder-only controls */
+        .tt-toolbar,
+        .tt-row-tools,
+        .tt-icon-btn,
+        .tt-col-del {
+            display: none !important;
+        }
+
         /* Add print header */
         .timetable-grid-wrapper::before {
             content: "Timetable";
@@ -112,6 +120,93 @@
         font-size: 10px;
         opacity: 0.55;
         margin-right: 4px;
+    }
+
+    /* ===== Builder toolbar ===== */
+    .tt-toolbar {
+        display: flex;
+        gap: 12px;
+        flex-wrap: wrap;
+        margin-bottom: 16px;
+    }
+
+    /* Column header delete (hover) */
+    .timetable-grid th {
+        position: relative;
+    }    .tt-col-del {
+        position: absolute;
+        top: 4px;
+        right: 4px;
+        background: rgba(255, 255, 255, 0.15);
+        border: none;
+        color: white;
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        font-size: 11px;
+        cursor: pointer;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        padding: 0;
+    }
+    .timetable-grid th:hover .tt-col-del {
+        display: inline-flex;
+    }
+    .tt-col-del:hover {
+        background: var(--danger, #ef4444);
+    }
+
+    /* Break rows (short break / lunch / tea) - entries not allowed */
+    .timetable-grid td.tt-break-cell {
+        background: var(--body-bg, #f8fafc);
+        color: var(--text-secondary, #64748b);
+        font-weight: 600;
+        font-size: 12px;
+        letter-spacing: 0.02em;
+        height: 44px;
+    }
+    .timetable-grid td.tt-break-cell i {
+        margin-right: 6px;
+        opacity: 0.7;
+    }
+
+    /* ===== Builder row tools (add/delete time-slot rows) ===== */
+    .tt-row-tools {
+        display: flex;
+        justify-content: center;
+        gap: 6px;
+        margin-top: 6px;
+        opacity: 0;
+        transition: opacity 0.15s;
+    }
+    .timetable-grid tr:hover .tt-row-tools {
+        opacity: 1;
+    }
+    .tt-icon-btn {
+        border: 1px solid var(--border-color, #e2e8f0);
+        background: white;
+        color: var(--text-secondary, #64748b);
+        width: 24px;
+        height: 24px;
+        border-radius: 6px;
+        font-size: 11px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0;
+        transition: all 0.15s;
+    }
+    .tt-icon-btn:hover {
+        color: var(--primary, #3b82f6);
+        border-color: var(--primary, #3b82f6);
+        background: var(--primary-50, #eff6ff);
+    }
+    .tt-icon-btn.tt-danger:hover {
+        color: var(--danger, #ef4444);
+        border-color: var(--danger, #ef4444);
+        background: var(--danger-50, #fef2f2);
     }
 </style>
 {% endblock %}
@@ -209,10 +304,22 @@
     </div>
 </div>
 
+<!-- Builder toolbar (buttons shown per role) -->
+<div class="tt-toolbar" id="ttToolbar">
+    <button class="btn btn-primary" id="ttAddColBtn" style="display: none;">
+        <i class="fas fa-plus"></i>
+        <span>Add Column</span>
+    </button>
+    <button class="btn btn-primary" id="ttAddSlotBtn" style="display: none;">
+        <i class="fas fa-plus"></i>
+        <span>Add Time Slot Row</span>
+    </button>
+</div>
+
 <!-- Timetable Grid -->
 <div class="timetable-grid-wrapper">
     <table class="timetable-grid" id="timetableGrid">
-        <thead>
+        <thead id="ttHead">
             <tr>
                 <th>Time Slot</th>
                 <th>Monday</th>
@@ -244,6 +351,9 @@
         </div>
         <div style="display: flex; align-items: center; gap: 8px;">
             <div class="tt-entry unpublished" style="margin: 0; padding: 4px 8px; font-size: 11px;">Draft</div>
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px;">
+            <div class="tt-entry" style="margin: 0; padding: 4px 8px; font-size: 11px; background: var(--bg-secondary, #f1f5f9); border-left-color: var(--text-secondary, #64748b);"><i class="fas fa-mug-hot" style="margin-right: 4px;"></i>Break (no entry)</div>
         </div>
     </div>
 </div>
@@ -293,6 +403,26 @@
     </div>
 </div>
 
+<!-- Add Column Modal -->
+<div id="ttColumnModal" class="modal">
+    <div class="modal-content" style="max-width: 420px;">
+        <div class="modal-header">
+            <h2>Add Column</h2>
+            <button class="modal-close" id="ttCloseColumnModal">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div class="form-group">
+                <label for="ttColumnName">Column Name *</label>
+                <input type="text" id="ttColumnName" maxlength="50" placeholder="e.g., Monday, Extra Lab" required>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" id="ttCancelColumn">Cancel</button>
+            <button type="button" class="btn btn-primary" id="ttSaveColumn">Save Column</button>
+        </div>
+    </div>
+</div>
+
 <!-- Add Timetable Entry Modal (from the + icon on empty grid cells) -->
 <div id="ttEntryModal" class="modal">
     <div class="modal-content">
@@ -331,13 +461,17 @@
             </div>
         </div>
         <div class="modal-footer">
+            <button type="button" class="btn btn-danger" id="ttEntryDelete" style="display: none; margin-right: auto;">
+                <i class="fas fa-trash-can"></i>
+                <span>Delete Entry</span>
+            </button>
             <button type="button" class="btn btn-secondary" id="cancelTtEntry">Cancel</button>
             <button type="button" class="btn btn-primary" id="saveTtEntry">Save Entry</button>
         </div>
     </div>
 </div>
 
-<script src="{% static 'js/pages/timetable_view.js' %}?v=19"></script>
+<script src="{% static 'js/pages/timetable_view.js' %}?v=22"></script>
 <script>
     document.addEventListener('DOMContentLoaded', () => TimetableView.init());
 </script>

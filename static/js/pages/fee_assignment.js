@@ -1028,7 +1028,7 @@ const FeeAssignment = {
         try {
             // Assign each selected fee structure to all students
             for (const struct of selectedStructures) {
-                for (const student of this.state.students) {
+                for (const student of (this.state.students || []).filter(s => s && s.id)) {
                     const data = {
                         student: student.id,
                         fee_structure: struct.fee_structure_id,
@@ -1355,6 +1355,13 @@ const FeeAssignment = {
 
         }
 
+        // Guard: a disabled select bypasses browser validation - never send
+        // an empty student to the API
+        if (!document.getElementById('assignmentStudent').value) {
+            Utils.showToast('Please select a student', 'warning');
+            return;
+        }
+
 
 
         const data = {
@@ -1654,6 +1661,11 @@ const FeeAssignment = {
 
         const studentId = document.getElementById('assignmentStudent').value;
 
+        if (!studentId) {
+            Utils.showToast('Please select a student', 'warning');
+            return;
+        }
+
         const concessionReason = document.getElementById('allFeeReason').value.trim();
 
 
@@ -1794,15 +1806,34 @@ const FeeAssignment = {
         document.getElementById('singleFeeForm').style.display = 'grid';
         document.getElementById('allFeeForm').style.display = 'none';
 
-        // Populate students dropdown
+        // Populate students dropdown - union of the loaded list and the
+        // recently-enrolled list (rows can be clicked before "Load Students"
+        // has ever been run, in which case state.students is empty)
+        const labelFor = (s) => `${Utils.escapeHtml(s.first_name || '')} ${Utils.escapeHtml(s.last_name || '')} (${Utils.escapeHtml(s.student_id || s.roll_number || '')})`;
         studentSelect.innerHTML = '<option value="">Select Student</option>';
-        if (this.state.students && this.state.students.length > 0) {
-            this.state.students.forEach(student => {
-                const option = document.createElement('option');
-                option.value = student.id;
-                option.textContent = `${Utils.escapeHtml(student.first_name || '')} ${Utils.escapeHtml(student.last_name || '')} (${Utils.escapeHtml(student.student_id || student.roll_number || '')})`;
-                studentSelect.appendChild(option);
-            });
+        const pool = [];
+        const seenIds = new Set();
+        [...(this.state.students || []), ...(this.state.recentlyEnrolledStudents || [])].forEach(s => {
+            if (s && s.id && !seenIds.has(String(s.id))) {
+                seenIds.add(String(s.id));
+                pool.push(s);
+            }
+        });
+        pool.forEach(student => {
+            const option = document.createElement('option');
+            option.value = student.id;
+            option.textContent = labelFor(student);
+            studentSelect.appendChild(option);
+        });
+
+        // If the requested student still isn't in either list (e.g. a stale
+        // list after filter changes), append an option for it so the
+        // pre-selection below actually takes effect
+        if (studentId && !seenIds.has(String(studentId))) {
+            const option = document.createElement('option');
+            option.value = studentId;
+            option.textContent = `Student #${studentId}`;
+            studentSelect.appendChild(option);
         }
 
         // Pre-select student if provided

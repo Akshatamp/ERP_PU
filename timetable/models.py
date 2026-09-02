@@ -73,6 +73,28 @@ class TimeSlot(InstitutionAwareModel):
     def __str__(self):
         return f"Slot {self.slot_number}: {self.start_time.strftime('%H:%M')} - {self.end_time.strftime('%H:%M')}"
 
+class TimetableColumn(InstitutionAwareModel):
+    """A timetable grid column (day) managed from the View Timetable builder.
+
+    `name` is the display label ("Monday", "Extra Lab"); `day_code` is the
+    value stored on TimetableEntry.day so entries keep matching their column.
+    Columns are institution-wide and seeded with Monday-Saturday.
+    """
+    name = models.CharField(max_length=50)
+    day_code = models.CharField(max_length=50)
+    column_number = models.IntegerField()
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ['column_number']
+        constraints = [
+            models.UniqueConstraint(fields=['institution', 'name'], name='unique_timetable_column_name_per_institution'),
+            models.UniqueConstraint(fields=['institution', 'day_code'], name='unique_timetable_column_day_code_per_institution'),
+        ]
+
+    def __str__(self):
+        return self.name
+
 class TimetableEntry(InstitutionAwareModel):
     DAY_CHOICES = [
         ('monday', 'Monday'),
@@ -89,7 +111,9 @@ class TimetableEntry(InstitutionAwareModel):
     course_subject = models.ForeignKey(CourseSubject, on_delete=models.PROTECT, related_name='timetable_entries')
     classroom = models.ForeignKey(Classroom, on_delete=models.SET_NULL, null=True, blank=True, related_name='timetable_entries')
     laboratory = models.ForeignKey(Laboratory, on_delete=models.SET_NULL, null=True, blank=True, related_name='timetable_entries')
-    day = models.CharField(max_length=10, choices=DAY_CHOICES)
+    # Free-form since the builder grid supports custom columns; seeded
+    # entries still use the DAY_CHOICES codes ('monday', 'tuesday', ...)
+    day = models.CharField(max_length=50)
     time_slot = models.ForeignKey(TimeSlot, on_delete=models.PROTECT, related_name='timetable_entries')
     academic_year = models.ForeignKey(AcademicYear, on_delete=models.PROTECT, related_name='timetable_entries')
     is_published = models.BooleanField(default=False)
@@ -105,6 +129,12 @@ class TimetableEntry(InstitutionAwareModel):
         return f"{self.day} - {self.time_slot} - {self.course_subject} - {self.section}"
 
     def clean(self):
+        # Break slots (short break / lunch / tea) cannot hold entries
+        if self.time_slot_id and self.time_slot.break_type != 'none':
+            raise ValidationError(
+                f"Entries are not allowed in a {self.time_slot.get_break_type_display()} slot"
+            )
+
         is_elective = getattr(self.course_subject, 'is_elective', False)
 
         faculty_conflict = TimetableEntry.objects.filter(
@@ -169,6 +199,12 @@ class TimetableEntry(InstitutionAwareModel):
             raise ValidationError("The selected user must have the 'faculty' role")
 
     def save(self, *args, **kwargs):
+        # Break slots (short break / lunch / tea) cannot hold entries
+        if self.time_slot_id and self.time_slot.break_type != 'none':
+            raise ValidationError(
+                f"Entries are not allowed in a {self.time_slot.get_break_type_display()} slot"
+            )
+
         # Guard the one-subject/one-faculty-per-cell rule even when
         # full_clean() is bypassed (bulk creates, imports, direct saves).
         # Mirrors the checks in clean(): electives may run in parallel

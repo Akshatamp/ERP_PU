@@ -4,6 +4,9 @@ const TimetableView = {
 
         viewType: 'section',
 
+        // Timetable grid columns (days), managed from the builder - DB-backed
+        columns: [],
+
         academicYears: [],
 
         programs: [],
@@ -45,15 +48,22 @@ const TimetableView = {
 
         this.loadTimeSlots();
 
+        this.loadColumns();
+
         this.checkPermissions();
 
     },
 
     initStudentMode() {
-        // Hide the filter controls; students only see their own timetable
+        // Hide the filter controls and the builder toolbar; students only see their own timetable
         const controls = document.querySelector('.timetable-controls');
         if (controls && controls.closest('.card')) {
             controls.closest('.card').style.display = 'none';
+        }
+
+        const toolbar = document.getElementById('ttToolbar');
+        if (toolbar) {
+            toolbar.style.display = 'none';
         }
 
         const printBtn = document.getElementById('printBtn');
@@ -61,7 +71,7 @@ const TimetableView = {
             printBtn.addEventListener('click', () => window.print());
         }
 
-        this.loadTimeSlots().then(() => this.loadStudentTimetable());
+        Promise.all([this.loadTimeSlots(), this.loadColumns()]).then(() => this.loadStudentTimetable());
     },
 
     async loadStudentTimetable() {
@@ -131,6 +141,38 @@ const TimetableView = {
         const addTimeSlotBtn = document.getElementById('addTimeSlotBtn');
         if (addTimeSlotBtn) {
             addTimeSlotBtn.addEventListener('click', () => this.showAddTimeSlotModal());
+        }
+
+
+
+        // Builder toolbar: add a column / add a time-slot row
+        const ttAddColBtn = document.getElementById('ttAddColBtn');
+        if (ttAddColBtn) {
+            ttAddColBtn.addEventListener('click', () => this.showAddColumnModal());
+        }
+        const ttAddSlotBtn = document.getElementById('ttAddSlotBtn');
+        if (ttAddSlotBtn) {
+            ttAddSlotBtn.addEventListener('click', () => this.showAddTimeSlotModal());
+        }
+
+        // Add Column modal
+        const ttCloseColumnModal = document.getElementById('ttCloseColumnModal');
+        if (ttCloseColumnModal) {
+            ttCloseColumnModal.addEventListener('click', () => this.hideColumnModal());
+        }
+        const ttCancelColumn = document.getElementById('ttCancelColumn');
+        if (ttCancelColumn) {
+            ttCancelColumn.addEventListener('click', () => this.hideColumnModal());
+        }
+        const ttSaveColumn = document.getElementById('ttSaveColumn');
+        if (ttSaveColumn) {
+            ttSaveColumn.addEventListener('click', () => this.saveColumn());
+        }
+
+        // Delete button inside the entry modal
+        const ttEntryDelete = document.getElementById('ttEntryDelete');
+        if (ttEntryDelete) {
+            ttEntryDelete.addEventListener('click', () => this.deleteEntryFromModal());
         }
 
 
@@ -617,6 +659,24 @@ const TimetableView = {
 
 
 
+    async loadColumns() {
+
+        try {
+
+            const response = await Api.get('/timetable/columns/');
+
+            this.state.columns = response.results || response;
+
+        } catch (error) {
+
+            console.error('Failed to load columns:', error);
+
+        }
+
+    },
+
+
+
     async fetchTimetable() {
 
         if (this.state.viewType === 'section') {
@@ -770,6 +830,17 @@ const TimetableView = {
 
 
 
+        // Until a timetable is fetched, keep the default header and show the placeholder
+        if (!this.state.timetableData) {
+
+            tbody.innerHTML = '<tr><td colspan="7" class="text-center text-secondary">Select filters and click "Fetch Timetable" to view</td></tr>';
+
+            return;
+
+        }
+
+
+
         if (!this.state.timeSlots || this.state.timeSlots.length === 0) {
 
             tbody.innerHTML = '<tr><td colspan="7" class="text-center text-secondary">No time slots configured</td></tr>';
@@ -780,9 +851,39 @@ const TimetableView = {
 
 
 
-        const days = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+        // Columns (days) come from the DB and are managed from the grid (Add / delete column)
 
-        const dayLabels = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+        const columns = this.state.columns || [];
+
+        if (columns.length === 0) {
+
+            tbody.innerHTML = '<tr><td colspan="7" class="text-center text-secondary">No columns configured. Use "Add Column" to create day columns.</td></tr>';
+
+            return;
+
+        }
+
+
+
+        // Header: Time Slot + one column per DB column
+
+        const thead = document.getElementById('ttHead');
+
+        if (thead) {
+
+            thead.innerHTML = '<tr><th style="width: 150px;">Time Slot</th>' + columns.map(col => {
+
+                const delBtn = this.state.canManageColumns
+
+                    ? `<button type="button" class="tt-col-del" title="Delete column" onclick="TimetableView.deleteColumn(${col.id})"><i class="fas fa-xmark"></i></button>`
+
+                    : '';
+
+                return `<th>${Utils.escapeHtml(col.name)}${delBtn}</th>`;
+
+            }).join('') + '</tr>';
+
+        }
 
 
 
@@ -796,22 +897,45 @@ const TimetableView = {
 
             const slotLabel = `${this.formatTime(slot.start_time)} - ${this.formatTime(slot.end_time)}`;
 
+            // Break slots (short break / lunch / tea) cannot hold entries
+            const isBreakSlot = slot.break_type && slot.break_type !== 'none';
+            const breakHasEntries = isBreakSlot && this.countSlotEntries(slot) > 0;
+
 
 
             html += '<tr>';
 
             // Time-slot cell: privileged roles can click it to add a new time slot
             if (this.state.canManageTimeSlots) {
-                html += `<td class="tt-slot-cell" role="button" tabindex="0" title="Add time slot" onclick="TimetableView.showAddTimeSlotModal()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();TimetableView.showAddTimeSlotModal()}"><i class="fas fa-plus tt-slot-add-icon"></i>${slotLabel}</td>`;
+
+                // Row tools: insert a row below / delete this time slot
+                const tools = `
+                        <div class="tt-row-tools">
+                            <button type="button" class="tt-icon-btn" title="Add row below" onclick="TimetableView.showAddTimeSlotModal(${slot.id})"><i class="fas fa-plus"></i></button>
+                            <button type="button" class="tt-icon-btn tt-danger" title="Delete this time slot row" onclick="TimetableView.deleteTimeSlot(${slot.id})"><i class="fas fa-trash-can"></i></button>
+                        </div>
+                `;
+
+                html += `<td class="tt-slot-cell" role="button" tabindex="0" title="Add time slot" onclick="TimetableView.showAddTimeSlotModal()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();TimetableView.showAddTimeSlotModal()}"><i class="fas fa-plus tt-slot-add-icon"></i>${slotLabel}${tools}</td>`;
+
             } else {
+
                 html += `<td>${slotLabel}</td>`;
+
             }
 
 
 
-            days.forEach((day, index) => {
+            if (isBreakSlot && !breakHasEntries) {
 
-                const entries = this.getEntriesForDayAndSlot(day, slot.start_time, slot.end_time);
+                // Break row: one merged cell, no entries can be added
+                html += `<td colspan="${columns.length}" class="tt-break-cell"><i class="fas fa-mug-hot"></i> ${this.breakLabel(slot.break_type)}</td>`;
+
+            } else {
+
+            columns.forEach(col => {
+
+                const entries = this.getEntriesForDayAndSlot(col.day_code, slot.start_time, slot.end_time);
 
 
 
@@ -846,14 +970,16 @@ const TimetableView = {
                     });
                     html += '</td>';
                 } else {
-                    if (this.state.canAddEntry) {
-                        html += `<td class="tt-empty-cell"><a class="tt-empty tt-add" role="button" tabindex="0" title="Add timetable entry in this slot" onclick="TimetableView.openAddEntryModal('${day}', ${slot.id})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();TimetableView.openAddEntryModal('${day}', ${slot.id})}"><i class="fas fa-plus"></i></a></td>`;
+                    if (this.state.canAddEntry && !isBreakSlot) {
+                        html += `<td class="tt-empty-cell"><a class="tt-empty tt-add" role="button" tabindex="0" title="Add timetable entry in this slot" onclick="TimetableView.openAddEntryModal('${col.day_code}', ${slot.id})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();TimetableView.openAddEntryModal('${col.day_code}', ${slot.id})}"><i class="fas fa-plus"></i></a></td>`;
                     } else {
                         html += '<td><span class="tt-empty">-</span></td>';
                     }
                 }
 
             });
+
+            }
 
 
 
@@ -944,6 +1070,15 @@ const TimetableView = {
 
     clearGrid() {
 
+        // Restore the default header + placeholder
+        const thead = document.getElementById('ttHead');
+
+        if (thead) {
+
+            thead.innerHTML = '<tr><th>Time Slot</th><th>Monday</th><th>Tuesday</th><th>Wednesday</th><th>Thursday</th><th>Friday</th><th>Saturday</th></tr>';
+
+        }
+
         const tbody = document.getElementById('grid-body');
 
         tbody.innerHTML = '<tr><td colspan="7" class="text-center text-secondary">Select filters and click "Fetch Timetable" to view</td></tr>';
@@ -957,17 +1092,41 @@ const TimetableView = {
         this.state.canAddEntry = Auth.hasRole('super_admin') || Auth.hasRole('platform_admin') || Auth.hasRole('hod');
         // Roles allowed by the API to create time slots (POST /timetable/time-slots/)
         this.state.canManageTimeSlots = Auth.hasAnyRole('super_admin', 'hod', 'principal');
+        // Column (day) management uses the same role set as time slots
+        this.state.canManageColumns = Auth.hasAnyRole('super_admin', 'hod', 'principal');
+
+        // Show the builder toolbar buttons per role
+        const ttAddColBtn = document.getElementById('ttAddColBtn');
+        if (ttAddColBtn) {
+            ttAddColBtn.style.display = this.state.canManageColumns ? '' : 'none';
+        }
+        const ttAddSlotBtn = document.getElementById('ttAddSlotBtn');
+        if (ttAddSlotBtn) {
+            ttAddSlotBtn.style.display = this.state.canManageTimeSlots ? '' : 'none';
+        }
     },
 
 
 
-    showAddTimeSlotModal() {
+    showAddTimeSlotModal(afterSlotId = null) {
         const modal = document.getElementById('timeSlotModal');
         if (modal) {
             modal.classList.add('active');
             const form = document.getElementById('timeSlotForm');
             if (form) {
                 form.reset();
+            }
+
+            // "Add row below": prefill from the slot the action was clicked on
+            if (afterSlotId) {
+                const slot = (this.state.timeSlots || []).find(s => s.id === afterSlotId);
+                if (slot) {
+                    document.getElementById('slotNumber').value = (slot.slot_number || 0) + 1;
+                    if (slot.end_time) {
+                        document.getElementById('startTime').value = this.formatTime(slot.end_time);
+                        document.getElementById('endTime').value = this.addMinutes(slot.end_time, 60);
+                    }
+                }
             }
         }
     },
@@ -1012,12 +1171,156 @@ const TimetableView = {
         }
     },
 
+
+
+    // ---- Builder mode: delete a time slot row ----
+
+    async deleteTimeSlot(slotId) {
+        const slot = (this.state.timeSlots || []).find(s => s.id === slotId);
+        if (!slot) return;
+        // The backend blocks deleting a slot that has entries (PROTECT) -
+        // check the fetched data first for a friendlier message
+        const entries = this.countSlotEntries(slot);
+        if (entries > 0) {
+            Utils.showToast(`Cannot delete: ${entries} timetable entr${entries === 1 ? 'y' : 'ies'} use this time slot. Delete them first.`, 'warning');
+            return;
+        }
+        const label = `${this.formatTime(slot.start_time)} - ${this.formatTime(slot.end_time)}`;
+        if (!confirm(`Delete time slot ${label}?`)) return;
+        try {
+            await Api.delete(`/timetable/time-slots/${slotId}/`);
+            Utils.showToast('Time slot deleted', 'success');
+            await this.loadTimeSlots();
+            this.renderGrid();
+        } catch (error) {
+            Utils.showToast('Failed to delete time slot: ' + (error.data?.detail || error.message || ''), 'danger');
+        }
+    },
+
+    // Count fetched entries that fall in this time slot (all columns)
+    countSlotEntries(slot) {
+        if (!this.state.timetableData) return 0;
+        const startStr = this.formatTime(slot.start_time);
+        const endStr = this.formatTime(slot.end_time);
+        let count = 0;
+        (this.state.columns || []).forEach(col => {
+            (this.state.timetableData[col.day_code] || []).forEach(entry => {
+                const parts = (entry.slot || '').split('-');
+                if (parts[0] === startStr && parts[1] === endStr) count++;
+            });
+        });
+        return count;
+    },
+
+
+
+    // ---- Builder mode: add / delete columns (days), stored in the DB ----
+
+    showAddColumnModal() {
+        const modal = document.getElementById('ttColumnModal');
+        if (modal) {
+            modal.classList.add('active');
+            const input = document.getElementById('ttColumnName');
+            input.value = '';
+            setTimeout(() => input.focus(), 50);
+        }
+    },
+
+    hideColumnModal() {
+        const modal = document.getElementById('ttColumnModal');
+        if (modal) {
+            modal.classList.remove('active');
+        }
+    },
+
+    async saveColumn() {
+        const name = document.getElementById('ttColumnName').value.trim();
+        if (!name) {
+            Utils.showToast('Please enter a column name', 'warning');
+            return;
+        }
+
+        const saveBtn = document.getElementById('ttSaveColumn');
+        saveBtn.disabled = true;
+        saveBtn.textContent = 'Saving...';
+
+        try {
+            await Api.post('/timetable/columns/', { name: name });
+            Utils.showToast('Column added successfully', 'success');
+            this.hideColumnModal();
+            await this.loadColumns();
+            // Re-render only if a timetable is fetched (header shows the columns)
+            if (this.state.timetableData) {
+                this.renderGrid();
+            }
+        } catch (error) {
+            Utils.showToast('Failed to add column: ' + (error.data?.detail || error.data?.error || error.message || ''), 'danger');
+        } finally {
+            saveBtn.disabled = false;
+            saveBtn.textContent = 'Save Column';
+        }
+    },
+
+    async deleteColumn(colId) {
+        const col = (this.state.columns || []).find(c => c.id === colId);
+        if (!col) return;
+        // The backend blocks deleting a column that has entries - check the
+        // fetched data first for a friendlier message
+        const entries = this.countColumnEntries(col.day_code);
+        if (entries > 0) {
+            Utils.showToast(`Cannot delete: ${entries} timetable entr${entries === 1 ? 'y' : 'ies'} use "${col.name}". Delete them first.`, 'warning');
+            return;
+        }
+        if (!confirm(`Delete column "${col.name}"?`)) return;
+        try {
+            await Api.delete(`/timetable/columns/${colId}/`);
+            Utils.showToast('Column deleted', 'success');
+            await this.loadColumns();
+            if (this.state.timetableData) {
+                this.renderGrid();
+            }
+        } catch (error) {
+            Utils.showToast('Failed to delete column: ' + (error.data?.detail || error.data?.error || error.message || ''), 'danger');
+        }
+    },
+
+    // Count fetched entries in one column (all time slots)
+    countColumnEntries(dayCode) {
+        if (!this.state.timetableData) return 0;
+        return (this.state.timetableData[dayCode] || []).length;
+    },
+
+    // Display label for a break-type time slot
+    breakLabel(breakType) {
+        const labels = {
+            short_break: 'Short Break',
+            lunch: 'Lunch Break',
+            tea: 'Tea Break'
+        };
+        return labels[breakType] || 'Break';
+    },
+
+    // "HH:MM" + minutes, used to suggest the next slot's times
+    addMinutes(hhmm, mins) {
+        if (!hhmm || !hhmm.includes(':')) return '';
+        const [h, m] = hhmm.split(':').map(Number);
+        const total = h * 60 + m + mins;
+        const hh = String(Math.floor(total / 60) % 24).padStart(2, '0');
+        const mm = String(total % 60).padStart(2, '0');
+        return `${hh}:${mm}`;
+    },
+
     // ---- Add/Edit Timetable Entry modal (+ icon / clicking an entry) ----
 
     async openAddEntryModal(day, slotId) {
         const slot = (this.state.timeSlots || []).find(s => s.id === slotId);
         if (!slot) {
             Utils.showToast('Time slot not found', 'warning');
+            return;
+        }
+        // Break slots cannot hold entries
+        if (slot.break_type && slot.break_type !== 'none') {
+            Utils.showToast(`Entries are not allowed in a ${this.breakLabel(slot.break_type)} slot`, 'warning');
             return;
         }
 
@@ -1057,6 +1360,10 @@ const TimetableView = {
 
         document.getElementById('ttEntryModalTitle').textContent = 'Add Timetable Entry';
         document.getElementById('ttEntryPublished').checked = true;
+
+        // Delete applies to existing entries only (Builder mode)
+        const addDelBtn = document.getElementById('ttEntryDelete');
+        if (addDelBtn) addDelBtn.style.display = 'none';
 
         // Load allocations + rooms in parallel, then populate the modal
         const modal = document.getElementById('ttEntryModal');
@@ -1112,6 +1419,10 @@ const TimetableView = {
             ` &middot; Section: <strong>${Utils.escapeHtml(entry.section_name || entry.section || '')}</strong>`;
 
         document.getElementById('ttEntryModalTitle').textContent = 'Edit Timetable Entry';
+
+        // Existing entries can be deleted from the edit modal
+        const editDelBtn = document.getElementById('ttEntryDelete');
+        if (editDelBtn) editDelBtn.style.display = '';
 
         const modal = document.getElementById('ttEntryModal');
         modal.classList.add('active');
@@ -1344,6 +1655,35 @@ const TimetableView = {
         } finally {
             saveBtn.disabled = false;
             saveBtn.textContent = 'Save Entry';
+        }
+    },
+
+    // ---- Builder mode: delete the entry being edited in the modal ----
+
+    async deleteEntryFromModal() {
+        const em = this.state.entryModal;
+        if (!em || em.mode !== 'edit' || !em.entryId) return;
+
+        if (!confirm('Delete this timetable entry?')) return;
+
+        const delBtn = document.getElementById('ttEntryDelete');
+        delBtn.disabled = true;
+
+        try {
+            await Api.delete(`/timetable/timetable-entries/${em.entryId}/`);
+            Utils.showToast('Timetable entry deleted', 'success');
+            this.hideEntryModal();
+            // Refresh the grid for the active view
+            if (this.state.viewType === 'faculty') {
+                await this.fetchFacultyTimetable();
+            } else {
+                await this.fetchSectionTimetable();
+            }
+        } catch (error) {
+            const detail = error.data?.detail || error.data?.error || error.message || 'Failed to delete entry';
+            Utils.showToast(String(detail), 'danger');
+        } finally {
+            delBtn.disabled = false;
         }
     }
 

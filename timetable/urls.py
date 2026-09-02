@@ -3,6 +3,7 @@ from .views import (
     ClassroomListCreateView, ClassroomDetailView,
     LaboratoryListCreateView, LaboratoryDetailView,
     TimeSlotListCreateView, TimeSlotDetailView,
+    TimetableColumnListCreateView, TimetableColumnDetailView,
     TimetableEntryListCreateView, TimetableEntryDetailView,
     TimetablePublishView, TimetableViewBySection, TimetableViewByFaculty
 )
@@ -15,6 +16,8 @@ urlpatterns = [
     path('laboratories/<int:pk>/', LaboratoryDetailView.as_view(), name='laboratory-detail'),
     path('time-slots/', TimeSlotListCreateView.as_view(), name='time-slot-list-create'),
     path('time-slots/<int:pk>/', TimeSlotDetailView.as_view(), name='time-slot-detail'),
+    path('columns/', TimetableColumnListCreateView.as_view(), name='timetable-column-list-create'),
+    path('columns/<int:pk>/', TimetableColumnDetailView.as_view(), name='timetable-column-detail'),
     path('timetable-entries/import/template/', TimetableEntryImportView.as_view(), name='timetable-entry-import-template'),
     path('timetable-entries/import/', TimetableEntryImportView.as_view(), name='timetable-entry-import'),
     path('timetable-entries/', TimetableEntryListCreateView.as_view(), name='timetable-entry-list-create'),
