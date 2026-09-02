@@ -36,6 +36,9 @@ const FeeSummary = {
 
             if (this.state.isStudent) {
                 console.log('Loading own summary');
+                // Students never use the admin search section - hide it entirely
+                const accountantView = document.getElementById('accountantView');
+                if (accountantView) accountantView.style.display = 'none';
                 this.loadOwnSummary();
             } else {
                 console.log('Showing accountant view');

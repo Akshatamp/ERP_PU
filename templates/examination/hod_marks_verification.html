@@ -24,6 +24,14 @@
         <option value="">All Exam Types</option>
         <option value="" disabled>Loading...</option>
     </select>
+    <select id="programFilter">
+        <option value="">All Programs</option>
+        <option value="" disabled>Loading...</option>
+    </select>
+    <select id="yearFilter" disabled>
+        <option value="">All Years</option>
+        <option value="" disabled>Select Program First</option>
+    </select>
     <select id="subjectFilter">
         <option value="">All Subjects</option>
         <option value="" disabled>Loading...</option>
@@ -116,7 +124,7 @@
     </div>
 </div>
 
-<script src="{% static 'js/pages/hod_marks_verification.js' %}?v=2"></script>
+<script src="{% static 'js/pages/hod_marks_verification.js' %}?v=4"></script>
 <script>
     document.addEventListener('DOMContentLoaded', () => HODMarksVerification.init());
 </script>

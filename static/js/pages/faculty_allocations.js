@@ -170,6 +170,34 @@ const FacultyAllocations = {
 
         }
 
+
+
+        // "Select All Sections" checkbox: select/deselect every section for the year
+        const sectionSelectAll = document.getElementById('sectionSelectAll');
+
+        if (sectionSelectAll) {
+
+            sectionSelectAll.addEventListener('change', (e) => {
+
+                const sectionSelectEl = document.getElementById('section');
+
+                Array.from(sectionSelectEl.options).forEach(opt => { opt.selected = e.target.checked; });
+
+            });
+
+        }
+
+
+
+        // Keep the checkbox in sync when sections are (de)selected manually
+        const sectionSelectEl = document.getElementById('section');
+
+        if (sectionSelectEl) {
+
+            sectionSelectEl.addEventListener('change', () => this.syncSectionSelectAll());
+
+        }
+
         document.getElementById('cancelBtn').addEventListener('click', () => this.closeModal());
 
         document.getElementById('modal').addEventListener('click', (e) => {
@@ -575,6 +603,21 @@ const FacultyAllocations = {
 
         });
 
+        // Fresh section list for a new year/program - reset the Select All checkbox
+        this.syncSectionSelectAll(false);
+
+    },
+
+    syncSectionSelectAll(checked) {
+        const box = document.getElementById('sectionSelectAll');
+        if (!box) return;
+        if (typeof checked === 'boolean') {
+            box.checked = checked;
+            return;
+        }
+        const sectionSelectEl = document.getElementById('section');
+        const opts = sectionSelectEl ? Array.from(sectionSelectEl.options) : [];
+        box.checked = opts.length > 0 && opts.every(opt => opt.selected);
     },
 
 
@@ -720,6 +763,8 @@ const FacultyAllocations = {
 
         document.getElementById('section').innerHTML = '';
 
+        this.syncSectionSelectAll(false);
+
 
 
         if (id) {
@@ -734,23 +779,61 @@ const FacultyAllocations = {
 
 
 
+                // Normalize detail response (nested objects) into plain IDs
+
+                const academicYearId = data.academic_year?.id ?? data.academic_year ?? '';
+
+                const facultyId = data.faculty?.id ?? data.faculty ?? '';
+
+                const courseSubjectId = data.course_subject?.id ?? data.course_subject ?? '';
+
+                const sectionId = data.section?.id ?? data.section ?? null;
+
+                const courseYearId = data.course_subject?.course_year?.id
+
+                    ?? data.course_subject?.course_year
+
+                    ?? data.course_year
+
+                    ?? '';
+
+                const programId = data.course_subject?.course_year?.program
+
+                    ?? data.course_subject?.course_year?.program_id
+
+                    ?? '';
+
+
+
                 // Populate dependent selects first
 
-                await this.loadDependentDataForEdit(data);
+                await this.loadDependentDataForEdit(programId, courseYearId);
 
 
 
-                document.getElementById('academic_year').value = data.academic_year || '';
+                document.getElementById('academic_year').value = academicYearId || '';
 
-                document.getElementById('program').value = data.program || '';
+                document.getElementById('program').value = programId || '';
 
-                document.getElementById('course_semester').value = data.course_semester || '';
+                document.getElementById('course_semester').value = courseYearId || '';
 
-                document.getElementById('subject').value = data.course_subject?.id || data.course_subject || '';
+                document.getElementById('subject').value = courseSubjectId || '';
 
-                document.getElementById('faculty').value = data.faculty || '';
+                document.getElementById('faculty').value = facultyId || '';
 
-                document.getElementById('section').value = data.section || '';
+
+
+                // section is a multi-select: mark matching option(s) as selected
+
+                const sectionSelect = document.getElementById('section');
+
+                Array.from(sectionSelect.options).forEach(opt => {
+
+                    opt.selected = (sectionId !== null && String(opt.value) === String(sectionId));
+
+                });
+
+
 
                 document.getElementById('is_active').checked = data.is_active !== false;
 
@@ -782,15 +865,15 @@ const FacultyAllocations = {
 
 
 
-    async loadDependentDataForEdit(data) {
+    async loadDependentDataForEdit(programId, courseYearId) {
 
         // Load Course Years for the program
 
-        if (data.program) {
+        if (programId) {
 
             try {
 
-                const csResp = await Api.get(`/academic/course-years/?program=${data.program}`);
+                const csResp = await Api.get(`/academic/course-years/?program=${programId}`);
 
                 this.state.courseSemesters = csResp.results || csResp;
 
@@ -808,15 +891,15 @@ const FacultyAllocations = {
 
         // Load subjects and sections for the Course Year
 
-        if (data.course_semester) {
+        if (courseYearId) {
 
             try {
 
                 const [subResp, secResp] = await Promise.all([
 
-                    Api.get(`/academic/course-subjects/?course_year=${data.course_semester}`),
+                    Api.get(`/academic/course-subjects/?course_year=${courseYearId}`),
 
-                    Api.get(`/academic/sections/?course_year=${data.course_semester}&program=${data.program}`)
+                    Api.get(`/academic/sections/?course_year=${courseYearId}&program=${programId}`)
 
                 ]);
 

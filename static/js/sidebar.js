@@ -367,6 +367,85 @@ const Sidebar = {
         this.renderMenu(menuConfig);
         this.highlightActive();
         this.setupCollapsibleGroups();
+
+        // Student menu (incl. unknown-role fallback) uses the top navbar layout
+        if (menuConfig === MENU_CONFIG['student']) {
+            document.body.classList.add('topnav-layout');
+            this.renderNavbar(menuConfig);
+        }
+    },
+
+    renderNavbar(menuConfig) {
+        const nav = document.getElementById('appNavbarNav');
+        if (!nav) return;
+
+        const institutionShortName = (Api.getUser() && Api.getUser().institution_name) || '';
+
+        const resolveUrl = (item) => item.url.includes('{institution}')
+            ? (institutionShortName
+                ? item.url.replace('{institution}', encodeURIComponent(institutionShortName))
+                : '/apply-now/')
+            : item.url;
+
+        let html = '';
+        menuConfig.forEach(group => {
+            if (group.group === 'Main') {
+                // Top-level direct links (e.g. Dashboard)
+                group.items.forEach(item => {
+                    const badgeHtml = item.badge ? `<span class="menu-badge" id="${item.badge}-badge"></span>` : '';
+                    html += `
+                        <a href="${resolveUrl(item)}" class="nav-link">
+                            <i class="${item.icon}"></i>
+                            <span>${item.label}</span>
+                            ${badgeHtml}
+                        </a>
+                    `;
+                });
+            } else {
+                // Grouped dropdown
+                const itemsHtml = group.items.map(item => {
+                    const badgeHtml = item.badge ? `<span class="menu-badge" id="${item.badge}-badge"></span>` : '';
+                    return `
+                        <a href="${resolveUrl(item)}" class="menu-item">
+                            <i class="${item.icon}"></i>
+                            <span>${item.label}</span>
+                            ${badgeHtml}
+                        </a>
+                    `;
+                }).join('');
+                html += `
+                    <div class="nav-dropdown">
+                        <button type="button" class="nav-drop-btn">
+                            <i class="${group.items[0]?.icon || 'fas fa-folder'}"></i>
+                            <span>${group.group}</span>
+                            <i class="fas fa-chevron-down drop-arrow"></i>
+                        </button>
+                        <div class="nav-drop-menu">
+                            ${itemsHtml}
+                        </div>
+                    </div>
+                `;
+            }
+        });
+
+        nav.innerHTML = html;
+        this.setupNavbarDropdowns(nav);
+    },
+
+    setupNavbarDropdowns(nav) {
+        const dropdowns = nav.querySelectorAll('.nav-dropdown');
+        dropdowns.forEach(dropdown => {
+            const btn = dropdown.querySelector('.nav-drop-btn');
+            btn.addEventListener('click', function (e) {
+                e.stopPropagation();
+                const isOpen = dropdown.classList.contains('open');
+                dropdowns.forEach(d => d.classList.remove('open'));
+                if (!isOpen) dropdown.classList.add('open');
+            });
+        });
+        document.addEventListener('click', function () {
+            dropdowns.forEach(d => d.classList.remove('open'));
+        });
     },
 
     renderMenu(menuConfig) {
@@ -415,12 +494,13 @@ const Sidebar = {
 
     highlightActive() {
         const currentPath = window.location.pathname;
-        const menuItems = document.querySelectorAll('.menu-item');
+        const menuItems = document.querySelectorAll('.menu-item, .nav-link');
 
         // Remove all active classes first
         menuItems.forEach(item => {
             item.classList.remove('active');
         });
+        document.querySelectorAll('.nav-drop-btn').forEach(btn => btn.classList.remove('active'));
 
         // Find the best matching item
         let bestMatch = null;
@@ -442,13 +522,18 @@ const Sidebar = {
         // Apply active class to the best match
         if (bestMatch) {
             bestMatch.classList.add('active');
-            // Expand parent group
-            const group = bestMatch.closest('.menu-group');
-            if (group) {
-                group.classList.add('expanded');
+            const drop = bestMatch.closest('.nav-dropdown');
+            if (drop) {
+                const dropBtn = drop.querySelector('.nav-drop-btn');
+                if (dropBtn) dropBtn.classList.add('active');
+            } else {
+                // Expand sidebar parent group (non-student roles)
+                const group = bestMatch.closest('.menu-group');
+                if (group) group.classList.add('expanded');
             }
         }
     },
+
 
     setupCollapsibleGroups() {
         const groups = document.querySelectorAll('.menu-group');
@@ -483,15 +568,15 @@ const Sidebar = {
     },
 
     updateBadge(badgeId, count) {
-        const badge = document.getElementById(badgeId + '-badge');
-        if (badge) {
+        const badges = document.querySelectorAll('[id="' + badgeId + '-badge"]');
+        badges.forEach(badge => {
             if (count > 0) {
                 badge.textContent = count > 99 ? '99+' : count;
                 badge.style.display = 'inline-block';
             } else {
                 badge.style.display = 'none';
             }
-        }
+        });
     }
 };
 

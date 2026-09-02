@@ -9,7 +9,7 @@ from .views import (
     CourseSubjectListCreateView, CourseSubjectDetailView,
     FacultySubjectAllocationListCreateView, FacultySubjectAllocationDetailView,
     FacultyAllocatedSectionsView,
-    StudyMaterialListCreateView, StudyMaterialDetailView, StudyMaterialViewOnlyView,
+    StudyMaterialListCreateView, StudyMaterialDetailView, StudyMaterialViewOnlyView, StudyMaterialDownloadView,
     AcademicYearPermanentDeleteView, DepartmentPermanentDeleteView, ProgramPermanentDeleteView,
     CourseYearPermanentDeleteView, SectionPermanentDeleteView, SubjectMasterPermanentDeleteView,
     CourseSubjectPermanentDeleteView, FacultySubjectAllocationPermanentDeleteView
@@ -52,4 +52,5 @@ urlpatterns = [
     path('study-materials/', StudyMaterialListCreateView.as_view(), name='study-materials'),
     path('study-materials/<int:pk>/', StudyMaterialDetailView.as_view(), name='study-material-detail'),
     path('study-materials/view/', StudyMaterialViewOnlyView.as_view(), name='study-materials-view'),
+    path('study-materials/<int:pk>/download/', StudyMaterialDownloadView.as_view(), name='study-material-download'),
 ]

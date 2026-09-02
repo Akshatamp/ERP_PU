@@ -1638,7 +1638,6 @@ class MyLeaveBalanceView(APIView):
 
         # If no balances exist, create them for all active leave types
         if not balances.exists():
-            from .models import LeaveType
             leave_types = LeaveType.objects.filter(is_active=True)
 
             # Filter leave types by institution

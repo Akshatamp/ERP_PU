@@ -305,6 +305,86 @@ class ChangePasswordSerializer(serializers.Serializer):
         return user
 
 
+class ForgotPasswordSerializer(serializers.Serializer):
+    """
+    Self-service password reset verified by registered email + date of birth
+    (from the student or employee profile). All verification failures raise
+    the same generic error so the response never reveals whether an email
+    exists in the system.
+    """
+    email = serializers.EmailField(required=True)
+    date_of_birth = serializers.DateField(required=True)
+    new_password = serializers.CharField(write_only=True, required=True, style={'input_type': 'password'})
+    new_password_confirm = serializers.CharField(write_only=True, required=True, style={'input_type': 'password'})
+
+    GENERIC_ERROR = "Invalid email or date of birth. Please check your details or contact your administrator."
+
+    class Meta(metaclass=LiveExampleMeta):
+        swagger_schema_fields = {
+            'example': {
+                'email': 'student@puc.edu',
+                'date_of_birth': '2008-01-15',
+                'new_password': 'NewPass@123',
+                'new_password_confirm': 'NewPass@123',
+            }
+        }
+
+    def _profile_dob(self, user):
+        """Return the DOB on file for the user (student or employee profile)."""
+        student = getattr(user, 'student_profile', None)
+        if student is not None:
+            return student.date_of_birth
+        employee = getattr(user, 'employee_profile', None)
+        if employee is not None:
+            return employee.date_of_birth
+        return None
+
+    def validate_new_password(self, value):
+        if len(value) < 8:
+            raise serializers.ValidationError("Password must be at least 8 characters long.")
+        if not any(char.isalpha() for char in value):
+            raise serializers.ValidationError("Password must contain at least one letter.")
+        if not any(char.isdigit() for char in value):
+            raise serializers.ValidationError("Password must contain at least one number.")
+        return value
+
+    def validate(self, attrs):
+        if attrs['new_password'] != attrs['new_password_confirm']:
+            raise serializers.ValidationError({"new_password_confirm": "Password fields didn't match."})
+
+        # Identity lookup must run across ALL institutions (anonymous request;
+        # the institution middleware scopes queries to one institution)
+        from institution.models import set_allow_all
+        set_allow_all(True)
+
+        candidates = list(
+            CustomUser.objects.filter(is_active=True, email__iexact=attrs['email'])
+        )
+
+        # The DOB must single out exactly one account - several accounts can
+        # legitimately share one email (e.g. siblings with a parent's email)
+        matches = [u for u in candidates if self._profile_dob(u) == attrs['date_of_birth']]
+
+        if len(matches) != 1:
+            raise serializers.ValidationError({"detail": self.GENERIC_ERROR})
+
+        user = matches[0]
+        try:
+            validate_password(attrs['new_password'], user=user)
+        except ValidationError as exc:
+            messages = exc.messages if hasattr(exc, 'messages') else [str(exc)]
+            raise serializers.ValidationError({"new_password": messages})
+
+        attrs['user'] = user
+        return attrs
+
+    def save(self, **kwargs):
+        user = self.validated_data['user']
+        user.set_password(self.validated_data['new_password'])
+        user.save(update_fields=['password'])
+        return user
+
+
 class FacultyHODCreateSerializer(serializers.ModelSerializer):
     """
     Serializer for Principals to create Faculty and HOD user accounts.

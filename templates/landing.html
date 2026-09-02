@@ -1791,9 +1791,9 @@
                 <li><a href="#contact">Contact</a></li>
             </ul>
             <div class="nav-actions">
-                <a href="/apply-now/" class="apply-btn">
+                <!-- <a href="/apply-now/" class="apply-btn">
                     <i class="fas fa-edit"></i> Apply Now
-                </a>
+                </a> -->
                 <button class="login-btn" onclick="showLoginModal()">
                     <i class="fas fa-sign-in-alt"></i> Login
                 </button>
@@ -1824,9 +1824,9 @@
                     <a href="#features" class="btn-outline">
                         Explore Features <i class="fas fa-chevron-down"></i>
                     </a>
-                    <a href="/apply-now/" class="btn-primary">
+                    <!-- <a href="/apply-now/" class="btn-primary">
                         Apply Now <i class="fas fa-arrow-right"></i>
-                    </a>
+                    </a> -->
                 </div>
                 <div class="hero-stats">
                     <div class="hero-stat">
@@ -2203,7 +2203,7 @@
                     <li><a href="#features">Features</a></li>
                     <li><a href="#modules">Modules</a></li>
                     <li><a href="#about">How It Works</a></li>
-                    <li><a href="/apply-now/">Apply Now</a></li>
+                    <!-- <li><a href="/apply-now/">Apply Now</a></li> -->
                 </ul>
             </div>
             <div class="footer-section">
@@ -2266,7 +2266,7 @@
                         <input type="checkbox" id="rememberMe">
                         <span>Remember me</span>
                     </label>
-                    <a href="/forgot-password" class="forgot-link">Forgot Password?</a>
+                    <a href="/forgot-password/" class="forgot-link">Forgot Password?</a>
                 </div>
                 <button type="submit" class="login-submit">
                     Sign In <i class="fas fa-arrow-right"></i>
@@ -2354,6 +2354,12 @@
 
         document.getElementById('loginModal').addEventListener('click', function(e) { if (e.target === this) hideLoginModal(); });
         document.addEventListener('keydown', function(e) { if (e.key === 'Escape') hideLoginModal(); });
+
+        // Auto-open the login modal when arriving with ?login=1 (e.g. after a
+        // password reset or via the /login/ redirect)
+        if (new URLSearchParams(window.location.search).get('login') === '1') {
+            showLoginModal();
+        }
 
         document.getElementById('loginForm').addEventListener('submit', async function(e) {
             e.preventDefault();

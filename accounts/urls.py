@@ -4,12 +4,13 @@ from .views import (
     LoginView, LogoutView, ChangePasswordView, CurrentUserView,
     RoleListView, RoleDetailView, ModulePermissionListView, ModulePermissionUpdateView,
     UserListCreateView, UserDetailView, FacultyHODUserCreateView, HRUserCreateView,
-    UserResetPasswordView
+    UserResetPasswordView, ForgotPasswordView
 )
 
 urlpatterns = [
     # Authentication endpoints
     path('login/', LoginView.as_view(), name='login'),
+    path('forgot-password/', ForgotPasswordView.as_view(), name='forgot-password'),
     path('logout/', LogoutView.as_view(), name='logout'),
     path('change-password/', ChangePasswordView.as_view(), name='change-password'),
     path('me/', CurrentUserView.as_view(), name='current-user'),

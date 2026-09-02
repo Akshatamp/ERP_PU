@@ -1281,6 +1281,7 @@ const ExamSchedule = {
             // Store current schedule ID and status for status update
             this.state.currentScheduleId = id;
             this.state.currentStatus = data.status || 'scheduled';
+            this.state.currentSchedule = data;
 
             // Show status change section for Super Admin, Admin Staff, Principal and HOD
             const statusChangeSection = document.getElementById('statusChangeSection');
@@ -1714,6 +1715,36 @@ const ExamSchedule = {
         if (newStatus === this.state.currentStatus) {
             Utils.showToast('New status is the same as current status', 'warning');
             return;
+        }
+
+        // Time-aware guard (server re-validates): status cannot jump ahead
+        // of the exam's actual schedule
+        const schedule = this.state.currentSchedule;
+        if (schedule && (newStatus === 'completed' || newStatus === 'in_progress')) {
+            const examDateTime = (which) => {
+                const t = which === 'start' ? schedule.start_time : schedule.end_time;
+                if (!schedule.exam_date || !t) return null;
+                const d = new Date(`${schedule.exam_date}T${String(t).slice(0, 8)}`);
+                return isNaN(d.getTime()) ? null : d;
+            };
+            const examStart = examDateTime('start');
+            const examEnd = examDateTime('end');
+            const now = new Date();
+
+            if (newStatus === 'completed' && examEnd && now < examEnd) {
+                Utils.showToast(
+                    `Cannot mark as Completed - the exam ends at ${examEnd.toLocaleString()}. Status can only be changed after the exam end time.`,
+                    'danger'
+                );
+                return;
+            }
+            if (newStatus === 'in_progress' && examStart && now < examStart) {
+                Utils.showToast(
+                    `Cannot mark as In Progress - the exam starts at ${examStart.toLocaleString()}.`,
+                    'danger'
+                );
+                return;
+            }
         }
 
         const confirmed = await Utils.confirm(

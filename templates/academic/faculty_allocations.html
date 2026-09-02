@@ -109,6 +109,10 @@
                     </div>
                     <div class="form-group">
                         <label for="section">Section</label>
+                        <label class="form-check" style="margin-bottom: 6px;">
+                            <input type="checkbox" id="sectionSelectAll">
+                            <span>Select All Sections</span>
+                        </label>
                         <select id="section" name="section" multiple size="5"></select>
                         <small class="text-secondary">
                             Leave empty for "All Sections"
@@ -136,7 +140,7 @@
     </div>
 </div>
 
-<script src="{% static 'js/pages/faculty_allocations.js' %}?v=2"></script>
+<script src="{% static 'js/pages/faculty_allocations.js' %}?v=4"></script>
 <script>
     document.addEventListener('DOMContentLoaded', () => FacultyAllocations.init());
 </script>

@@ -1,7 +1,6 @@
 from rest_framework import serializers
 from utils.swagger import LiveExampleMeta
 from django.db import transaction
-from django.utils import timezone
 from django.shortcuts import get_object_or_404
 from .models import ExamType, ExamSchedule, HallTicket, SeatingArrangement, InvigilatorAssignment, MarksEntry
 from academic.models import CourseSubject, Section
@@ -265,7 +264,10 @@ class MarksEntryBulkCreateSerializer(serializers.Serializer):
     @transaction.atomic
     def create(self, validated_data):
         from institution.models import get_current_institution, Institution
-        schedule = get_object_or_404(ExamSchedule, id=validated_data['exam_schedule_id'])
+        schedule = get_object_or_404(
+            ExamSchedule.objects.select_related('course_subject__subject', 'exam_type'),
+            id=validated_data['exam_schedule_id']
+        )
         user = self.context['request'].user
         results = []
 
@@ -291,6 +293,10 @@ class MarksEntryBulkCreateSerializer(serializers.Serializer):
                 }
             )
             results.append(marks_entry)
+
+            # NOTE: no notification at entry time - a single generic
+            # notification is sent to all students once the marks are
+            # verified/approved (see MarksEntryVerifyView / ApproveView)
         return results
 
 class MarksEntryVerifySerializer(serializers.Serializer):

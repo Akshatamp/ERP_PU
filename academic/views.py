@@ -1,3 +1,6 @@
+import os
+import mimetypes
+from django.shortcuts import get_object_or_404
 from rest_framework import generics, status, permissions, views, filters
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -1123,6 +1126,26 @@ class StudyMaterialViewOnlyView(generics.ListAPIView):
 
         return queryset.order_by('-uploaded_at')
 
+class StudyMaterialDownloadView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request, pk):
+        material = get_object_or_404(StudyMaterial, pk=pk)
+
+        if not material.file:
+            return Response({"error": "File not found"}, status=status.HTTP_404_NOT_FOUND)
+
+        file_path = material.file.path
+        if not os.path.exists(file_path):
+            return Response({"error": "File not found on disk"}, status=status.HTTP_404_NOT_FOUND)
+
+        content_type = mimetypes.guess_type(file_path)[0] or 'application/octet-stream'
+        filename = material.file_name or material.file.name.split('/')[-1]
+
+        from django.http import FileResponse
+        response = FileResponse(open(file_path, 'rb'), content_type=content_type)
+        response['Content-Disposition'] = f'attachment; filename="{filename}"'
+        return response
 
 class StudyMaterialDetailView(generics.RetrieveUpdateDestroyAPIView):
     queryset = StudyMaterial.objects.all()

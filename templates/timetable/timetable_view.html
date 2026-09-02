@@ -97,6 +97,22 @@
             print-color-adjust: exact;
         }
     }
+
+    /* Clickable time-slot cells (add time slot) */
+    .tt-slot-cell {
+        cursor: pointer;
+        white-space: nowrap;
+        font-weight: 600;
+    }
+    .tt-slot-cell:hover {
+        background: var(--primary-light, #eef2ff);
+        outline: 1px dashed var(--primary, #4f46e5);
+    }
+    .tt-slot-cell .tt-slot-add-icon {
+        font-size: 10px;
+        opacity: 0.55;
+        margin-right: 4px;
+    }
 </style>
 {% endblock %}
 
@@ -277,7 +293,51 @@
     </div>
 </div>
 
-<script src="{% static 'js/pages/timetable_view.js' %}?v=16"></script>
+<!-- Add Timetable Entry Modal (from the + icon on empty grid cells) -->
+<div id="ttEntryModal" class="modal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h2 id="ttEntryModalTitle">Add Timetable Entry</h2>
+            <button class="modal-close" id="closeTtEntryModal">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div class="form-group" style="background: var(--bg-secondary, #f5f6fa); border-radius: 6px; padding: 10px 12px; margin-bottom: 14px;">
+                <div id="ttEntryContext" style="font-size: 14px; color: var(--text-secondary, #64748b);"></div>
+            </div>
+            <div class="form-group">
+                <label for="ttEntryFaculty">Faculty *</label>
+                <select id="ttEntryFaculty"></select>
+            </div>
+            <div class="form-group">
+                <label for="ttEntrySubject">Subject *</label>
+                <select id="ttEntrySubject"></select>
+            </div>
+            <div class="form-group">
+                <label for="ttEntryRoomType">Room Type *</label>
+                <select id="ttEntryRoomType">
+                    <option value="classroom">Classroom</option>
+                    <option value="laboratory">Laboratory</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="ttEntryRoom">Room *</label>
+                <select id="ttEntryRoom"></select>
+            </div>
+            <div class="form-group">
+                <label>
+                    <input type="checkbox" id="ttEntryPublished" checked>
+                    Publish immediately (visible to students)
+                </label>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" id="cancelTtEntry">Cancel</button>
+            <button type="button" class="btn btn-primary" id="saveTtEntry">Save Entry</button>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/timetable_view.js' %}?v=19"></script>
 <script>
     document.addEventListener('DOMContentLoaded', () => TimetableView.init());
 </script>

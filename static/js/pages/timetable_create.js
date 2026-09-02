@@ -222,6 +222,30 @@ const TimetableCreate = {
 
 
 
+        // Section change: reload the Subject & Faculty dropdown scoped to
+        // the selected section (same faculty in Sections A and B then only
+        // shows the selected section's allocation)
+        document.getElementById('section').addEventListener('change', async (e) => {
+
+            const sectionId = e.target.value;
+            const yearId = document.getElementById('year').value;
+            if (!yearId) return;
+
+            const allocationSelect = document.getElementById('subject_faculty_allocation');
+            allocationSelect.innerHTML = '<option value="" disabled>Loading...</option>';
+            allocationSelect.disabled = true;
+
+            try {
+                await this.loadFacultyAllocations(yearId, sectionId || null);
+            } catch (error) {
+                allocationSelect.innerHTML = '<option value="">-- Select Subject & Faculty --</option>';
+                allocationSelect.disabled = false;
+            }
+
+        });
+
+
+
         document.getElementById('room_type').addEventListener('change', (e) => {
 
             const isLab = e.target.value === 'lab';
@@ -314,19 +338,17 @@ const TimetableCreate = {
 
                             } else {
 
-                                await Promise.all([
+                                await this.loadSections(courseYear);
 
-                                    this.loadSections(courseYear),
-
-                                    this.loadFacultyAllocations(courseYear)
-
-                                ]);
-
+                                // Set the section BEFORE loading allocations so
+                                // the dropdown is scoped to it (View page + link)
                                 if (section) {
 
                                     document.getElementById('section').value = section;
 
                                 }
+
+                                await this.loadFacultyAllocations(courseYear, section || null);
 
                             }
 
@@ -628,17 +650,39 @@ const TimetableCreate = {
 
 
 
-    async loadFacultyAllocations(yearId) {
+    async loadFacultyAllocations(yearId, sectionId = null) {
 
         try {
 
-            const response = await Api.get(`/academic/faculty-subject-allocations/?course_year=${yearId}&is_active=true`);
+            // Filter by the selected section (and the form's Academic Year -
+            // a course year spans multiple AYs) so only that scope's
+            // faculty/subject allocations are listed. Without this, the same
+            // faculty+subject appears once per section/year.
+            let url = `/academic/faculty-subject-allocations/?course_year=${yearId}&is_active=true`;
+            if (sectionId) {
+                url += `&section=${sectionId}`;
+            }
+            const academicYearId = document.getElementById('academic_year')?.value;
+            if (academicYearId) {
+                url += `&academic_year=${academicYearId}`;
+            }
+            const response = await Api.get(url);
 
-            this.state.facultyAllocations = response.results || response;
+            let allocations = response.results || response || [];
+
+            // Belt-and-braces: never render identical faculty+subject options
+            // twice (dedupe by faculty+course_subject+section, keep first)
+            const seen = new Set();
+            allocations = allocations.filter(a => {
+                const key = `${a.faculty}|${a.course_subject}|${a.section}`;
+                if (seen.has(key)) return false;
+                seen.add(key);
+                return true;
+            });
+
+            this.state.facultyAllocations = allocations;
 
             console.log('Faculty allocations loaded:', this.state.facultyAllocations.length, 'allocations');
-
-
 
             const select = document.getElementById('subject_faculty_allocation');
 
@@ -646,16 +690,16 @@ const TimetableCreate = {
 
             select.disabled = false;
 
-
-
             if (this.state.facultyAllocations.length === 0) {
                 const option = document.createElement('option');
                 option.value = '';
                 option.disabled = true;
-                option.textContent = 'No faculty allocations found - Configure first';
+                option.textContent = sectionId
+                    ? 'No faculty allocations for this section'
+                    : 'No faculty allocations found - Configure first';
                 option.style.color = '#94A3B8';
                 select.appendChild(option);
-                console.warn('No faculty-subject allocations configured for year:', yearId);
+                console.warn('No faculty-subject allocations configured for year:', yearId, 'section:', sectionId);
 
                 // Show helpful message
                 const helpDiv = document.createElement('div');
@@ -680,7 +724,13 @@ const TimetableCreate = {
 
                     option.value = alloc.id;
 
-                    option.textContent = `${Utils.escapeHtml(alloc.course_subject_code)} - ${Utils.escapeHtml(alloc.course_subject_name)} (${Utils.escapeHtml(alloc.faculty_name)})`;
+                    // When no section is selected yet, allocations across
+                    // sections are listed - suffix the section name so the
+                    // same faculty+subject is clearly distinguishable
+                    const base = `${Utils.escapeHtml(alloc.course_subject_code)} - ${Utils.escapeHtml(alloc.course_subject_name)} (${Utils.escapeHtml(alloc.faculty_name)})`;
+                    option.textContent = sectionId
+                        ? base
+                        : `${base} - ${Utils.escapeHtml(alloc.section_name || 'Section ' + alloc.section)}`;
 
                     select.appendChild(option);
 
@@ -878,23 +928,21 @@ const TimetableCreate = {
 
             if (data.course_year) {
 
-                await Promise.all([
-
-                    this.loadSections(data.course_year),
-
-                    this.loadFacultyAllocations(data.course_year)
-
-                ]);
+                await this.loadSections(data.course_year);
 
                 document.getElementById('year').value = data.course_year;
 
+                // Set the section BEFORE loading allocations so the dropdown
+                // is scoped to the entry's section (edit mode)
+                document.getElementById('section').value = data.section || '';
+
+                await this.loadFacultyAllocations(data.course_year, data.section || null);
+
+            } else {
+
+                document.getElementById('section').value = data.section || '';
+
             }
-
-
-
-            // Populate other fields
-
-            document.getElementById('section').value = data.section || '';
 
             document.getElementById('subject_faculty_allocation').value = data.faculty_subject_allocation || '';
 

@@ -1,8 +1,10 @@
 from rest_framework import generics, status, permissions, serializers, exceptions
 from rest_framework.views import APIView
 from rest_framework.response import Response
+from rest_framework.throttling import AnonRateThrottle
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenBlacklistView
+from rest_framework_simplejwt.token_blacklist.models import OutstandingToken, BlacklistedToken
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework.generics import GenericAPIView
 from django.db.models import Q
@@ -13,13 +15,25 @@ from .models import Role, ModulePermission, CustomUser
 from .serializers import (
     RoleSerializer, ModulePermissionSerializer, UserRegistrationSerializer,
     UserListSerializer, UserDetailSerializer, UserUpdateSerializer,
-    ChangePasswordSerializer, LoginSerializer, FacultyHODCreateSerializer, HRUserCreateSerializer
+    ChangePasswordSerializer, LoginSerializer, FacultyHODCreateSerializer, HRUserCreateSerializer,
+    ForgotPasswordSerializer
 )
 from .permissions import IsSuperAdmin, IsOwnerOrSuperAdmin, IsPrincipal, IsHRManager
 from audit.utils import create_audit_log
 
 from drf_yasg.utils import swagger_auto_schema
 from drf_yasg import openapi
+
+
+def blacklist_user_refresh_tokens(user):
+    """Blacklist all outstanding refresh tokens for a user.
+
+    Called when a user is deactivated so they are locked out immediately
+    on every device - the token/refresh endpoint rejects blacklisted
+    tokens and the per-request is_active check rejects access tokens.
+    """
+    for token in OutstandingToken.objects.filter(user=user):
+        BlacklistedToken.objects.get_or_create(token=token)
 
 
 class LoginView(GenericAPIView):
@@ -530,6 +544,10 @@ class UserDetailView(generics.RetrieveUpdateDestroyAPIView):
         serializer.context['user_id'] = self.get_object().id
         user = serializer.save()
 
+        # Deactivated users must lose all active sessions immediately
+        if not user.is_active:
+            blacklist_user_refresh_tokens(user)
+
         # Log audit
         create_audit_log(
             user=self.request.user,
@@ -552,6 +570,9 @@ class UserDetailView(generics.RetrieveUpdateDestroyAPIView):
         # Soft delete by setting is_active=False
         instance.is_active = False
         instance.save()
+
+        # Lock the user out of all active sessions immediately
+        blacklist_user_refresh_tokens(instance)
 
         # Log audit
         create_audit_log(
@@ -670,5 +691,40 @@ class UserResetPasswordView(APIView):
             'message': f'Password reset successfully for {target_user.first_name or ""} {target_user.last_name or ""}'.strip(),
             'username': target_user.username,
             'password': new_password
+        }, status=status.HTTP_200_OK)
+
+
+class ForgotPasswordAnonThrottle(AnonRateThrottle):
+    """Limit anonymous reset attempts to slow date-of-birth guessing."""
+    rate = '10/hour'
+
+
+class ForgotPasswordView(GenericAPIView):
+    """
+    Self-service password reset for the login page. Identity is verified with
+    the registered email + date of birth (student or employee profile); on
+    success a new password is set immediately. No email/SMS is involved.
+    """
+    permission_classes = [permissions.AllowAny]
+    throttle_classes = [ForgotPasswordAnonThrottle]
+    serializer_class = ForgotPasswordSerializer
+
+    @swagger_auto_schema(request_body=ForgotPasswordSerializer)
+    def post(self, request):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = serializer.save()
+
+        create_audit_log(
+            user=user,
+            action='PASSWORD_RESET',
+            module='auth',
+            description=f'Self-service password reset for {user.email}',
+            request=request,
+            new_value={'email': user.email, 'role': user.role.name if user.role else None}
+        )
+
+        return Response({
+            'message': 'Your password has been reset successfully. You can now sign in with your new password.'
         }, status=status.HTTP_200_OK)
 

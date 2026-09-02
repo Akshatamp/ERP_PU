@@ -747,7 +747,7 @@ class RevenueReportView(APIView):
         )
 
         monthly = payments.annotate(
-            month=TruncMonth("payment_date")
+            month=TruncMonth("payment_date", tzinfo=datetime.timezone.utc)
         ).values(
             "month"
         ).annotate(
@@ -755,7 +755,7 @@ class RevenueReportView(APIView):
         ).order_by("month")
 
         yearly = payments.annotate(
-            year=TruncYear("payment_date")
+            year=TruncYear("payment_date", tzinfo=datetime.timezone.utc)
         ).values(
             "year"
         ).annotate(

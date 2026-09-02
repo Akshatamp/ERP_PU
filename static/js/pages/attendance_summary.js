@@ -43,14 +43,19 @@ const AttendanceSummary = {
             this.state.studentId = user.student_profile.id;
             document.getElementById('filterBar').style.display = 'flex';
 
-            // Students only need the Subject / Language / Academic Year /
-            // date filters - the search box and dept/program selectors are
+            // Students only need the Subject / Academic Year / date filters -
+            // the search box, dept/program selectors and language dropdown are
             // staff tools
-            this.hideFilters(['studentSearch', 'departmentFilter', 'programFilter']);
+            this.hideFilters(['studentSearch', 'departmentFilter', 'programFilter', 'languageFilter']);
             await this.loadAcademicYears();
             // No explicit AY selection: the backend resolves the student's
             // own section year (auto-selecting "current" could hide data)
             document.getElementById('academicYearFilter').value = '';
+
+            // Students land directly in the single-student detail view - mark
+            // it so filter change handlers route to loadSummary() (the detail
+            // loader) instead of the staff list loader
+            this.state.viewMode = 'detail';
 
             await this.loadStudentSubjects();
             document.getElementById('studentView').style.display = 'block';
@@ -201,7 +206,14 @@ const AttendanceSummary = {
 
         const academicYearFilter = document.getElementById('academicYearFilter');
         if (academicYearFilter) {
-            academicYearFilter.addEventListener('change', () => {
+            academicYearFilter.addEventListener('change', async () => {
+                // AY is the primary filter - reload the program dropdown
+                // scoped to it (resetting stale selections), then the data
+                const ayId = academicYearFilter.value || null;
+                document.getElementById('programFilter').value = '';
+                if (!this.state.isStudent) {
+                    await this.loadPrograms(ayId);
+                }
                 if (this.state.viewMode === 'list') {
                     this.loadAllStudentsSummary();
                 } else if (this.state.studentId) {
@@ -376,10 +388,10 @@ const AttendanceSummary = {
                 select.appendChild(option);
             });
 
-            const currentYear = this.state.academicYears.find(y => y.is_current);
-            if (currentYear) {
-                select.value = currentYear.id;
-            }
+            // No default selection: the roster stays unscoped until the
+            // user picks a year (auto-selecting "current" could hide
+            // sections that belong to a different academic year)
+            select.value = '';
         } catch (error) {
             console.error('Failed to load academic years:', error);
         }
@@ -404,9 +416,11 @@ const AttendanceSummary = {
         }
     },
 
-    async loadPrograms() {
+    async loadPrograms(ayId = null) {
         try {
-            const response = await Api.get('/academic/programs/');
+            const params = {};
+            if (ayId) params.academic_year = ayId;
+            const response = await Api.get('/academic/programs/', params);
             this.state.programs = response.results || response;
 
             const select = document.getElementById('programFilter');

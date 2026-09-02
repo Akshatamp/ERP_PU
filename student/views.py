@@ -660,9 +660,9 @@ class MySubjectsListView(APIView):
     student's registrations, and stale registrations must not duplicate
     subjects - so both sources are merged and rendered once per Subject.
 
-    Staff roles (super_admin / admin_staff / hod / principal / accountant)
-    may pass ?student_id=<id> to fetch any student's subject list (used by
-    the Attendance Summary drill-down).
+    Staff roles (super_admin / admin_staff / hod / principal / accountant /
+    faculty) may pass ?student_id=<id> to fetch any student's subject list
+    (used by the Attendance Summary drill-down).
     """
     permission_classes = [permissions.IsAuthenticated]
 
@@ -677,7 +677,7 @@ class MySubjectsListView(APIView):
         else:
             student_id = request.query_params.get('student_id')
             if student_id:
-                if role_name not in ('super_admin', 'admin_staff', 'hod', 'principal', 'accountant', 'platform_admin'):
+                if role_name not in ('super_admin', 'admin_staff', 'hod', 'principal', 'accountant', 'platform_admin', 'faculty'):
                     return Response({"error": "Access denied"}, status=status.HTTP_403_FORBIDDEN)
                 profile = get_object_or_404(Student, pk=student_id)
             else:
