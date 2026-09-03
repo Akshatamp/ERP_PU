@@ -1479,12 +1479,47 @@ const TimetableView = {
     },
 
     async loadEntryRooms() {
+        const em = this.state.entryModal;
         const [classroomRes, labRes] = await Promise.all([
             Api.get('/timetable/classrooms/', { is_active: true }),
             Api.get('/timetable/laboratories/', { is_active: true })
         ]);
-        this.state.entryModal.classrooms = classroomRes.results || classroomRes || [];
-        this.state.entryModal.laboratories = labRes.results || labRes || [];
+        const classrooms = classroomRes.results || classroomRes || [];
+        const laboratories = labRes.results || labRes || [];
+
+        // Determine which rooms are already taken in this cell (same day +
+        // time slot + academic year) so the dropdown can disable them.
+        const ctx = this.state.viewType === 'section' ? this.state.sectionContext : this.state.facultyContext;
+        const queryAy = em.academicYear || (ctx ? ctx.academic_year : null);
+
+        try {
+            const params = { day: em.day };
+            if (em.slotId) params.time_slot = em.slotId;
+            if (queryAy) params.academic_year = queryAy;
+            const entriesRes = await Api.get('/timetable/timetable-entries/', params);
+            const cellEntries = entriesRes.results || entriesRes || [];
+
+            const occupiedClassrooms = new Set();
+            const occupiedLabs = new Set();
+            cellEntries.forEach(entry => {
+                // The entry being edited keeps its own room selectable
+                if (em.mode === 'edit' && em.entryId && String(entry.id) === String(em.entryId)) return;
+                if (entry.classroom) occupiedClassrooms.add(String(entry.classroom));
+                if (entry.laboratory) occupiedLabs.add(String(entry.laboratory));
+            });
+
+            classrooms.forEach(r => { r._occupied = occupiedClassrooms.has(String(r.id)); });
+            laboratories.forEach(r => { r._occupied = occupiedLabs.has(String(r.id)); });
+        } catch (error) {
+            // Occupancy is a UX nicety - if it fails, show all rooms and let
+            // the backend conflict validation catch bad picks
+            console.warn('Could not load room occupancy:', error);
+            classrooms.forEach(r => { r._occupied = false; });
+            laboratories.forEach(r => { r._occupied = false; });
+        }
+
+        this.state.entryModal.classrooms = classrooms;
+        this.state.entryModal.laboratories = laboratories;
     },
 
     populateEntryFaculty(selectedFacultyId = null) {
@@ -1568,13 +1603,22 @@ const TimetableView = {
         roomSelect.innerHTML = rooms.length
             ? '<option value="">-- Select Room --</option>'
             : `<option value="">No ${roomType === 'laboratory' ? 'laboratories' : 'classrooms'} available</option>`;
+        let freeCount = 0;
         rooms.forEach(r => {
             const option = document.createElement('option');
             option.value = r.id;
-            option.textContent = Utils.escapeHtml(r.room_number || r.lab_code || r.name || `#${r.id}`);
+            const label = r.room_number || r.lab_code || r.name || `#${r.id}`;
+            if (r._occupied) {
+                // Already used in this day/slot - visible but not pickable
+                option.textContent = `${label} (Occupied)`;
+                option.disabled = true;
+            } else {
+                option.textContent = Utils.escapeHtml(label);
+                freeCount++;
+            }
             roomSelect.appendChild(option);
         });
-        roomSelect.disabled = rooms.length === 0;
+        roomSelect.disabled = rooms.length === 0 || freeCount === 0;
     },
 
     async saveEntryModal() {

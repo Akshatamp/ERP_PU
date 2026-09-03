@@ -52,6 +52,18 @@ class AssignmentCreateUpdateSerializer(serializers.ModelSerializer):
             }
         }
 
+    def validate_due_date(self, value):
+        """Due date cannot be earlier than today."""
+        if value is not None:
+            from django.utils import timezone
+            from datetime import time as dt_time
+            start_of_today = timezone.make_aware(
+                timezone.datetime.combine(timezone.localdate(), dt_time.min)
+            )
+            if value < start_of_today:
+                raise serializers.ValidationError("Due date cannot be earlier than today.")
+        return value
+
     def validate(self, attrs):
         user = self.context['request'].user
 

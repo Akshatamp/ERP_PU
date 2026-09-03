@@ -547,6 +547,14 @@ const Applications = {
             return;
         }
 
+        // Eligibility: previous percentage must be 35-100 (when provided)
+        if (data.previous_percentage !== null &&
+            (isNaN(data.previous_percentage) || data.previous_percentage < 35 || data.previous_percentage > 100)) {
+            alert('Previous percentage must be between 35 and 100 (minimum 35% required)');
+            document.getElementById('previous_percentage').focus();
+            return;
+        }
+
         try {
             const url = isEdit ? `${this.applicationsUrl}${id}/` : this.applicationsUrl;
             if (isEdit) {

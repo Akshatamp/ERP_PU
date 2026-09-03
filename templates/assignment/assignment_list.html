@@ -23,9 +23,25 @@
         <option value="">Academic Year</option>
         <option value="" disabled>Loading...</option>
     </select>
-    <select id="subjectFilter">
-        <option value="">Subject</option>
-        <option value="" disabled>Select Academic Year</option>
+    <select id="departmentFilter">
+        <option value="">All Departments</option>
+        <option value="" disabled>Loading...</option>
+    </select>
+    <select id="programFilter" disabled>
+        <option value="">All Programs</option>
+        <option value="" disabled>Select Department</option>
+    </select>
+    <select id="yearFilter" disabled>
+        <option value="">All Years</option>
+        <option value="" disabled>Select Program</option>
+    </select>
+    <select id="sectionFilter" disabled>
+        <option value="">All Sections</option>
+        <option value="" disabled>Select Year</option>
+    </select>
+    <select id="subjectFilter" disabled>
+        <option value="">All Subjects</option>
+        <option value="" disabled>Select Year</option>
     </select>
     <select id="statusFilter">
         <option value="">All Status</option>
@@ -41,6 +57,19 @@
 
 <!-- Student Filters -->
 <div class="filter-bar" id="studentFilters" style="display: none;">
+    <select id="studentSubjectFilter">
+        <option value="">Subject</option>
+        <option value="" disabled>Loading...</option>
+    </select>
+    <select id="studentTypeFilter">
+        <option value="">All Types</option>
+        <option value="homework">Homework</option>
+        <option value="lab">Lab</option>
+        <option value="project">Project</option>
+        <option value="presentation">Presentation</option>
+        <option value="quiz">Quiz</option>
+        <option value="other">Other</option>
+    </select>
     <select id="studentStatusFilter">
         <option value="">All Status</option>
         <option value="not_submitted">Not Submitted</option>
@@ -64,6 +93,7 @@
                     <th>Subject</th>
                     <th>Type</th>
                     <th>Due Date</th>
+                    <th id="submissionsHeader">Submissions</th>
                     <th>Status</th>
                     <th>Marks</th>
                     <th>Actions</th>
@@ -160,7 +190,7 @@
     </div>
 </div>
 
-<script src="{% static 'js/pages/assignments.js' %}?v=9"></script>
+<script src="{% static 'js/pages/assignments.js' %}?v=11"></script>
 <script>
     document.addEventListener('DOMContentLoaded', () => Assignments.init());
 </script>

@@ -197,11 +197,11 @@ class AdmissionApplication(InstitutionAwareModel):
 
     def clean(self):
         from django.core.exceptions import ValidationError
-        # Validate previous_percentage is between 0 and 100
+        # Validate previous_percentage meets the 35% eligibility minimum
         if self.previous_percentage is not None:
-            if self.previous_percentage < 0 or self.previous_percentage > 100:
+            if self.previous_percentage < 35 or self.previous_percentage > 100:
                 raise ValidationError({
-                    'previous_percentage': 'Previous percentage must be between 0 and 100.'
+                    'previous_percentage': 'Previous percentage must be between 35 and 100 (minimum 35% required).'
                 })
 
     def __str__(self):

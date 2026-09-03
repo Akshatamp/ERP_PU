@@ -5,11 +5,17 @@ const Assignments = {
         isStudent: false,
         isAdmin: false,
         academicYearFilter: '',
+        departmentFilter: '',
+        programFilter: '',
+        yearFilter: '',
+        sectionFilter: '',
         subjectFilter: '',
         statusFilter: '',
         studentStatusFilter: '',
+        studentSubjectFilter: '',
+        studentTypeFilter: '',
+        allStudentAssignments: null,
         academicYears: [],
-        facultyAllocations: [],
         assignments: [],
         mySubmissions: {},
         selectedAssignmentForSubmit: null
@@ -23,26 +29,104 @@ const Assignments = {
         this.state.isAdmin = Auth.hasAnyRole('super_admin', 'admin_staff', 'principal', 'hod');
         this.state.isStudent = Auth.hasRole('student');
 
+        // Role-based UI visibility
+        if (this.state.isFaculty || this.state.isAdmin) {
+            const facultyFilters = document.getElementById('facultyFilters');
+            if (facultyFilters) facultyFilters.style.display = 'flex';
+            const createBtn = document.getElementById('createBtn');
+            if (createBtn) createBtn.style.display = 'inline-flex';
+        } else if (this.state.isStudent) {
+            const studentFilters = document.getElementById('studentFilters');
+            if (studentFilters) studentFilters.style.display = 'flex';
+            const submissionsHeader = document.getElementById('submissionsHeader');
+            if (submissionsHeader) submissionsHeader.style.display = 'none';
+        }
+
         this.bindEvents();
         this.loadDependencies();
     },
 
     bindEvents() {
-        // Faculty filter events
+        // Faculty filter events (cascading: AY -> Department -> Program -> Year -> Section/Subject -> Status)
         if (document.getElementById('academicYearFilter')) {
             document.getElementById('academicYearFilter').addEventListener('change', (e) => {
                 this.state.academicYearFilter = e.target.value;
+                this.state.programFilter = '';
+                this.state.yearFilter = '';
+                this.state.sectionFilter = '';
                 this.state.subjectFilter = '';
                 this.state.page = 1;
 
-                const subjectSelect = document.getElementById('subjectFilter');
-                subjectSelect.innerHTML = '<option value="">Subject</option>';
-                subjectSelect.disabled = !e.target.value;
+                this.resetSelect('programFilter', 'All Programs', this.state.departmentFilter ? null : 'Select Department');
+                this.resetSelect('yearFilter', 'All Years', 'Select Program');
+                this.resetSelect('sectionFilter', 'All Sections', 'Select Year');
+                this.resetSelect('subjectFilter', 'All Subjects', 'Select Year');
 
-                if (e.target.value) {
-                    this.loadFacultySubjects(e.target.value);
+                // Program options are AY-dependent - reload if a department is already selected
+                if (this.state.departmentFilter) {
+                    this.loadPrograms(this.state.departmentFilter);
                 }
 
+                this.loadData();
+            });
+
+            document.getElementById('departmentFilter').addEventListener('change', (e) => {
+                this.state.departmentFilter = e.target.value;
+                this.state.programFilter = '';
+                this.state.yearFilter = '';
+                this.state.sectionFilter = '';
+                this.state.subjectFilter = '';
+                this.state.page = 1;
+
+                this.resetSelect('programFilter', 'All Programs', e.target.value ? null : 'Select Department');
+                this.resetSelect('yearFilter', 'All Years', 'Select Program');
+                this.resetSelect('sectionFilter', 'All Sections', 'Select Year');
+                this.resetSelect('subjectFilter', 'All Subjects', 'Select Year');
+
+                if (e.target.value) {
+                    this.loadPrograms(e.target.value);
+                }
+
+                this.loadData();
+            });
+
+            document.getElementById('programFilter').addEventListener('change', (e) => {
+                this.state.programFilter = e.target.value;
+                this.state.yearFilter = '';
+                this.state.sectionFilter = '';
+                this.state.subjectFilter = '';
+                this.state.page = 1;
+
+                this.resetSelect('yearFilter', 'All Years', e.target.value ? null : 'Select Program');
+                this.resetSelect('sectionFilter', 'All Sections', 'Select Year');
+                this.resetSelect('subjectFilter', 'All Subjects', 'Select Year');
+
+                if (e.target.value) {
+                    this.loadYears(e.target.value);
+                }
+
+                this.loadData();
+            });
+
+            document.getElementById('yearFilter').addEventListener('change', (e) => {
+                this.state.yearFilter = e.target.value;
+                this.state.sectionFilter = '';
+                this.state.subjectFilter = '';
+                this.state.page = 1;
+
+                this.resetSelect('sectionFilter', 'All Sections', e.target.value ? null : 'Select Year');
+                this.resetSelect('subjectFilter', 'All Subjects', e.target.value ? null : 'Select Year');
+
+                if (e.target.value) {
+                    this.loadSectionsAndSubjects(e.target.value);
+                }
+
+                this.loadData();
+            });
+
+            document.getElementById('sectionFilter').addEventListener('change', (e) => {
+                this.state.sectionFilter = e.target.value;
+                this.state.page = 1;
                 this.loadData();
             });
 
@@ -63,6 +147,18 @@ const Assignments = {
 
         // Student filter events
         if (document.getElementById('studentStatusFilter')) {
+            document.getElementById('studentSubjectFilter').addEventListener('change', (e) => {
+                this.state.studentSubjectFilter = e.target.value;
+                this.state.page = 1;
+                this.loadData();
+            });
+
+            document.getElementById('studentTypeFilter').addEventListener('change', (e) => {
+                this.state.studentTypeFilter = e.target.value;
+                this.state.page = 1;
+                this.loadData();
+            });
+
             document.getElementById('studentStatusFilter').addEventListener('change', (e) => {
                 this.state.studentStatusFilter = e.target.value;
                 this.state.page = 1;
@@ -128,39 +224,28 @@ const Assignments = {
 
     async loadDependencies() {
         try {
-            if (this.state.isFaculty) {
-                // Faculty: hide the AY filter and load subjects from ALL their
-                // active allocations (allocations may sit in a different
-                // academic year than the auto-selected "current" one)
-                const ayFilter = document.getElementById('academicYearFilter');
-                if (ayFilter) ayFilter.style.display = 'none';
-                this.loadFacultySubjects(null);
-            } else {
-                const response = await Api.get('/academic/academic-years/');
-                this.state.academicYears = response.results || response;
+            // Academic years (auto-select current) - shared by faculty and admin
+            const response = await Api.get('/academic/academic-years/');
+            this.state.academicYears = response.results || response;
 
-                // Populate academic year filters (for admin view)
-                const facultyYearSelect = document.getElementById('academicYearFilter');
-                if (facultyYearSelect) {
-                    facultyYearSelect.innerHTML = '<option value="">Academic Year</option>';
-                    this.state.academicYears.forEach(year => {
-                        const option = document.createElement('option');
-                        option.value = year.id;
-                        option.textContent = Utils.escapeHtml(year.year);
-                        facultyYearSelect.appendChild(option);
-                    });
+            const aySelect = document.getElementById('academicYearFilter');
+            if (aySelect) {
+                aySelect.innerHTML = '<option value="">Academic Year</option>';
+                this.state.academicYears.forEach(year => {
+                    const option = document.createElement('option');
+                    option.value = year.id;
+                    option.textContent = Utils.escapeHtml(year.year);
+                    aySelect.appendChild(option);
+                });
 
-                    // Auto-select current academic year
-                    const currentYear = this.state.academicYears.find(y => y.is_current);
-                    if (currentYear) {
-                        facultyYearSelect.value = currentYear.id;
-                        this.state.academicYearFilter = currentYear.id;
-                        if (this.state.isAdmin) {
-                            this.loadFacultySubjects(currentYear.id);
-                        }
-                    }
+                const currentYear = this.state.academicYears.find(y => y.is_current);
+                if (currentYear) {
+                    aySelect.value = currentYear.id;
+                    this.state.academicYearFilter = currentYear.id;
                 }
             }
+
+            await this.loadDepartments();
         } catch (error) {
             console.error('Failed to load dependencies:', error);
         }
@@ -168,49 +253,124 @@ const Assignments = {
         this.loadData();
     },
 
-    async loadFacultySubjects(academicYearId) {
+    resetSelect(id, placeholder, disabledText) {
+        const select = document.getElementById(id);
+        if (!select) return;
+        select.innerHTML = disabledText
+            ? `<option value="">${placeholder}</option><option value="" disabled>${disabledText}</option>`
+            : `<option value="">${placeholder}</option>`;
+        select.disabled = !!disabledText;
+    },
+
+    async loadDepartments() {
         try {
-            const user = Api.getUser();
-            let url = `/academic/faculty-subject-allocations/?faculty=${user.id}&is_active=true`;
-            if (academicYearId) {
-                url += `&academic_year=${academicYearId}`;
-            }
-            const response = await Api.get(url);
-            this.state.facultyAllocations = response.results || response;
+            const response = await Api.get('/academic/departments/', { is_active: true, page_size: 100 });
+            const departments = response.results || response;
 
-            // Get unique course subjects
-            const uniqueSubjects = [];
-            const subjectIds = new Set();
-            this.state.facultyAllocations.forEach(alloc => {
-                if (!subjectIds.has(alloc.course_subject)) {
-                    subjectIds.add(alloc.course_subject);
-                    uniqueSubjects.push({
-                        id: alloc.course_subject,
-                        subject_code: alloc.subject_code,
-                        subject_name: alloc.subject_name,
-                        section_name: alloc.section_name
-                    });
-                }
-            });
-
-            const select = document.getElementById('subjectFilter');
-            select.innerHTML = '<option value="">Subject</option>';
-            select.disabled = false;
-
-            uniqueSubjects.forEach(subject => {
+            const select = document.getElementById('departmentFilter');
+            select.innerHTML = '<option value="">All Departments</option>';
+            (Array.isArray(departments) ? departments : []).forEach(dept => {
                 const option = document.createElement('option');
-                option.value = subject.id;
-                option.textContent = `${Utils.escapeHtml(subject.subject_code)} - ${Utils.escapeHtml(subject.subject_name)}`;
+                option.value = dept.id;
+                option.textContent = Utils.escapeHtml(dept.short_name || dept.name);
                 select.appendChild(option);
             });
+            select.disabled = false;
         } catch (error) {
-            console.error('Failed to load subjects:', error);
+            console.error('Failed to load departments:', error);
+        }
+    },
+
+    async loadPrograms(departmentId) {
+        if (!departmentId) return;
+        try {
+            const params = { department: departmentId, is_active: true, page_size: 100 };
+            if (this.state.academicYearFilter) params.academic_year = this.state.academicYearFilter;
+
+            const response = await Api.get('/academic/programs/', params);
+            const programs = response.results || response;
+
+            const select = document.getElementById('programFilter');
+            select.innerHTML = '<option value="">All Programs</option>';
+            (Array.isArray(programs) ? programs : []).forEach(prog => {
+                const option = document.createElement('option');
+                option.value = prog.id;
+                option.textContent = Utils.escapeHtml(prog.short_name || prog.name);
+                select.appendChild(option);
+            });
+            select.disabled = false;
+        } catch (error) {
+            console.error('Failed to load programs:', error);
+        }
+    },
+
+    async loadYears(programId) {
+        if (!programId) return;
+        try {
+            const params = { program: programId, page_size: 100 };
+            if (this.state.academicYearFilter) params.academic_year = this.state.academicYearFilter;
+
+            const response = await Api.get('/academic/course-years/', params);
+            const years = response.results || response;
+
+            const select = document.getElementById('yearFilter');
+            select.innerHTML = '<option value="">All Years</option>';
+            (Array.isArray(years) ? years : []).forEach(year => {
+                const option = document.createElement('option');
+                option.value = year.id;
+                option.textContent = `Year ${year.year_number} - ${Utils.escapeHtml(year.name || '')}`;
+                select.appendChild(option);
+            });
+            select.disabled = false;
+        } catch (error) {
+            console.error('Failed to load years:', error);
+        }
+    },
+
+    async loadSectionsAndSubjects(courseYearId) {
+        if (!courseYearId) return;
+        try {
+            const sectionParams = { course_year: courseYearId };
+            if (this.state.academicYearFilter) sectionParams.academic_year_id = this.state.academicYearFilter;
+
+            const subjectParams = { course_year: courseYearId, page_size: 100 };
+            if (this.state.academicYearFilter) subjectParams.academic_year = this.state.academicYearFilter;
+
+            const [sectionRes, subjectRes] = await Promise.all([
+                Api.get('/academic/sections/', sectionParams),
+                Api.get('/academic/course-subjects/', subjectParams)
+            ]);
+
+            const sections = sectionRes.results || sectionRes;
+            const subjects = subjectRes.results || subjectRes;
+
+            const sectionSelect = document.getElementById('sectionFilter');
+            sectionSelect.innerHTML = '<option value="">All Sections</option>';
+            (Array.isArray(sections) ? sections : []).forEach(section => {
+                const option = document.createElement('option');
+                option.value = section.id;
+                option.textContent = Utils.escapeHtml(section.name || `#${section.id}`);
+                sectionSelect.appendChild(option);
+            });
+            sectionSelect.disabled = false;
+
+            const subjectSelect = document.getElementById('subjectFilter');
+            subjectSelect.innerHTML = '<option value="">All Subjects</option>';
+            (Array.isArray(subjects) ? subjects : []).forEach(subject => {
+                const option = document.createElement('option');
+                option.value = subject.id;
+                option.textContent = `${Utils.escapeHtml(subject.subject_code || '')} - ${Utils.escapeHtml(subject.subject_name || '')}`;
+                subjectSelect.appendChild(option);
+            });
+            subjectSelect.disabled = false;
+        } catch (error) {
+            console.error('Failed to load sections/subjects:', error);
         }
     },
 
     async loadData() {
         const tbody = document.getElementById('tableBody');
-        tbody.innerHTML = '<tr><td colspan="9" class="text-center text-secondary">Loading...</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="8" class="text-center text-secondary">Loading...</td></tr>';
 
         try {
             if (this.state.isFaculty || this.state.isAdmin) {
@@ -218,10 +378,10 @@ const Assignments = {
             } else if (this.state.isStudent) {
                 await this.loadStudentAssignments();
             } else {
-                tbody.innerHTML = '<tr><td colspan="9" class="text-center text-secondary">No assignments available for your role</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="8" class="text-center text-secondary">No assignments available for your role</td></tr>';
             }
         } catch (error) {
-            tbody.innerHTML = '<tr><td colspan="9" class="text-center text-danger">Failed to load assignments</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="8" class="text-center text-danger">Failed to load assignments</td></tr>';
             console.error('Failed to load data:', error);
         }
     },
@@ -232,6 +392,10 @@ const Assignments = {
         try {
             const params = { page: this.state.page };
             if (this.state.academicYearFilter) params.academic_year = this.state.academicYearFilter;
+            if (this.state.departmentFilter) params.department = this.state.departmentFilter;
+            if (this.state.programFilter) params.program = this.state.programFilter;
+            if (this.state.yearFilter) params.course_year = this.state.yearFilter;
+            if (this.state.sectionFilter) params.section = this.state.sectionFilter;
             if (this.state.subjectFilter) params.course_subject = this.state.subjectFilter;
             if (this.state.statusFilter) params.status = this.state.statusFilter;
 
@@ -242,7 +406,7 @@ const Assignments = {
 
             Utils.renderPagination('pagination-container', response.page || 1, response.total_pages || 1, 'Assignments.goTo');
         } catch (error) {
-            tbody.innerHTML = '<tr><td colspan="9" class="text-center text-danger">Failed to load assignments</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="8" class="text-center text-danger">Failed to load assignments</td></tr>';
             throw error;
         }
     },
@@ -252,12 +416,24 @@ const Assignments = {
 
         try {
             const params = { page: this.state.page };
+            if (this.state.studentSubjectFilter) {
+                params.course_subject = this.state.studentSubjectFilter;
+            }
+            if (this.state.studentTypeFilter) {
+                params.assignment_type = this.state.studentTypeFilter;
+            }
             if (this.state.studentStatusFilter) {
                 params.submission_status = this.state.studentStatusFilter;
             }
 
             const response = await Api.get('/assignment/my-assignments/', params);
             this.state.assignments = Array.isArray(response) ? response : (response.results || []);
+
+            // Cache the unfiltered list to build the subject dropdown
+            if (!this.state.studentSubjectFilter && !this.state.studentTypeFilter && !this.state.studentStatusFilter) {
+                this.state.allStudentAssignments = this.state.assignments;
+                this.populateStudentSubjects();
+            }
 
             // Load my submissions
             const subResponse = await Api.get('/assignment/assignment-submissions/?student=' + Api.getUser().id);
@@ -270,7 +446,7 @@ const Assignments = {
 
             Utils.renderPagination('pagination-container', response.page || 1, response.total_pages || 1, 'Assignments.goTo');
         } catch (error) {
-            tbody.innerHTML = '<tr><td colspan="9" class="text-center text-danger">Failed to load assignments</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="8" class="text-center text-danger">Failed to load assignments</td></tr>';
             throw error;
         }
     },
@@ -279,7 +455,7 @@ const Assignments = {
         const tbody = document.getElementById('tableBody');
 
         if (this.state.assignments.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="9" class="text-center text-secondary">No assignments found</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="8" class="text-center text-secondary">No assignments found</td></tr>';
             return;
         }
 
@@ -352,6 +528,7 @@ const Assignments = {
                         ${dueDate ? Utils.formatDateTime(assignment.due_date) : '-'}
                         ${isLate ? '<span class="late-warning-badge" style="margin-left: 8px;">LATE</span>' : ''}
                     </td>
+                    <td style="display: none;"></td>
                     <td>${submissionStatus}</td>
                     <td>${submission && submission.marks !== null && submission.marks !== undefined ? `<strong>${submission.marks}</strong>/${assignment.max_marks}` : '-'}</td>
                     <td class="actions-cell">
@@ -417,21 +594,52 @@ const Assignments = {
     },
 
     resetFacultyFilters() {
-        document.getElementById('academicYearFilter').value = '';
-        document.getElementById('subjectFilter').innerHTML = '<option value="">Subject</option>';
-        document.getElementById('subjectFilter').disabled = true;
-        document.getElementById('statusFilter').value = '';
-
-        this.state.academicYearFilter = '';
+        // Restore the current academic year (matches initial page state)
+        const currentYear = this.state.academicYears.find(y => y.is_current);
+        this.state.academicYearFilter = currentYear ? currentYear.id : '';
+        this.state.departmentFilter = '';
+        this.state.programFilter = '';
+        this.state.yearFilter = '';
+        this.state.sectionFilter = '';
         this.state.subjectFilter = '';
         this.state.statusFilter = '';
         this.state.page = 1;
 
+        document.getElementById('academicYearFilter').value = this.state.academicYearFilter;
+        document.getElementById('statusFilter').value = '';
+
+        this.resetSelect('programFilter', 'All Programs', 'Select Department');
+        this.resetSelect('yearFilter', 'All Years', 'Select Program');
+        this.resetSelect('sectionFilter', 'All Sections', 'Select Year');
+        this.resetSelect('subjectFilter', 'All Subjects', 'Select Year');
+        this.loadDepartments();
+
         this.loadData();
     },
 
+    populateStudentSubjects() {
+        const select = document.getElementById('studentSubjectFilter');
+        if (!select) return;
+
+        const seen = new Set();
+        const options = ['<option value="">Subject</option>'];
+        (this.state.allStudentAssignments || []).forEach(a => {
+            if (a.course_subject && !seen.has(a.course_subject)) {
+                seen.add(a.course_subject);
+                options.push(`<option value="${a.course_subject}">${Utils.escapeHtml(a.subject_code || '')}${a.subject_name ? ' - ' + Utils.escapeHtml(a.subject_name) : ''}</option>`);
+            }
+        });
+
+        select.innerHTML = options.join('');
+        select.value = this.state.studentSubjectFilter || '';
+    },
+
     resetStudentFilters() {
+        document.getElementById('studentSubjectFilter').value = '';
+        document.getElementById('studentTypeFilter').value = '';
         document.getElementById('studentStatusFilter').value = '';
+        this.state.studentSubjectFilter = '';
+        this.state.studentTypeFilter = '';
         this.state.studentStatusFilter = '';
         this.state.page = 1;
         this.loadData();

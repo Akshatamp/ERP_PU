@@ -210,7 +210,7 @@ class TimetableColumnDetailView(generics.RetrieveUpdateDestroyAPIView):
 class TimetableEntryListCreateView(generics.ListCreateAPIView):
     permission_classes = [permissions.IsAuthenticated]
     filter_backends = [DjangoFilterBackend]
-    filterset_fields = ['course_year', 'section', 'faculty', 'day', 'academic_year', 'is_published']
+    filterset_fields = ['course_year', 'section', 'faculty', 'day', 'time_slot', 'academic_year', 'is_published']
 
     def get_serializer_class(self):
         if getattr(self.request, 'method', None) == 'POST':

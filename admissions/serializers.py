@@ -220,12 +220,12 @@ class AdmissionApplicationCreateSerializer(serializers.ModelSerializer):
         return value
 
     def validate_previous_percentage(self, value):
-        """Validate that previous percentage is between 0 and 100"""
+        """Validate that previous percentage meets the 35% eligibility minimum"""
         # NOTE: no duplicate-email check - emails may be shared across
         # applications (e.g. siblings using a parent's email address)
         if value is not None:
-            if value < 0 or value > 100:
-                raise serializers.ValidationError("Previous percentage must be between 0 and 100.")
+            if value < 35 or value > 100:
+                raise serializers.ValidationError("Previous percentage must be between 35 and 100 (minimum 35% required).")
         return value
 
     def create(self, validated_data):

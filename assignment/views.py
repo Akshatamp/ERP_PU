@@ -32,6 +32,16 @@ class AssignmentListCreateView(generics.ListCreateAPIView):
             total_submissions=Count('submissions', filter=Q(submissions__status__in=['submitted', 'late', 'evaluated']))
         ).select_related('course_subject__subject', 'section', 'faculty', 'academic_year')
 
+        department = self.request.query_params.get('department')
+        if department:
+            queryset = queryset.filter(course_subject__course_year__program__department_id=department)
+        program = self.request.query_params.get('program')
+        if program:
+            queryset = queryset.filter(course_subject__course_year__program_id=program)
+        course_year = self.request.query_params.get('course_year')
+        if course_year:
+            queryset = queryset.filter(course_subject__course_year_id=course_year)
+
         if user.role.name in ['super_admin', 'admin_staff']:
             return queryset
         if user.role.name == 'faculty':
@@ -310,7 +320,9 @@ class StudentAssignmentView(APIView):
             return Response({"error": "Only students can access this endpoint"}, status=status.HTTP_403_FORBIDDEN)
         
         student = request.user.student_profile
-        status_filter = request.query_params.get('status')
+        status_filter = request.query_params.get('submission_status')
+        subject_filter = request.query_params.get('course_subject')
+        type_filter = request.query_params.get('assignment_type')
 
         # Subjects this student is registered for (electives). Core subjects
         # are taken by everyone, only electives need the registration check.
@@ -348,19 +360,25 @@ class StudentAssignmentView(APIView):
                 section__in=[student.current_section, None],
                 is_published=True
             ).filter(elective_condition)
-        
+
+        if subject_filter:
+            assignments = assignments.filter(course_subject_id=subject_filter)
+        if type_filter:
+            assignments = assignments.filter(assignment_type=type_filter)
+
         data = []
         for assignment in assignments:
             submission = AssignmentSubmission.objects.filter(assignment=assignment, student=student).first()
             sub_status = submission.status if submission else 'not_submitted'
-            
+
             if status_filter and sub_status != status_filter:
                 continue
-                
+
             data.append({
                 "id": assignment.id,
                 "title": assignment.title,
                 "description": assignment.description,
+                "course_subject": assignment.course_subject_id,
                 "subject_code": assignment.course_subject.subject.code,
                 "subject_name": assignment.course_subject.subject.name,
                 "section_name": assignment.section.name if assignment.section else None,
