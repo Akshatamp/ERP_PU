@@ -36,6 +36,16 @@ const AssignmentForm = {
 
         document.getElementById('assignmentForm').addEventListener('submit', (e) => this.handleSubmit(e));
 
+        // Due date cannot be earlier than today (HTML5 floor, plus the
+        // submit-time check in handleSubmit)
+        const dueDateInput = document.getElementById('dueDate');
+        if (dueDateInput) {
+            const today = new Date();
+            const pad = (n) => String(n).padStart(2, '0');
+            const todayStr = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}T00:00`;
+            dueDateInput.min = todayStr;
+        }
+
         // Year selection change
         document.getElementById('yearSelect').addEventListener('change', (e) => {
             this.state.selectedYear = e.target.value;
@@ -299,6 +309,13 @@ const AssignmentForm = {
                 return;
             }
 
+            // "Both Sections" - creates one assignment per section on submit
+            const bothOption = document.createElement('option');
+            bothOption.value = '__both__';
+            bothOption.dataset.sectionName = 'Both Sections';
+            bothOption.textContent = 'Both Sections';
+            sectionSelect.appendChild(bothOption);
+
             // Populate sections dropdown
             sections.forEach(section => {
                 const option = document.createElement('option');
@@ -398,9 +415,12 @@ const AssignmentForm = {
             return;
         }
 
+        // Allow today onwards - only reject dates before today
         const dueDateTime = new Date(dueDate);
-        if (dueDateTime <= new Date()) {
-            this.showError('dueDate', 'Due date must be in the future');
+        const startOfToday = new Date();
+        startOfToday.setHours(0, 0, 0, 0);
+        if (dueDateTime < startOfToday) {
+            this.showError('dueDate', 'Due date cannot be earlier than today');
             return;
         }
 
@@ -410,38 +430,76 @@ const AssignmentForm = {
             btn.disabled = true;
             btnText.textContent = 'Creating...';
 
-            const formData = new FormData();
-            formData.append('title', title);
-            formData.append('description', description || '');
-            formData.append('course_subject', courseSubject);
-
-            // Append section if it's not empty/null
-            if (section && section !== 'null' && section !== '') {
-                formData.append('section', section);
-            }
-
-            // Only append academic_year if it's a valid integer
-            if (academicYear && !isNaN(academicYear)) {
-                formData.append('academic_year', academicYear);
-            } else {
+            // Only proceed with a valid academic year
+            if (!(academicYear && !isNaN(academicYear))) {
                 this.showError('yearSelect', 'No academic year available. Please contact admin.');
                 btn.disabled = false;
                 btnText.textContent = 'Create Assignment';
                 return;
             }
 
-            formData.append('assignment_type', assignmentType);
-            formData.append('max_marks', maxMarks);
-            formData.append('due_date', dueDate);
-            formData.append('is_published', publishNow);
-
-            if (attachmentFile) {
-                formData.append('attachment', attachmentFile);
+            // Resolve target sections: "Both Sections" expands to every
+            // section of the year - one assignment is created per section
+            let targetSections = [];
+            if (section === '__both__') {
+                for (const opt of sectionSelect.options) {
+                    if (opt.value && opt.value !== '__both__') {
+                        targetSections.push(opt.value);
+                    }
+                }
+                if (targetSections.length === 0) {
+                    this.showError('sectionSelect', 'No sections available for this year');
+                    btn.disabled = false;
+                    btnText.textContent = 'Create Assignment';
+                    return;
+                }
+            } else {
+                targetSections = [section];
             }
 
-            await Api.post('/assignment/assignments/', formData);
+            // Build a fresh FormData per section so the attachment works
+            // for every POST
+            const buildFormData = (sectionId) => {
+                const formData = new FormData();
+                formData.append('title', title);
+                formData.append('description', description || '');
+                formData.append('course_subject', courseSubject);
+                formData.append('section', sectionId);
+                formData.append('academic_year', academicYear);
+                formData.append('assignment_type', assignmentType);
+                formData.append('max_marks', maxMarks);
+                formData.append('due_date', dueDate);
+                formData.append('is_published', publishNow);
+                if (attachmentFile) {
+                    formData.append('attachment', attachmentFile);
+                }
+                return formData;
+            };
 
-            Utils.showToast('Assignment created successfully!', 'success');
+            let successCount = 0;
+            let lastError = null;
+            for (const sectionId of targetSections) {
+                try {
+                    await Api.post('/assignment/assignments/', buildFormData(sectionId));
+                    successCount++;
+                } catch (error) {
+                    lastError = error;
+                    console.error('Failed to create assignment for section:', sectionId, error);
+                }
+            }
+
+            if (successCount === targetSections.length) {
+                Utils.showToast(
+                    targetSections.length > 1
+                        ? `Assignment created for ${successCount} sections!`
+                        : 'Assignment created successfully!',
+                    'success'
+                );
+            } else if (successCount > 0) {
+                Utils.showToast(`Assignment created for ${successCount}/${targetSections.length} sections`, 'warning');
+            } else {
+                throw lastError || new Error('Failed to create assignment');
+            }
 
             setTimeout(() => {
                 window.location.href = '/assignments/';

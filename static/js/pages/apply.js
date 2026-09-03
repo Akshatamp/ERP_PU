@@ -100,9 +100,9 @@ const Apply = {
                     if (!isNaN(numValue)) {
                         if (numValue > 100) {
                             input.value = '100';
-                        } else if (numValue < 0) {
-                            input.value = '0';
                         }
+                        // Values below the 35% minimum are NOT clamped -
+                        // the submit-time check shows a clear error instead
                     }
                 }
             });
@@ -236,8 +236,8 @@ const Apply = {
         // Validate previous percentage (if provided)
         if (previousPercentage) {
             const percentageValue = parseFloat(previousPercentage);
-            if (isNaN(percentageValue) || percentageValue < 0 || percentageValue > 100) {
-                errorDiv.textContent = 'Previous percentage must be between 0 and 100';
+            if (isNaN(percentageValue) || percentageValue < 35 || percentageValue > 100) {
+                errorDiv.textContent = 'Previous percentage must be between 35 and 100 (minimum 35% required)';
                 errorDiv.style.display = 'block';
                 document.getElementById('previous_percentage').focus();
                 return;

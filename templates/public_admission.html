@@ -421,8 +421,8 @@
                     <label for="previous_qualification_percentage">
                         Previous Qualification Percentage (%)
                     </label>
-                    <input type="number" step="0.01" min="0" max="100" id="previous_qualification_percentage" name="previous_qualification_percentage" placeholder="e.g., 85.50">
-                    <div class="hint">Percentage from your last qualifying examination (0-100)</div>
+                    <input type="number" step="0.01" min="35" max="100" id="previous_qualification_percentage" name="previous_qualification_percentage" placeholder="e.g., 85.50">
+                    <div class="hint">Percentage from your last qualifying examination (minimum 35%)</div>
                 </div>
 
                 <!-- Submit Button -->
@@ -496,7 +496,9 @@
             'admission_cycle': 'cycle',
             'program_preference_1': 'program_preference',
             'chosen_elective_subjects': 'elective_language',
-            'previous_qualification_percentage': 'previous_qualification_percentage'
+            'previous_qualification_percentage': 'previous_qualification_percentage',
+            // backend serializer errors use the payload key previous_percentage
+            'previous_percentage': 'previous_qualification_percentage'
         };
 
         const inputId = fieldMap[fieldName];
@@ -647,8 +649,8 @@
         const percentageValue = percentageInput.value.trim();
         if (percentageValue) {
             const percentage = parseFloat(percentageValue);
-            if (isNaN(percentage) || percentage < 0 || percentage > 100) {
-                showFieldError('previous_qualification_percentage', 'Percentage must be between 0 and 100');
+            if (isNaN(percentage) || percentage < 35 || percentage > 100) {
+                showFieldError('previous_qualification_percentage', 'Percentage must be between 35 and 100 (minimum 35% required)');
                 return;
             }
         }
@@ -915,9 +917,9 @@
                     if (!isNaN(numValue)) {
                         if (numValue > 100) {
                             input.value = '100';
-                        } else if (numValue < 0) {
-                            input.value = '0';
                         }
+                        // Values below the 35% minimum are NOT clamped -
+                        // the submit-time check shows a clear error instead
                     }
                 }
             });

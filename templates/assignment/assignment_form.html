@@ -62,7 +62,7 @@
                     <option value="">-- Select Subject First --</option>
                 </select>
                 <span class="error-text" id="sectionSelect-error"></span>
-                <small class="text-secondary">This will assign the assignment to the specific section</small>
+                <small class="text-secondary">Pick a section, or "Both Sections" to create the assignment for every section</small>
             </div>
 
             <div class="form-group">
@@ -135,7 +135,7 @@
     </form>
 </div>
 
-<script src="{% static 'js/pages/assignment_form.js' %}"></script>
+<script src="{% static 'js/pages/assignment_form.js' %}?v=2"></script>
 <script>
     document.addEventListener('DOMContentLoaded', () => AssignmentForm.init());
 </script>

@@ -166,19 +166,25 @@ class TimetableEntry(InstitutionAwareModel):
             if lab_conflict.exists():
                 raise ValidationError(f"Laboratory {self.laboratory.lab_code} is already occupied on {self.day} at {self.time_slot}")
 
-        # Optional language / elective entries run in parallel within a section
-        # (e.g. Kannada, Hindi, Sanskrit in the same slot), each in its own room.
-        # Skip the section-conflict check only for electives; non-elective subjects
-        # still cannot have two entries for the same section at the same time.
-        if not is_elective:
-            section_conflict = TimetableEntry.objects.filter(
-                section=self.section,
-                day=self.day,
-                time_slot=self.time_slot,
-                academic_year=self.academic_year
-            ).exclude(pk=self.pk)
-            if section_conflict.exists():
-                raise ValidationError(f"Section {self.section.name} already has another entry on {self.day} at {self.time_slot}")
+        # Parallel entries within a section cell are allowed ONLY for
+        # electives (e.g. Kannada/Hindi/Sanskrit language options), each in
+        # its own room: a cell may hold multiple entries only when every
+        # entry in it is an elective.
+        cell_entries = TimetableEntry.objects.filter(
+            section=self.section,
+            day=self.day,
+            time_slot=self.time_slot,
+            academic_year=self.academic_year
+        ).exclude(pk=self.pk)
+        if cell_entries.exists():
+            if not is_elective:
+                raise ValidationError(
+                    f"Section {self.section.name} already has another entry on {self.day} at {self.time_slot}"
+                )
+            if cell_entries.filter(course_subject__is_elective=False).exists():
+                raise ValidationError(
+                    f"Section {self.section.name} already has a non-elective subject on {self.day} at {self.time_slot} - only elective subjects can run in parallel"
+                )
 
         if not self.classroom and not self.laboratory:
             raise ValidationError("At least one of Classroom or Laboratory must be set")
@@ -207,22 +213,26 @@ class TimetableEntry(InstitutionAwareModel):
 
         # Guard the one-subject/one-faculty-per-cell rule even when
         # full_clean() is bypassed (bulk creates, imports, direct saves).
-        # Mirrors the checks in clean(): electives may run in parallel
-        # within a section cell, non-electives may not; a faculty can never
-        # be double-booked for the same day/slot/academic year.
+        # Mirrors clean(): a cell may hold multiple entries only when every
+        # entry is an elective; a faculty can never be double-booked for the
+        # same day/slot/academic year.
         if self.section_id and self.day and self.time_slot_id and self.academic_year_id:
             is_elective = getattr(self.course_subject, 'is_elective', False)
 
-            if not is_elective:
-                section_conflict = TimetableEntry.objects.filter(
-                    section=self.section,
-                    day=self.day,
-                    time_slot=self.time_slot,
-                    academic_year=self.academic_year
-                ).exclude(pk=self.pk)
-                if section_conflict.exists():
+            cell_entries = TimetableEntry.objects.filter(
+                section=self.section,
+                day=self.day,
+                time_slot=self.time_slot,
+                academic_year=self.academic_year
+            ).exclude(pk=self.pk)
+            if cell_entries.exists():
+                if not is_elective:
                     raise ValidationError(
                         f"Section {self.section.name} already has another entry on {self.day} at {self.time_slot}"
+                    )
+                if cell_entries.filter(course_subject__is_elective=False).exists():
+                    raise ValidationError(
+                        f"Section {self.section.name} already has a non-elective subject on {self.day} at {self.time_slot} - only elective subjects can run in parallel"
                     )
 
             if self.faculty_id:
