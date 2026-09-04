@@ -793,7 +793,20 @@ class StudentDashboardView(APIView):
 
         # Calculate actual attendance from database
         from attendance.models import AttendanceRecord
+        # Resolve the student's academic year the same way the Attendance Summary
+        # page does, so the dashboard percentage matches the summary page instead of
+        # counting records from every academic year.
+        section = getattr(student, 'current_section', None)
+        student_ay_id = None
+        if section and section.course_year_id and section.course_year.academic_year_id:
+            student_ay_id = section.course_year.academic_year_id
+        if student_ay_id is None:
+            current_ay = AcademicYear.objects.filter(is_current=True).first()
+            student_ay_id = current_ay.id if current_ay else None
+
         attendance_records = AttendanceRecord.objects.filter(student=student)
+        if student_ay_id:
+            attendance_records = attendance_records.filter(attendance__academic_year_id=student_ay_id)
         total_records = attendance_records.count()
         present_records = attendance_records.filter(status='present').count()
         attendance_percentage = (present_records / total_records * 100) if total_records > 0 else 0
@@ -826,30 +839,25 @@ class StudentDashboardView(APIView):
 
         # Calculate actual fee status from database
         from fees.models import FeeAssignment, FeePayment
-        # Filter by student's current academic year to get relevant fees
-        academic_year = student.academic_year
-        if academic_year:
-            # FeeAssignment doesn't have academic_year directly, it's through fee_structure
-            fee_assignments = FeeAssignment.objects.filter(
-                student=student,
-                fee_structure__academic_year=academic_year
-            )
-            # Get payments for this academic year only (through fee_assignment -> fee_structure -> academic_year)
-            payments = FeePayment.objects.filter(
-                student=student,
-                status='successful',
-                fee_assignment__fee_structure__academic_year=academic_year
-            ).aggregate(Sum('amount_paid'))['amount_paid__sum'] or 0
-        else:
-            # Fallback to all assignments if no academic year is set
-            fee_assignments = FeeAssignment.objects.filter(student=student)
-            payments = FeePayment.objects.filter(student=student, status='successful').aggregate(Sum('amount_paid'))['amount_paid__sum'] or 0
+        # Consider ALL the student's fee assignments (across every academic year so
+        # previous-year unpaid fees carry forward), matching the Fee Summary page's
+        # total_balance rather than restricting to the current academic year.
+        all_assignments = FeeAssignment.objects.filter(student=student)
+        payments = FeePayment.objects.filter(
+            student=student, status='successful'
+        ).aggregate(Sum('amount_paid'))['amount_paid__sum'] or 0
 
-        total_due = fee_assignments.aggregate(Sum('amount'))['amount__sum'] or 0
+        total_due = all_assignments.aggregate(Sum('amount'))['amount__sum'] or 0
         # Use sum of paid_amount from each assignment (matches Fee Summary API approach)
         # This ensures we only count payments against their specific fee assignments
-        total_paid_from_assignments = sum(a.paid_amount for a in fee_assignments) if fee_assignments else 0
-        fee_due = max(0, total_due - total_paid_from_assignments)  # Ensure non-negative
+        total_paid_from_assignments = sum(a.paid_amount for a in all_assignments) if all_assignments else 0
+        # Compute due the same way the Fee Summary does: iterate all
+        # assignments and sum max(0, amount – paid_amount) so we never
+        # double-count or silently drop an assignment whose status field
+        # is out of sync with its actual payment state.
+        fee_due = sum(
+            max(0, (a.amount - (a.paid_amount or 0))) for a in all_assignments
+        ) if all_assignments else 0
 
         # Calculate pending assignments
         from assignment.models import Assignment, AssignmentSubmission

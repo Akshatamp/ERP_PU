@@ -70,6 +70,7 @@ class AssignmentListCreateView(generics.ListCreateAPIView):
                 if student_year:
                     return queryset.filter(
                         course_subject__course_year=student_year,
+                        section__in=[student_profile.current_section, None],
                         is_published=True
                     )
                 # Fallback to section filter if current_year is not set
@@ -85,14 +86,31 @@ class AssignmentListCreateView(generics.ListCreateAPIView):
 
         # Handle faculty assignment for different roles
         if user.role.name == 'super_admin':
-            # Super admin can create assignments for any faculty or themselves
-            assignment = serializer.save(faculty=faculty or user)
+            if not faculty:
+                # Auto-detect faculty from subject allocation when the super admin
+                # does not explicitly choose one, so the assignment shows up in
+                # the responsible faculty's dashboard.
+                from academic.models import FacultySubjectAllocation
+                allocation = FacultySubjectAllocation.objects.filter(
+                    course_subject=serializer.validated_data.get('course_subject'),
+                    academic_year=serializer.validated_data.get('academic_year'),
+                    section=serializer.validated_data.get('section'),
+                    is_active=True
+                ).first()
+                assignment = serializer.save(faculty=allocation.faculty if allocation else user)
+            else:
+                assignment = serializer.save(faculty=faculty)
         elif user.role.name == 'faculty':
             # Faculty can only create assignments for themselves
             assignment = serializer.save(faculty=user)
         else:
             # Other roles (admin_staff, principal) can create assignments
             assignment = serializer.save(faculty=faculty or user)
+
+        # Sync status with is_published so "Publish Immediately" drafts work
+        if assignment.is_published and assignment.status == 'draft':
+            assignment.status = 'published'
+            assignment.save(update_fields=['status'])
 
         create_audit_log(
             user=user,
@@ -352,6 +370,7 @@ class StudentAssignmentView(APIView):
         if student_year:
             assignments = Assignment.objects.filter(
                 course_subject__course_year=student_year,
+                section__in=[student.current_section, None],
                 is_published=True
             ).filter(elective_condition)
         else:
@@ -385,6 +404,7 @@ class StudentAssignmentView(APIView):
                 "assignment_type": assignment.assignment_type,
                 "due_date": assignment.due_date,
                 "max_marks": assignment.max_marks,
+                "attachment": assignment.attachment.url if assignment.attachment else None,
                 "submission_status": sub_status,
                 "marks_obtained": submission.marks if submission else None,
                 "feedback": submission.feedback if submission else ""

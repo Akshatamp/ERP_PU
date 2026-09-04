@@ -149,9 +149,6 @@ const GradeCards = {
         const processBtn = document.getElementById('processResultsBtn');
         if (processBtn) processBtn.addEventListener('click', () => this.processResults());
 
-        const approveBtn = document.getElementById('approveResultsBtn');
-        if (approveBtn) approveBtn.addEventListener('click', () => this.approveResults());
-
         const generateBtn = document.getElementById('generateGradeCardsBtn');
         if (generateBtn) generateBtn.addEventListener('click', () => this.generateGradeCards());
 
@@ -711,15 +708,6 @@ const GradeCards = {
         // Check if there are processed results that need verification
         // This would require fetching result statuses from API
 
-        // For now, show approve button if there are grade cards (implies processing was done)
-        const hasGradeCards = this.state.studentResults && this.state.studentResults.some(sr => sr.has_grade_card);
-
-        if (hasGradeCards) {
-
-            document.getElementById('approveResultsBtn').style.display = 'inline-flex';
-
-        }
-
     },
 
 
@@ -815,9 +803,6 @@ const GradeCards = {
 
             Utils.showToast('Results processed successfully', 'success');
 
-            // Show the approve button after processing
-            document.getElementById('approveResultsBtn').style.display = 'inline-flex';
-
             await this.loadStudentsForYear();
 
         } catch (error) {
@@ -829,54 +814,6 @@ const GradeCards = {
             btn.disabled = false;
 
             btn.innerHTML = '<i class="fas fa-cogs"></i> <span>Process Results</span>';
-
-        }
-
-    },
-
-
-
-    async approveResults() {
-
-        if (!this.state.selectedYear) {
-
-            Utils.showToast('Please select a year', 'warning');
-
-            return;
-
-        }
-
-        const confirmed = await Utils.confirm('This will approve all verified results and publish them for grade card generation. Continue?');
-
-        if (!confirmed) return;
-
-        const btn = document.getElementById('approveResultsBtn');
-
-        btn.disabled = true;
-
-        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Approving...';
-
-        try {
-
-            await Api.post('/result/results/approve/', {
-
-                course_year_id: this.state.selectedYear
-
-            });
-
-            Utils.showToast('Results approved and published successfully', 'success');
-
-            await this.loadStudentsForYear();
-
-        } catch (error) {
-
-            Utils.showToast('Failed to approve results. ' + (error.data?.detail || ''), 'danger');
-
-        } finally {
-
-            btn.disabled = false;
-
-            btn.innerHTML = '<i class="fas fa-thumbs-up"></i> <span>Approve Results</span>';
 
         }
 

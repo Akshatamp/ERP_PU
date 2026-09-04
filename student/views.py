@@ -141,13 +141,16 @@ class StudentListCreateView(generics.ListCreateAPIView):
         prefix = f"{program_code}{year_suffix}"
 
         # Use raw SQL to get all existing student_ids with this prefix
+        # for the current institution (avoids overlapping sequence across institutions)
+        institution_id = self.request.user.institution_id
         existing_sequences = []
         with connection.cursor() as cursor:
             cursor.execute('''
                 SELECT student_id
                 FROM student_student
                 WHERE student_id LIKE %s
-            ''', [f'{prefix}%'])
+                AND institution_id = %s
+            ''', [f'{prefix}%', institution_id])
             results = cursor.fetchall()
 
         for result in results:

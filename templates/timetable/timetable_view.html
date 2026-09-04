@@ -48,11 +48,14 @@
             margin: 0 !important;
             padding: 10px !important;
             width: 100% !important;
+            overflow-x: visible !important;
             page-break-inside: avoid;
         }
 
         .timetable-grid {
             width: 100% !important;
+            min-width: 0 !important;
+            table-layout: auto !important;
             border-collapse: collapse !important;
             font-size: 9px !important;
         }
@@ -62,6 +65,27 @@
             border: 1px solid #000 !important;
             padding: 3px !important;
             font-size: 9px !important;
+        }
+
+        /* Undo generic last-column hiding for timetable */
+        .timetable-grid th:last-child,
+        .timetable-grid td:last-child {
+            display: table-cell !important;
+        }
+
+        /* Ensure break labels are visible when printing */
+        .timetable-grid td.tt-break-cell {
+            background: #e5e7eb !important;
+            color: #111 !important;
+            font-weight: 700 !important;
+            font-size: 10px !important;
+            text-align: center !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+        }
+        .timetable-grid td.tt-break-cell i {
+            opacity: 1 !important;
+            color: #111 !important;
         }
 
         .timetable-grid th {

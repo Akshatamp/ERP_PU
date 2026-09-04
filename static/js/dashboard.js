@@ -874,7 +874,7 @@ const Dashboard = {
         document.getElementById('stats-container').innerHTML = `
             ${this.createStatCard('Overall Attendance', Utils.formatPercentage(attPct), 'fas fa-clipboard-check', attGood ? 'success' : 'danger', '', '/attendance/summary/')}
             ${this.createStatCard('Current Year', d.current_year || d.current_year_name || d.current_year_info?.name || 'N/A', 'fas fa-layer-group', 'primary', '', '/timetable/view/')}
-            ${this.createStatCard('Fee Due', Utils.formatCurrency(d.fee_due || d.fee_status?.total_due || d.fees?.due || 0), 'fas fa-rupee-sign', (d.fee_due || d.fee_status?.total_due || d.fees?.due || 0) > 0 ? 'danger' : 'success', '', '/fees/summary/')}
+            ${this.createStatCard('Fee Due', Utils.formatCurrency(d.fee_due ?? d.fee_status?.total_due ?? d.fees?.due ?? 0), 'fas fa-rupee-sign', (d.fee_due ?? d.fee_status?.total_due ?? d.fees?.due ?? 0) > 0 ? 'danger' : 'success', '', '/fees/summary/')}
             ${this.createStatCard('Pending Assignments', d.pending_assignments || d.assignments_pending || 0, 'fas fa-tasks', 'warning', '', '/assignments/')}
             ${this.createStatCard('Pending Leaves', d.pending_leave_count || 0, 'fas fa-calendar-minus', d.pending_leave_count > 0 ? 'warning' : 'success', '', '/leaves/')}
         `;
@@ -893,7 +893,7 @@ const Dashboard = {
         );
 
         const feePaid = d.fee_paid || d.fee_status?.total_paid || d.fees?.paid || 0;
-        const feeDue = d.fee_due || d.fee_status?.total_due || d.fees?.due || 0;
+        const feeDue = d.fee_due ?? d.fee_status?.total_due ?? d.fees?.due ?? 0;
         this.buildDoughnutChart('chart-stud-fee', ['Paid', 'Due'], [feePaid, feeDue], ['#14B8A6', '#EF4444']);
 
         // Lists

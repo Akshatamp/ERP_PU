@@ -61,6 +61,20 @@ const SubmissionList = {
             if (e.target.id === 'evaluateModal') this.closeEvaluateModal();
         });
         document.getElementById('submitEvaluationBtn').addEventListener('click', () => this.submitEvaluation());
+
+        // Live-clamp the Marks Obtained field so it can never exceed max marks
+        const marksInput = document.getElementById('marksObtained');
+        if (marksInput) {
+            marksInput.addEventListener('input', () => {
+                const raw = marksInput.value;
+                if (raw === '') return;
+                let v = parseFloat(raw);
+                if (isNaN(v)) { marksInput.value = ''; return; }
+                const max = this.state.maxMarks;
+                if (v > max) marksInput.value = max;
+                else if (v < 0) marksInput.value = 0;
+            });
+        }
     },
 
     async loadData() {
@@ -192,7 +206,7 @@ const SubmissionList = {
         if (submission.marks !== null && submission.marks !== undefined) {
             marksInput.value = submission.marks;
         } else {
-            marksInput.value = '';
+            marksInput.value = this.state.maxMarks;
         }
         document.getElementById('feedback').value = submission.feedback || '';
 
@@ -214,7 +228,7 @@ const SubmissionList = {
                 <div>
                     <label style="font-weight: 600; font-size: 13px;">Attachment:</label>
                     <div style="margin-top: 8px;">
-                        <a href="${window.location.origin}${submission.attachment}" target="_blank" class="assignment-file-download">
+                        <a href="${Utils.resolveMediaUrl(submission.attachment)}" target="_blank" class="assignment-file-download">
                             <i class="fas fa-download"></i>
                             <span>Download Attachment</span>
                         </a>
@@ -274,7 +288,7 @@ const SubmissionList = {
         if (isEvaluated) {
             marksInput.value = submission.marks;
         } else {
-            marksInput.value = '';
+            marksInput.value = this.state.maxMarks;
         }
         document.getElementById('feedback').value = submission.feedback || (readOnly ? 'No feedback provided' : '');
 
@@ -300,7 +314,7 @@ const SubmissionList = {
                 <div>
                     <label style="font-weight: 600; font-size: 13px;">Attachment:</label>
                     <div style="margin-top: 8px;">
-                        <a href="${window.location.origin}${submission.attachment}" target="_blank" class="assignment-file-download">
+                        <a href="${Utils.resolveMediaUrl(submission.attachment)}" target="_blank" class="assignment-file-download">
                             <i class="fas fa-download"></i>
                             <span>Download Attachment</span>
                         </a>

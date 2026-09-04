@@ -179,14 +179,25 @@ class EnrollmentService:
         prefix = f"{program_code}{year_suffix}"
 
         # Use raw SQL to get all existing student_ids with this prefix
-        # (bypasses InstitutionAwareManager so uniqueness is checked across institutions)
+        # (bypasses InstitutionAwareManager so uniqueness is checked per institution,
+        # avoiding sequence clashes across different institutions sharing a prefix)
+        from institution.models import get_current_institution
+        institution = get_current_institution()
         existing_sequences = []
         with connection.cursor() as cursor:
-            cursor.execute('''
-                SELECT student_id
-                FROM student_student
-                WHERE student_id LIKE %s
-            ''', [f'{prefix}%'])
+            if institution is not None:
+                cursor.execute('''
+                    SELECT student_id
+                    FROM student_student
+                    WHERE student_id LIKE %s
+                    AND institution_id = %s
+                ''', [f'{prefix}%', institution.id])
+            else:
+                cursor.execute('''
+                    SELECT student_id
+                    FROM student_student
+                    WHERE student_id LIKE %s
+                ''', [f'{prefix}%'])
             results = cursor.fetchall()
 
         for result in results:

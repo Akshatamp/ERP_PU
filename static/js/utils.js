@@ -44,6 +44,15 @@ const Utils = {
         return Number(num).toLocaleString('en-IN');
     },
 
+    // Resolve a media/attachment file URL to a usable absolute URL.
+    // DRF FileFields serialize to an absolute URL when the request is in the
+    // serializer context, so we must NOT blindly prepend the origin again.
+    resolveMediaUrl(url) {
+        if (!url) return '';
+        if (/^https?:\/\//i.test(url)) return url;
+        return window.location.origin + url;
+    },
+
     // Format bytes to human readable format
     formatBytes(bytes) {
         if (!bytes || bytes === 0) return '0 Bytes';
