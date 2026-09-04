@@ -528,7 +528,14 @@ const Assignments = {
                         ${dueDate ? Utils.formatDateTime(assignment.due_date) : '-'}
                         ${isLate ? '<span class="late-warning-badge" style="margin-left: 8px;">LATE</span>' : ''}
                     </td>
-                    <td style="display: none;"></td>
+                    <td>
+                        ${assignment.attachment ? `
+                            <a href="${Utils.resolveMediaUrl(assignment.attachment)}" target="_blank" class="submitted-file-link" title="${Utils.escapeHtml(assignment.title)} - attachment">
+                                <i class="fas fa-paperclip"></i>
+                                <span>Download</span>
+                            </a>
+                        ` : '-'}
+                    </td>
                     <td>${submissionStatus}</td>
                     <td>${submission && submission.marks !== null && submission.marks !== undefined ? `<strong>${submission.marks}</strong>/${assignment.max_marks}` : '-'}</td>
                     <td class="actions-cell">
@@ -767,7 +774,7 @@ const Assignments = {
 
             ${submission.attachment ? `
                 <h4 style="margin: 20px 0 10px 0;">Attachment</h4>
-                <a href="${window.location.origin}${submission.attachment}" target="_blank" class="submitted-file-link">
+                <a href="${Utils.resolveMediaUrl(submission.attachment)}" target="_blank" class="submitted-file-link">
                     <i class="fas fa-download"></i>
                     <span>Download File</span>
                 </a>

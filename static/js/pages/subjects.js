@@ -199,8 +199,6 @@ const SubjectMasters = {
 
                 <td>${Utils.escapeHtml(item.name || '-')}</td>
 
-                <td>${item.credit || '-'}</td>
-
                 <td>${this.getSubjectTypeBadge(item.subject_type)}</td>
 
                 <td>${Utils.getStatusBadge(item.is_active ? 'active' : 'inactive')}</td>
@@ -301,8 +299,6 @@ const SubjectMasters = {
                 document.getElementById('short_name').value = data.short_name || '';
 
                 document.getElementById('description').value = data.description || '';
-
-                document.getElementById('credit').value = data.credit || data.credits || '';
 
                 document.getElementById('subject_type').value = data.subject_type || 'theory';
 
@@ -420,8 +416,6 @@ const SubjectMasters = {
 
             description: document.getElementById('description').value.trim(),
 
-            credit: parseInt(document.getElementById('credit').value) || null,
-
             subject_type: document.getElementById('subject_type').value,
 
             is_active: document.getElementById('is_active').checked
@@ -449,14 +443,6 @@ const SubjectMasters = {
         if (!formData.short_name) {
 
             this.showError('short_name', 'Short name is required');
-
-            return;
-
-        }
-
-        if (!formData.credit || formData.credit < 1) {
-
-            this.showError('credit', 'Valid credit is required');
 
             return;
 

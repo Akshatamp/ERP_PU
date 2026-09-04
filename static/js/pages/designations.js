@@ -114,7 +114,7 @@ const Designations = {
             <tr>
                 <td><span class="badge badge-info">${Utils.escapeHtml(d.code)}</span></td>
                 <td><strong>${Utils.escapeHtml(d.title)}</strong></td>
-                <td>${d.department ? Utils.escapeHtml(d.department.name) : '<span class="text-secondary">General</span>'}</td>
+                <td>${d.department_name ? Utils.escapeHtml(d.department_name) : '<span class="text-secondary">General</span>'}</td>
                 <td>₹${(d.min_salary || 0).toLocaleString()} - ₹${(d.max_salary || 0).toLocaleString()}</td>
                 <td>${Utils.getStatusBadge(d.is_active ? 'active' : 'inactive')}</td>
                 <td>

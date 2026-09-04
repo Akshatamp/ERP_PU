@@ -17,7 +17,7 @@ class AssignmentListSerializer(serializers.ModelSerializer):
         model = Assignment
         fields = [
             'id', 'title', 'description', 'subject_code', 'subject_name', 'section_name', 'faculty_name',
-            'due_date', 'status', 'max_marks', 'assignment_type', 'total_submissions', 'created_at'
+            'due_date', 'status', 'max_marks', 'assignment_type', 'total_submissions', 'attachment', 'created_at'
         ]
 
 class AssignmentDetailSerializer(serializers.ModelSerializer):

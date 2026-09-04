@@ -65,7 +65,7 @@ const Employees = {
 
                     role__in: 'faculty,hod,admin_staff,accountant,hr_manager,principal',
 
-                    limit: 100
+                    page_size: 500
 
                 });
 
@@ -291,7 +291,7 @@ const Employees = {
             try {
                 const userResponse = await Api.get('/auth/users/', {
                     role__in: 'faculty,hod,admin_staff,accountant,hr_manager,principal',
-                    limit: 100
+                    page_size: 500
                 });
                 this.state.users = userResponse.results || userResponse;
                 this.populateUserSelect();
@@ -1046,7 +1046,7 @@ const Employees = {
             try {
                 const userResponse = await Api.get('/auth/users/', {
                     role__in: 'faculty,hod,admin_staff,accountant,hr_manager,principal',
-                    limit: 100
+                    page_size: 500
                 });
                 this.state.users = userResponse.results || userResponse;
                 this.populateUserSelect();
