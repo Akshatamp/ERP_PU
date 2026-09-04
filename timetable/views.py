@@ -483,6 +483,7 @@ class TimetableViewByFaculty(APIView):
     def get(self, request, *args, **kwargs):
         faculty_id = request.query_params.get('faculty_id')
         academic_year_id = request.query_params.get('academic_year_id')
+        section_id = request.query_params.get('section_id')
 
         if not faculty_id or not academic_year_id:
             return Response({"error": "faculty_id and academic_year_id are required"}, status=status.HTTP_400_BAD_REQUEST)
@@ -498,6 +499,12 @@ class TimetableViewByFaculty(APIView):
             academic_year_id=academic_year_id,
             is_published=True
         ).select_related('course_subject__subject', 'section', 'classroom', 'laboratory', 'time_slot')
+
+        if section_id:
+            try:
+                entries = entries.filter(section_id=int(section_id))
+            except (ValueError, TypeError):
+                pass
 
         ensure_default_columns()
         columns = list(TimetableColumn.objects.filter(is_active=True).order_by('column_number'))

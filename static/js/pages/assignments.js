@@ -220,6 +220,21 @@ const Assignments = {
         document.getElementById('viewSubmissionModal').addEventListener('click', (e) => {
             if (e.target.id === 'viewSubmissionModal') this.closeViewModal();
         });
+
+        // View assignment detail modal
+        document.getElementById('viewAssignmentModalClose').addEventListener('click', () => this.closeViewAssignmentModal());
+        document.getElementById('closeViewAssignmentBtn').addEventListener('click', () => this.closeViewAssignmentModal());
+        document.getElementById('viewAssignmentModal').addEventListener('click', (e) => {
+            if (e.target.id === 'viewAssignmentModal') this.closeViewAssignmentModal();
+        });
+
+        // Edit assignment modal
+        document.getElementById('editAssignmentModalClose').addEventListener('click', () => this.closeEditModal());
+        document.getElementById('cancelEditBtn').addEventListener('click', () => this.closeEditModal());
+        document.getElementById('editAssignmentModal').addEventListener('click', (e) => {
+            if (e.target.id === 'editAssignmentModal') this.closeEditModal();
+        });
+        document.getElementById('saveEditBtn').addEventListener('click', () => this.saveEditAssignment());
     },
 
     async loadDependencies() {
@@ -482,7 +497,20 @@ const Assignments = {
                     <td>${Utils.getStatusBadge(assignment.status || 'draft')}</td>
                     <td>${assignment.max_marks || '-'}</td>
                     <td>
-                        <button class="btn btn-sm btn-info" onclick="Assignments.viewSubmissions('${assignment.id}')">
+                        <button class="btn btn-sm btn-info" onclick="Assignments.viewAssignmentDetail('${assignment.id}')" title="View Details">
+                            <i class="fas fa-eye"></i>
+                        </button>
+                        ${(this.state.isFaculty || this.state.isAdmin) ? `
+                            <button class="btn btn-sm btn-primary" onclick="Assignments.openEditModal('${assignment.id}')" title="Edit">
+                                <i class="fas fa-edit"></i>
+                            </button>
+                            ${(assignment.status === 'draft' || this.state.isAdmin) ? `
+                                <button class="btn btn-sm btn-danger" onclick="Assignments.handleDelete('${assignment.id}')" title="Delete">
+                                    <i class="fas fa-trash"></i>
+                                </button>
+                            ` : ''}
+                        ` : ''}
+                        <button class="btn btn-sm btn-info" onclick="Assignments.viewSubmissions('${assignment.id}')" style="margin-left: 4px;">
                             <i class="fas fa-users"></i> Submissions
                         </button>
                         ${assignment.status === 'draft' ? `
@@ -808,5 +836,262 @@ const Assignments = {
 
     closeViewModal() {
         document.getElementById('viewSubmissionModal').classList.remove('active');
+    },
+
+    // ---- View Assignment Detail ----
+    async viewAssignmentDetail(id) {
+        try {
+            const response = await Api.get(`/assignment/assignments/${id}/`);
+            const a = response;
+            const dueDate = a.due_date ? new Date(a.due_date) : null;
+            const body = document.getElementById('viewAssignmentBody');
+            body.innerHTML = `
+                <div style="display: grid; gap: 16px;">
+                    <div>
+                        <h3 style="margin: 0 0 4px 0;">${Utils.escapeHtml(a.title)}</h3>
+                        ${a.description ? `<p class="text-secondary" style="margin: 0;">${Utils.escapeHtml(a.description)}</p>` : ''}
+                    </div>
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                        <div><strong>Subject:</strong> <span class="badge badge-info">${Utils.escapeHtml(a.subject_code || '-')}</span> ${Utils.escapeHtml(a.subject_name || '')}</div>
+                        <div><strong>Section:</strong> ${Utils.escapeHtml(a.section_name || '-')}</div>
+                        <div><strong>Type:</strong> ${this.getAssignmentTypeBadge(a.assignment_type)}</div>
+                        <div><strong>Status:</strong> ${Utils.getStatusBadge(a.status || 'draft')}</div>
+                        <div><strong>Due Date:</strong> ${dueDate ? Utils.formatDateTime(a.due_date) : '-'}</div>
+                        <div><strong>Max Marks:</strong> ${a.max_marks || '-'}</div>
+                        <div><strong>Faculty:</strong> ${Utils.escapeHtml(a.faculty_name || '-')}</div>
+                        <div><strong>Created:</strong> ${a.created_at ? Utils.formatDateTime(a.created_at) : '-'}</div>
+                    </div>
+                    ${a.attachment ? `
+                        <div>
+                            <strong>Attachment:</strong>
+                            <a href="${Utils.resolveMediaUrl(a.attachment)}" target="_blank" class="submitted-file-link" style="margin-left: 8px;">
+                                <i class="fas fa-download"></i> Download
+                            </a>
+                        </div>
+                    ` : ''}
+                    ${a.total_submissions !== undefined ? `<div><strong>Submissions:</strong> ${a.total_submissions}</div>` : ''}
+                </div>
+            `;
+            document.getElementById('viewAssignmentModal').classList.add('active');
+        } catch (error) {
+            Utils.showToast('Failed to load assignment details', 'danger');
+        }
+    },
+
+    closeViewAssignmentModal() {
+        document.getElementById('viewAssignmentModal').classList.remove('active');
+    },
+
+    // ---- Edit Assignment ----
+    async openEditModal(id) {
+        try {
+            const a = await Api.get(`/assignment/assignments/${id}/`);
+            document.getElementById('editAssignmentId').value = a.id;
+            document.getElementById('editTitle').value = a.title || '';
+            document.getElementById('editDescription').value = a.description || '';
+            document.getElementById('editMaxMarks').value = a.max_marks || 100;
+            document.getElementById('editAssignmentType').value = a.assignment_type || 'homework';
+            document.getElementById('editStatus').value = a.status || 'draft';
+            const now = new Date();
+            const dueMin = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+            document.getElementById('editDueDate').min = dueMin;
+            if (a.due_date) {
+                const d = new Date(a.due_date);
+                const local = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+                document.getElementById('editDueDate').value = local;
+            }
+            // Show current attachment
+            const preview = document.getElementById('editAttachmentPreview');
+            if (a.attachment) {
+                preview.style.display = 'flex';
+                const fname = a.attachment.split('/').pop();
+                document.getElementById('editAttachmentName').textContent = fname;
+            } else {
+                preview.style.display = 'none';
+            }
+            document.getElementById('editAttachmentFile').value = '';
+            // Load cascading dropdowns
+            await this.loadEditYearDropdown(a);
+            document.getElementById('editAssignmentModal').classList.add('active');
+        } catch (error) {
+            Utils.showToast('Failed to load assignment for editing', 'danger');
+        }
+    },
+
+    async loadEditYearDropdown(assignment) {
+        const yearSelect = document.getElementById('editYearSelect');
+        const subjectSelect = document.getElementById('editSubjectSelect');
+        const sectionSelect = document.getElementById('editSectionSelect');
+        yearSelect.innerHTML = '<option value="">Loading...</option>';
+        subjectSelect.innerHTML = '<option value="">-- Select Year First --</option>';
+        subjectSelect.disabled = true;
+        sectionSelect.innerHTML = '<option value="">-- Select Subject First --</option>';
+        sectionSelect.disabled = true;
+        try {
+            let years = [];
+            if (Auth.getRole() === 'faculty') {
+                const response = await Api.get(`/academic/faculty-subject-allocations/?faculty=${Auth.getUser().id}&is_active=true`);
+                const allocs = response.results || response;
+                const seen = new Set();
+                allocs.forEach(a => {
+                    if (a.course_year && !seen.has(a.course_year)) {
+                        seen.add(a.course_year);
+                        years.push({ id: a.course_year, name: a.course_year_name || `Year ${a.course_year}`, academic_year: a.academic_year });
+                    }
+                });
+            } else {
+                const response = await Api.get('/academic/course-years/');
+                years = (response.results || response).map(cy => ({ id: cy.id, name: `Year ${cy.year_number} - ${cy.program_name || ''}`, academic_year: cy.academic_year }));
+            }
+            yearSelect.innerHTML = '<option value="">-- Select Year --</option>';
+            years.forEach(y => {
+                const opt = document.createElement('option');
+                opt.value = y.id;
+                opt.textContent = y.name;
+                opt.dataset.academicYear = y.academic_year || '';
+                yearSelect.appendChild(opt);
+            });
+            // Pre-select year if assignment has course_subject
+            if (assignment.course_subject) {
+                try {
+                    const cs = await Api.get(`/academic/course-subjects/${assignment.course_subject}/`);
+                    if (cs.course_year) {
+                        yearSelect.value = cs.course_year;
+                        await this.loadEditSubjectDropdown(cs.course_year, assignment);
+                    }
+                } catch(e) {
+                    // fallback: try to match by section
+                    if (assignment.section) {
+                        try {
+                            const sec = await Api.get(`/academic/sections/${assignment.section}/`);
+                            if (sec.course_year) {
+                                yearSelect.value = sec.course_year;
+                                await this.loadEditSubjectDropdown(sec.course_year, assignment);
+                            }
+                        } catch(e2) {}
+                    }
+                }
+            }
+            // Wire change events
+            yearSelect.onchange = async () => {
+                subjectSelect.innerHTML = '<option value="">Loading...</option>';
+                subjectSelect.disabled = true;
+                sectionSelect.innerHTML = '<option value="">-- Select Subject First --</option>';
+                sectionSelect.disabled = true;
+                if (yearSelect.value) await this.loadEditSubjectDropdown(yearSelect.value);
+            };
+        } catch (error) {
+            yearSelect.innerHTML = '<option value="">Failed to load years</option>';
+        }
+    },
+
+    async loadEditSubjectDropdown(yearId, assignment) {
+        const subjectSelect = document.getElementById('editSubjectSelect');
+        const sectionSelect = document.getElementById('editSectionSelect');
+        subjectSelect.innerHTML = '<option value="">Loading...</option>';
+        subjectSelect.disabled = true;
+        try {
+            const response = await Api.get(`/academic/course-subjects/?course_year=${yearId}`);
+            const subjects = response.results || response;
+            subjectSelect.innerHTML = '<option value="">-- Select Subject --</option>';
+            subjects.forEach(s => {
+                const opt = document.createElement('option');
+                opt.value = s.id;
+                opt.textContent = `${s.subject_code || ''} - ${s.subject_name || s.subject?.name || ''}`;
+                subjectSelect.appendChild(opt);
+            });
+            subjectSelect.disabled = false;
+            // Pre-select subject
+            if (assignment && assignment.course_subject) {
+                subjectSelect.value = assignment.course_subject;
+                await this.loadEditSectionDropdown(yearId, assignment);
+            }
+            subjectSelect.onchange = async () => {
+                sectionSelect.innerHTML = '<option value="">Loading...</option>';
+                sectionSelect.disabled = true;
+                if (subjectSelect.value) await this.loadEditSectionDropdown(yearId, assignment);
+            };
+        } catch (error) {
+            subjectSelect.innerHTML = '<option value="">Failed to load subjects</option>';
+        }
+    },
+
+    async loadEditSectionDropdown(yearId, assignment) {
+        const sectionSelect = document.getElementById('editSectionSelect');
+        sectionSelect.innerHTML = '<option value="">Loading...</option>';
+        try {
+            const response = await Api.get(`/academic/sections/?course_year=${yearId}`);
+            const sections = response.results || response;
+            sectionSelect.innerHTML = '<option value="">-- Select Section --</option>';
+            sections.forEach(s => {
+                const opt = document.createElement('option');
+                opt.value = s.id;
+                opt.textContent = `Section ${s.name}`;
+                sectionSelect.appendChild(opt);
+            });
+            sectionSelect.disabled = false;
+            // Pre-select section
+            if (assignment && assignment.section) {
+                sectionSelect.value = assignment.section;
+            }
+        } catch (error) {
+            sectionSelect.innerHTML = '<option value="">Failed to load sections</option>';
+        }
+    },
+
+    async saveEditAssignment() {
+        const id = document.getElementById('editAssignmentId').value;
+        const title = document.getElementById('editTitle').value.trim();
+        const description = document.getElementById('editDescription').value.trim();
+        const courseSubject = document.getElementById('editSubjectSelect').value;
+        const section = document.getElementById('editSectionSelect').value;
+        const assignmentType = document.getElementById('editAssignmentType').value;
+        const maxMarks = document.getElementById('editMaxMarks').value;
+        const dueDate = document.getElementById('editDueDate').value;
+        const status = document.getElementById('editStatus').value;
+        const attachmentFile = document.getElementById('editAttachmentFile').files[0];
+
+        if (!title || !courseSubject || !section || !dueDate) {
+            Utils.showToast('Please fill all required fields', 'warning');
+            return;
+        }
+
+        const formData = new FormData();
+        formData.append('title', title);
+        formData.append('description', description);
+        formData.append('course_subject', courseSubject);
+        formData.append('section', section);
+        formData.append('assignment_type', assignmentType);
+        formData.append('max_marks', maxMarks);
+        formData.append('due_date', dueDate);
+        formData.append('status', status);
+        formData.append('is_published', status === 'published');
+        if (attachmentFile) formData.append('attachment', attachmentFile);
+
+        try {
+            await Api.put(`/assignment/assignments/${id}/`, formData);
+            Utils.showToast('Assignment updated successfully', 'success');
+            this.closeEditModal();
+            this.loadData();
+        } catch (error) {
+            Utils.showToast('Failed to update assignment. ' + (error.data?.detail || ''), 'danger');
+        }
+    },
+
+    closeEditModal() {
+        document.getElementById('editAssignmentModal').classList.remove('active');
+    },
+
+    // ---- Delete Assignment ----
+    async handleDelete(id) {
+        const confirmed = await Utils.confirm('Are you sure you want to delete this assignment? This action cannot be undone.');
+        if (!confirmed) return;
+        try {
+            await Api.delete(`/assignment/assignments/${id}/`);
+            Utils.showToast('Assignment deleted successfully', 'success');
+            this.loadData();
+        } catch (error) {
+            Utils.showToast('Failed to delete assignment. ' + (error.data?.detail || ''), 'danger');
+        }
     }
 };

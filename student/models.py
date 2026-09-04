@@ -57,7 +57,7 @@ class Student(InstitutionAwareModel):
     ]
 
     user = models.OneToOneField(CustomUser, on_delete=models.CASCADE, related_name='student_profile')
-    student_id = models.CharField(max_length=30, unique=True)
+    student_id = models.CharField(max_length=30)
     roll_number = models.CharField(max_length=30, blank=True)
     department = models.ForeignKey(Department, on_delete=models.PROTECT, related_name='students')
     program = models.ForeignKey(Program, on_delete=models.PROTECT, related_name='students')
@@ -88,6 +88,12 @@ class Student(InstitutionAwareModel):
 
     class Meta:
         ordering = ['student_id']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['institution', 'student_id'],
+                name='unique_institution_student_id'
+            )
+        ]
 
     def save(self, *args, **kwargs):
         if not self.roll_number and self.student_id:
