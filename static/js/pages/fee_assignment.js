@@ -269,6 +269,8 @@ const FeeAssignment = {
 
         document.getElementById('assignmentConcession').addEventListener('input', () => this.updateFinalAmount());
 
+        // Re-fetch fee structures when student changes in the modal
+        document.getElementById('assignmentStudent').addEventListener('change', (e) => this.reloadFeeStructuresForStudent(e.target.value));
 
         // Bulk Assignment Modal
         document.getElementById('bulkAssignmentModalClose').addEventListener('click', () => this.closeBulkAssignmentModal());
@@ -1823,6 +1825,9 @@ const FeeAssignment = {
             const option = document.createElement('option');
             option.value = student.id;
             option.textContent = labelFor(student);
+            option.dataset.program = student.program || '';
+            option.dataset.yearNumber = student.current_year_number || '';
+            option.dataset.academicYear = student.academic_year || '';
             studentSelect.appendChild(option);
         });
 
@@ -1844,24 +1849,21 @@ const FeeAssignment = {
             studentSelect.disabled = false;
         }
 
-        // Populate fee structures dropdown - filtered by program and year
+        // Populate fee structures dropdown - filtered by the selected student's program and year
         try {
-            // Build query parameters for filtering
             const params = {};
-            if (this.state.selectedAcademicYear) {
-                params.academic_year = this.state.selectedAcademicYear;
-            }
-            if (this.state.selectedProgram) {
-                // Filter by specific program
-                params.program = this.state.selectedProgram;
-            }
-            // In edit mode load every year's structures so the assignment
-            // being edited always has its structure option available
-            if (!options.skipYearFilter && this.state.selectedSemester) {
-                // Get year_number from selected semester
-                const selectedYear = this.state.semesters.find(s => s.id == this.state.selectedSemester);
-                if (selectedYear && selectedYear.year_number !== undefined) {
-                    params.year_number = selectedYear.year_number;
+            // Use the selected student's program and year (not page-level filters)
+            // Academic year is intentionally NOT filtered: fee structures for a
+            // student's program+year are shown regardless of which academic year
+            // they were created under, so the dropdown populates even when no
+            // filters are applied.
+            const selectedOption = studentSelect.options[studentSelect.selectedIndex];
+            if (selectedOption && selectedOption.value) {
+                if (selectedOption.dataset.program) {
+                    params.program = selectedOption.dataset.program;
+                }
+                if (selectedOption.dataset.yearNumber) {
+                    params.year_number = selectedOption.dataset.yearNumber;
                 }
             }
 
@@ -1897,6 +1899,51 @@ const FeeAssignment = {
 
         // Show modal
         modal.classList.add('active');
+    },
+
+    async reloadFeeStructuresForStudent(studentId) {
+        const structureSelect = document.getElementById('assignmentStructure');
+        if (!studentId) {
+            structureSelect.innerHTML = '<option value="">Select Student First</option>';
+            return;
+        }
+        // Find the student's program and year from the dropdown option data
+        const studentSelect = document.getElementById('assignmentStudent');
+        const selectedOption = studentSelect.options[studentSelect.selectedIndex];
+        if (!selectedOption || !selectedOption.dataset.program) return;
+
+        const params = {};
+        if (selectedOption.dataset.program) params.program = selectedOption.dataset.program;
+        if (selectedOption.dataset.yearNumber) params.year_number = selectedOption.dataset.yearNumber;
+
+        try {
+            const response = await Api.get('/fees/fee-structures/', params);
+            this.state.feeStructures = response.results || response;
+            structureSelect.innerHTML = '<option value="">Select Structure</option>';
+            if (this.state.feeStructures.length > 0) {
+                const allFeeOption = document.createElement('option');
+                allFeeOption.value = 'all';
+                allFeeOption.textContent = `All Fee (${this.state.feeStructures.length} components)`;
+                structureSelect.appendChild(allFeeOption);
+                this.state.feeStructures.forEach(struct => {
+                    const option = document.createElement('option');
+                    option.value = struct.id;
+                    option.textContent = `${Utils.escapeHtml(struct.component_name || struct.fee_component?.name || 'Fee')} - ${Utils.formatCurrency(struct.amount)} (${Utils.escapeHtml(struct.program_name || struct.program?.name || '')} - Year ${(struct.year_number)})`;
+                    option.dataset.amount = struct.amount || 0;
+                    structureSelect.appendChild(option);
+                });
+            } else {
+                structureSelect.innerHTML = '<option value="">No fee structures found</option>';
+            }
+            // Reset amount fields
+            document.getElementById('assignmentOriginalAmount').value = '';
+            document.getElementById('assignmentFinalAmount').value = '';
+            document.getElementById('assignmentConcession').value = 0;
+            document.getElementById('singleFeeForm').style.display = 'grid';
+            document.getElementById('allFeeForm').style.display = 'none';
+        } catch (error) {
+            console.error('Failed to reload fee structures:', error);
+        }
     },
 
 

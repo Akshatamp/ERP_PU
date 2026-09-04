@@ -297,7 +297,10 @@ const TimetableView = {
 
             facultySelect.disabled = !e.target.value;
 
-
+            // Reset section dropdown
+            const sectionSelect = document.getElementById('facultySection');
+            sectionSelect.innerHTML = '<option value="">-- All Sections --</option>';
+            sectionSelect.disabled = true;
 
             if (e.target.value) {
 
@@ -305,6 +308,17 @@ const TimetableView = {
 
             }
 
+        });
+
+        // Load sections when faculty is selected
+        document.getElementById('faculty').addEventListener('change', (e) => {
+            const sectionSelect = document.getElementById('facultySection');
+            sectionSelect.innerHTML = '<option value="">-- All Sections --</option>';
+            if (e.target.value) {
+                this.loadFacultySections(e.target.value, document.getElementById('facultyAcademicYear').value);
+            } else {
+                sectionSelect.disabled = true;
+            }
         });
 
     },
@@ -639,6 +653,31 @@ const TimetableView = {
 
     },
 
+    async loadFacultySections(facultyId, academicYearId) {
+        const sectionSelect = document.getElementById('facultySection');
+        sectionSelect.innerHTML = '<option value="">-- All Sections --</option>';
+        sectionSelect.disabled = true;
+        try {
+            const params = { faculty: facultyId, is_active: true };
+            if (academicYearId) params.academic_year = academicYearId;
+            const response = await Api.get('/academic/faculty-subject-allocations/', params);
+            const allocations = response.results || response;
+            const seen = new Set();
+            allocations.forEach(a => {
+                if (a.section && !seen.has(a.section)) {
+                    seen.add(a.section);
+                    const option = document.createElement('option');
+                    option.value = a.section;
+                    option.textContent = a.section_name || `Section ${a.section}`;
+                    sectionSelect.appendChild(option);
+                }
+            });
+            sectionSelect.disabled = seen.size === 0;
+        } catch (error) {
+            console.error('Failed to load faculty sections:', error);
+        }
+    },
+
 
 
     async loadTimeSlots() {
@@ -796,6 +835,9 @@ const TimetableView = {
             academic_year_id: academicYearId
 
         };
+
+        const sectionId = document.getElementById('facultySection').value;
+        if (sectionId) params.section_id = sectionId;
 
         console.log('Fetching faculty timetable with params:', params);
 
