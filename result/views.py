@@ -18,6 +18,23 @@ from examination.models import MarksEntry, ExamSchedule
 from student.models import Student, StudentAcademicRecord, StudentSubjectRegistration
 from academic.models import AcademicYear, CourseSubject, CourseYear, Section
 import json
+import logging
+
+logger = logging.getLogger(__name__)
+
+
+def _send_whatsapp_for_notification(notification):
+    """Best-effort auto-send of a notification over WhatsApp. Never raises."""
+    try:
+        from utils.whatsapp import send_notification_via_whatsapp
+        result = send_notification_via_whatsapp(notification)
+        if not result.get("success"):
+            logger.warning(
+                "WhatsApp send for notification %s did not succeed: %s",
+                notification.pk, result.get("error"),
+            )
+    except Exception:
+        logger.exception("WhatsApp auto-send failed for notification %s", notification.pk)
 
 
 def get_current_academic_year():
@@ -759,7 +776,7 @@ class StudentPromotionApproveView(APIView):
                         graduating_with_pending_fees += 1
 
                         # Create notification for student
-                        Notification.objects.create(
+                        notification = Notification.objects.create(
                             title="Pending Fee Dues - Graduation Alert",
                             message=f"You have ₹{total_pending:.2f} pending fee dues. Please clear your dues before graduation to avoid any issues with your degree certificate.",
                             notification_type='fee',
@@ -768,13 +785,14 @@ class StudentPromotionApproveView(APIView):
                             sent_by=request.user,
                             sent_at=timezone.now()
                         )
+                        _send_whatsapp_for_notification(notification)
 
                         # Create notification for admins
                         super_admins = CustomUser.objects.filter(role__name='super_admin', is_active=True)
                         admin_ids = list(super_admins.values_list('id', flat=True))
 
                         if admin_ids:
-                            Notification.objects.create(
+                            admin_notification = Notification.objects.create(
                                 title="Graduating Student with Pending Fees",
                                 message=f"Student {student.user.get_full_name()} (ID: {student.student_id}) is graduating with ₹{total_pending:.2f} pending fee dues.",
                                 notification_type='fee',
@@ -783,6 +801,7 @@ class StudentPromotionApproveView(APIView):
                                 sent_by=request.user,
                                 sent_at=timezone.now()
                             )
+                            _send_whatsapp_for_notification(admin_notification)
 
             promo.status = 'approved'
             promo.approved_by = request.user

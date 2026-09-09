@@ -61,10 +61,11 @@ class AttendanceCreateSerializer(serializers.ModelSerializer):
 
     class Meta(metaclass=LiveExampleMeta):
         model = Attendance
-        fields = ['section', 'date', 'course_subject', 'academic_year', 'remarks', 'records']
+        fields = ['section', 'date', 'course_subject', 'academic_year', 'remarks', 'status', 'records']
         extra_kwargs = {
             'course_subject': {'required': False, 'allow_null': True},
-            'time_slot': {'required': False, 'allow_null': True}
+            'time_slot': {'required': False, 'allow_null': True},
+            'status': {'required': False, 'default': 'draft'}
         }
         swagger_schema_fields = {
             'example': {
@@ -88,6 +89,13 @@ class AttendanceCreateSerializer(serializers.ModelSerializer):
         if value < yesterday:
             raise serializers.ValidationError(
                 "Attendance can only be marked for today or the previous day."
+            )
+        return value
+
+    def validate_status(self, value):
+        if value not in ('draft', 'submitted'):
+            raise serializers.ValidationError(
+                "Attendance can only be created as 'draft' or 'submitted'."
             )
         return value
 
@@ -125,6 +133,9 @@ class AttendanceCreateSerializer(serializers.ModelSerializer):
         # Set faculty to current user
         validated_data['faculty'] = user
 
+        if validated_data.get('status') == 'submitted':
+            validated_data['submitted_at'] = timezone.now()
+
         attendance = Attendance.objects.create(**validated_data)
 
         for record_data in records_data:
@@ -149,16 +160,27 @@ class AttendanceUpdateSerializer(serializers.ModelSerializer):
 
     class Meta(metaclass=LiveExampleMeta):
         model = Attendance
-        fields = ['remarks', 'records']
+        fields = ['remarks', 'records', 'status']
+        extra_kwargs = {
+            'status': {'required': False}
+        }
         swagger_schema_fields = {
             'example': {
                 'remarks': 'Corrected after parent confirmation',
+                'status': 'submitted',
                 'records': [
                     {'student': 1, 'status': 'present', 'remarks': ''},
                     {'student': 2, 'status': 'leave', 'remarks': 'Approved leave on record'}
                 ],
             }
         }
+
+    def validate_status(self, value):
+        if value != 'submitted':
+            raise serializers.ValidationError(
+                "Only 'submitted' can be set via this endpoint (use the approve endpoint for approval)."
+            )
+        return value
 
     @transaction.atomic
     def update(self, instance, validated_data):
@@ -172,8 +194,12 @@ class AttendanceUpdateSerializer(serializers.ModelSerializer):
                 "Attendance can only be marked for today or the previous day."
             )
 
+        new_status = validated_data.pop('status', None)
         records_data = validated_data.pop('records', None)
         instance.remarks = validated_data.get('remarks', instance.remarks)
+        if new_status == 'submitted':
+            instance.status = 'submitted'
+            instance.submitted_at = timezone.now()
         instance.save()
 
         if records_data:

@@ -1,0 +1,367 @@
+import logging
+import re
+
+import requests
+from django.conf import settings
+
+logger = logging.getLogger(__name__)
+
+WHATSAPP_API_BASE = "https://graph.facebook.com"
+
+
+def _api_url(endpoint):
+    version = getattr(settings, "WHATSAPP_API_VERSION", "v21.0")
+    phone_number_id = getattr(settings, "WHATSAPP_PHONE_NUMBER_ID", "")
+    return f"{WHATSAPP_API_BASE}/{version}/{phone_number_id}/{endpoint}"
+
+
+def _headers():
+    token = getattr(settings, "WHATSAPP_ACCESS_TOKEN", "")
+    return {
+        "Authorization": f"Bearer {token}",
+        "Content-Type": "application/json",
+    }
+
+
+def _is_configured():
+    if not getattr(settings, "WHATSAPP_ACCESS_TOKEN", ""):
+        logger.warning("WHATSAPP_ACCESS_TOKEN is not configured.")
+        return False
+    if not getattr(settings, "WHATSAPP_PHONE_NUMBER_ID", ""):
+        logger.warning("WHATSAPP_PHONE_NUMBER_ID is not configured.")
+        return False
+    return True
+
+
+def normalize_phone(phone):
+    """Normalize an Indian mobile number to E.164 format for the WhatsApp API."""
+    if not phone:
+        return None
+    digits = re.sub(r"[^\d]", "", str(phone))
+    if digits.startswith("0") and len(digits) == 11:
+        digits = digits[1:]
+    if digits.startswith("91") and len(digits) == 12:
+        return f"+{digits}"
+    if len(digits) == 10 and digits[0] in "6789":
+        return f"+91{digits}"
+    if re.fullmatch(r"\+?\d{10,15}", str(phone)):
+        return f"+{digits}"
+    return None
+
+
+def send_text_message(phone, message):
+    """Send a free-form text message via the WhatsApp Cloud API."""
+    if not _is_configured():
+        return {"success": False, "error": "WhatsApp is not configured"}
+
+    recipient = normalize_phone(phone)
+    if not recipient:
+        return {"success": False, "error": f"Invalid phone number: {phone}"}
+
+    payload = {
+        "messaging_product": "whatsapp",
+        "recipient_type": "individual",
+        "to": recipient,
+        "type": "text",
+        "text": {"preview_url": False, "body": message},
+    }
+
+    try:
+        response = requests.post(_api_url("messages"), headers=_headers(), json=payload, timeout=30)
+        data = response.json()
+        if response.status_code >= 200 and response.status_code < 300 and data.get("messages"):
+            return {
+                "success": True,
+                "message_id": data["messages"][0]["id"],
+                "status": data["messages"][0].get("message_status") or data["messages"][0].get("status") or "sent",
+                "recipient": recipient,
+            }
+        return {"success": False, "error": data.get("error", {}).get("message", "Unknown error"), "response": data}
+    except requests.RequestException as exc:
+        logger.error("WhatsApp text message request failed for %s: %s", recipient, exc)
+        return {"success": False, "error": str(exc)}
+
+
+def send_template_message(phone, template_name, language_code="en_US", components=None):
+    """Send an approved template message via the WhatsApp Cloud API."""
+    if not _is_configured():
+        return {"success": False, "error": "WhatsApp is not configured"}
+
+    recipient = normalize_phone(phone)
+    if not recipient:
+        return {"success": False, "error": f"Invalid phone number: {phone}"}
+
+    payload = {
+        "messaging_product": "whatsapp",
+        "recipient_type": "individual",
+        "to": recipient,
+        "type": "template",
+        "template": {
+            "name": template_name,
+            "language": {"code": language_code},
+        },
+    }
+    if components:
+        payload["template"]["components"] = components
+
+    try:
+        response = requests.post(_api_url("messages"), headers=_headers(), json=payload, timeout=30)
+        data = response.json()
+        if response.status_code >= 200 and response.status_code < 300 and data.get("messages"):
+            return {
+                "success": True,
+                "message_id": data["messages"][0]["id"],
+                "status": data["messages"][0].get("message_status") or data["messages"][0].get("status") or "sent",
+                "recipient": recipient,
+            }
+        return {"success": False, "error": data.get("error", {}).get("message", "Unknown error"), "response": data}
+    except requests.RequestException as exc:
+        logger.error("WhatsApp template message request failed for %s: %s", recipient, exc)
+        return {"success": False, "error": str(exc)}
+
+
+def get_user_phone(user):
+    """Best-effort phone resolution for a recipient.
+
+    Checks, in order: the account's phone, the student profile's phone,
+    the employee profile's phone, and finally (for students) parent info
+    guardian/father/mother numbers.
+    """
+    account_phone = getattr(user, "phone", "") or ""
+    if account_phone.strip():
+        return account_phone.strip()
+
+    student = getattr(user, "student_profile", None)
+    if student is not None:
+        student_phone = getattr(student, "phone", "") or ""
+        if student_phone.strip():
+            return student_phone.strip()
+
+    employee = getattr(user, "employee_profile", None)
+    if employee is not None:
+        employee_phone = getattr(employee, "phone", "") or ""
+        if employee_phone.strip():
+            return employee_phone.strip()
+
+    if student is not None:
+        parent_info = getattr(student, "parent_info", None)
+        if parent_info is not None:
+            for field in ("guardian_phone", "father_phone", "mother_phone"):
+                value = getattr(parent_info, field, "") or ""
+                if value.strip():
+                    return value.strip()
+
+    return None
+
+
+def resolve_notification_users(notification):
+    """Resolve the list of CustomUser recipients for a notification."""
+    from django.db.models import Q
+
+    from accounts.models import CustomUser
+
+    users = CustomUser.objects.filter(is_active=True)
+
+    if notification.is_global:
+        return list(users.filter(role__isnull=False))
+
+    conditions = Q(pk__in=[])
+
+    target_users = notification.target_users or []
+    target_user_ids = [int(uid) for uid in target_users if str(uid).isdigit()]
+    if target_user_ids:
+        conditions |= Q(id__in=target_user_ids)
+
+    target_roles = notification.target_roles or []
+    for role in target_roles:
+        conditions |= Q(role__name=role)
+
+    target_departments = notification.target_departments or []
+    dept_ids = [int(did) for did in target_departments if str(did).isdigit()]
+    if dept_ids:
+        conditions |= Q(student_profile__department_id__in=dept_ids) | Q(
+            employee_profile__department_id__in=dept_ids
+        )
+
+    target_sections = notification.target_sections or []
+    section_ids = [int(sid) for sid in target_sections if str(sid).isdigit()]
+    if section_ids:
+        conditions |= Q(student_profile__current_section_id__in=section_ids)
+
+    return list(users.filter(conditions).distinct())
+
+
+def send_notification_via_whatsapp(notification):
+    """
+    Send a notification to all resolved recipients over WhatsApp as free-form text.
+
+    Note: Meta requires an approved template message for the first contact with a
+    recipient outside the 24-hour customer-service window. Use the template helpers
+    (send_template_message) for that scenario; this helper is best used for
+    notifications within the 24-hour window.
+    """
+    if not getattr(settings, "WHATSAPP_AUTO_SEND", True):
+        return {"success": False, "error": "WhatsApp auto-send is disabled"}
+    if not _is_configured():
+        return {"success": False, "error": "WhatsApp is not configured"}
+
+    if not notification.pk:
+        logger.warning("Notification has no id (deleted or unsaved); skipping WhatsApp send")
+        return {"success": False, "error": "Notification no longer exists"}
+
+    from notification.models import Notification as NotificationModel
+
+    if not NotificationModel.objects.filter(pk=notification.pk).exists():
+        logger.warning("Notification %s no longer exists; skipping WhatsApp send", notification.pk)
+        return {"success": False, "error": "Notification no longer exists"}
+
+    from notification.models import WhatsAppMessage
+
+    recipients = resolve_notification_users(notification)
+    body = f"{notification.title}\n\n{notification.message}"
+
+    if not recipients:
+        # Persist a failed log row so silent drops are visible to admins.
+        try:
+            WhatsAppMessage.objects.create(
+                notification=notification,
+                recipient=None,
+                phone="",
+                direction="outbound",
+                message_type="text",
+                message_body=body,
+                status="failed",
+                message_id="",
+                error_detail="No recipients with phone numbers found",
+            )
+        except Exception as exc:
+            logger.error("Failed to log WhatsApp failure for notification %s: %s", notification.id, exc)
+        return {"success": False, "error": "No recipients with phone numbers found"}
+
+    results = []
+
+    for user in recipients:
+        phone = get_user_phone(user)
+        if not phone:
+            results.append(
+                {"user_id": user.id, "phone": "", "success": False, "error": "No phone number on user profile"}
+            )
+            continue
+        result = send_text_message(phone, body)
+        try:
+            WhatsAppMessage.objects.create(
+                notification=notification,
+                recipient=user,
+                phone=result.get("recipient") or normalize_phone(phone) or "",
+                message_type="text",
+                direction="outbound",
+                message_body=body,
+                status=result.get("status") or ("sent" if result["success"] else "failed"),
+                message_id=result.get("message_id") or "",
+                error_detail=result.get("error") or "",
+            )
+        except Exception as exc:
+            logger.error(
+                "Failed to log WhatsApp message for notification %s, user %s: %s",
+                notification.id, user.id, exc,
+            )
+        results.append({"user_id": user.id, "phone": phone, **result})
+
+    successes = sum(1 for r in results if r.get("success"))
+    return {"success": True, "total": len(results), "sent": successes, "details": results}
+
+
+def process_whatsapp_payload(payload):
+    """Process an incoming webhook payload from Meta and log any messages.
+
+    Handles both inbound messages (``messages``) and outbound delivery
+    updates (``statuses``). Status updates are matched back to the outbound
+    ``WhatsAppMessage`` row by its stored ``message_id`` and stored on the
+    same row so the real ``delivered``/``failed`` outcome is visible to admins.
+    """
+    from notification.models import WhatsAppMessage
+
+    entries = payload.get("entry", [])
+    processed = []
+
+    for entry in entries:
+        for change in entry.get("changes", []):
+            value = change.get("value", {})
+
+            for status in value.get("statuses", []):
+                message_id = status.get("id") or ""
+                new_status = status.get("status") or ""
+                recipient_id = status.get("recipient_id") or ""
+                error_text = ""
+                for err in status.get("errors") or []:
+                    error_text = err.get("message") or f"Error code {err.get('code')}"
+                    break
+                try:
+                    row = WhatsAppMessage.objects.filter(message_id=message_id).order_by("-id").first()
+                    if row is None:
+                        WhatsAppMessage.objects.create(
+                            recipient=None,
+                            phone=recipient_id,
+                            message_type="text",
+                            direction="outbound",
+                            message_body="",
+                            status=new_status or "delivered",
+                            message_id=message_id,
+                            error_detail=error_text or "Delivery update received for unknown message",
+                            inbound_metadata={"status": new_status},
+                        )
+                        processed.append(
+                            {"message_id": message_id, "status": new_status, "matched": False, "error": error_text}
+                        )
+                        continue
+                    row.status = new_status or row.status
+                    if error_text:
+                        row.error_detail = error_text
+                    row.inbound_metadata = {"status": new_status, "recipient_id": recipient_id}
+                    row.save(update_fields=["status", "error_detail", "inbound_metadata"])
+                    processed.append(
+                        {"message_id": message_id, "status": new_status, "matched": True, "error": error_text}
+                    )
+                except Exception as exc:
+                    logger.error("Failed to process WhatsApp status update %s: %s", message_id, exc)
+
+            for contact in value.get("contacts", []):
+                phone = contact.get("wa_id")
+                for message in value.get("messages", []):
+                    body = ""
+                    msg_type = message.get("type", "unknown")
+                    if msg_type == "text":
+                        body = message.get("text", {}).get("body", "")
+                    elif msg_type in ("image", "video", "audio", "document"):
+                        body = message.get(msg_type, {}).get("caption", "") or f"[{msg_type} attachment received]"
+                    else:
+                        body = f"[{msg_type} message received]"
+
+                    try:
+                        WhatsAppMessage.objects.create(
+                            recipient=None,
+                            phone=phone or contact.get("phone_metadata", {}).get("display_phone", ""),
+                            message_type=msg_type,
+                            direction="inbound",
+                            message_body=body,
+                            status="received",
+                            message_id=message.get("id") or "",
+                            inbound_metadata={
+                                "profile_name": contact.get("profile", {}).get("name"),
+                                "timestamp": message.get("timestamp"),
+                                "from": message.get("from"),
+                            },
+                        )
+                    except Exception as exc:
+                        logger.error("Failed to log inbound WhatsApp message: %s", exc)
+                    processed.append({"from": phone, "type": msg_type, "body": body, "message_id": message.get("id")})
+
+    return processed
+
+
+def verify_webhook(hub_mode, hub_verify_token, hub_challenge):
+    """Verify a Meta webhook subscription request, returning the challenge or None."""
+    expected_token = getattr(settings, "WHATSAPP_VERIFY_TOKEN", "")
+    if hub_mode == "subscribe" and expected_token and hub_verify_token == expected_token:
+        return hub_challenge
+    return None

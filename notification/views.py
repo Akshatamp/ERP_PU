@@ -6,10 +6,15 @@ from django.db.models import Q, Count
 from django.utils import timezone
 from django.shortcuts import get_object_or_404
 from django_filters.rest_framework import DjangoFilterBackend
-from .models import Notification, NotificationRead
+import logging
+
+logger = logging.getLogger(__name__)
+
+from .models import Notification, NotificationRead, WhatsAppMessage
 from .serializers import (
     NotificationListSerializer, NotificationDetailSerializer,
-    NotificationCreateSerializer, NotificationMarkReadSerializer
+    NotificationCreateSerializer, NotificationMarkReadSerializer,
+    WhatsAppMessageSerializer
 )
 from accounts.permissions import IsSuperAdmin, IsAdminStaff, IsHOD, IsPrincipal
 from audit.utils import create_audit_log
@@ -145,8 +150,21 @@ class NotificationListCreateView(generics.ListCreateAPIView):
              pass
 
         sent_at = timezone.now() if not serializer.validated_data.get('scheduled_at') else None
-        serializer.save(sent_by=user, sent_at=sent_at)
+        notification = serializer.save(sent_by=user, sent_at=sent_at)
         create_audit_log(user=user, action='CREATE', module='notification', description=f"Created notification: {serializer.validated_data['title']}", request=self.request)
+
+        # Auto-send over WhatsApp for immediately-sent notifications
+        if notification.sent_at:
+            from utils.whatsapp import send_notification_via_whatsapp
+            try:
+                result = send_notification_via_whatsapp(notification)
+                if not result.get("success"):
+                    logger.warning(
+                        "WhatsApp auto-send for notification %s did not succeed: %s",
+                        notification.id, result.get("error"),
+                    )
+            except Exception:
+                logger.exception("WhatsApp auto-send failed for notification %s", notification.id)
 
 class NotificationDetailView(generics.RetrieveUpdateDestroyAPIView):
     queryset = Notification.objects.all()
@@ -279,4 +297,61 @@ class NotificationSendView(APIView):
 
         notification.sent_at = timezone.now()
         notification.save()
-        return Response({"message": "Notification sent."})
+
+        # Auto-send over WhatsApp whenever a notification is sent out
+        from utils.whatsapp import send_notification_via_whatsapp
+        try:
+            result = send_notification_via_whatsapp(notification)
+            if not result.get("success"):
+                return Response({"message": "Notification sent.", "whatsapp": result}, status=status.HTTP_502_BAD_GATEWAY)
+            return Response({"message": "Notification sent.", "whatsapp": result})
+        except Exception as exc:
+            logger.exception("WhatsApp auto-send failed for notification %s", notification.id)
+            return Response({"message": "Notification sent.", "whatsapp": {"success": False, "error": str(exc)}})
+
+
+class NotificationWhatsAppSendView(APIView):
+    """
+    Send an existing notification to its recipients over WhatsApp on demand
+    (e.g. to retry a failed auto-send).
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, pk):
+        from utils.whatsapp import send_notification_via_whatsapp
+
+        notification = get_object_or_404(Notification, pk=pk)
+        can_send = (
+            request.user.is_superuser
+            or request.user.role.name in ['super_admin', 'admin_staff', 'principal']
+        )
+        if not can_send:
+            return Response({"error": "Unauthorized"}, status=status.HTTP_403_FORBIDDEN)
+
+        result = send_notification_via_whatsapp(notification)
+        create_audit_log(
+            user=request.user,
+            action='SEND',
+            module='notification_whatsapp',
+            description=f"Sent notification '{notification.title}' over WhatsApp to {result.get('sent', 0)} recipients",
+            request=request,
+            new_value=result.get("details"),
+        )
+        if not result.get("success"):
+            return Response({"error": result.get("error", "Send failed")}, status=status.HTTP_502_BAD_GATEWAY)
+        return Response({"message": "WhatsApp messages sent.", **result})
+
+
+class WhatsAppMessageListView(generics.ListAPIView):
+    """
+    List the WhatsApp message log (outbound and inbound).
+    """
+    serializer_class = WhatsAppMessageSerializer
+    permission_classes = [permissions.IsAuthenticated, IsSuperAdminOrPrincipalOrAdminStaff]
+    filter_backends = [DjangoFilterBackend, filters.OrderingFilter]
+    filterset_fields = ['direction', 'status', 'message_type', 'notification']
+    ordering_fields = ['sent_at']
+    ordering = ['-sent_at']
+
+    def get_queryset(self):
+        return WhatsAppMessage.objects.all()

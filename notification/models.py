@@ -45,6 +45,48 @@ class Notification(InstitutionAwareModel):
     def __str__(self):
         return self.title
 
+class WhatsAppMessage(models.Model):
+    DIRECTION_CHOICES = [
+        ('outbound', 'Outbound'),
+        ('inbound', 'Inbound'),
+    ]
+    STATUS_CHOICES = [
+        ('queued', 'Queued'),
+        ('sent', 'Sent'),
+        ('delivered', 'Delivered'),
+        ('read', 'Read'),
+        ('failed', 'Failed'),
+        ('received', 'Received'),
+    ]
+    TYPE_CHOICES = [
+        ('text', 'Text'),
+        ('template', 'Template'),
+        ('image', 'Image'),
+        ('video', 'Video'),
+        ('audio', 'Audio'),
+        ('document', 'Document'),
+        ('location', 'Location'),
+        ('unknown', 'Unknown'),
+    ]
+
+    notification = models.ForeignKey(Notification, on_delete=models.SET_NULL, null=True, blank=True, related_name='whatsapp_messages')
+    recipient = models.ForeignKey(CustomUser, on_delete=models.SET_NULL, null=True, blank=True, related_name='whatsapp_messages')
+    phone = models.CharField(max_length=30, blank=True)
+    direction = models.CharField(max_length=10, choices=DIRECTION_CHOICES, default='outbound')
+    message_type = models.CharField(max_length=20, choices=TYPE_CHOICES, default='text')
+    message_body = models.TextField(blank=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='queued')
+    message_id = models.CharField(max_length=100, blank=True, default="")
+    error_detail = models.TextField(blank=True, default="")
+    inbound_metadata = models.JSONField(default=dict, blank=True)
+    sent_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-sent_at']
+
+    def __str__(self):
+        return f"{self.direction} WhatsApp {self.message_type} to {self.phone or self.recipient_id} ({self.status})"
+
 class NotificationRead(InstitutionAwareModel):
     notification = models.ForeignKey(Notification, on_delete=models.CASCADE, related_name='read_records')
     user = models.ForeignKey(CustomUser, on_delete=models.CASCADE, related_name='notification_reads')

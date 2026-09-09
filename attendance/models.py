@@ -21,6 +21,7 @@ class Attendance(InstitutionAwareModel):
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='draft')
     remarks = models.TextField(blank=True)
     submitted_at = models.DateTimeField(null=True, blank=True)
+    notified_at = models.DateTimeField(null=True, blank=True)
     approved_by = models.ForeignKey(CustomUser, on_delete=models.SET_NULL, null=True, blank=True, related_name='approved_attendances')
     approved_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

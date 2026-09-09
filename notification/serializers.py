@@ -1,6 +1,6 @@
 from rest_framework import serializers
 from utils.swagger import LiveExampleMeta
-from .models import Notification, NotificationRead
+from .models import Notification, NotificationRead, WhatsAppMessage
 
 class NotificationListSerializer(serializers.ModelSerializer):
     sent_by_name = serializers.CharField(source='sent_by.full_name', read_only=True)
@@ -87,3 +87,15 @@ class NotificationMarkReadSerializer(serializers.Serializer):
 
 class NotificationBulkMarkReadSerializer(serializers.Serializer):
     notification_ids = serializers.ListField(child=serializers.IntegerField())
+
+class WhatsAppMessageSerializer(serializers.ModelSerializer):
+    recipient_name = serializers.CharField(source='recipient.full_name', read_only=True)
+    notification_title = serializers.CharField(source='notification.title', read_only=True)
+
+    class Meta:
+        model = WhatsAppMessage
+        fields = [
+            'id', 'notification', 'notification_title', 'recipient', 'recipient_name',
+            'phone', 'direction', 'message_type', 'message_body', 'status',
+            'message_id', 'error_detail', 'inbound_metadata', 'sent_at'
+        ]

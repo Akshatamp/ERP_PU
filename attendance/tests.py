@@ -2,6 +2,7 @@ from django.test import TestCase
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
 from django.utils import timezone
+from unittest import mock
 
 from institution.models import Institution, set_current_institution, set_allow_all
 from accounts.models import CustomUser, Role
@@ -11,6 +12,7 @@ from academic.models import (
 )
 from student.models import Student, StudentSubjectRegistration
 from attendance.models import Attendance, AttendanceRecord
+from notification.models import Notification
 
 
 def auth_client(user):
@@ -372,3 +374,290 @@ class SubjectWiseAttendanceSessionTests(HindiFacultyScenarioTestMixin, TestCase)
         results = response.data['results']
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0]['course_subject'], self.hindi_cs.id)
+
+
+class AttendanceSubmissionNotificationTests(HindiFacultyScenarioTestMixin, TestCase):
+    """Submitting attendance must notify the affected (absent/late/leave)
+    students and the responsible staff, both in-app and over WhatsApp."""
+
+    def _session(self, statuses):
+        session = Attendance.objects.create(
+            section=self.section, date=self.today, academic_year=self.section_ay,
+            faculty=self.class_teacher, course_subject=self.core_cs
+        )
+        for student, status in statuses:
+            AttendanceRecord.objects.create(
+                attendance=session, student=student, status=status,
+                institution=self.institution
+            )
+        return session
+
+    def _submit(self, session, user=None):
+        user = user or self.class_teacher
+        client = auth_client(user)
+        with mock.patch(
+            'utils.whatsapp.send_notification_via_whatsapp',
+            return_value={'success': True, 'sent': 1, 'details': []},
+        ) as send_mock:
+            response = client.post(f'/api/attendance/{session.id}/submit/')
+        # The institution-aware middleware clears the context after the
+        # request; restore it for ORM assertions below.
+        set_current_institution(self.institution)
+        return response, send_mock
+
+    def test_submit_notifies_absent_students_and_staff(self):
+        set_current_institution(self.institution)
+        session = self._session([
+            (self.hindi_student, 'absent'),
+            (self.other_student, 'present'),
+        ])
+
+        response, send_mock = self._submit(session)
+        self.assertEqual(response.status_code, 200, response.data)
+
+        student_notifs = Notification.objects.filter(
+            notification_type='attendance', title__startswith='Attendance Alert'
+        )
+        self.assertEqual(student_notifs.count(), 1)
+        student_ids = student_notifs.first().target_users
+        self.assertIn(self.hindi_student.user_id, student_ids)
+        self.assertNotIn(self.other_student.user_id, student_ids)
+        self.assertIsNotNone(student_notifs.first().sent_at)
+
+        staff_notifs = Notification.objects.filter(
+            notification_type='attendance', title__startswith='Attendance Submitted'
+        )
+        self.assertEqual(staff_notifs.count(), 1)
+        staff_ids = staff_notifs.first().target_users
+        self.assertIn(self.super_admin.id, staff_ids)
+        self.assertIn(self.class_teacher.id, staff_ids)
+
+        # WhatsApp is triggered for both notifications
+        self.assertEqual(send_mock.call_count, 2)
+
+    def test_submit_notifies_for_late_leave_and_medical(self):
+        set_current_institution(self.institution)
+        session = self._session([
+            (self.hindi_student, 'late'),
+            (self.other_student, 'leave'),
+        ])
+
+        response, _ = self._submit(session)
+        self.assertEqual(response.status_code, 200, response.data)
+
+        student_notif = Notification.objects.filter(
+            notification_type='attendance', title__startswith='Attendance Alert'
+        ).first()
+        self.assertIsNotNone(student_notif)
+        student_ids = student_notif.target_users
+        self.assertIn(self.hindi_student.user_id, student_ids)
+        self.assertIn(self.other_student.user_id, student_ids)
+
+    def test_present_only_session_creates_no_notification(self):
+        set_current_institution(self.institution)
+        session = self._session([
+            (self.hindi_student, 'present'),
+            (self.other_student, 'present'),
+        ])
+
+        response, send_mock = self._submit(session)
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(Notification.objects.filter(notification_type='attendance').count(), 0)
+        send_mock.assert_not_called()
+
+    def test_resubmit_does_not_duplicate_notifications(self):
+        set_current_institution(self.institution)
+        session = self._session([(self.hindi_student, 'absent')])
+
+        self._submit(session)
+        second_response, send_mock = self._submit(session)
+        self.assertEqual(second_response.status_code, 200, second_response.data)
+        self.assertEqual(Notification.objects.filter(notification_type='attendance').count(), 2)
+        send_mock.assert_not_called()
+
+    def test_patch_status_submits_and_notifies(self):
+        set_current_institution(self.institution)
+        session = self._session([
+            (self.hindi_student, 'late'),
+            (self.other_student, 'present'),
+        ])
+
+        client = auth_client(self.class_teacher)
+        with mock.patch(
+            'utils.whatsapp.send_notification_via_whatsapp',
+            return_value={'success': True, 'sent': 1, 'details': []},
+        ) as send_mock:
+            response = client.patch(
+                f'/api/attendance/{session.id}/', {'status': 'submitted'}, format='json'
+            )
+        set_current_institution(self.institution)
+        session.refresh_from_db()
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(session.status, 'submitted')
+        self.assertIsNotNone(session.submitted_at)
+
+        student_notif = Notification.objects.filter(
+            notification_type='attendance', title__startswith='Attendance Alert'
+        ).first()
+        self.assertIsNotNone(student_notif)
+        self.assertIn(self.hindi_student.user_id, student_notif.target_users)
+        self.assertNotIn(self.other_student.user_id, student_notif.target_users)
+        self.assertEqual(
+            Notification.objects.filter(notification_type='attendance').count(), 2
+        )
+        self.assertEqual(send_mock.call_count, 2)
+
+    def test_patch_submit_forbidden_for_non_creator(self):
+        set_current_institution(self.institution)
+        session = self._session([(self.hindi_student, 'absent')])
+
+        client = auth_client(self.hindi_faculty)
+        response = client.patch(
+            f'/api/attendance/{session.id}/', {'status': 'submitted'}, format='json'
+        )
+        set_current_institution(self.institution)
+        session.refresh_from_db()
+
+        self.assertEqual(response.status_code, 403, response.data)
+        self.assertEqual(session.status, 'draft')
+        self.assertEqual(Notification.objects.filter(notification_type='attendance').count(), 0)
+
+    def test_patch_records_without_status_notifies_once(self):
+        set_current_institution(self.institution)
+        session = self._session([
+            (self.hindi_student, 'late'),
+            (self.other_student, 'present'),
+        ])
+
+        client = auth_client(self.class_teacher)
+        with mock.patch(
+            'utils.whatsapp.send_notification_via_whatsapp',
+            return_value={'success': True, 'sent': 1, 'details': []},
+        ) as send_mock:
+            first = client.patch(
+                f'/api/attendance/{session.id}/',
+                {'records': [
+                    {'student': self.hindi_student.id, 'status': 'late'},
+                    {'student': self.other_student.id, 'status': 'present'},
+                ]},
+                format='json',
+            )
+        set_current_institution(self.institution)
+        session.refresh_from_db()
+
+        self.assertEqual(first.status_code, 200, first.data)
+        self.assertEqual(session.status, 'draft')
+        self.assertIsNotNone(session.notified_at)
+        self.assertEqual(Notification.objects.filter(notification_type='attendance').count(), 2)
+        self.assertEqual(send_mock.call_count, 2)
+
+        with mock.patch(
+            'utils.whatsapp.send_notification_via_whatsapp',
+            return_value={'success': True, 'sent': 1, 'details': []},
+        ) as send_mock:
+            again = client.patch(
+                f'/api/attendance/{session.id}/',
+                {'records': [
+                    {'student': self.hindi_student.id, 'status': 'present'},
+                    {'student': self.other_student.id, 'status': 'present'},
+                ]},
+                format='json',
+            )
+        set_current_institution(self.institution)
+        session.refresh_from_db()
+
+        self.assertEqual(again.status_code, 200, again.data)
+        self.assertEqual(Notification.objects.filter(notification_type='attendance').count(), 2)
+        send_mock.assert_not_called()
+
+    def test_create_draft_notifies_absent_students(self):
+        set_current_institution(self.institution)
+        client = auth_client(self.class_teacher)
+        with mock.patch(
+            'utils.whatsapp.send_notification_via_whatsapp',
+            return_value={'success': True, 'sent': 1, 'details': []},
+        ) as send_mock:
+            response = client.post('/api/attendance/', {
+                'section': self.section.id,
+                'date': self.today.isoformat(),
+                'academic_year': self.section_ay.id,
+                'records': [
+                    {'student': self.hindi_student.id, 'status': 'absent'},
+                    {'student': self.other_student.id, 'status': 'present'},
+                ],
+            }, format='json')
+        set_current_institution(self.institution)
+
+        self.assertEqual(response.status_code, 201, response.data)
+        session = Attendance.objects.get(
+            section=self.section, date=self.today, course_subject__isnull=True
+        )
+        self.assertEqual(session.status, 'draft')
+        self.assertIsNotNone(session.notified_at)
+
+        student_notif = Notification.objects.filter(
+            notification_type='attendance', title__startswith='Attendance Alert'
+        ).first()
+        self.assertIsNotNone(student_notif)
+        self.assertIn(self.hindi_student.user_id, student_notif.target_users)
+        self.assertNotIn(self.other_student.user_id, student_notif.target_users)
+        self.assertEqual(
+            Notification.objects.filter(notification_type='attendance').count(), 2
+        )
+        self.assertEqual(send_mock.call_count, 2)
+
+    def test_create_with_submitted_status_notifies(self):
+        set_current_institution(self.institution)
+        client = auth_client(self.class_teacher)
+        with mock.patch(
+            'utils.whatsapp.send_notification_via_whatsapp',
+            return_value={'success': True, 'sent': 1, 'details': []},
+        ) as send_mock:
+            response = client.post('/api/attendance/', {
+                'section': self.section.id,
+                'date': self.today.isoformat(),
+                'academic_year': self.section_ay.id,
+                'status': 'submitted',
+                'records': [
+                    {'student': self.hindi_student.id, 'status': 'absent'},
+                    {'student': self.other_student.id, 'status': 'present'},
+                ],
+            }, format='json')
+        set_current_institution(self.institution)
+
+        self.assertEqual(response.status_code, 201, response.data)
+        session = Attendance.objects.get(
+            section=self.section, date=self.today, course_subject__isnull=True
+        )
+        self.assertEqual(session.status, 'submitted')
+        self.assertIsNotNone(session.submitted_at)
+
+        student_notifs = Notification.objects.filter(
+            notification_type='attendance', title__startswith='Attendance Alert'
+        )
+        self.assertEqual(student_notifs.count(), 1)
+        self.assertIn(self.hindi_student.user_id, student_notifs.first().target_users)
+        self.assertNotIn(self.other_student.user_id, student_notifs.first().target_users)
+        self.assertEqual(
+            Notification.objects.filter(notification_type='attendance').count(), 2
+        )
+        self.assertEqual(send_mock.call_count, 2)
+
+    def test_create_without_status_remains_draft(self):
+        set_current_institution(self.institution)
+        client = auth_client(self.class_teacher)
+        response = client.post('/api/attendance/', {
+            'section': self.section.id,
+            'date': self.today.isoformat(),
+            'academic_year': self.section_ay.id,
+            'records': [{'student': self.hindi_student.id, 'status': 'present'}],
+        }, format='json')
+        set_current_institution(self.institution)
+
+        self.assertEqual(response.status_code, 201, response.data)
+        session = Attendance.objects.get(
+            section=self.section, date=self.today, course_subject__isnull=True
+        )
+        self.assertEqual(session.status, 'draft')
+        self.assertEqual(Notification.objects.filter(notification_type='attendance').count(), 0)

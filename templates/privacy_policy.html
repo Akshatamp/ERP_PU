@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Privacy Policy - Haegl CampusOS</title>
+    {% load static %}
+    <link rel="icon" type="image/x-icon" href="{% static 'favicon.ico' %}">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        :root {
+            --primary: #2563EB;
+            --primary-dark: #1D4ED8;
+            --secondary: #14B8A6;
+            --accent: #06B6D4;
+            --navy: #0F172A;
+            --text-primary: #0F172A;
+            --text-secondary: #475569;
+            --text-muted: #94A3B8;
+            --border-subtle: #E2E8F0;
+            --gradient-1: linear-gradient(135deg, #2563EB, #06B6D4, #14B8A6);
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            line-height: 1.7;
+            color: var(--text-primary);
+            background: linear-gradient(135deg, #eff6ff 0%, #f0fdfa 50%, #f8fafc 100%);
+            min-height: 100vh;
+            padding: 2rem 1rem;
+        }
+
+        .policy-container {
+            max-width: 860px;
+            margin: 0 auto;
+            background: #ffffff;
+            border: 1px solid var(--border-subtle);
+            border-radius: 20px;
+            box-shadow: 0 25px 60px rgba(0, 0, 0, 0.08);
+            padding: 3rem 2.5rem;
+        }
+
+        .policy-header {
+            text-align: center;
+            padding-bottom: 2rem;
+            border-bottom: 1px solid var(--border-subtle);
+            margin-bottom: 2rem;
+        }
+
+        .policy-header .logo {
+            display: inline-block;
+            margin-bottom: 1rem;
+        }
+
+        .policy-header .logo img {
+            height: 48px;
+            width: auto;
+        }
+
+        .policy-header h1 {
+            font-family: 'Space Grotesk', 'Inter', sans-serif;
+            font-size: 2rem;
+            font-weight: 700;
+            color: var(--navy);
+            margin: 0.5rem 0 0.25rem;
+        }
+
+        .policy-header .updated {
+            color: var(--text-muted);
+            font-size: 0.875rem;
+        }
+
+        .policy-section {
+            margin-bottom: 2rem;
+        }
+
+        .policy-section h2 {
+            font-family: 'Space Grotesk', 'Inter', sans-serif;
+            font-size: 1.25rem;
+            font-weight: 600;
+            color: var(--primary-dark);
+            margin-bottom: 0.75rem;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .policy-section h2 i {
+            color: var(--primary);
+            font-size: 1.1rem;
+            width: 1.5rem;
+            text-align: center;
+        }
+
+        .policy-section p {
+            color: var(--text-secondary);
+            margin-bottom: 0.75rem;
+        }
+
+        .policy-section ul {
+            padding-left: 1.5rem;
+            margin: 0.5rem 0 0.75rem;
+        }
+
+        .policy-section ul li {
+            color: var(--text-secondary);
+            margin-bottom: 0.4rem;
+        }
+
+        .policy-section a {
+            color: var(--primary);
+            text-decoration: none;
+        }
+
+        .policy-section a:hover {
+            text-decoration: underline;
+        }
+
+        .policy-highlight {
+            background: #eff6ff;
+            border-left: 4px solid var(--primary);
+            border-radius: 8px;
+            padding: 1rem 1.25rem;
+            margin: 1rem 0;
+        }
+
+        .policy-highlight p {
+            color: var(--text-primary);
+            margin-bottom: 0;
+        }
+
+        .policy-footer {
+            margin-top: 2.5rem;
+            padding-top: 1.5rem;
+            border-top: 1px solid var(--border-subtle);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 1rem;
+            flex-wrap: wrap;
+        }
+
+        .back-home {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            background: var(--gradient-1);
+            color: #ffffff;
+            font-weight: 600;
+            font-size: 0.9rem;
+            padding: 0.75rem 1.5rem;
+            border-radius: 12px;
+            text-decoration: none;
+            transition: transform 0.2s ease, box-shadow 0.2s ease;
+        }
+
+        .back-home:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 20px rgba(37, 99, 235, 0.3);
+        }
+
+        .policy-footer .copyright {
+            color: var(--text-muted);
+            font-size: 0.875rem;
+        }
+
+        @media (max-width: 640px) {
+            .policy-container { padding: 2rem 1.25rem; }
+            .policy-header h1 { font-size: 1.5rem; }
+            .policy-footer { flex-direction: column; text-align: center; }
+        }
+    </style>
+</head>
+<body>
+    <div class="policy-container">
+        <div class="policy-header">
+            <a href="/" class="logo">
+                <img src="{% static 'images/ERP-Logo.png' %}" alt="Haegl CampusOS">
+            </a>
+            <h1>Privacy Policy</h1>
+            <p class="updated">Last updated: September 2026</p>
+        </div>
+
+        <div class="policy-section">
+            <h2><i class="fas fa-building"></i> 1. Introduction</h2>
+            <p>
+                Haegl ("we", "us", or "our") operates the CampusOS platform
+                ("CampusOS", "the Service"), a campus management system for educational institutions.
+                This Privacy Policy explains what information we collect through CampusOS, how we use it,
+                how we protect it, and the choices you have regarding your personal data.
+            </p>
+            <p>
+                By using CampusOS — including the website, mobile application, and public admission forms —
+                you agree to the practices described in this policy.
+            </p>
+        </div>
+
+        <div class="policy-section">
+            <h2><i class="fas fa-database"></i> 2. Information We Collect</h2>
+            <p>Depending on how you use CampusOS, we may collect the following categories of personal data:</p>
+            <ul>
+                <li><strong>Account information:</strong> name, email address, phone number, username, role (student, faculty, administrator), and login credentials.</li>
+                <li><strong>Student records:</strong> personal details, academic program, enrollment status, attendance records, examination results, and grade cards.</li>
+                <li><strong>Fee and payment data:</strong> fee structures, fee assignments, payment/collection records, scholarships, refunds, and receipts.</li>
+                <li><strong>HR/employee data:</strong> employee records, designations, salary structure, payroll, leave records, and performance information.</li>
+                <li><strong>Admission data:</strong> information submitted through public admission application forms, including contact details and academic background.</li>
+                <li><strong>Uploaded content:</strong> documents and images you choose to upload (e.g., study materials, student documents, employee documents).</li>
+                <li><strong>Technical data:</strong> IP address, browser/device information, and usage logs collected automatically for security and performance.</li>
+            </ul>
+        </div>
+
+        <div class="policy-section">
+            <h2><i class="fas fa-cogs"></i> 3. How We Use Your Information</h2>
+            <p>We use the information collected to provide and improve CampusOS, including:</p>
+            <ul>
+                <li>Managing user accounts, authentication, and access control.</li>
+                <li>Operating core campus functions: academics, attendance, examinations, results, fees, HR, timetables, and reporting.</li>
+                <li>Sending notifications and updates related to your campus activities.</li>
+                <li>Delivering messages via WhatsApp using the Meta WhatsApp Cloud API.</li>
+                <li>Ensuring the security and integrity of the platform, including audit logging.</li>
+                <li>Complying with applicable legal and regulatory obligations.</li>
+            </ul>
+        </div>
+
+        <div class="policy-section">
+            <h2><i class="fas fa-phone"></i> 4. WhatsApp Notifications</h2>
+            <div class="policy-highlight">
+                <p>
+                    CampusOS may send you important notifications (admission updates, attendance alerts,
+                    fee reminders, results) via WhatsApp. To do this, we share your phone number with
+                    <strong>Meta Platforms (WhatsApp Cloud API)</strong> solely for the purpose of message
+                    delivery. We do not sell your phone number to any third party.
+                </p>
+            </div>
+            <p>
+                The use of information received from WhatsApp is governed by Meta's own privacy policy.
+                You may opt out of WhatsApp notifications at any time by contacting your institution or
+                Haegl support.
+            </p>
+        </div>
+
+        <div class="policy-section">
+            <h2><i class="fas fa-shield-alt"></i> 5. Data Security &amp; Storage</h2>
+            <ul>
+                <li>Data is stored in secured databases and transmitted over HTTPS.</li>
+                <li>Authentication is protected using industry-standard JWT-based token security.</li>
+                <li>Access to data is role-based and restricted to authorized users only.</li>
+                <li>All data processing is performed on infrastructure controlled by your institution and/or Haegl.</li>
+            </ul>
+            <p>
+                While we implement reasonable technical and organizational safeguards, no method of
+                transmission or storage is completely secure. We cannot guarantee absolute security, but we
+                work continuously to protect your information.
+            </p>
+        </div>
+
+        <div class="policy-section">
+            <h2><i class="fas fa-share-alt"></i> 6. Information Sharing</h2>
+            <p>We do not sell or rent your personal information. We share data only:</p>
+            <ul>
+                <li>With your educational institution (which administers your campus account).</li>
+                <li>With service providers who help us operate the platform (e.g., Meta for WhatsApp delivery, hosting providers) under confidentiality obligations.</li>
+                <li>When required by law, regulation, or legal process.</li>
+            </ul>
+        </div>
+
+        <div class="policy-section">
+            <h2><i class="fas fa-clock"></i> 7. Data Retention</h2>
+            <p>
+                We retain your personal data for as long as your institution maintains an active CampusOS
+                account, or as required to comply with legal obligations, resolve disputes, and enforce
+                agreements. When data is no longer needed, we take reasonable steps to delete or anonymize it.
+            </p>
+        </div>
+
+        <div class="policy-section">
+            <h2><i class="fas fa-user-check"></i> 8. Your Rights</h2>
+            <p>Depending on your jurisdiction, you may have the right to:</p>
+            <ul>
+                <li>Access the personal data we hold about you.</li>
+                <li>Request correction of inaccurate or incomplete data.</li>
+                <li>Request deletion of your personal data.</li>
+                <li>Object to or restrict certain processing.</li>
+                <li>Request a copy (portability) of your data.</li>
+            </ul>
+            <p>
+                To exercise any of these rights, please contact your institution or reach out to us using the
+                contact details below. We will respond within a reasonable timeframe.
+            </p>
+        </div>
+
+        <div class="policy-section">
+            <h2><i class="fas fa-child"></i> 9. Children's Privacy</h2>
+            <p>
+                CampusOS is used by educational institutions and may process information about students. We
+                process such data under the direction and responsibility of the student's educational
+                institution, which serves as the data controller for student records.
+            </p>
+        </div>
+
+        <div class="policy-section">
+            <h2><i class="fas fa-file-alt"></i> 10. Changes to This Policy</h2>
+            <p>
+                We may update this Privacy Policy from time to time. When we do, the "Last updated" date at
+                the top of this page will be revised. We encourage you to review this page periodically to
+                stay informed about how we protect your information.
+            </p>
+        </div>
+
+        <div class="policy-section">
+            <h2><i class="fas fa-envelope"></i> 11. Contact Us</h2>
+            <p>If you have questions or concerns about this Privacy Policy or your personal data, contact us at:</p>
+            <ul>
+                <li>Email: <a href="mailto:info@haegl.in">info@haegl.in</a></li>
+                <li>Phone: <a href="tel:+919590499570">+91 9590499570</a></li>
+            </ul>
+        </div>
+
+        <div class="policy-footer">
+            <a href="/" class="back-home"><i class="fas fa-arrow-left"></i> Back to Home</a>
+            <p class="copyright">&copy; <span id="currentYear"></span> Haegl CampusOS. All rights reserved.</p>
+        </div>
+    </div>
+
+    <script>
+        document.getElementById('currentYear').textContent = new Date().getFullYear();
+    </script>
+</body>
+</html>

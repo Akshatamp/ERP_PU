@@ -21,6 +21,23 @@ from academic.models import CourseSubject, Section
 from student.models import Student
 from student.services import filter_students_for_course_subject
 import random
+import logging
+
+logger = logging.getLogger(__name__)
+
+
+def _send_whatsapp_for_notification(notification):
+    """Best-effort auto-send of a notification over WhatsApp. Never raises."""
+    try:
+        from utils.whatsapp import send_notification_via_whatsapp
+        result = send_notification_via_whatsapp(notification)
+        if not result.get("success"):
+            logger.warning(
+                "WhatsApp send for notification %s did not succeed: %s",
+                notification.pk, result.get("error"),
+            )
+    except Exception:
+        logger.exception("WhatsApp auto-send failed for notification %s", notification.pk)
 
 def auto_update_exam_statuses():
     """Automatically transition exam schedule statuses based on the
@@ -240,7 +257,7 @@ class ExamScheduleListCreateView(generics.ListCreateAPIView):
         ).values_list('user_id', flat=True))
 
         if target_students:
-            Notification.objects.create(
+            notification = Notification.objects.create(
                 title=f"Exam Schedule: {schedule.course_subject.subject.name}",
                 message=f"Exam for {schedule.course_subject.subject.name} has been scheduled on {schedule.exam_date} at {schedule.start_time}.",
                 notification_type='exam',
@@ -249,6 +266,7 @@ class ExamScheduleListCreateView(generics.ListCreateAPIView):
                 target_users=target_students,
                 sent_at=timezone.now()
             )
+            _send_whatsapp_for_notification(notification)
 
 class ExamScheduleDetailView(generics.RetrieveUpdateDestroyAPIView):
     queryset = ExamSchedule.objects.all().select_related(
@@ -811,7 +829,7 @@ def notify_marks_verified(request, entries_qs):
 
             subject_name = schedule.course_subject.subject.name
             exam_type_name = schedule.exam_type.name
-            Notification.objects.create(
+            notification = Notification.objects.create(
                 title=f'Marks Verified: {subject_name}',
                 message=f'Your marks for {subject_name} ({exam_type_name}) have been verified. Check "My Marks" for details.',
                 notification_type='exam',
@@ -820,6 +838,7 @@ def notify_marks_verified(request, entries_qs):
                 target_users=student_user_ids,
                 sent_at=timezone.now()
             )
+            _send_whatsapp_for_notification(notification)
     except Exception:
         pass
 
