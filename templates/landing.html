@@ -1363,6 +1363,22 @@
             align-items: center;
         }
 
+        .footer-bottom .footer-legal-links {
+            margin-left: 0.75rem;
+        }
+
+        .footer-bottom .footer-legal-links a {
+            color: #64748b;
+            text-decoration: none;
+            border-bottom: 1px solid transparent;
+            transition: color 0.3s, border-color 0.3s;
+        }
+
+        .footer-bottom .footer-legal-links a:hover {
+            color: var(--primary);
+            border-bottom-color: var(--primary);
+        }
+
         .back-to-top {
             width: 36px;
             height: 36px;
@@ -2203,6 +2219,7 @@
                     <li><a href="#features">Features</a></li>
                     <li><a href="#modules">Modules</a></li>
                     <li><a href="#about">How It Works</a></li>
+                    <li><a href="/privacy-policy/">Privacy Policy</a></li>
                     <!-- <li><a href="/apply-now/">Apply Now</a></li> -->
                 </ul>
             </div>
@@ -2224,7 +2241,11 @@
             </div>
         </div>
         <div class="footer-bottom">
-            <p>&copy; <span id="currentYear"></span> Haegl CampusOS. All rights reserved.</p>
+            <p>&copy; <span id="currentYear"></span> Haegl CampusOS. All rights reserved.
+                <span class="footer-legal-links">
+                    <a href="/privacy-policy/">Privacy Policy</a>
+                </span>
+            </p>
             <a href="#" class="back-to-top" onclick="window.scrollTo({top:0, behavior:'smooth'}); return false;">
                 <i class="fas fa-arrow-up"></i>
             </a>

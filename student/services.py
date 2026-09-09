@@ -269,6 +269,9 @@ class EnrollmentService:
                         'institution': application.institution
                     }
 
+                    if application.phone:
+                        user_data['phone'] = application.phone
+
                     # Generate initial password from date of birth (DDMMYYYY),
                     # matching the convention used for admin-created students,
                     # so converted students can log in immediately.
@@ -278,6 +281,9 @@ class EnrollmentService:
                     user = CustomUser.objects.create_user(**user_data)
                 else:
                     user = existing_user
+                    if application.phone and not user.phone:
+                        user.phone = application.phone
+                        user.save(update_fields=['phone'])
 
                 # Get program and course year from admission cycle or application preferences
                 admission_cycle_to_use = admission_cycle or application.admission_cycle

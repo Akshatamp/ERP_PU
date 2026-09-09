@@ -263,6 +263,14 @@ class StudentCreateSerializer(serializers.ModelSerializer):
             **user_data
         )
 
+        # Keep the account phone in sync with the student profile phone so
+        # notification delivery (e.g. WhatsApp) can resolve a number even
+        # when the account itself was created without an explicit phone.
+        student_phone = validated_data.get('phone', '')
+        if student_phone and not user.phone:
+            user.phone = student_phone
+            user.save(update_fields=['phone'])
+
         # Get current institution
         institution = get_current_institution()
         if not institution:

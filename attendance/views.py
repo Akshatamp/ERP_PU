@@ -6,6 +6,9 @@ from django.utils import timezone
 from django.shortcuts import get_object_or_404
 from django_filters.rest_framework import DjangoFilterBackend
 from django.core.paginator import Paginator
+import logging
+
+logger = logging.getLogger(__name__)
 from .models import Attendance, AttendanceRecord, FacultyDailyAttendance
 from .serializers import (
     AttendanceListSerializer, AttendanceDetailSerializer, AttendanceCreateSerializer,
@@ -61,6 +64,96 @@ def scope_students_for_faculty(user, students_query):
     elif core_section_ids:
         return students_query.filter(current_section_id__in=core_section_ids)
     return students_query.none()
+
+
+def _send_whatsapp_for_notification(notification):
+    """Best-effort auto-send of a notification over WhatsApp. Never raises."""
+    try:
+        from utils.whatsapp import send_notification_via_whatsapp
+        result = send_notification_via_whatsapp(notification)
+        if not result.get("success"):
+            logger.warning(
+                "WhatsApp send for notification %s did not succeed: %s",
+                notification.pk, result.get("error"),
+            )
+    except Exception:
+        logger.exception("WhatsApp auto-send failed for notification %s", notification.pk)
+
+
+def notify_attendance_submitted(attendance, request_user):
+    """Send notifications (in-app + WhatsApp) when attendance is recorded.
+
+    Students whose records are marked absent/late/medical_leave/leave and the
+    responsible staff (super admins, admin staff, principal, and the marking
+    faculty) each get a notification. Attendance is only notified once (see
+    ``Attendance.notified_at``), so re-saving an already-notified session does
+    not duplicate messages. Failures never bubble up to the request.
+    """
+    try:
+        from notification.models import Notification
+
+        affected_records = attendance.records.filter(
+            status__in=['absent', 'late', 'medical_leave', 'leave']
+        ).exclude(student__user_id=None).select_related('student__user')
+
+        affected_user_ids = list(
+            affected_records.values_list('student__user_id', flat=True).distinct()
+        )
+        if not affected_user_ids:
+            return
+
+        subject_label = "Daily Attendance"
+        if attendance.course_subject and attendance.course_subject.subject_id:
+            subject_label = attendance.course_subject.subject.name
+
+        section_label = attendance.section.name
+        abs_date = attendance.date
+
+        # 1) Student-facing notification
+        student_notification = Notification.objects.create(
+            title=f"Attendance Alert: {subject_label}",
+            message=(
+                f"You were marked absent or late for {subject_label} on {abs_date}. "
+                "If this is incorrect, please contact your faculty."
+            ),
+            notification_type='attendance',
+            priority='high',
+            sent_by=request_user,
+            target_users=affected_user_ids,
+            sent_at=timezone.now(),
+        )
+        _send_whatsapp_for_notification(student_notification)
+
+        attendance.notified_at = timezone.now()
+        attendance.save(update_fields=['notified_at'])
+
+        # 2) Staff-facing notification
+        staff_ids = list(
+            CustomUser.objects.filter(
+                role__name__in=['super_admin', 'admin_staff', 'principal'],
+                is_active=True,
+            ).values_list('id', flat=True)
+        )
+        if attendance.faculty_id and attendance.faculty_id not in staff_ids:
+            staff_ids.append(attendance.faculty_id)
+        if not staff_ids:
+            return
+
+        staff_notification = Notification.objects.create(
+            title=f"Attendance Submitted: {subject_label}",
+            message=(
+                f"{section_label} - {abs_date}: {len(affected_user_ids)} student(s) "
+                "marked absent/late/leave."
+            ),
+            notification_type='attendance',
+            priority='medium',
+            sent_by=request_user,
+            target_users=staff_ids,
+            sent_at=timezone.now(),
+        )
+        _send_whatsapp_for_notification(staff_notification)
+    except Exception:
+        logger.exception("Attendance notification failed for session %s", attendance.pk)
 
 
 def resolve_student_academic_year_id(student, fallback_year_id=None):
@@ -123,6 +216,11 @@ class AttendanceListCreateView(generics.ListCreateAPIView):
             request=self.request,
             new_value=serializer.data
         )
+        # The UI records attendance and saves it as a draft in one POST
+        # (no separate submit step) - notify affected students/staff on the
+        # first save, unless attendance was created with all students present.
+        if not attendance.notified_at:
+            notify_attendance_submitted(attendance, self.request.user)
 
 class AttendanceDetailView(generics.RetrieveUpdateDestroyAPIView):
     queryset = Attendance.objects.select_related('faculty', 'course_subject__subject', 'section', 'academic_year')
@@ -157,7 +255,25 @@ class AttendanceDetailView(generics.RetrieveUpdateDestroyAPIView):
         instance = self.get_object()
         if instance.status != 'draft' and request.user.role.name != 'super_admin':
             return Response({"error": "Only draft attendance can be updated."}, status=status.HTTP_400_BAD_REQUEST)
-        return super().update(request, *args, **kwargs)
+
+        # Allow the UI to submit via a PATCH carrying status='submitted'
+        # (mirrors the dedicated /submit/ endpoint).
+        submit_requested = bool(request.data.get('status') == 'submitted')
+        if submit_requested and instance.faculty != request.user and request.user.role.name != 'super_admin':
+            return Response(
+                {"error": "Only the creator can submit this attendance."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        response = super().update(request, *args, **kwargs)
+
+        # The UI saves (and edits) record statuses via PATCH without a
+        # separate submit step - notify affected students/staff on the first
+        # change, so a session is only ever notified once.
+        instance.refresh_from_db()
+        if not instance.notified_at:
+            notify_attendance_submitted(instance, request.user)
+        return response
 
     def delete(self, request, *args, **kwargs):
         instance = self.get_object()
@@ -173,9 +289,13 @@ class AttendanceSubmitView(APIView):
         if attendance.faculty != request.user and request.user.role.name != 'super_admin':
             return Response({"error": "Only the creator can submit this attendance."}, status=status.HTTP_403_FORBIDDEN)
         
+        was_draft = attendance.status == 'draft'
         serializer = AttendanceSubmitSerializer(attendance, data={}, partial=True)
         serializer.is_valid(raise_exception=True)
         serializer.save()
+        
+        if was_draft and not attendance.notified_at:
+            notify_attendance_submitted(attendance, request.user)
         
         create_audit_log(
             user=request.user,

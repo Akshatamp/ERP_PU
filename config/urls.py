@@ -28,6 +28,7 @@ urlpatterns = [
     # Login lives in the landing page modal - /login/ redirects there
     path("login/", RedirectView.as_view(url='/?login=1', permanent=False), name='login'),
     path("forgot-password/", TemplateView.as_view(template_name='forgot_password.html'), name='forgot_password'),
+    path("privacy-policy/", TemplateView.as_view(template_name='privacy_policy.html'), name='privacy_policy'),
     path("logout/", RedirectView.as_view(url='/', permanent=False), name='logout'),
     path("dashboard/", TemplateView.as_view(template_name='dashboard.html'), name='dashboard'),
     path("users/", TemplateView.as_view(template_name='user_management/users.html'), name='users'),
