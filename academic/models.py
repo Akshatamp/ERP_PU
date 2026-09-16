@@ -1,7 +1,36 @@
 from django.db import models
+import re
 from accounts.models import CustomUser
 from institution.models import InstitutionAwareModel
 
+
+def _date_year(value):
+    if hasattr(value, 'year'):
+        return value.year
+    match = re.match(r'\s*(\d{4})', str(value or ''))
+    return int(match.group(1)) if match else None
+
+
+def normalize_year_label(value, start_date=None, end_date=None):
+    """Normalize an academic year label to YYYY-YYYY form.
+    '2026-27', '2026-2027', '26-27', '2026/2027' -> '2026-2027'.
+    Falls back to deriving the label from start/end dates when the
+    label is blank or not a year range.
+    """
+    raw = (value or '').strip()
+    match = re.fullmatch(r'(\d{2,4})\s*[-/]\s*(\d{2,4})', raw)
+    if match:
+        y1, y2 = int(match.group(1)), int(match.group(2))
+        if y1 < 100:
+            y1 += 2000
+        if y2 < 100:
+            y2 += 2000
+        return f'{y1:04d}-{y2:04d}'
+    y1 = _date_year(start_date)
+    y2 = _date_year(end_date)
+    if y1 is not None and y2 is not None:
+        return f'{y1:04d}-{y2:04d}'
+    return raw or None
 
 class AcademicYear(InstitutionAwareModel):
     STATUS_CHOICES = [
@@ -29,6 +58,7 @@ class AcademicYear(InstitutionAwareModel):
         return self.year
 
     def save(self, *args, **kwargs):
+        self.year = normalize_year_label(self.year, self.start_date, self.end_date)
         if self.is_current:
             AcademicYear.objects.filter(is_current=True).update(is_current=False)
         super().save(*args, **kwargs)

@@ -97,3 +97,27 @@ class NotificationRead(InstitutionAwareModel):
 
     def __str__(self):
         return f"{self.user.username} read {self.notification.title}"
+
+
+class EmailMessage(models.Model):
+    STATUS_CHOICES = [
+        ('queued', 'Queued'),
+        ('sent', 'Sent'),
+        ('delivered', 'Delivered'),
+        ('failed', 'Failed'),
+    ]
+
+    notification = models.ForeignKey(Notification, on_delete=models.SET_NULL, null=True, blank=True, related_name='email_messages')
+    recipient = models.ForeignKey(CustomUser, on_delete=models.SET_NULL, null=True, blank=True, related_name='email_messages')
+    email = models.EmailField(blank=True)
+    subject = models.CharField(max_length=500, blank=True, default="")
+    message_body = models.TextField(blank=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='queued')
+    error_detail = models.TextField(blank=True, default="")
+    sent_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-sent_at']
+
+    def __str__(self):
+        return f"Email to {self.email or self.recipient_id} ({self.status})"

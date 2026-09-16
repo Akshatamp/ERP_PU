@@ -1,7 +1,7 @@
 from rest_framework import serializers
 from utils.swagger import LiveExampleMeta
 from .models import (
-    AcademicYear, Department, Program, CourseYear,
+    normalize_year_label, AcademicYear, Department, Program, CourseYear,
     Section, SubjectMaster, CourseSubject, FacultySubjectAllocation, StudyMaterial
 )
 from accounts.serializers import UserListSerializer
@@ -27,13 +27,29 @@ class AcademicYearSerializer(serializers.ModelSerializer):
             }
         }
 
-    def validate_year(self, value):
-        queryset = AcademicYear.objects.filter(year=value)
-        if self.instance:
-            queryset = queryset.exclude(id=self.instance.id)
-        if queryset.exists():
-            raise serializers.ValidationError("An academic year with this name already exists in this institution.")
-        return value
+        def validate_year(self, value):
+            start_date = self.initial_data.get('start_date')
+            end_date = self.initial_data.get('end_date')
+            if not start_date and self.instance:
+                start_date = self.instance.start_date
+            if not end_date and self.instance:
+                end_date = self.instance.end_date
+            value = normalize_year_label(value, start_date, end_date)
+
+            user = self.context.get('request').user if self.context.get('request') else None
+            institution_id = getattr(user, 'institution_id', None)
+            if self.instance:
+                institution_id = self.instance.institution_id
+
+            if institution_id:
+                queryset = AcademicYear.objects.filter(year=value, institution_id=institution_id)
+                if self.instance:
+                    queryset = queryset.exclude(id=self.instance.id)
+                if queryset.exists():
+                    raise serializers.ValidationError(
+                        f'Academic year {value} already exists for this institution.'
+                    )
+            return value
 
 
 class DepartmentSerializer(serializers.ModelSerializer):

@@ -295,6 +295,11 @@ class EnrollmentService:
                     program=program,
                     year_number=1
                 ).first()
+                if not course_year:
+                    raise ValidationError(
+                        "The selected program has no Year 1 course year configured; "
+                        "cannot enroll the student."
+                    )
 
                 # Get academic year from admission cycle
                 academic_year = admission_cycle_to_use.academic_year if admission_cycle_to_use else None

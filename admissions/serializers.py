@@ -174,7 +174,8 @@ class AdmissionApplicationCreateSerializer(serializers.ModelSerializer):
     category = serializers.CharField(max_length=50, required=True)
     chosen_elective_subjects = DynamicInstitutionAwarePrimaryKeyRelatedField(
         many=True,
-        required=False,
+        required=True,
+        allow_empty=False,
         error_messages={'required': 'Please select an elective language.'}
     )
 

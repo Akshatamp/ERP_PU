@@ -91,23 +91,23 @@ class AdmissionElectiveLanguageTests(TestCase):
             'gender': 'female',
             'category': 'general',
             'program_preference_1': self.program.id,
-            'chosen_elective_subject': self.kannada.id,
+            'chosen_elective_subjects': [self.kannada.id],
         }
 
     def post_apply(self, payload):
         return APIClient().post('/api/admissions/public/apply/', payload, format='json')
 
     def test_public_apply_requires_elective_language(self):
-        payload = {k: v for k, v in self.valid_payload.items() if k != 'chosen_elective_subject'}
+        payload = {k: v for k, v in self.valid_payload.items() if k != 'chosen_elective_subjects'}
         response = self.post_apply(payload)
         self.assertEqual(response.status_code, 400, response.data)
-        self.assertIn('chosen_elective_subject', response.data['errors'])
+        self.assertIn('chosen_elective_subjects', response.data['errors'])
 
     def test_public_apply_rejects_non_elective_subject(self):
-        payload = {**self.valid_payload, 'chosen_elective_subject': self.english.id}
+        payload = {**self.valid_payload, 'chosen_elective_subjects': [self.english.id]}
         response = self.post_apply(payload)
         self.assertEqual(response.status_code, 400, response.data)
-        self.assertIn('chosen_elective_subject', response.data['errors'])
+        self.assertIn('chosen_elective_subjects', response.data['errors'])
 
     def test_public_apply_rejects_subject_from_other_institution(self):
         other_institution = Institution.objects.create(name='Other College', short_name='OC')
@@ -128,7 +128,7 @@ class AdmissionElectiveLanguageTests(TestCase):
         other_elective = CourseSubject.objects.create(
             course_year=other_year, subject=other_master, is_elective=True, institution=other_institution
         )
-        payload = {**self.valid_payload, 'chosen_elective_subject': other_elective.id}
+        payload = {**self.valid_payload, 'chosen_elective_subjects': [other_elective.id]}
         response = self.post_apply(payload)
         self.assertEqual(response.status_code, 400, response.data)
 
@@ -137,7 +137,7 @@ class AdmissionElectiveLanguageTests(TestCase):
         self.assertEqual(response.status_code, 201, response.data)
         set_current_institution(self.institution)
         application = AdmissionApplication.objects.get(application_number=response.data['application_number'])
-        self.assertEqual(application.chosen_elective_subject, self.kannada)
+        self.assertTrue(application.chosen_elective_subjects.filter(pk=self.kannada.id).exists())
         self.assertEqual(application.institution, self.institution)
 
     def test_public_lookup_returns_elective_languages(self):
@@ -155,7 +155,9 @@ class AdmissionElectiveLanguageTests(TestCase):
             program=self.program, year_number=2, name='Year II', academic_year=self.academic_year
         )
         urdu_master = SubjectMaster.objects.create(code='URD', name='Urdu')
-        CourseSubject.objects.create(course_year=year_2, subject=urdu_master, is_elective=True)
+        urdu_elective = CourseSubject.objects.create(
+            course_year=year_2, subject=urdu_master, is_elective=True
+        )
 
         response = APIClient().get(f'/api/admissions/public/lookup/{self.institution.short_name}/')
         self.assertEqual(response.status_code, 200, response.data)
@@ -163,7 +165,7 @@ class AdmissionElectiveLanguageTests(TestCase):
         ids = {item['id'] for item in elective_languages[self.program.id]}
         self.assertIn(self.kannada.id, ids)
         self.assertIn(self.hindi.id, ids)
-        self.assertNotIn(urdu_master.id, ids)  # Year 2 elective must not appear
+        self.assertNotIn(urdu_elective.id, ids)  # Year 2 elective must not appear
 
     def test_enroll_auto_creates_approved_elective(self):
         response = self.post_apply(self.valid_payload)
@@ -215,8 +217,13 @@ class AdmissionElectiveLanguageTests(TestCase):
         program = Program.objects.create(
             department=self.department, code='XYZ', name='XYZ', short_name='XYZ'
         )
+        cycle = AdmissionCycle.objects.create(
+            name='XYZ 2026', academic_year=self.academic_year, program=program,
+            start_date='2026-05-01', end_date='2026-08-31', status='active',
+            total_seats=60, created_by=self.super_admin, institution=self.institution
+        )
         application = AdmissionApplication.objects.create(
-            admission_cycle=self.cycle,
+            admission_cycle=cycle,
             first_name='Grace', last_name='Hopper',
             email='grace.hopper@test.com', phone='9876500001',
             date_of_birth='2008-05-05', gender='female', category='general',
@@ -253,7 +260,8 @@ def _make_apps_xlsx(rows):
 
 def _app_row(**overrides):
     row = ["Admissions 2026", "Ada", "", "Lovelace", "ada@example.com", "9876543210",
-           "2008-04-10", "female", "general", "PCMB", "", "KAN", "", "state", "", "", ""]
+           "2008-04-10", "female", "general", "PCMB", "KAN", "St. Mary's School",
+           "state", "SSLC", "85", ""]
     for idx, header in enumerate(APPLICATION_HEADERS):
         if header in overrides:
             row[idx] = overrides[header]
@@ -316,9 +324,14 @@ class AdmissionApplicationImportTests(TestCase):
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data['created'], 1, response.data)
         self.assertEqual(response.data['errors'], [], response.data)
+        # The institution-aware middleware clears the context after the
+        # request; restore it for ORM assertions below.
+        set_current_institution(self.institution)
         application = AdmissionApplication.objects.get()
         self.assertEqual(application.admission_cycle, self.cycle)
-        self.assertEqual(application.chosen_elective_subject, self.kannada)
+        self.assertTrue(
+            application.chosen_elective_subjects.filter(pk=self.kannada.id).exists()
+        )
         self.assertTrue(application.application_number.startswith('APP'))
 
     def test_import_errors_when_cycle_missing(self):
@@ -328,6 +341,7 @@ class AdmissionApplicationImportTests(TestCase):
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(len(response.data['errors']), 1)
         self.assertIn("Admission cycle 'Nope Cycle' not found", response.data['errors'][0]['message'])
+        set_current_institution(self.institution)
         self.assertEqual(AdmissionApplication.objects.count(), 0)
 
     def test_import_skips_duplicate_email_within_file(self):
@@ -341,6 +355,7 @@ class AdmissionApplicationImportTests(TestCase):
         self.assertEqual(response.data['created'], 1, response.data)
         self.assertEqual(len(response.data['errors']), 1)
         self.assertIn('Duplicate email', response.data['errors'][0]['message'])
+        set_current_institution(self.institution)
         self.assertEqual(AdmissionApplication.objects.count(), 1)
 
     def test_admin_staff_can_import(self):

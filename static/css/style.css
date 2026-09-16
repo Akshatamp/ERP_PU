@@ -865,6 +865,17 @@ select.form-control {
     box-shadow: 0 4px 8px -2px rgba(16, 185, 129, 0.4);
 }
 
+.btn-whatsapp {
+    background-color: #25D366;
+    color: #ffffff;
+}
+
+.btn-whatsapp:hover:not(:disabled) {
+    background-color: #128C7E;
+    transform: translateY(-1px);
+    box-shadow: 0 4px 8px -2px rgba(37, 211, 102, 0.4);
+}
+
 .btn-danger {
     background-color: var(--danger);
     color: #ffffff;
@@ -1345,6 +1356,41 @@ select.form-control {
 
 .modal-footer button {
     pointer-events: auto;
+}
+
+/* === NOTIFICATION DETAIL MODAL === */
+.noti-detail-badges {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+.noti-detail-title {
+    font-size: 20px;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin: 0 0 12px;
+    line-height: 1.4;
+}
+
+.noti-detail-message {
+    font-size: 15px;
+    color: var(--text-secondary);
+    line-height: 1.7;
+    margin-bottom: 20px;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.noti-detail-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 16px;
+    font-size: 13px;
+    color: #999;
+    padding-top: 14px;
+    border-top: 1px solid var(--border-color);
 }
 
 /* === LOADING SPINNER === */

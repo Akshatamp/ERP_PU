@@ -16,7 +16,11 @@ const FeeCollection = {
 
         totalAssignedAmount: 0,
 
-        totalDueAmount: 0
+        totalDueAmount: 0,
+
+        latestNotificationId: null,
+
+        sendingReceipt: false
 
     },
 
@@ -153,6 +157,9 @@ const FeeCollection = {
         // View Receipt
 
         document.getElementById('viewReceiptBtn').addEventListener('click', () => this.viewLatestReceipt());
+
+        // Send WhatsApp Receipt (button-driven payment receipt WhatsApp)
+        document.getElementById('sendWhatsAppReceiptBtn').addEventListener('click', () => this.sendReceiptWhatsApp());
 
         // Year 1 / Year 2 toggle beside the Fee Breakdown list
         document.querySelectorAll('#collectionFeeYearToggle button[data-fee-year]').forEach(btn => {
@@ -363,6 +370,14 @@ const FeeCollection = {
             });
 
             this.state.studentSummary = response;
+
+            // Show WhatsApp button as disabled until a payment produces a
+            // notification. Reveal it first so a later render failure can
+            // never prevent it from appearing once a student is loaded.
+            const whatsappBtn = document.getElementById('sendWhatsAppReceiptBtn');
+            if (whatsappBtn) {
+                whatsappBtn.style.display = 'inline-flex';
+            }
 
             // Default the year toggle to the student's current year
             this.state.selectedFeeYear = parseInt(response.current_year_number) || 1;
@@ -1038,12 +1053,20 @@ const FeeCollection = {
 
             // Store latest payment for receipt
             this.state.latestPayment = response;
+            this.state.latestNotificationId = response.notification_id || null;
 
             // Reload summary
             await this.loadStudentSummary();
 
             // Show view receipt button
             document.getElementById('viewReceiptSection').style.display = 'flex';
+
+            // WhatsApp button stays enabled; the send handler warns
+            // when no receipt notification is available yet.
+            const whatsappBtn = document.getElementById('sendWhatsAppReceiptBtn');
+            if (whatsappBtn) {
+                whatsappBtn.style.display = 'inline-flex';
+            }
         } catch (error) {
             Utils.showToast('Failed to process payment. ' + (error.data?.detail || ''), 'danger');
         } finally {
@@ -1052,6 +1075,37 @@ const FeeCollection = {
         }
     },
 
+
+
+    async sendReceiptWhatsApp() {
+        if (this.state.sendingReceipt) return;
+        const notificationId = this.state.latestNotificationId;
+        if (!notificationId) {
+            Utils.showToast('No receipt notification available for WhatsApp yet. Collect a payment first.', 'warning');
+            return;
+        }
+
+        this.state.sendingReceipt = true;
+        const btn = document.getElementById('sendWhatsAppReceiptBtn');
+        if (btn) {
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Sending...';
+        }
+
+        try {
+            const res = await Api.post(`/notifications/${notificationId}/send-whatsapp/`);
+            const sent = res?.sent || 1;
+            Utils.showToast(`WhatsApp receipt sent to ${sent} recipient(s).`, 'success');
+        } catch (error) {
+            Utils.showToast('Failed to send WhatsApp receipt. ' + (error.data?.error || error.data?.detail || ''), 'danger');
+        } finally {
+            this.state.sendingReceipt = false;
+            this.state.latestNotificationId = null;
+            const whatsappBtn = document.getElementById('sendWhatsAppReceiptBtn');
+            if (whatsappBtn) {
+                whatsappBtn.innerHTML = '<i class="fab fa-whatsapp"></i><span>Send WhatsApp Receipt</span>';
+            }
+        }
+    },
 
 
     async viewLatestReceipt() {

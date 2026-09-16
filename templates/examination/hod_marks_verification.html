@@ -14,6 +14,10 @@
         <span id="pendingCount">--</span>
         <span>Pending Verification</span>
     </div>
+    <button class="btn btn-whatsapp no-print" id="sendVerifiedMarksWhatsAppBtn" style="display: none; margin-left: 8px;">
+        <i class="fab fa-whatsapp"></i>
+        <span>Send Verified Marks WhatsApp</span>
+    </button>
 </div>
 
 {% include "print_export_buttons.html" %}
@@ -124,7 +128,7 @@
     </div>
 </div>
 
-<script src="{% static 'js/pages/hod_marks_verification.js' %}?v=4"></script>
+<script src="{% static 'js/pages/hod_marks_verification.js' %}?v=6"></script>
 <script>
     document.addEventListener('DOMContentLoaded', () => HODMarksVerification.init());
 </script>

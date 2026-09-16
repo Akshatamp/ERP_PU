@@ -36,6 +36,18 @@ const NotificationsPage = {
         if (priorityFilter) {
             priorityFilter.addEventListener('change', () => this.renderNotifications());
         }
+
+        const detailModal = document.getElementById('notificationDetailModal');
+        if (detailModal) {
+            detailModal.addEventListener('click', (e) => {
+                if (e.target === detailModal) this.closeDetailModal();
+            });
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape' && detailModal.classList.contains('active')) {
+                    this.closeDetailModal();
+                }
+            });
+        }
     },
 
     async loadNotifications() {
@@ -230,6 +242,10 @@ const NotificationsPage = {
             'timetable': 'fa-clock',
             'leave': 'fa-user-clock',
             'payroll': 'fa-money-bill-wave',
+            'assignment': 'fa-tasks',
+            'general': 'fa-info-circle',
+            'emergency': 'fa-exclamation-triangle',
+            'event': 'fa-calendar-alt',
             'system': 'fa-cog'
         };
         return icons[type] || 'fa-bell';
@@ -245,6 +261,10 @@ const NotificationsPage = {
             'timetable': '<span class="badge badge-info">Timetable</span>',
             'leave': '<span class="badge badge-warning">Leave</span>',
             'payroll': '<span class="badge badge-success">Payroll</span>',
+            'assignment': '<span class="badge badge-warning">Assignment</span>',
+            'general': '<span class="badge badge-secondary">General</span>',
+            'emergency': '<span class="badge badge-danger">Emergency</span>',
+            'event': '<span class="badge badge-info">Event</span>',
             'system': '<span class="badge badge-dark">System</span>'
         };
         return badges[type] || `<span class="badge badge-secondary">${type}</span>`;
@@ -254,7 +274,38 @@ const NotificationsPage = {
         if (!isRead) {
             await this.markAsRead(id);
         }
-        // Could add navigation logic here if notification has a link
+        const notif = this.state.notifications.find(n => String(n.id) === String(id));
+        this.openDetailModal(notif);
+    },
+
+    openDetailModal(notif) {
+        if (!notif) return;
+        const modal = document.getElementById('notificationDetailModal');
+        document.getElementById('notifDetailTitle').textContent = notif.title || '';
+        document.getElementById('notifDetailMessage').textContent = notif.message || '';
+        document.getElementById('notifDetailBadges').innerHTML =
+            `${this.getTypeBadge(notif.notification_type)} ${this.getPriorityBadge(notif.priority)}`;
+        document.getElementById('notifDetailSender').innerHTML =
+            `<i class="fas fa-user"></i> ${Utils.escapeHtml(notif.sent_by_name || 'System')}`;
+        document.getElementById('notifDetailTime').innerHTML =
+            `<i class="fas fa-clock"></i> ${this.getTimeAgo(notif.sent_at || notif.created_at)}`;
+
+        const attachmentLink = document.getElementById('notifDetailAttachment');
+        if (notif.attachment) {
+            attachmentLink.href = notif.attachment;
+            attachmentLink.style.display = 'inline-flex';
+        } else {
+            attachmentLink.removeAttribute('href');
+            attachmentLink.style.display = 'none';
+        }
+        modal.classList.add('active');
+    },
+
+    closeDetailModal() {
+        const modal = document.getElementById('notificationDetailModal');
+        if (modal) {
+            modal.classList.remove('active');
+        }
     },
 
     async markAsRead(id) {

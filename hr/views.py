@@ -49,6 +49,47 @@ try:
 except ImportError:
     WEASYPRINT_AVAILABLE = False
 
+import logging
+
+logger = logging.getLogger(__name__)
+
+
+def _send_whatsapp_for_notification(notification):
+    """Best-effort auto-send of a notification over WhatsApp. Never raises."""
+    try:
+        from utils.whatsapp import send_notification_via_whatsapp
+        result = send_notification_via_whatsapp(notification)
+        if not result.get("success"):
+            logger.warning(
+                "WhatsApp send for notification %s did not succeed: %s",
+                notification.pk, result.get("error"),
+            )
+    except Exception:
+        logger.exception("WhatsApp auto-send failed for notification %s", notification.pk)
+
+
+def _send_email_for_notification(notification):
+    """Best-effort auto-send of a notification over email. Never raises."""
+    try:
+        from utils.email import send_email_notification
+        result = send_email_notification(notification)
+        if not result.get("success"):
+            logger.warning(
+                "Email send for notification %s did not succeed: %s",
+                notification.pk, result.get("error"),
+            )
+    except Exception:
+        logger.exception("Email auto-send failed for notification %s", notification.pk)
+
+
+def _format_leave_dates(from_date, to_date):
+    """Compact '12 Sep – 13 Sep' style date range for leave messages."""
+    fmt = "%b"
+    start = f"{int(from_date.day)} {from_date.strftime(fmt)}"
+    if from_date == to_date:
+        return start
+    return f"{start} – {int(to_date.day)} {to_date.strftime(fmt)}"
+
 
 class DesignationListCreateView(generics.ListCreateAPIView):
     queryset = Designation.objects.all().order_by('title')
@@ -618,6 +659,29 @@ class LeaveApplicationListCreateView(generics.ListCreateAPIView):
                     institution=institution
                 )
 
+            # Notify approvers (HOD + HR Manager) about the new leave request
+            try:
+                from notification.models import Notification
+                total_days = leave_application.total_days
+                days_label = int(total_days) if float(total_days).is_integer() else float(total_days)
+                notification = Notification.objects.create(
+                    title=f"New Leave Request: {leave_type.code}",
+                    message=(
+                        f"{employee.user.first_name} applied for {leave_type.code} "
+                        f"({days_label} days, {_format_leave_dates(leave_application.from_date, leave_application.to_date)}). "
+                        f"Reason: {leave_application.reason}."
+                    ),
+                    notification_type='leave',
+                    priority='medium',
+                    sent_by=user,
+                    target_roles=['hod', 'hr_manager'],
+                    sent_at=timezone.now(),
+                )
+                _send_whatsapp_for_notification(notification)
+                _send_email_for_notification(notification)
+            except Exception:
+                logger.exception("Leave application notification failed for %s", leave_application.pk)
+
             create_audit_log(user=self.request.user, action='CREATE', module='leave_application', description=f"Applied for leave", request=self.request)
 
         except DRFValidationError:
@@ -688,6 +752,28 @@ class LeaveApproveView(APIView):
             application.approved_at = timezone.now()
             application.save()
 
+            # Notify the applicant that their leave is finally approved
+            try:
+                from notification.models import Notification
+                if application.employee and application.employee.user_id:
+                    notification = Notification.objects.create(
+                        title=f"Leave Approved: {application.leave_type.code}",
+                        message=(
+                            f"Your {application.leave_type.code} application "
+                            f"({_format_leave_dates(application.from_date, application.to_date)}) "
+                            "has been approved."
+                        ),
+                        notification_type='leave',
+                        priority='high',
+                        sent_by=approver,
+                        target_users=[application.employee.user_id],
+                        sent_at=timezone.now(),
+                    )
+                    _send_whatsapp_for_notification(notification)
+                    _send_email_for_notification(notification)
+            except Exception:
+                logger.exception("Leave approval notification failed for %s", application.pk)
+
             create_audit_log(
                 user=approver,
                 action='UPDATE',
@@ -744,6 +830,32 @@ class LeaveApproveView(APIView):
                     description=f"Approved level {current_level.level} for leave of {application.employee}",
                     request=request
                 )
+
+                # Notify the next approver that the leave now needs their approval
+                try:
+                    from notification.models import Notification
+                    if next_level.approver_id:
+                        employee_name = (
+                            application.employee.user.first_name
+                            if application.employee and application.employee.user else "An employee"
+                        )
+                        notification = Notification.objects.create(
+                            title=f"Leave Approval: {application.leave_type.code}",
+                            message=(
+                                f"Level {current_level.level} approved. {employee_name}'s "
+                                "leave request now needs your approval."
+                            ),
+                            notification_type='leave',
+                            priority='high',
+                            sent_by=request.user,
+                            target_users=[next_level.approver_id],
+                            sent_at=timezone.now(),
+                        )
+                        _send_whatsapp_for_notification(notification)
+                        _send_email_for_notification(notification)
+                except Exception:
+                    logger.exception("Leave forward notification failed for %s", application.pk)
+
                 return Response({
                     "message": f"Level {current_level.level} approved. Forwarded to next level.",
                     "next_level": next_level.level
@@ -818,6 +930,28 @@ class LeaveRejectView(APIView):
         application.approved_by = request.user
         application.approved_at = timezone.now()
         application.save()
+
+        # Notify the applicant that their leave was rejected
+        try:
+            from notification.models import Notification
+            if application.employee and application.employee.user_id:
+                notification = Notification.objects.create(
+                    title=f"Leave Rejected: {application.leave_type.code}",
+                    message=(
+                        f"Your {application.leave_type.code} application "
+                        f"({_format_leave_dates(application.from_date, application.to_date)}) was rejected. "
+                        f"Reason: {rejection_reason}."
+                    ),
+                    notification_type='leave',
+                    priority='high',
+                    sent_by=request.user,
+                    target_users=[application.employee.user_id],
+                    sent_at=timezone.now(),
+                )
+                _send_whatsapp_for_notification(notification)
+                _send_email_for_notification(notification)
+        except Exception:
+            logger.exception("Leave rejection notification failed for %s", application.pk)
 
         create_audit_log(user=request.user, action='UPDATE', module='leave_application', description=f"Rejected leave for {application.employee}", request=request)
         return Response({"message": "Leave rejected."})
@@ -1349,7 +1483,76 @@ class EmployeeDocumentListCreateView(generics.ListCreateAPIView):
             serializer.validated_data['file_name'] = file.name
             # Calculate file size in KB
             serializer.validated_data['file_size'] = file.size // 1024 if file.size else 0
-        serializer.save()
+        doc = serializer.save()
+
+        # Notify the review staff (hr_manager / super_admin / admin_staff so
+        # uploaded employee documents get verified promptly, and acknowledge
+        # the upload to the document owner. When a super_admin or admin_staff
+        # performs the upload, EVERYONE gets notified instead.
+        try:
+            from notification.models import Notification
+            user = self.request.user
+
+            owner_label = None
+            if doc.employee and doc.employee.user_id:
+                owner_label = doc.employee.user.get_full_name()
+            owner_uid = doc.employee.user_id if doc.employee else None
+
+            if user.role.name in ['super_admin', 'admin_staff']:
+                notification = Notification.objects.create(
+                    title=f"Document Uploaded: {doc.document_type}",
+                    message=(
+                        f"{user.get_full_name()} uploaded {doc.document_type} for employee"
+                        f"{' - ' + owner_label if owner_label else ''}. Please review it."
+                    ),
+                    notification_type='document',
+                    priority='high',
+                    sent_by=user,
+                    is_global=True,
+                    sent_at=timezone.now(),
+                )
+                _send_whatsapp_for_notification(notification)
+                _send_email_for_notification(notification)
+                return
+
+            staff_ids = list(
+                CustomUser.objects.filter(
+                    role__name__in=['hr_manager', 'super_admin', 'admin_staff'],
+                    is_active=True,
+                ).exclude(id=user.id).values_list('id', flat=True)
+            )
+            if staff_ids:
+                notification = Notification.objects.create(
+                    title=f"Document Uploaded: {doc.document_type}",
+                    message=(
+                        f"{user.get_full_name()} uploaded {doc.document_type} for employee"
+                        f"{' - ' + owner_label if owner_label else ''}. Please review it."
+                    ),
+                    notification_type='document',
+                    priority='medium',
+                    sent_by=user,
+                    target_users=staff_ids,
+                    sent_at=timezone.now(),
+                )
+                _send_whatsapp_for_notification(notification)
+                _send_email_for_notification(notification)
+
+            if owner_uid:
+                owner_notification = Notification.objects.create(
+                    title=f"Document Uploaded: {doc.document_type}",
+                    message=(
+                        f"Your document ({doc.document_type}) has been uploaded successfully."
+                    ),
+                    notification_type='document',
+                    priority='low',
+                    sent_by=user,
+                    target_users=[owner_uid],
+                    sent_at=timezone.now(),
+                )
+                _send_whatsapp_for_notification(owner_notification)
+                _send_email_for_notification(owner_notification)
+        except Exception:
+            logger.exception("Employee document upload notification failed for %s", doc.pk)
 
 
 class EmployeeDocumentDetailView(generics.RetrieveUpdateDestroyAPIView):
@@ -1381,6 +1584,32 @@ class EmployeeDocumentVerifyView(APIView):
         document.verified_at = timezone.now()
         document.remarks = remarks
         document.save()
+
+        # Notify the document owner about the review outcome
+        try:
+            from notification.models import Notification
+            if document.employee and document.employee.user_id:
+                if document.is_verified:
+                    title = f"Document Verified: {document.document_type}"
+                    message = f"Your document ({document.document_type}) has been verified."
+                else:
+                    title = f"Document Rejected: {document.document_type}"
+                    message = f"Your document ({document.document_type}) was rejected."
+                    if remarks:
+                        message += f" Reason: {remarks}"
+                notification = Notification.objects.create(
+                    title=title,
+                    message=message,
+                    notification_type='document',
+                    priority='medium',
+                    sent_by=request.user,
+                    target_users=[document.employee.user_id],
+                    sent_at=timezone.now(),
+                )
+                _send_whatsapp_for_notification(notification)
+                _send_email_for_notification(notification)
+        except Exception:
+            logger.exception("Employee document review notification failed for %s", document.pk)
 
         serializer = EmployeeDocumentSerializer(document)
         return Response(serializer.data)

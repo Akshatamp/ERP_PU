@@ -3,6 +3,8 @@ const HODMarksVerification = {
         examSchedules: [],
         currentSchedule: null,
         currentEntries: [],
+        pendingMarksNotificationIds: [],
+        sendingVerifiedMarks: false,
         filterOptions: {
             exam_types: [],
             subjects: []
@@ -106,6 +108,7 @@ const HODMarksVerification = {
         addListener('cancelBtn', 'click', () => this.closeModal());
         addListener('verifyBtn', 'click', () => this.verifyAllMarks());
         addListener('rejectBtn', 'click', () => this.rejectAllMarks());
+        addListener('sendVerifiedMarksWhatsAppBtn', 'click', () => this.sendVerifiedMarksWhatsApp());
     },
 
     async loadInitialData() {
@@ -392,10 +395,20 @@ const HODMarksVerification = {
 
             const entryIds = this.state.currentEntries.map(e => e.id);
             // Api.post() automatically prepends /api/, so we don't include it here
-            await Api.post('/examination/marks-entries/verify/', {
+            const res = await Api.post('/examination/marks-entries/verify/', {
                 exam_schedule_id: this.state.currentSchedule.id,
                 marks_entry_ids: entryIds
             });
+
+            const newIds = Array.isArray(res?.notification_ids) ? res.notification_ids.filter(Boolean) : [];
+            if (newIds.length > 0) {
+                this.state.pendingMarksNotificationIds = this.state.pendingMarksNotificationIds.concat(newIds);
+                const waBtn = document.getElementById('sendVerifiedMarksWhatsAppBtn');
+                if (waBtn) {
+                    waBtn.style.display = 'inline-flex';
+                    waBtn.disabled = false;
+                }
+            }
 
             Utils.showToast('Marks verified successfully', 'success');
             this.closeModal();
@@ -459,6 +472,47 @@ const HODMarksVerification = {
         document.getElementById('verificationRemarks').value = '';
         this.state.currentSchedule = null;
         this.state.currentEntries = [];
+    },
+
+    async sendVerifiedMarksWhatsApp() {
+        if (this.state.sendingVerifiedMarks) return;
+        const ids = this.state.pendingMarksNotificationIds.slice();
+        if (ids.length === 0) {
+            Utils.showToast('No verified marks notifications to send yet. Verify marks first.', 'warning');
+            return;
+        }
+
+        this.state.sendingVerifiedMarks = true;
+        const btn = document.getElementById('sendVerifiedMarksWhatsAppBtn');
+        if (btn) {
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i><span>Sending...</span>';
+        }
+
+        let sent = 0;
+        let failed = 0;
+        const errors = [];
+        for (const id of ids) {
+            try {
+                const res = await Api.post(`/notifications/${id}/send-whatsapp/`);
+                sent += res?.sent || 1;
+            } catch (error) {
+                failed += 1;
+                errors.push(error?.data?.error || error?.data?.detail || 'send failed');
+            }
+        }
+
+        this.state.pendingMarksNotificationIds = [];
+        this.state.sendingVerifiedMarks = false;
+        if (btn) {
+            btn.style.display = 'inline-flex';
+            btn.innerHTML = '<i class="fab fa-whatsapp"></i><span>Send Verified Marks WhatsApp</span>';
+        }
+
+        if (failed === 0) {
+            Utils.showToast(`Verified marks WhatsApp sent to ${sent} recipient(s).`, 'success');
+        } else {
+            Utils.showToast(`${sent} sent, ${failed} failed. ${errors.join('; ')}`, 'warning');
+        }
     },
 
     resetFilters() {

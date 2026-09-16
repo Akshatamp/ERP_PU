@@ -257,7 +257,7 @@ const MENU_CONFIG = {
               { label: 'Exam Schedule', icon: 'fas fa-calendar-check', url: '/exams/' },
               { label: 'My Marks', icon: 'fas fa-percent', url: '/my-marks/' },
               { label: 'My Results', icon: 'fas fa-certificate', url: '/results/' },
-              { label: 'Hall Tickets', icon: 'fas fa-ticket-alt', url: '/exams/hall-tickets/' },
+            //   { label: 'Hall Tickets', icon: 'fas fa-ticket-alt', url: '/exams/hall-tickets/' },
           ]},
         { group: 'Finance', items: [
             { label: 'Fee Status', icon: 'fas fa-receipt', url: '/fees/summary/' },

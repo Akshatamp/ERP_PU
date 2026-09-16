@@ -58,7 +58,7 @@ class AcademicYearListCreateView(generics.ListCreateAPIView):
         try:
             academic_year = serializer.save(created_by=self.request.user)
         except IntegrityError:
-            raise ValidationError({'year': 'An academic year with this name already exists.'})
+            raise ValidationError({'year': 'An academic year with this name already exists for this institution.'})
         create_audit_log(
             user=self.request.user,
             action='CREATE',

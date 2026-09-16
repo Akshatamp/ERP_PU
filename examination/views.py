@@ -39,6 +39,20 @@ def _send_whatsapp_for_notification(notification):
     except Exception:
         logger.exception("WhatsApp auto-send failed for notification %s", notification.pk)
 
+
+def _send_email_for_notification(notification):
+    """Best-effort auto-send of a notification over email. Never raises."""
+    try:
+        from utils.email import send_email_notification
+        result = send_email_notification(notification)
+        if not result.get("success"):
+            logger.warning(
+                "Email send for notification %s did not succeed: %s",
+                notification.pk, result.get("error"),
+            )
+    except Exception:
+        logger.exception("Email auto-send failed for notification %s", notification.pk)
+
 def auto_update_exam_statuses():
     """Automatically transition exam schedule statuses based on the
     current date/time:
@@ -267,6 +281,7 @@ class ExamScheduleListCreateView(generics.ListCreateAPIView):
                 sent_at=timezone.now()
             )
             _send_whatsapp_for_notification(notification)
+            _send_email_for_notification(notification)
 
 class ExamScheduleDetailView(generics.RetrieveUpdateDestroyAPIView):
     queryset = ExamSchedule.objects.all().select_related(
@@ -808,8 +823,12 @@ def notify_marks_verified(request, entries_qs):
     """Send ONE generic notification per exam schedule when marks are
     verified/approved - targeted at all affected students (instead of one
     notification per student, which flooded admins' notification lists).
-    Failures never bubble up to the API response.
+    WhatsApp is deliberately NOT auto-sent here: the marks WhatsApp is
+    button-driven (see the "Send Marks WhatsApp" action in the verification
+    UI). Failures never bubble up to the API response. Returns the list of
+    created notification ids so callers can expose them for the button.
     """
+    notification_ids = []
     try:
         from notification.models import Notification
 
@@ -838,9 +857,11 @@ def notify_marks_verified(request, entries_qs):
                 target_users=student_user_ids,
                 sent_at=timezone.now()
             )
-            _send_whatsapp_for_notification(notification)
+            _send_email_for_notification(notification)
+            notification_ids.append(notification.pk)
     except Exception:
         pass
+    return notification_ids
 
 
 class MarksEntryVerifyView(APIView):
@@ -861,9 +882,9 @@ class MarksEntryVerifyView(APIView):
 
         # Directly approve instead of verify
         count = entries.update(status='approved', approved_by=request.user, approved_at=timezone.now())
-        notify_marks_verified(request, MarksEntry.objects.filter(id__in=affected_ids))
+        notification_ids = notify_marks_verified(request, MarksEntry.objects.filter(id__in=affected_ids))
         create_audit_log(user=request.user, action='UPDATE', module='marks_entry', description=f"Verified {count} marks entries", request=request)
-        return Response({"message": f"Approved {count} entries."})
+        return Response({"message": f"Approved {count} entries.", "notification_ids": notification_ids})
 
 
 class MarksEntryApproveView(APIView):
@@ -882,9 +903,9 @@ class MarksEntryApproveView(APIView):
         affected_ids = list(entries.values_list('id', flat=True))
 
         count = entries.update(status='approved', approved_by=request.user, approved_at=timezone.now())
-        notify_marks_verified(request, MarksEntry.objects.filter(id__in=affected_ids))
+        notification_ids = notify_marks_verified(request, MarksEntry.objects.filter(id__in=affected_ids))
         create_audit_log(user=request.user, action='UPDATE', module='marks_entry', description=f"Approved {count} marks entries", request=request)
-        return Response({"message": f"Approved {count} entries."})
+        return Response({"message": f"Approved {count} entries.", "notification_ids": notification_ids})
 
 class MarksEntryRejectView(APIView):
     permission_classes = [IsHOD | IsSuperAdmin]

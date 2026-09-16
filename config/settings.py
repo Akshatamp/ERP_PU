@@ -226,6 +226,20 @@ WHATSAPP_API_VERSION = os.environ.get("WHATSAPP_API_VERSION", "v17.0")
 # Master switch for auto-sending WhatsApp on every sent notification.
 WHATSAPP_AUTO_SEND = os.environ.get("WHATSAPP_AUTO_SEND", "true").lower() == "true"
 
+# Email notification settings (Django SMTP). Defaults to the console backend in
+# development so nothing breaks until real SMTP credentials are added.
+EMAIL_BACKEND = os.environ.get(
+    "EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend"
+)
+EMAIL_HOST = os.environ.get("EMAIL_HOST", "")
+EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "587"))
+EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "true").lower() == "true"
+EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
+DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "PUC ERP <no-reply@puc.edu>")
+# Master switch for auto-sending email on every sent notification.
+EMAIL_AUTO_SEND = os.environ.get("EMAIL_AUTO_SEND", "true").lower() == "true"
+
 # Swagger Settings
 SWAGGER_SETTINGS = {
     "USE_SESSION_AUTH": False,

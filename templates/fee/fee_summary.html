@@ -162,6 +162,9 @@
                         <span><strong>Year:</strong> <span id="viewYear">-</span></span>
                     </div>
                 </div>
+                <button class="btn btn-sm btn-whatsapp no-print" id="sendWhatsAppReminderBtn" style="display: none; margin-left: 6px;">
+                    <i class="fab fa-whatsapp"></i> Send WhatsApp Reminder
+                </button>
                 <button class="btn btn-sm btn-secondary no-print" onclick="document.getElementById('studentSummaryPanel').style.display='none'; document.getElementById('studentSummaryPanel').classList.add('print-hidden'); document.getElementById('noStudentSelected').style.display='flex'; document.body.classList.remove('student-data-loaded');">
                     <i class="fas fa-times"></i> Close
                 </button>
@@ -244,7 +247,7 @@
     </div>
 </div>
 
-<script src="{% static 'js/pages/fee_summary.js' %}?v=6"></script>
+<script src="{% static 'js/pages/fee_summary.js' %}?v=9"></script>
 <script>
     document.addEventListener('DOMContentLoaded', () => FeeSummary.init());
 </script>
