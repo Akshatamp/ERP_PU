@@ -223,13 +223,6 @@ class _StatGrid extends StatelessWidget {
           ),
         ),
         StatCard(
-          label: 'Fee due',
-          icon: Icons.payments_outlined,
-          value: d == null ? '…' : Fmt.money(d.feeDue),
-          color: d == null ? null : (d.feeDue == 0 ? ac.success : ac.danger),
-          onTap: () => context.push('/student/fees'),
-        ),
-        StatCard(
           label: 'Pending leaves',
           icon: Icons.beach_access_outlined,
           value: d == null ? '…' : '${d.pendingLeaveCount}',
