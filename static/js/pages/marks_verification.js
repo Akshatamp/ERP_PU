@@ -18,7 +18,8 @@ const MarksVerification = {
         subjects: [],
         examTypes: [],
         academicYears: [],
-        scienceDepartmentId: null
+        scienceDepartmentId: null,
+        pendingMarkNotificationIds: []
     },
 
     init() {
@@ -140,6 +141,10 @@ const MarksVerification = {
         // Approve selected button
         const approveBtn = document.getElementById('approveSelectedBtn');
         if (approveBtn) approveBtn.addEventListener('click', () => this.approveSelected());
+
+        // Send Marks WhatsApp button (button-driven)
+        const markWhatsAppBtn = document.getElementById('sendMarksWhatsAppBtn');
+        if (markWhatsAppBtn) markWhatsAppBtn.addEventListener('click', () => this.sendMarksWhatsApp());
     },
 
     async loadFilterData() {
@@ -594,16 +599,19 @@ const MarksVerification = {
 
     async approveOne(id, type) {
         try {
+            let notification_ids = [];
             // Allow direct approval without verification (single-step process)
             if (type === 'exam') {
-                await Api.post('examination/marks-entries/approve/', {
+                const res = await Api.post('examination/marks-entries/approve/', {
                     marks_entry_ids: [id]
                 });
+                notification_ids = res?.notification_ids || [];
             } else {
                 // For assignment marks
                 await Api.post(`/assignment/submissions/${id}/approve/`, {});
             }
             Utils.showToast('Mark approved successfully', 'success');
+            this.setPendingMarkNotificationIds(notification_ids);
             this.loadData();
         } catch (error) {
             Utils.showToast('Failed to approve mark. ' + (error.data?.detail || ''), 'danger');
@@ -632,11 +640,13 @@ const MarksVerification = {
         });
 
         try {
+            let notification_ids = [];
             // Approve exam marks
             if (examIds.length > 0) {
-                await Api.post('examination/marks-entries/approve/', {
+                const res = await Api.post('examination/marks-entries/approve/', {
                     marks_entry_ids: examIds
                 });
+                notification_ids = res?.notification_ids || [];
             }
 
             // Approve assignment marks
@@ -645,10 +655,55 @@ const MarksVerification = {
             }
 
             Utils.showToast(`${this.state.selectedIds.size} mark(s) approved successfully`, 'success');
+            this.setPendingMarkNotificationIds(notification_ids);
             this.state.selectedIds.clear();
             this.loadData();
         } catch (error) {
             Utils.showToast('Failed to approve marks. ' + (error.data?.detail || ''), 'danger');
+        }
+    },
+
+    setPendingMarkNotificationIds(ids) {
+        this.state.pendingMarkNotificationIds = Array.isArray(ids) ? ids.filter(Boolean) : [];
+        const btn = document.getElementById('sendMarksWhatsAppBtn');
+        if (btn) {
+            btn.style.display = this.state.pendingMarkNotificationIds.length > 0 ? 'inline-flex' : 'none';
+        }
+    },
+
+    async sendMarksWhatsApp() {
+        const ids = this.state.pendingMarkNotificationIds.slice();
+        if (ids.length === 0) {
+            this.setPendingMarkNotificationIds([]);
+            return;
+        }
+
+        const btn = document.getElementById('sendMarksWhatsAppBtn');
+        if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Sending...'; }
+
+        let sent = 0;
+        let failed = 0;
+        const errors = [];
+        for (const id of ids) {
+            try {
+                const res = await Api.post(`/notifications/${id}/send-whatsapp/`);
+                sent += res?.sent || 1;
+            } catch (error) {
+                failed += 1;
+                errors.push(error?.data?.error || error?.detail || 'send failed');
+            }
+        }
+
+        this.setPendingMarkNotificationIds([]);
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="fab fa-whatsapp"></i><span>Send Marks WhatsApp</span>';
+        }
+
+        if (failed === 0) {
+            Utils.showToast(`Marks WhatsApp sent to ${sent} recipient(s).`, 'success');
+        } else {
+            Utils.showToast(`${sent} sent, ${failed} failed. ${errors.join('; ')}`, 'warning');
         }
     },
 

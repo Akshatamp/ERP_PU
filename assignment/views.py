@@ -15,6 +15,116 @@ from accounts.permissions import IsSuperAdmin, IsAdminStaff, IsHOD, IsFaculty, I
 from audit.utils import create_audit_log
 from academic.models import CourseSubject
 from student.models import Student
+from student.services import filter_students_for_course_subject
+import logging
+
+logger = logging.getLogger(__name__)
+
+
+def _send_whatsapp_for_notification(notification):
+    """Best-effort auto-send of a notification over WhatsApp. Never raises."""
+    try:
+        from utils.whatsapp import send_notification_via_whatsapp
+        result = send_notification_via_whatsapp(notification)
+        if not result.get("success"):
+            logger.warning(
+                "WhatsApp send for notification %s did not succeed: %s",
+                notification.pk, result.get("error"),
+            )
+    except Exception:
+        logger.exception("WhatsApp auto-send failed for notification %s", notification.pk)
+
+
+def _send_email_for_notification(notification):
+    """Best-effort auto-send of a notification over email. Never raises."""
+    try:
+        from utils.email import send_email_notification
+        result = send_email_notification(notification)
+        if not result.get("success"):
+            logger.warning(
+                "Email send for notification %s did not succeed: %s",
+                notification.pk, result.get("error"),
+            )
+    except Exception:
+        logger.exception("Email auto-send failed for notification %s", notification.pk)
+
+
+def _notify_assignment_published(assignment, request_user):
+    """Notify all enrolled students that an assignment has been published.
+
+    Fires a single in-app + WhatsApp + email notification to the affected
+    students. Failures never bubble up to the API response.
+    """
+    try:
+        from notification.models import Notification
+
+        students_qs = Student.objects.none()
+        if assignment.section:
+            students_qs = assignment.section.students.filter(
+                user__role__name='student',
+                is_active=True,
+            )
+        elif assignment.course_subject and getattr(assignment.course_subject, 'course_year', None):
+            course_year = assignment.course_subject.course_year
+            students_qs = course_year.program.student_set.filter(
+                user__role__name='student',
+                is_active=True,
+                current_year=course_year,
+            )
+
+        target_students = list(filter_students_for_course_subject(
+            students_qs,
+            assignment.course_subject,
+            assignment.academic_year,
+        ).values_list('user_id', flat=True))
+
+        if not target_students:
+            return
+
+        due_label = assignment.due_date.strftime("%d %b %Y") if assignment.due_date else "no deadline"
+        notification = Notification.objects.create(
+            title=f"New Assignment: {assignment.title}",
+            message=f"New assignment published: {assignment.title} — due {due_label}.",
+            notification_type='assignment',
+            priority='high',
+            sent_by=request_user,
+            target_users=target_students,
+            sent_at=timezone.now(),
+        )
+        _send_whatsapp_for_notification(notification)
+        _send_email_for_notification(notification)
+    except Exception:
+        logger.exception("Assignment publish notification failed for %s", assignment.pk)
+
+
+def _notify_submission_evaluated(submission, request_user):
+    """Notify a student that their assignment submission was evaluated."""
+    try:
+        from notification.models import Notification
+        student = submission.student
+        assignment = submission.assignment
+        if not student or not student.user_id:
+            return
+        subject_name = assignment.course_subject.subject.name if assignment.course_subject else ""
+        max_marks = assignment.max_marks
+        marks = submission.marks if submission.marks is not None else "—"
+        feedback = submission.feedback or ""
+        message = f"Your {subject_name} assignment was evaluated. Marks: {marks}/{max_marks}."
+        if feedback:
+            message += f" Feedback: {feedback}"
+        notification = Notification.objects.create(
+            title=f"Assignment Evaluated: {subject_name}",
+            message=message,
+            notification_type='assignment',
+            priority='medium',
+            sent_by=request_user,
+            target_users=[student.user_id],
+            sent_at=timezone.now(),
+        )
+        _send_whatsapp_for_notification(notification)
+        _send_email_for_notification(notification)
+    except Exception:
+        logger.exception("Assignment evaluation notification failed for submission %s", submission.pk)
 
 class AssignmentListCreateView(generics.ListCreateAPIView):
     filter_backends = [DjangoFilterBackend, filters.SearchFilter]
@@ -112,6 +222,10 @@ class AssignmentListCreateView(generics.ListCreateAPIView):
             assignment.status = 'published'
             assignment.save(update_fields=['status'])
 
+        # Publishing on create ("Publish Immediately") also notifies students
+        if assignment.is_published:
+            _notify_assignment_published(assignment, user)
+
         create_audit_log(
             user=user,
             action='CREATE',
@@ -192,6 +306,9 @@ class AssignmentPublishView(APIView):
         assignment.is_published = True
         assignment.status = 'published'
         assignment.save()
+
+        # Notify all enrolled students of the published assignment
+        _notify_assignment_published(assignment, request.user)
 
         create_audit_log(user=request.user, action='UPDATE', module='assignment',
                          description=f"Published assignment {assignment.title}", request=request)
@@ -279,6 +396,8 @@ class AssignmentEvaluateView(APIView):
         serializer.is_valid(raise_exception=True)
         serializer.save()
 
+        _notify_submission_evaluated(submission, request.user)
+
         create_audit_log(user=request.user, action='UPDATE', module='assignment_submission',
                          description=f"Evaluated submission {pk} for {submission.student.student_id}", request=request)
         return Response(serializer.data)
@@ -311,6 +430,7 @@ class AssignmentBulkEvaluateView(APIView):
             serializer = AssignmentSubmissionEvaluateSerializer(submission, data=eval_data, partial=True, context={'request': request})
             if serializer.is_valid():
                 serializer.save()
+                _notify_submission_evaluated(submission, request.user)
                 results.append(serializer.data)
             else:
                 skipped.append({
@@ -428,6 +548,32 @@ class AssignmentSubmissionApproveView(APIView):
         submission.approved_by = request.user
         submission.approved_at = timezone.now()
         submission.save()
+
+        # Notify the student that their evaluated marks were approved
+        try:
+            from notification.models import Notification
+            student = submission.student
+            assignment = submission.assignment
+            if student and student.user_id:
+                subject_name = assignment.course_subject.subject.name if assignment.course_subject else ""
+                max_marks = assignment.max_marks
+                marks = submission.marks if submission.marks is not None else "—"
+                notification = Notification.objects.create(
+                    title=f"Assignment Approved: {subject_name}",
+                    message=(
+                        f"Your {subject_name} assignment marks ({marks}/{max_marks}) "
+                        "have been approved."
+                    ),
+                    notification_type='assignment',
+                    priority='medium',
+                    sent_by=request.user,
+                    target_users=[student.user_id],
+                    sent_at=timezone.now(),
+                )
+                _send_whatsapp_for_notification(notification)
+                _send_email_for_notification(notification)
+        except Exception:
+            logger.exception("Assignment approval notification failed for submission %s", submission.pk)
 
         create_audit_log(user=request.user, action='UPDATE', module='assignment_submission', description=f"Approved submission {pk}", request=request)
         return Response({"message": "Submission approved successfully"})

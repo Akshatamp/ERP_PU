@@ -5,18 +5,14 @@ from .models import Notification, NotificationRead, WhatsAppMessage
 class NotificationListSerializer(serializers.ModelSerializer):
     sent_by_name = serializers.CharField(source='sent_by.full_name', read_only=True)
     is_read = serializers.SerializerMethodField()
-    message_short = serializers.SerializerMethodField()
 
     class Meta:
         model = Notification
-        fields = ['id', 'title', 'message_short', 'notification_type', 'priority', 'sent_by_name', 'sent_at', 'is_read']
+        fields = ['id', 'title', 'message', 'attachment', 'notification_type', 'priority', 'sent_by_name', 'sent_at', 'created_at', 'is_read']
 
     def get_is_read(self, obj):
         user = self.context['request'].user
         return NotificationRead.objects.filter(notification=obj, user=user).exists()
-
-    def get_message_short(self, obj):
-        return obj.message[:100] + ('...' if len(obj.message) > 100 else '')
 
 class NotificationDetailSerializer(serializers.ModelSerializer):
     sent_by_name = serializers.CharField(source='sent_by.full_name', read_only=True)

@@ -378,7 +378,9 @@ class SubjectWiseAttendanceSessionTests(HindiFacultyScenarioTestMixin, TestCase)
 
 class AttendanceSubmissionNotificationTests(HindiFacultyScenarioTestMixin, TestCase):
     """Submitting attendance must notify the affected (absent/late/leave)
-    students and the responsible staff, both in-app and over WhatsApp."""
+    students and the responsible staff in-app and by email. WhatsApp is
+    button-driven (no auto-send) and the API response exposes the student
+    alert notification id for that button."""
 
     def _session(self, statuses):
         session = Attendance.objects.create(
@@ -414,6 +416,7 @@ class AttendanceSubmissionNotificationTests(HindiFacultyScenarioTestMixin, TestC
 
         response, send_mock = self._submit(session)
         self.assertEqual(response.status_code, 200, response.data)
+        self.assertIsNotNone(response.data.get('notification_id'))
 
         student_notifs = Notification.objects.filter(
             notification_type='attendance', title__startswith='Attendance Alert'
@@ -432,8 +435,8 @@ class AttendanceSubmissionNotificationTests(HindiFacultyScenarioTestMixin, TestC
         self.assertIn(self.super_admin.id, staff_ids)
         self.assertIn(self.class_teacher.id, staff_ids)
 
-        # WhatsApp is triggered for both notifications
-        self.assertEqual(send_mock.call_count, 2)
+        # WhatsApp is NOT auto-sent - it is button-driven
+        send_mock.assert_not_called()
 
     def test_submit_notifies_for_late_leave_and_medical(self):
         set_current_institution(self.institution)
@@ -506,7 +509,8 @@ class AttendanceSubmissionNotificationTests(HindiFacultyScenarioTestMixin, TestC
         self.assertEqual(
             Notification.objects.filter(notification_type='attendance').count(), 2
         )
-        self.assertEqual(send_mock.call_count, 2)
+        self.assertIsNotNone(response.data.get('notification_id'))
+        send_mock.assert_not_called()
 
     def test_patch_submit_forbidden_for_non_creator(self):
         set_current_institution(self.institution)
@@ -550,7 +554,8 @@ class AttendanceSubmissionNotificationTests(HindiFacultyScenarioTestMixin, TestC
         self.assertEqual(session.status, 'draft')
         self.assertIsNotNone(session.notified_at)
         self.assertEqual(Notification.objects.filter(notification_type='attendance').count(), 2)
-        self.assertEqual(send_mock.call_count, 2)
+        self.assertIsNotNone(first.data.get('notification_id'))
+        send_mock.assert_not_called()
 
         with mock.patch(
             'utils.whatsapp.send_notification_via_whatsapp',
@@ -605,7 +610,8 @@ class AttendanceSubmissionNotificationTests(HindiFacultyScenarioTestMixin, TestC
         self.assertEqual(
             Notification.objects.filter(notification_type='attendance').count(), 2
         )
-        self.assertEqual(send_mock.call_count, 2)
+        self.assertIsNotNone(response.data.get('notification_id'))
+        send_mock.assert_not_called()
 
     def test_create_with_submitted_status_notifies(self):
         set_current_institution(self.institution)
@@ -642,7 +648,8 @@ class AttendanceSubmissionNotificationTests(HindiFacultyScenarioTestMixin, TestC
         self.assertEqual(
             Notification.objects.filter(notification_type='attendance').count(), 2
         )
-        self.assertEqual(send_mock.call_count, 2)
+        self.assertIsNotNone(response.data.get('notification_id'))
+        send_mock.assert_not_called()
 
     def test_create_without_status_remains_draft(self):
         set_current_institution(self.institution)

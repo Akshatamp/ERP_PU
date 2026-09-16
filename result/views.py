@@ -37,6 +37,20 @@ def _send_whatsapp_for_notification(notification):
         logger.exception("WhatsApp auto-send failed for notification %s", notification.pk)
 
 
+def _send_email_for_notification(notification):
+    """Best-effort auto-send of a notification over email. Never raises."""
+    try:
+        from utils.email import send_email_notification
+        result = send_email_notification(notification)
+        if not result.get("success"):
+            logger.warning(
+                "Email send for notification %s did not succeed: %s",
+                notification.pk, result.get("error"),
+            )
+    except Exception:
+        logger.exception("Email auto-send failed for notification %s", notification.pk)
+
+
 def get_current_academic_year():
     """Return the academic year marked current (latest start date wins)."""
     return AcademicYear.objects.filter(is_current=True).order_by('-start_date').first()
@@ -297,8 +311,68 @@ class GradeCardPublishView(APIView):
             cards = GradeCard.objects.filter(course_year_id=course_year_id, is_published=False)
         else:
             cards = GradeCard.objects.filter(id__in=request.data.get('grade_card_ids', []), is_published=False)
-            
+
         count = cards.update(is_published=True, published_at=timezone.now())
+
+        # Notify the affected students and the review admins that the results
+        # have been published.
+        try:
+            from notification.models import Notification
+            from accounts.models import CustomUser
+
+            affected = list(
+                GradeCard.objects.exclude(student__user_id=None)
+                .select_related('student__user')
+                .filter(id__in=list(cards.values_list('id', flat=True)))
+            ) if count else []
+
+            label = "results"
+            if course_year_id:
+                course_year = CourseYear.objects.filter(id=course_year_id).first()
+                if course_year:
+                    program = course_year.program
+                    label = f"{program.name} - Year {course_year.year_number}"
+
+            student_ids = list({
+                card.student.user_id for card in affected if card.student and card.student.user_id
+            })
+            if student_ids:
+                student_notification = Notification.objects.create(
+                    title=f"Result Published: {label}",
+                    message=(
+                        f"Your results for {label} have been published. "
+                        "Check your results / grade card for details."
+                    ),
+                    notification_type='result',
+                    priority='high',
+                    sent_by=request.user,
+                    target_users=student_ids,
+                    sent_at=timezone.now(),
+                )
+                _send_whatsapp_for_notification(student_notification)
+                _send_email_for_notification(student_notification)
+
+            admin_ids = list(
+                CustomUser.objects.filter(
+                    role__name__in=['super_admin', 'admin_staff'],
+                    is_active=True,
+                ).exclude(id=request.user.id).values_list('id', flat=True)
+            )
+            if admin_ids:
+                admin_notification = Notification.objects.create(
+                    title=f"Results Published: {label}",
+                    message=f"{count} grade card(s) published for {label}.",
+                    notification_type='result',
+                    priority='medium',
+                    sent_by=request.user,
+                    target_users=admin_ids,
+                    sent_at=timezone.now(),
+                )
+                _send_whatsapp_for_notification(admin_notification)
+                _send_email_for_notification(admin_notification)
+        except Exception:
+            logger.exception("Result publish notification failed")
+
         return Response({"message": f"Published {count} grade cards."})
 
 class GradeCardListAPIView(generics.ListAPIView):

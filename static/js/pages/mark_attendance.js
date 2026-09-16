@@ -18,7 +18,11 @@ const MarkAttendance = {
 
         records: {}, // student_id -> status
 
-        editingId: null
+        editingId: null,
+
+        lastAttendanceNotificationId: null,
+
+        sendingAttendance: false
 
     },
 
@@ -434,6 +438,8 @@ const MarkAttendance = {
         // Submit buttons
 
         document.getElementById('submitBtn').addEventListener('click', (e) => this.handleSubmit(e));
+
+        document.getElementById('notifyAbsenteesBtn').addEventListener('click', () => this.sendAbsenteeWhatsApp());
 
         document.getElementById('resetBtn').addEventListener('click', () => this.resetGrid());
 
@@ -1471,14 +1477,22 @@ const MarkAttendance = {
 
 
 
+            let response = null;
+
             if (this.state.editingId) {
 
-                await Api.patch(`/attendance/${this.state.editingId}/`, { records: payload.records });
+                response = await Api.patch(`/attendance/${this.state.editingId}/`, { records: payload.records });
 
             } else {
 
-                await Api.post('/attendance/', payload);
+                response = await Api.post('/attendance/', payload);
 
+            }
+
+            this.state.lastAttendanceNotificationId = response?.notification_id || null;
+            const notifyBtn = document.getElementById('notifyAbsenteesBtn');
+            if (notifyBtn) {
+                notifyBtn.style.display = this.state.lastAttendanceNotificationId ? 'inline-flex' : 'none';
             }
 
 
@@ -1565,6 +1579,34 @@ const MarkAttendance = {
 
         }
 
+    },
+
+
+
+    async sendAbsenteeWhatsApp() {
+        if (this.state.sendingAttendance) return;
+        const notificationId = this.state.lastAttendanceNotificationId;
+        if (!notificationId) {
+            this.showAlert('No attendance notification yet. Save attendance first.', 'warning');
+            return;
+        }
+
+        this.state.sendingAttendance = true;
+        const btn = document.getElementById('notifyAbsenteesBtn');
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Sending...';
+
+        try {
+            const res = await Api.post(`/notifications/${notificationId}/send-whatsapp/`);
+            const sent = res?.sent || 1;
+            this.showAlert(`Attendance WhatsApp sent to ${sent} recipient(s).`, 'success');
+        } catch (error) {
+            this.showAlert('Failed to send WhatsApp. ' + (error.data?.error || error.data?.detail || ''), 'danger');
+        } finally {
+            this.state.sendingAttendance = false;
+            this.state.lastAttendanceNotificationId = null;
+            btn.style.display = 'none';
+            btn.innerHTML = '<i class="fab fa-whatsapp"></i><span>Notify Absentees</span>';
+        }
     },
 
 

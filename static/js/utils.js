@@ -263,18 +263,26 @@ const Utils = {
     },
 
     // Show centered enrollment success popup
-    showEnrollmentSuccessModal(count = 1, studentName = '') {
+    showEnrollmentSuccessModal(count = 1, studentName = '', notificationIds = []) {
         // Remove existing modal if any
         const existingModal = document.getElementById('enrollmentSuccessModal');
         if (existingModal) existingModal.remove();
+
+        const ids = Array.isArray(notificationIds) ? notificationIds.filter(Boolean) : [];
 
         const message = studentName
             ? `<strong>${studentName}</strong> has been successfully enrolled and their record has been created.`
             : `${count} student(s) have been successfully enrolled and their records have been created.`;
 
+        const whatsappButton = ids.length > 0
+            ? `<button class="btn btn-whatsapp" style="margin-left: 8px;" onclick="Utils.sendEnrollmentWhatsApp([${ids.join(',')}], this)">
+                    <i class="fab fa-whatsapp"></i> Send WhatsApp
+               </button>`
+            : '';
+
         const modalHtml = `
             <div class="modal" id="enrollmentSuccessModal" style="display: flex;">
-                <div class="modal-content modal-sm" style="text-align: center; padding: 30px; max-width: 400px;">
+                <div class="modal-content modal-sm" style="text-align: center; padding: 30px; max-width: 420px;">
                     <div style="font-size: 60px; color: #28a745; margin-bottom: 20px;">
                         <i class="fas fa-check-circle"></i>
                     </div>
@@ -283,6 +291,7 @@ const Utils = {
                     <button class="btn btn-primary" onclick="document.getElementById('enrollmentSuccessModal').remove();">
                         <i class="fas fa-check"></i> OK
                     </button>
+                    ${whatsappButton}
                 </div>
             </div>
         `;
@@ -292,11 +301,40 @@ const Utils = {
         modalContainer.innerHTML = modalHtml;
         document.body.appendChild(modalContainer.firstElementChild);
 
-        // Auto-remove after 5 seconds
+        // Auto-remove after 8 seconds (WhatsApp window)
         setTimeout(() => {
             const modal = document.getElementById('enrollmentSuccessModal');
             if (modal) modal.remove();
-        }, 5000);
+        }, 8000);
+    },
+
+    // Send the freshly-created enrollment notifications over WhatsApp
+    async sendEnrollmentWhatsApp(ids, button) {
+        const btn = button;
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Sending...';
+
+        let sent = 0;
+        let failed = 0;
+        const errors = [];
+        for (const id of ids) {
+            try {
+                const res = await Api.post(`/notifications/${id}/send-whatsapp/`);
+                sent += res?.sent || 1;
+            } catch (error) {
+                failed += 1;
+                errors.push(error?.data?.error || error?.detail || 'send failed');
+            }
+        }
+
+        const modal = document.getElementById('enrollmentSuccessModal');
+        if (modal) modal.remove();
+
+        if (failed === 0) {
+            alert(`Enrollment WhatsApp sent to ${sent} recipient(s).`);
+        } else {
+            alert(`${sent} sent, ${failed} failed. ${errors.join('; ')}`);
+        }
     },
 
     // Set max date to today for date inputs (for DOB, join dates, etc.)

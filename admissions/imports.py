@@ -26,7 +26,7 @@ APPLICATION_TEMPLATE_FIELDS = [
     XLSXTemplateField("Gender", "gender", required=True, choices=["male", "female", "other"]),
     XLSXTemplateField("Category", "category", required=True,
                       choices=["general", "obc", "sc", "st", "ews", "other"]),
-    XLSXTemplateField("Program  Code", "program_preference_1", required=True),
+    XLSXTemplateField("Program Code", "program_preference_1", required=True),
     XLSXTemplateField("Elective Subject Code", "elective_subject_code", required=True),
     XLSXTemplateField("Previous School", "previous_school"),
     XLSXTemplateField("Previous Board", "previous_board", choices=["state", "cbse", "icse", "other"]),

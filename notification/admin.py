@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import Notification, NotificationRead, WhatsAppMessage
+from .models import Notification, NotificationRead, WhatsAppMessage, EmailMessage
 
 
 @admin.register(Notification)
@@ -21,4 +21,12 @@ class WhatsAppMessageAdmin(admin.ModelAdmin):
     list_display = ('direction', 'message_type', 'phone', 'recipient', 'status', 'message_id', 'sent_at')
     list_filter = ('direction', 'message_type', 'status')
     search_fields = ('phone', 'recipient__username', 'recipient__full_name', 'message_body')
+    readonly_fields = ('sent_at',)
+
+
+@admin.register(EmailMessage)
+class EmailMessageAdmin(admin.ModelAdmin):
+    list_display = ('email', 'recipient', 'subject', 'status', 'sent_at')
+    list_filter = ('status',)
+    search_fields = ('email', 'recipient__username', 'recipient__full_name', 'subject', 'message_body')
     readonly_fields = ('sent_at',)

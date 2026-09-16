@@ -216,6 +216,9 @@ class PromotedStudentFeeAssignmentTests(TestCase):
             'academic_year_id': self.academic_year.id,
         }, format='json')
         self.assertEqual(response.status_code, 200, response.data)
+        # The institution-aware middleware clears the context after the
+        # request; restore it for ORM assertions below.
+        set_current_institution(self.institution)
 
         # Regular Year-1 student gets the Year-1 fee
         self.assertTrue(
@@ -334,6 +337,9 @@ class ConcessionClampTests(TestCase):
             concession_amount=10000, concession_reason='Merit scholarship'
         ), format='json')
         self.assertEqual(response.status_code, 201, response.data)
+        # The institution-aware middleware clears the context after the
+        # request; restore it for ORM assertions below.
+        set_current_institution(self.institution)
 
         assignment = FeeAssignment.objects.get(student=self.student, fee_structure=self.fs)
         self.assertEqual(float(assignment.original_amount), 50000)
@@ -348,6 +354,7 @@ class ConcessionClampTests(TestCase):
             concession_amount=60000
         ), format='json')
         self.assertEqual(response.status_code, 201, response.data)
+        set_current_institution(self.institution)
 
         assignment = FeeAssignment.objects.get(student=self.student, fee_structure=self.fs)
         # Clamped to the fee amount; final amount floors at 0, never negative
@@ -370,6 +377,7 @@ class ConcessionClampTests(TestCase):
             self._payload(concession_amount=15000), format='json'
         )
         self.assertEqual(response.status_code, 200, response.data)
+        set_current_institution(self.institution)
 
         assignment = FeeAssignment.objects.get(student=self.student, fee_structure=self.fs)
         self.assertEqual(float(assignment.concession_amount), 15000)
@@ -674,3 +682,135 @@ class PaymentHistoryYearNumberTests(TestCase):
         response = client.get(f'/api/fees/fee-payments/{self.p_year1.id}/')
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data['year_number'], 1)
+
+
+class FeeAssignmentNotificationTests(TestCase):
+    """Assigning/reassigning fees notifies the student + finance roles."""
+
+    def setUp(self):
+        from fees.models import FeeComponent, FeeStructure
+
+        set_allow_all(True)
+        self.institution = Institution.objects.create(name='Notify College', short_name='NC')
+        set_current_institution(self.institution)
+
+        self.super_admin_role = Role.objects.create(name='super_admin', hierarchy_level=1)
+        self.admin_staff_role = Role.objects.create(name='admin_staff', hierarchy_level=2)
+        self.accountant_role = Role.objects.create(name='accountant', hierarchy_level=3)
+        self.student_role = Role.objects.create(name='student', hierarchy_level=8)
+
+        self.super_admin = CustomUser.objects.create(
+            username='notify_super', email='notify_super@fee.com', role=self.super_admin_role,
+            institution=self.institution, first_name='Super', last_name='Admin'
+        )
+        self.admin_staff = CustomUser.objects.create(
+            username='notify_staff', email='notify_staff@fee.com', role=self.admin_staff_role,
+            institution=self.institution, first_name='Staff', last_name='Finance'
+        )
+        self.accountant = CustomUser.objects.create(
+            username='notify_acct', email='notify_acct@fee.com', role=self.accountant_role,
+            institution=self.institution, first_name='Acct', last_name='Finance'
+        )
+
+        self.academic_year = AcademicYear.objects.create(
+            year='2025-26', start_date='2025-06-01', end_date='2026-03-31', is_current=True
+        )
+        self.department = Department.objects.create(code='SCI', name='Science', short_name='SCI')
+        self.program = Program.objects.create(
+            department=self.department, code='PCMB', name='PCMB', short_name='PCMB'
+        )
+        self.year1 = CourseYear.objects.create(
+            program=self.program, year_number=1, name='Year I', academic_year=self.academic_year
+        )
+        self.tuition = FeeComponent.objects.create(name='Tuition Fee', code='TUT')
+        self.fs_tuition = FeeStructure.objects.create(
+            academic_year=self.academic_year, program=self.program, year_number=1,
+            fee_component=self.tuition, amount=20000, due_date='2025-09-30'
+        )
+
+        user = CustomUser.objects.create(
+            username='notify_stu', email='notify_stu@fee.com', role=self.student_role,
+            institution=self.institution, first_name='Note', last_name='Student'
+        )
+        self.student = Student.objects.create(
+            user=user, student_id='NC8001', department=self.department,
+            program=self.program, current_year=self.year1,
+            academic_year=self.academic_year, admission_type='regular',
+            date_of_birth='2008-01-01', gender='female', institution=self.institution
+        )
+
+    def _post_assignment(self, client, payload):
+        """POST an assignment, then restore the test's institution context
+        (InstitutionMiddleware clears it after every request)."""
+        response = client.post('/api/fees/fee-assignments/', payload, format='json')
+        set_current_institution(self.institution)
+        return response
+
+    def _fee_notifications(self):
+        from notification.models import Notification
+        return Notification.objects.filter(notification_type='fee').order_by('id')
+
+    def test_assigning_fee_notifies_student_and_finance_roles(self):
+        from notification.models import EmailMessage
+
+        client = auth_client(self.super_admin)
+        response = self._post_assignment(client, {
+            'student': self.student.id,
+            'fee_structure': self.fs_tuition.id,
+        })
+        self.assertEqual(response.status_code, 201, response.data)
+
+        notifications = self._fee_notifications()
+        self.assertEqual(notifications.count(), 1)
+        notification = notifications.first()
+        self.assertTrue(notification.title.startswith('Fee Assigned'))
+        self.assertEqual(notification.target_users, [self.student.user_id])
+        for role in ('super_admin', 'admin_staff', 'accountant'):
+            self.assertIn(role, notification.target_roles)
+        self.assertEqual(notification.sent_by_id, self.super_admin.id)
+
+        # Student + the three finance roles all got an email copy
+        emails = set(EmailMessage.objects.filter(notification=notification).values_list('email', flat=True))
+        self.assertEqual(
+            emails,
+            {'notify_stu@fee.com', 'notify_super@fee.com', 'notify_staff@fee.com', 'notify_acct@fee.com'},
+        )
+
+    def test_reassign_same_terms_is_idempotent(self):
+        client = auth_client(self.super_admin)
+        payload = {'student': self.student.id, 'fee_structure': self.fs_tuition.id}
+        self.assertEqual(self._post_assignment(client, payload).status_code, 201)
+        self.assertEqual(self._fee_notifications().count(), 1)
+
+        # Re-assigning with identical terms must NOT spam the student again
+        self.assertEqual(self._post_assignment(client, payload).status_code, 201)
+        self.assertEqual(self._fee_notifications().count(), 1)
+
+    def test_reassign_with_changed_concession_notifies_update(self):
+        client = auth_client(self.super_admin)
+        payload = {'student': self.student.id, 'fee_structure': self.fs_tuition.id}
+        self.assertEqual(self._post_assignment(client, payload).status_code, 201)
+
+        # Re-assign with a concession -> financial terms changed -> "Fee Updated"
+        payload['concession_amount'] = '2000.00'
+        payload['concession_reason'] = 'Sports quota'
+        self.assertEqual(self._post_assignment(client, payload).status_code, 201)
+
+        notifications = self._fee_notifications()
+        self.assertEqual(notifications.count(), 2)
+        updated = notifications[1]
+        self.assertTrue(updated.title.startswith('Fee Updated'))
+        self.assertIn('20,000', updated.message)
+        self.assertIn('18,000', updated.message)
+
+    def test_status_only_update_does_not_notify(self):
+        from fees.models import FeeAssignment
+
+        client = auth_client(self.super_admin)
+        payload = {'student': self.student.id, 'fee_structure': self.fs_tuition.id}
+        self.assertEqual(self._post_assignment(client, payload).status_code, 201)
+
+        assignment = FeeAssignment.objects.get(student=self.student, fee_structure=self.fs_tuition)
+        assignment.status = 'paid'
+        assignment.save(update_fields=['status'])
+        self.assertEqual(self._fee_notifications().count(), 1)

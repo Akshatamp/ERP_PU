@@ -355,7 +355,7 @@ const Applications = {
 
             // Show centered popup for enrollment success
             if (newStatus === 'enrolled' && response.enrolled_count > 0) {
-                Utils.showEnrollmentSuccessModal(response.enrolled_count);
+                Utils.showEnrollmentSuccessModal(response.enrolled_count, '', response.notification_ids);
             } else {
                 this.showAlert('Status updated successfully');
             }
@@ -403,7 +403,7 @@ const Applications = {
             }
 
             if (response.enrolled_count > 0) {
-                Utils.showEnrollmentSuccessModal(response.enrolled_count);
+                Utils.showEnrollmentSuccessModal(response.enrolled_count, '', response.notification_ids);
             } else {
                 this.showAlert(response.message || 'Application converted to Enrolled');
             }

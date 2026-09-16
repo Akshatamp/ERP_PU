@@ -192,6 +192,7 @@ class HallTicketGenerateEligibilityTests(TestCase):
         schedule = self._make_schedule(self.sanskrit)
         response = self._generate(schedule)
         self.assertEqual(response.status_code, 200, response.data)
+        set_current_institution(self.institution)
         tickets = HallTicket.objects.filter(exam_schedule=schedule)
         self.assertEqual(tickets.count(), 1)
         self.assertEqual(tickets.get().student, self.sanskrit_student)
@@ -200,6 +201,7 @@ class HallTicketGenerateEligibilityTests(TestCase):
         schedule = self._make_schedule(self.english)
         response = self._generate(schedule)
         self.assertEqual(response.status_code, 200, response.data)
+        set_current_institution(self.institution)
         students = set(HallTicket.objects.filter(exam_schedule=schedule).values_list('student_id', flat=True))
         self.assertEqual(students, {self.kannada_student.id, self.sanskrit_student.id})
 
@@ -218,6 +220,7 @@ class HallTicketGenerateEligibilityTests(TestCase):
         response = self._generate(schedule)
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data['pruned'], 1, response.data)
+        set_current_institution(self.institution)
         self.assertFalse(HallTicket.objects.filter(pk=stale.pk).exists())
         self.assertFalse(SeatingArrangement.objects.filter(exam_schedule=schedule, student=self.kannada_student).exists())
         ticket = HallTicket.objects.filter(exam_schedule=schedule)
@@ -243,6 +246,7 @@ class HallTicketGenerateEligibilityTests(TestCase):
         )
         response = self._generate(schedule)
         self.assertEqual(response.status_code, 200, response.data)
+        set_current_institution(self.institution)
         tickets = HallTicket.objects.filter(exam_schedule=schedule)
         self.assertEqual(tickets.count(), 1)
         self.assertEqual(tickets.get().student, self.sanskrit_student)
@@ -338,6 +342,9 @@ class ElectiveTargetingTests(TestCase):
 
         response = self._create_schedule(self.kannada)
         self.assertEqual(response.status_code, 201, response.data)
+        # The institution-aware middleware clears the context after the
+        # request; restore it for ORM assertions below.
+        set_current_institution(self.institution)
 
         notification = Notification.objects.filter(notification_type='exam').order_by('-id').first()
         self.assertIsNotNone(notification)
@@ -349,6 +356,7 @@ class ElectiveTargetingTests(TestCase):
         response = self._create_schedule(self.english)
         self.assertEqual(response.status_code, 201, response.data)
 
+        set_current_institution(self.institution)
         notification = Notification.objects.filter(notification_type='exam').order_by('-id').first()
         self.assertIsNotNone(notification)
         self.assertEqual(

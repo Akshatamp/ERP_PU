@@ -23,6 +23,20 @@
     <button class="tab-btn" data-tab="sessions">Enrollment Sessions</button>
 </div>
 
+<!-- Fresh-enrollment WhatsApp bar (shows only right after an enroll action) -->
+<div id="enrollmentWhatsAppBar" class="bulk-actions-bar" style="display: none; margin-bottom: 12px;">
+    <span class="bulk-actions-count">
+        <i class="fab fa-whatsapp" style="color: #25D366;"></i>
+        Send enrollment confirmation WhatsApp to <strong id="enrollmentWhatsAppCount">0</strong> newly enrolled student(s)
+    </span>
+    <div class="bulk-actions-buttons">
+        <button class="btn btn-whatsapp" id="enrollmentWhatsAppBtn">
+            <i class="fab fa-whatsapp"></i>
+            Send WhatsApp
+        </button>
+    </div>
+</div>
+
 <!-- Pending Enrollment Tab -->
 <div id="pending-tab" class="tab-content active">
     <div class="filter-bar">

@@ -15,6 +15,7 @@ const Enrollment = {
     scienceDepartmentId: null,
     languageFilter: '',
     enrolledLanguageFilter: '',
+    freshNotificationIds: [],
 
     init() {
         this.setupEventListeners();
@@ -75,6 +76,11 @@ const Enrollment = {
         // Enroll selected button
         document.getElementById('enrollSelectedBtn').addEventListener('click', () => {
             this.openEnrollModal();
+        });
+
+        // Fresh-enrollment WhatsApp send button
+        document.getElementById('enrollmentWhatsAppBtn').addEventListener('click', () => {
+            this.sendFreshWhatsApp();
         });
 
         // Confirm enrollment button
@@ -506,6 +512,7 @@ const Enrollment = {
             this.selectedPendingIds = [];
             this.loadData();
             this.loadSessions();
+            this.setFreshNotificationIds(data.notification_ids || []);
             this.showAlert(`Successfully enrolled ${data.enrolled_count} students`);
         } catch (error) {
             console.error('Failed to enroll:', error);
@@ -528,7 +535,7 @@ const Enrollment = {
         }
 
         try {
-            await Api.post('/enrollment/enroll-student/', {
+            const data = await Api.post('/enrollment/enroll-student/', {
                 session_id: activeSession.id,
                 student_ids: [studentId],
                 remarks: ''
@@ -536,10 +543,52 @@ const Enrollment = {
 
             this.loadData();
             this.loadSessions();
+            this.setFreshNotificationIds(data.notification_ids || []);
             this.showAlert('Student enrolled successfully');
         } catch (error) {
             console.error('Failed to enroll:', error);
             alert('Failed to enroll student');
+        }
+    },
+
+    setFreshNotificationIds(ids) {
+        this.freshNotificationIds = Array.isArray(ids) ? ids.filter(Boolean) : [];
+        const bar = document.getElementById('enrollmentWhatsAppBar');
+        if (!bar) return;
+        const count = this.freshNotificationIds.length;
+        document.getElementById('enrollmentWhatsAppCount').textContent = count;
+        bar.style.display = count > 0 ? 'flex' : 'none';
+    },
+
+    async sendFreshWhatsApp() {
+        const ids = this.freshNotificationIds.slice();
+        if (ids.length === 0) {
+            this.setFreshNotificationIds([]);
+            return;
+        }
+
+        let sent = 0;
+        let failed = 0;
+        const errors = [];
+        for (const id of ids) {
+            try {
+                const res = await Api.post(`/notifications/${id}/send-whatsapp/`);
+                if (res && (res.sent || res.message)) {
+                    sent += res.sent || 1;
+                } else {
+                    failed += 1;
+                }
+            } catch (error) {
+                failed += 1;
+                errors.push(error?.data?.error || error?.detail || 'send failed');
+            }
+        }
+
+        this.setFreshNotificationIds([]);
+        if (failed === 0) {
+            alert(`Enrollment WhatsApp sent to ${sent} recipient(s).`);
+        } else {
+            alert(`${sent} sent, ${failed} failed. ${errors.join('; ')}`);
         }
     },
 

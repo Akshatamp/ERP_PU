@@ -36,6 +36,145 @@ from .serializers import (
 )
 
 
+def _send_whatsapp_for_notification(notification):
+    """Best-effort auto-send of a notification over WhatsApp. Never raises."""
+    try:
+        from utils.whatsapp import send_notification_via_whatsapp
+        result = send_notification_via_whatsapp(notification)
+        if not result.get("success"):
+            logger.warning(
+                "WhatsApp send for notification %s did not succeed: %s",
+                notification.pk, result.get("error"),
+            )
+    except Exception:
+        logger.exception("WhatsApp auto-send failed for notification %s", notification.pk)
+
+
+def _send_email_for_notification(notification):
+    """Best-effort auto-send of a notification over email. Never raises."""
+    try:
+        from utils.email import send_email_notification
+        result = send_email_notification(notification)
+        if not result.get("success"):
+            logger.warning(
+                "Email send for notification %s did not succeed: %s",
+                notification.pk, result.get("error"),
+            )
+    except Exception:
+        logger.exception("Email auto-send failed for notification %s", notification.pk)
+
+
+def _send_whatsapp_text(phone, body):
+    """Best-effort direct WhatsApp text send to an applicant phone. Never raises."""
+    try:
+        if phone:
+            from utils.whatsapp import send_text_message
+            send_text_message(phone, body)
+    except Exception:
+        logger.exception("WhatsApp text send failed to %s", phone)
+
+
+def _send_email_text(to_email, subject, body):
+    """Best-effort direct email send to an applicant address. Never raises."""
+    try:
+        if to_email:
+            from utils.email import send_email_text
+            send_email_text(to_email, subject, body)
+    except Exception:
+        logger.exception("Email text send failed to %s", to_email)
+
+
+def _program_label(application, student=None):
+    label = ""
+    if student is not None and student.program:
+        label = student.program.name
+    elif application.admission_cycle and application.admission_cycle.program:
+        label = application.admission_cycle.program.name
+    elif application.program_preference_1:
+        label = application.program_preference_1.name
+    return label
+
+
+def notify_application_submitted(application):
+    """Email + WhatsApp the applicant their application number. Public flow: no account."""
+    try:
+        program_label = _program_label(application)
+        body = (
+            f"Your admission application has been submitted. "
+            f"Application No: {application.application_number}."
+        )
+        if program_label:
+            body += f" Program: {program_label}."
+        body += " Track status on the admissions portal."
+        _send_whatsapp_text(application.phone, body)
+        _send_email_text(
+            application.email,
+            "Admission Application Submitted",
+            body,
+        )
+    except Exception:
+        logger.exception("Admission submitted notification failed for %s", application.pk)
+
+
+def notify_enrollment(application, student=None):
+    """Notify the new student (in-app welcome + email to student & admins).
+
+    WhatsApp is deliberately NOT auto-sent here: the enrollment WhatsApp is
+    button-driven (see `POST /api/enrollment/enrollments/<pk>/enroll/` and the
+    frontend "Send WhatsApp" action). Returns the created notification (or None)
+    so callers can expose it for the button.
+    """
+    notification = None
+    try:
+        if student is None and application.student:
+            student = application.student
+
+        program_label = _program_label(application, student)
+
+        # B) Email the applicant the enrollment confirmation (WhatsApp is button-driven)
+        body = f"Your application {application.application_number} has been enrolled."
+        if program_label:
+            body += f" Welcome to {program_label}!"
+        _send_email_text(
+            application.email,
+            "Admission Enrollment Confirmed",
+            body,
+        )
+
+        # C) In-app welcome notification for the new student + admin staff
+        from notification.models import Notification
+
+        target_user_ids = [student.user_id] if student is not None and student.user_id else []
+        institution_label = ""
+        if application.institution:
+            institution_label = application.institution.name
+        if program_label and institution_label:
+            welcome_message = (
+                f"Welcome! You are now enrolled in {program_label} at {institution_label}. "
+                "Login to complete your profile."
+            )
+        elif program_label:
+            welcome_message = (
+                f"Welcome! You are now enrolled in {program_label}. Login to complete your profile."
+            )
+        else:
+            welcome_message = "Welcome! You are now enrolled. Login to complete your profile."
+        notification = Notification.objects.create(
+            title="Welcome to the College!",
+            message=welcome_message,
+            notification_type='general',
+            priority='high',
+            sent_by=None,
+            target_users=target_user_ids,
+            target_roles=['super_admin', 'admin_staff'],
+            sent_at=timezone.now(),
+        )
+        _send_email_for_notification(notification)
+    except Exception:
+        logger.exception("Admission enrollment notification failed for %s", application.pk)
+    return notification
+
+
 def admissions_dashboard(request):
     """Admissions dashboard view."""
     from django.db.models import Count
@@ -265,10 +404,13 @@ class AdmissionApplicationViewSet(viewsets.ModelViewSet):
         """Set created_by and institution on creation."""
         from institution.models import get_current_institution
 
-        serializer.save(
+        application = serializer.save(
             created_by=self.request.user if self.request.user.is_authenticated else None,
             institution=get_current_institution(),
         )
+
+        # Scenario A: notify the applicant with their application number
+        notify_application_submitted(application)
 
     def get_permissions(self):
         """Allow anonymous access to list action for email validation."""
@@ -337,6 +479,7 @@ class AdmissionApplicationViewSet(viewsets.ModelViewSet):
         updated_count = 0
         enrolled_count = 0
         errors = []
+        notification_ids = []
 
         for app in applications:
             current_status = app.status
@@ -385,6 +528,10 @@ class AdmissionApplicationViewSet(viewsets.ModelViewSet):
                 app.remarks = f"{app.remarks}\n" if app.remarks else ""
                 app.remarks += f"[{timezone.now().strftime('%Y-%m-%d %H:%M')}] {remarks}"
             app.save()
+            if new_status == 'enrolled' and app.student:
+                notification = notify_enrollment(app)
+                if notification:
+                    notification_ids.append(notification.pk)
             updated_count += 1
 
         if errors:
@@ -393,6 +540,7 @@ class AdmissionApplicationViewSet(viewsets.ModelViewSet):
                 'success': updated_count > 0,
                 'updated_count': updated_count,
                 'enrolled_count': enrolled_count,
+                'notification_ids': notification_ids,
                 'errors': errors
             }, status=rf_status.HTTP_207_MULTI_STATUS if updated_count > 0 else rf_status.HTTP_400_BAD_REQUEST)
 
@@ -404,6 +552,7 @@ class AdmissionApplicationViewSet(viewsets.ModelViewSet):
             'success': True,
             'updated_count': updated_count,
             'enrolled_count': enrolled_count,
+            'notification_ids': notification_ids,
             'message': message
         })
 
@@ -430,14 +579,17 @@ class AdmissionApplicationViewSet(viewsets.ModelViewSet):
                 existing_student.save()
             # Link and update application status if needed
             application.student = existing_student
+            notification = None
             if application.status != 'enrolled':
                 application.status = 'enrolled'
                 application.save()
+                notification = notify_enrollment(application, existing_student)
             return Response({
                 'success': True,
                 'message': 'Student already exists for this application',
                 'student_id': existing_student.student_id,
-                'student_email': existing_student.user.email
+                'student_email': existing_student.user.email,
+                'notification_id': notification.pk if notification else None,
             }, status=status.HTTP_200_OK)
 
         # Validate status - allow enrollment from any status except terminal 'rejected' or 'cancelled'
@@ -455,9 +607,11 @@ class AdmissionApplicationViewSet(viewsets.ModelViewSet):
             student = enrollment_service.convert_application_to_student(application)
 
             # Update application status to enrolled
+            notification = None
             if application.status != 'enrolled':
                 application.status = 'enrolled'
                 application.save()
+                notification = notify_enrollment(application, student)
 
             message = f'Application enrolled successfully (progressed from {original_status})'
             if original_status == 'enrolled':
@@ -467,7 +621,8 @@ class AdmissionApplicationViewSet(viewsets.ModelViewSet):
                 'success': True,
                 'message': message,
                 'student_id': student.student_id,
-                'student_email': student.user.email
+                'student_email': student.user.email,
+                'notification_id': notification.pk if notification else None,
             }, status=status.HTTP_200_OK)
 
         except Exception as e:
@@ -634,6 +789,8 @@ def public_application_submit(request):
         if serializer.is_valid():
             try:
                 application = serializer.save(institution=institution)
+                # Scenario A: notify the applicant with their application number
+                notify_application_submitted(application)
                 response_data = {
                     'success': True,
                     'application_number': application.application_number,

@@ -9,7 +9,7 @@ from django_filters.rest_framework import DjangoFilterBackend
 from drf_yasg.utils import swagger_auto_schema
 
 from student.models import Student, StudentSubjectRegistration
-from student.services import ensure_student_academic_setup
+from student.services import ensure_student_academic_setup, register_student_subjects
 from academic.models import Department, Program, AcademicYear
 from .models import EnrollmentSession, CourseEnrollment, ElectiveSelection, EnrollmentFeePayment, EnrollmentDocument
 from .serializers import (
@@ -27,6 +27,62 @@ from .serializers import (
 from accounts.permissions import IsSuperAdmin, IsHOD, IsAdminStaff, IsStudent, IsSuperAdminOrHODOrAdminStaff
 from audit.utils import create_audit_log
 from django.utils import timezone
+import logging
+
+logger = logging.getLogger(__name__)
+
+
+def _create_welcome_notification(student, request_user):
+    """Create the in-app welcome notification for a newly enrolled student
+    (student + admins) and email it. WhatsApp is deliberately NOT auto-sent
+    here: it is button-driven from the enrollment UI. Returns the notification
+    (or None when the student has no user account)."""
+    try:
+        from notification.models import Notification
+        if not student or not student.user_id:
+            return None
+
+        program_label = student.program.name if student.program else ""
+        institution_label = student.institution.name if student.institution else ""
+
+        if program_label and institution_label:
+            welcome_message = (
+                f"Welcome! You are now enrolled in {program_label} at {institution_label}. "
+                "Login to complete your profile."
+            )
+        elif program_label:
+            welcome_message = (
+                f"Welcome! You are now enrolled in {program_label}. Login to complete your profile."
+            )
+        else:
+            welcome_message = "Welcome! You are now enrolled. Login to complete your profile."
+
+        notification = Notification.objects.create(
+            title="Welcome to the College!",
+            message=welcome_message,
+            notification_type='general',
+            priority='high',
+            sent_by=request_user,
+            target_users=[student.user_id],
+            target_roles=['super_admin', 'admin_staff'],
+            sent_at=timezone.now(),
+        )
+
+        try:
+            from utils.email import send_email_notification
+            result = send_email_notification(notification)
+            if not result.get("success"):
+                logger.warning(
+                    "Welcome email for notification %s did not succeed: %s",
+                    notification.pk, result.get("error"),
+                )
+        except Exception:
+            logger.exception("Welcome email failed for notification %s", notification.pk)
+
+        return notification
+    except Exception:
+        logger.exception("Welcome notification failed for student %s", getattr(student, "pk", None))
+        return None
 
 def enrollment_dashboard(request):
     # Get enrollment statistics
@@ -166,6 +222,7 @@ class EnrollStudentsView(APIView):
         session = EnrollmentSession.objects.get(id=session_id)
         enrolled_count = 0
         errors = []
+        enrolled_notification_ids = []
 
         with transaction.atomic():
             for student_id in student_ids:
@@ -175,6 +232,7 @@ class EnrollStudentsView(APIView):
                     # Ensure academic record and core subject registrations exist
                     # before marking the student enrolled.
                     ensure_student_academic_setup(student)
+                    register_student_subjects(student)
 
                     enrollment, created = CourseEnrollment.objects.get_or_create(
                         student=student,
@@ -186,16 +244,24 @@ class EnrollStudentsView(APIView):
                         }
                     )
 
+                    newly_enrolled = False
                     if created:
                         student.status = 'enrolled'
                         student.save(update_fields=['status'])
                         enrolled_count += 1
+                        newly_enrolled = True
                     elif enrollment.status != 'enrolled':
                         enrollment.status = 'enrolled'
                         enrollment.save(update_fields=['status'])
                         student.status = 'enrolled'
                         student.save(update_fields=['status'])
                         enrolled_count += 1
+                        newly_enrolled = True
+
+                    if newly_enrolled:
+                        notification = _create_welcome_notification(student, request.user)
+                        if notification:
+                            enrolled_notification_ids.append(notification.pk)
 
                 except Student.DoesNotExist:
                     errors.append({'student_id': student_id, 'error': 'Student not found or not in admitted status'})
@@ -205,6 +271,7 @@ class EnrollStudentsView(APIView):
         return Response({
             'enrolled_count': enrolled_count,
             'errors': errors,
+            'notification_ids': enrolled_notification_ids,
             'message': f'Successfully enrolled {enrolled_count} students',
         }, status=status.HTTP_200_OK)
 

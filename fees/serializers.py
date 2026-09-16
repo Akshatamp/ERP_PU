@@ -138,6 +138,11 @@ class FeeAssignmentSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Concession amount cannot be negative.")
         return value
 
+    def get_unique_together_validators(self):
+        """Allow re-assignment: create() updates an existing (student, fee_structure)
+        row instead of rejecting the duplicate pair."""
+        return []
+
     @staticmethod
     def _clamped_concession(concession_amount, fee_structure):
         """Clamp the concession to the fee structure amount (amount never goes negative)."""
@@ -147,6 +152,11 @@ class FeeAssignmentSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         """Create fee assignment with amounts calculated from fee_structure"""
+        # Attribute the assignment to the acting user so sent_by/audit is accurate
+        request = self.context.get('request')
+        if request and getattr(request.user, 'is_authenticated', False):
+            validated_data.setdefault('assigned_by', request.user)
+
         fee_structure = validated_data.get('fee_structure')
         student = validated_data.get('student')
         concession_amount = self._clamped_concession(

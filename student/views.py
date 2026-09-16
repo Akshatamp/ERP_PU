@@ -20,6 +20,7 @@ from accounts.permissions import (
     IsSuperAdmin, IsAdminStaff, IsHOD, IsFaculty, IsStudent, IsHRManager,
     IsSuperAdminOrAdminStaff, IsSuperAdminOrHODOrAdminStaff
 )
+from accounts.models import CustomUser
 from audit.utils import create_audit_log
 from config.authentication import QueryParamsJWTAuthentication
 from drf_yasg.utils import swagger_auto_schema
@@ -29,6 +30,37 @@ from timetable.models import TimetableEntry
 from enrollment.models import ElectiveSelection
 from .services import get_registered_subjects
 import os
+import logging
+
+logger = logging.getLogger(__name__)
+
+
+def _send_whatsapp_for_notification(notification):
+    """Best-effort auto-send of a notification over WhatsApp. Never raises."""
+    try:
+        from utils.whatsapp import send_notification_via_whatsapp
+        result = send_notification_via_whatsapp(notification)
+        if not result.get("success"):
+            logger.warning(
+                "WhatsApp send for notification %s did not succeed: %s",
+                notification.pk, result.get("error"),
+            )
+    except Exception:
+        logger.exception("WhatsApp auto-send failed for notification %s", notification.pk)
+
+
+def _send_email_for_notification(notification):
+    """Best-effort auto-send of a notification over email. Never raises."""
+    try:
+        from utils.email import send_email_notification
+        result = send_email_notification(notification)
+        if not result.get("success"):
+            logger.warning(
+                "Email send for notification %s did not succeed: %s",
+                notification.pk, result.get("error"),
+            )
+    except Exception:
+        logger.exception("Email auto-send failed for notification %s", notification.pk)
 
 class StudentListCreateView(generics.ListCreateAPIView):
     """
@@ -730,6 +762,76 @@ class DocumentListCreateView(generics.ListCreateAPIView):
             new_value=serializer.data
         )
 
+        # Notify the review staff (super_admin / admin_staff / hr_manager) so
+        # uploaded documents get verified promptly. When a super_admin or
+        # admin_staff performs the upload, EVERYONE gets notified instead.
+        try:
+            from notification.models import Notification
+            owner_label = None
+            if doc.doc_for == 'student' and doc.student:
+                owner_label = doc.student.user.get_full_name() if doc.student.user_id else doc.student.student_id
+            elif doc.doc_for == 'employee' and doc.employee:
+                owner_label = doc.employee.get_full_name()
+
+            if user.role.name in ['super_admin', 'admin_staff']:
+                notification = Notification.objects.create(
+                    title=f"Document Uploaded: {doc.document_type}",
+                    message=(
+                        f"{user.get_full_name()} uploaded {doc.document_type} "
+                        f"({doc.doc_for}{' - ' + owner_label if owner_label else ''}). "
+                        "Please review it."
+                    ),
+                    notification_type='document',
+                    priority='high',
+                    sent_by=user,
+                    is_global=True,
+                    sent_at=timezone.now(),
+                )
+                _send_whatsapp_for_notification(notification)
+                _send_email_for_notification(notification)
+                return
+
+            staff_ids = list(
+                CustomUser.objects.filter(
+                    role__name__in=['super_admin', 'admin_staff', 'hr_manager'],
+                    is_active=True,
+                ).exclude(id=user.id).values_list('id', flat=True)
+            )
+            if staff_ids:
+                notification = Notification.objects.create(
+                    title=f"Document Uploaded: {doc.document_type}",
+                    message=(
+                        f"{user.get_full_name()} uploaded {doc.document_type} "
+                        f"({doc.doc_for}{' - ' + owner_label if owner_label else ''}). "
+                        "Please review it."
+                    ),
+                    notification_type='document',
+                    priority='medium',
+                    sent_by=user,
+                    target_users=staff_ids,
+                    sent_at=timezone.now(),
+                )
+                _send_whatsapp_for_notification(notification)
+                _send_email_for_notification(notification)
+
+            # Acknowledge the upload to the uploader (owner) as well
+            owner_notification = Notification.objects.create(
+                title=f"Document Uploaded: {doc.document_type}",
+                message=(
+                    f"Your document ({doc.document_type}) for {doc.doc_for}"
+                    f"{' - ' + owner_label if owner_label else ''} has been uploaded successfully."
+                ),
+                notification_type='document',
+                priority='low',
+                sent_by=user,
+                target_users=[user.id],
+                sent_at=timezone.now(),
+            )
+            _send_whatsapp_for_notification(owner_notification)
+            _send_email_for_notification(owner_notification)
+        except Exception:
+            logger.exception("Document upload notification failed for %s", doc.pk)
+
 class DocumentDetailView(generics.RetrieveUpdateDestroyAPIView):
     queryset = Document.objects.select_related(
         'student__user',
@@ -782,6 +884,80 @@ class DocumentDetailView(generics.RetrieveUpdateDestroyAPIView):
             description=f"Deleted document {instance.document_type}",
             request=self.request
         )
+
+
+class DocumentReviewView(APIView):
+    """Verify or reject a submitted document and notify its owner."""
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, pk):
+        document = get_object_or_404(Document, pk=pk)
+
+        if request.user.role.name not in ['super_admin', 'admin_staff', 'hr_manager']:
+            raise permissions.exceptions.PermissionDenied(
+                "You do not have permission to review documents."
+            )
+
+        value = request.data.get('is_verified')
+        if isinstance(value, str):
+            is_verified = value.strip().lower() in ('true', '1', 'yes')
+        else:
+            is_verified = bool(value)
+        remarks = request.data.get('remarks', '')
+
+        document.is_verified = is_verified
+        document.verified_by = request.user
+        document.verified_at = timezone.now()
+        document.remarks = remarks
+        document.save()
+
+        # Notify the document owner (student flow from the scenarios)
+        try:
+            owner_user_id = None
+            if document.doc_for == 'student' and document.student and document.student.user_id:
+                owner_user_id = document.student.user_id
+            if owner_user_id:
+                from notification.models import Notification
+                if is_verified:
+                    message = f"Your document ({document.document_type}) has been verified."
+                    title = f"Document Verified: {document.document_type}"
+                    notification_type = 'general'
+                    priority = 'medium'
+                else:
+                    message = (
+                        f"Your document ({document.document_type}) was rejected. "
+                        "Please re-upload a clear copy."
+                    )
+                    if remarks:
+                        message += f" Reason: {remarks}"
+                    title = f"Document Rejected: {document.document_type}"
+                    notification_type = 'general'
+                    priority = 'high'
+                notification = Notification.objects.create(
+                    title=title,
+                    message=message,
+                    notification_type=notification_type,
+                    priority=priority,
+                    sent_by=request.user,
+                    target_users=[owner_user_id],
+                    sent_at=timezone.now(),
+                )
+                _send_whatsapp_for_notification(notification)
+                _send_email_for_notification(notification)
+        except Exception:
+            logger.exception("Document review notification failed for %s", document.pk)
+
+        create_audit_log(
+            user=request.user,
+            action='UPDATE',
+            module='document',
+            description=f"{'Verified' if is_verified else 'Rejected'} document {document.document_type}",
+            request=request
+        )
+
+        serializer = DocumentSerializer(document)
+        return Response(serializer.data)
 
 
 class DocumentDownloadView(views.APIView):
@@ -862,7 +1038,33 @@ class StudentLeaveListCreateView(generics.ListCreateAPIView):
         return StudentLeave.objects.none()
 
     def perform_create(self, serializer):
-        serializer.save()
+        leave = serializer.save()
+
+        # Notify the class teacher (the section's designated approver) so the
+        # pending leave gets reviewed promptly.
+        try:
+            from notification.models import Notification
+            section = getattr(leave.student, 'current_section', None)
+            class_teacher = getattr(section, 'class_teacher', None)
+            if class_teacher and class_teacher.user_id:
+                leave_days = (leave.to_date - leave.from_date).days + 1
+                notification = Notification.objects.create(
+                    title=f"New Leave Request: {leave.leave_type}",
+                    message=(
+                        f"{leave.student.user.get_full_name()} ({leave.student.student_id}) "
+                        f"applied for {leave.leave_type} leave ({leave_days} day(s), "
+                        f"{leave.from_date} to {leave.to_date}). Reason: {leave.reason or 'N/A'}."
+                    ),
+                    notification_type='leave',
+                    priority='medium',
+                    sent_by=self.request.user,
+                    target_users=[class_teacher.user_id],
+                    sent_at=timezone.now(),
+                )
+                _send_whatsapp_for_notification(notification)
+                _send_email_for_notification(notification)
+        except Exception:
+            logger.exception("Student leave application notification failed for %s", leave.pk)
 
 
 class StudentLeaveDetailView(generics.RetrieveUpdateAPIView):
@@ -926,6 +1128,27 @@ class StudentLeaveApproveView(APIView):
             ).exclude(status='leave').update(status='leave')
             current += timedelta(days=1)
 
+        # Notify the student that their leave was approved
+        try:
+            from notification.models import Notification
+            if leave.student.user_id:
+                notification = Notification.objects.create(
+                    title=f"Leave Approved: {leave.leave_type}",
+                    message=(
+                        f"Your {leave.leave_type} leave ({leave.from_date} to {leave.to_date}) "
+                        f"has been approved by {request.user.get_full_name()}."
+                    ),
+                    notification_type='leave',
+                    priority='medium',
+                    sent_by=request.user,
+                    target_users=[leave.student.user_id],
+                    sent_at=timezone.now(),
+                )
+                _send_whatsapp_for_notification(notification)
+                _send_email_for_notification(notification)
+        except Exception:
+            logger.exception("Student leave approval notification failed for %s", leave.pk)
+
         return Response(StudentLeaveSerializer(leave).data)
 
 
@@ -950,5 +1173,27 @@ class StudentLeaveRejectView(APIView):
         leave.status = 'rejected'
         leave.rejection_reason = request.data.get('rejection_reason', '')
         leave.save()
+
+        # Notify the student that their leave was rejected
+        try:
+            from notification.models import Notification
+            if leave.student.user_id:
+                notification = Notification.objects.create(
+                    title=f"Leave Rejected: {leave.leave_type}",
+                    message=(
+                        f"Your {leave.leave_type} leave ({leave.from_date} to {leave.to_date}) "
+                        f"was rejected."
+                        + (f" Reason: {leave.rejection_reason}" if leave.rejection_reason else "")
+                    ),
+                    notification_type='leave',
+                    priority='medium',
+                    sent_by=request.user,
+                    target_users=[leave.student.user_id],
+                    sent_at=timezone.now(),
+                )
+                _send_whatsapp_for_notification(notification)
+                _send_email_for_notification(notification)
+        except Exception:
+            logger.exception("Student leave rejection notification failed for %s", leave.pk)
 
         return Response(StudentLeaveSerializer(leave).data)
