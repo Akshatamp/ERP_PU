@@ -19,6 +19,7 @@ class _FacultyViewMarksScreenState
     extends ConsumerState<FacultyViewMarksScreen> {
   int? _scheduleId;
   String _status = '';
+  String _query = '';
   List<MarksEntryItem> _rows = const [];
   bool _loading = true;
   String? _error;
@@ -114,6 +115,35 @@ class _FacultyViewMarksScreenState
                 ],
               ),
               const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      decoration: const InputDecoration(
+                        isDense: true,
+                        hintText: 'Search students...',
+                        prefixIcon: Icon(Icons.search, size: 20),
+                        border: OutlineInputBorder(),
+                      ),
+                      onChanged: (v) => setState(() => _query = v),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton(
+                    tooltip: 'Reset filters',
+                    icon: const Icon(Icons.filter_alt_off_outlined),
+                    onPressed: () {
+                      setState(() {
+                        _scheduleId = null;
+                        _status = '';
+                        _query = '';
+                      });
+                      _load();
+                    },
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
               Wrap(
                 spacing: 6,
                 children: [
@@ -142,41 +172,68 @@ class _FacultyViewMarksScreenState
                   message: 'No marks entries for this selection yet.',
                 )
               else
-                Card(
-                  margin: EdgeInsets.zero,
-                  child: Column(
-                    children: [
-                      for (final (i, m) in _rows.indexed) ...[
-                        if (i > 0) const Divider(height: 1),
-                        ListTile(
-                          title: Text(m.studentName),
-                          subtitle: Text(
-                            [
-                              if (m.rollNumber.isNotEmpty) m.rollNumber,
-                              if (_scheduleId == null &&
-                                  m.subjectCode.isNotEmpty)
-                                m.subjectCode,
-                            ].join(' · '),
-                          ),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                _marksText(m),
-                                style: theme.textTheme.titleSmall,
-                              ),
-                              const SizedBox(width: 8),
-                              StatusChip(status: m.status),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
+                _buildEntryList(
+                  theme: theme,
+                  rows: _rows
+                      .where(
+                        (m) =>
+                            (_status.isEmpty || m.status == _status) &&
+                            (_query.isEmpty ||
+                                m.studentName.toLowerCase().contains(
+                                      _query.toLowerCase(),
+                                    ) ||
+                                m.rollNumber.toLowerCase().contains(
+                                      _query.toLowerCase(),
+                                    )),
+                      )
+                      .toList(),
                 ),
             ],
           );
         },
+      ),
+    );
+  }
+
+  Widget _buildEntryList({
+    required ThemeData theme,
+    required List<MarksEntryItem> rows,
+  }) {
+    if (rows.isEmpty) {
+      return const InlineEmpty(
+        icon: Icons.receipt_long_outlined,
+        message: 'No marks entries match this filter.',
+      );
+    }
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Column(
+        children: [
+          for (final (i, m) in rows.indexed) ...[
+            if (i > 0) const Divider(height: 1),
+            ListTile(
+              title: Text(m.studentName),
+              subtitle: Text(
+                [
+                  if (m.rollNumber.isNotEmpty) m.rollNumber,
+                  if (_scheduleId == null && m.subjectCode.isNotEmpty)
+                    m.subjectCode,
+                ].join(' · '),
+              ),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    _marksText(m),
+                    style: theme.textTheme.titleSmall,
+                  ),
+                  const SizedBox(width: 8),
+                  StatusChip(status: m.status),
+                ],
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

@@ -18,6 +18,8 @@ class StudentDocumentsScreen extends ConsumerStatefulWidget {
 
 class _StudentDocumentsScreenState extends ConsumerState<StudentDocumentsScreen> {
   String _type = '';
+  int _status = -1; // -1 all, 0 unverified, 1 verified
+  String _query = '';
 
   @override
   Widget build(BuildContext context) {
@@ -44,9 +46,21 @@ class _StudentDocumentsScreenState extends ConsumerState<StudentDocumentsScreen>
             final t = d.type;
             if (t.isNotEmpty && !types.contains(t)) types.add(t);
           }
-          final filtered = _type.isEmpty
+          var filtered = _type.isEmpty
               ? list
               : list.where((d) => d.type == _type).toList();
+          if (_status >= 0) {
+            final wantVerified = _status == 1;
+            filtered = filtered
+                .where((d) => d.isVerified == wantVerified)
+                .toList();
+          }
+          if (_query.isNotEmpty) {
+            final q = _query.toLowerCase();
+            filtered = filtered
+                .where((d) => d.fileName.toLowerCase().contains(q))
+                .toList();
+          }
           return Column(
             children: [
               if (types.isNotEmpty)
@@ -61,17 +75,41 @@ class _StudentDocumentsScreenState extends ConsumerState<StudentDocumentsScreen>
                     onSelected: (t) => setState(() => _type = t),
                   ),
                 ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+                child: FilterChips<int>(
+                  choices: const {-1: 'All status', 0: 'Pending', 1: 'Verified'},
+                  selected: _status,
+                  onSelected: (s) => setState(() => _status = s),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+                child: TextField(
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    hintText: 'Search documents...',
+                    prefixIcon: Icon(Icons.search, size: 20),
+                    border: OutlineInputBorder(),
+                  ),
+                  onChanged: (v) => setState(() => _query = v),
+                ),
+              ),
               Expanded(
                 child: filtered.isEmpty
                     ? ListView(
                         children: [
-                          SizedBox(height: _type.isEmpty ? 120 : 60),
+                          SizedBox(
+                            height: _type.isEmpty && _status < 0 && _query.isEmpty
+                                ? 120
+                                : 60,
+                          ),
                           EmptyView(
                             icon: Icons.description_outlined,
-                            message: _type.isEmpty
+                            message: _type.isEmpty && _status < 0 && _query.isEmpty
                                 ? 'No documents on file yet — the office '
                                       'uploads them and they appear here.'
-                                : 'No documents of this type yet.',
+                                : 'No documents match this filter.',
                           ),
                         ],
                       )

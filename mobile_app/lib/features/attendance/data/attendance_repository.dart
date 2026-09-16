@@ -319,6 +319,16 @@ class MonthlyReport {
 
   final List<MonthlyReportRow> rows;
 
+  /// A copy with only the rows passing [keep] (used for student search).
+  MonthlyReport copyFiltered(bool Function(MonthlyReportRow row) keep) =>
+      MonthlyReport(
+        year: year,
+        month: month,
+        monthName: monthName,
+        days: days,
+        rows: rows.where(keep).toList(growable: false),
+      );
+
   factory MonthlyReport.fromJson(Map<String, dynamic> json) => MonthlyReport(
     year: _int(json['year']),
     month: _int(json['month']),

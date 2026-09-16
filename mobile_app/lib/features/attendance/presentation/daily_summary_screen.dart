@@ -30,6 +30,7 @@ class _DailySummaryScreenState extends ConsumerState<DailySummaryScreen> {
   bool _monthly = false;
   List<DailySummaryRow> _rows = const [];
   MonthlyReport? _report;
+  String _query = '';
   bool _loading = true;
   String? _error;
 
@@ -219,14 +220,49 @@ class _DailySummaryScreenState extends ConsumerState<DailySummaryScreen> {
                     ],
             ),
             const SizedBox(height: 12),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+              child: TextField(
+                decoration: const InputDecoration(
+                  isDense: true,
+                  hintText: 'Search students...',
+                  prefixIcon: Icon(Icons.search, size: 20),
+                  border: OutlineInputBorder(),
+                ),
+                onChanged: (v) => setState(() => _query = v),
+              ),
+            ),
             if (_loading)
               const InlineSkeleton(height: 180)
             else if (_error != null)
               ErrorRetryView(message: _error, onRetry: _load)
             else if (_monthly)
-              _MonthlyView(report: _report)
+              _MonthlyView(
+                report: _query.isEmpty
+                    ? _report
+                    : _report?.copyFiltered(
+                        (r) =>
+                            r.name.toLowerCase().contains(
+                              _query.toLowerCase(),
+                            ),
+                      ),
+              )
             else
-              _DailyView(rows: _rows),
+              _DailyView(
+                rows: _query.isEmpty
+                    ? _rows
+                    : _rows
+                          .where(
+                            (r) =>
+                                r.name.toLowerCase().contains(
+                                  _query.toLowerCase(),
+                                ) ||
+                                r.rollNumber.toLowerCase().contains(
+                                  _query.toLowerCase(),
+                                ),
+                          )
+                          .toList(),
+              ),
           ],
         ),
       ),

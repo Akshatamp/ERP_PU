@@ -27,6 +27,7 @@ class _AttendanceSummaryScreenState
   DateTime _from = DateTime(DateTime.now().year, DateTime.now().month, 1);
   DateTime _to = DateTime.now();
   List<StudentSummaryRow> _rows = const [];
+  String _query = '';
   bool _loading = true;
   String? _error;
 
@@ -154,13 +155,37 @@ class _AttendanceSummaryScreenState
                 ),
               ],
             ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+              child: TextField(
+                decoration: const InputDecoration(
+                  isDense: true,
+                  hintText: 'Search students...',
+                  prefixIcon: Icon(Icons.search, size: 20),
+                  border: OutlineInputBorder(),
+                ),
+                onChanged: (v) => setState(() => _query = v),
+              ),
+            ),
             if (_loading)
               const InlineSkeleton(height: 180)
             else if (_error != null)
               ErrorRetryView(message: _error, onRetry: _load)
             else
               _SummaryList(
-                rows: _rows,
+                rows: _query.isEmpty
+                    ? _rows
+                    : _rows
+                          .where(
+                            (r) =>
+                                r.name.toLowerCase().contains(
+                                  _query.toLowerCase(),
+                                ) ||
+                                r.studentId.toLowerCase().contains(
+                                  _query.toLowerCase(),
+                                ),
+                          )
+                          .toList(),
                 from: _from,
                 to: _to,
                 onTap: _openStudent,

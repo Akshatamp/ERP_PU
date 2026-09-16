@@ -18,6 +18,31 @@ class NotificationsScreen extends ConsumerStatefulWidget {
 }
 
 class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
+  String _type = '';
+  String _priority = '';
+
+  static const _typeChoices = <String, String>{
+    '': 'All types',
+    'exam': 'Exam',
+    'fee': 'Fee',
+    'attendance': 'Attendance',
+    'result': 'Result',
+    'leave': 'Leave',
+    'timetable': 'Timetable',
+    'assignment': 'Assignment',
+    'emergency': 'Emergency',
+    'event': 'Event',
+    'general': 'General',
+  };
+
+  static const _priorityChoices = <String, String>{
+    '': 'All priority',
+    'urgent': 'Urgent',
+    'high': 'High',
+    'medium': 'Medium',
+    'low': 'Low',
+  };
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(notificationListProvider);
@@ -50,6 +75,33 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
               onSelected: (v) => notifier.setUnreadOnly(v),
             ),
           ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+            child: FilterBar(
+              children: [
+                DropdownButtonFormField<String>(
+                  initialValue: _type,
+                  isExpanded: true,
+                  items: [
+                    for (final e in _typeChoices.entries)
+                      DropdownMenuItem(value: e.key, child: Text(e.value)),
+                  ],
+                  onChanged: (v) => setState(() => _type = v ?? ''),
+                  decoration: const InputDecoration(labelText: 'Type'),
+                ),
+                DropdownButtonFormField<String>(
+                  initialValue: _priority,
+                  isExpanded: true,
+                  items: [
+                    for (final e in _priorityChoices.entries)
+                      DropdownMenuItem(value: e.key, child: Text(e.value)),
+                  ],
+                  onChanged: (v) => setState(() => _priority = v ?? ''),
+                  decoration: const InputDecoration(labelText: 'Priority'),
+                ),
+              ],
+            ),
+          ),
           Expanded(
             child: RefreshIndicator(
               onRefresh: notifier.refresh,
@@ -66,15 +118,24 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                   ],
                 ),
                 data: (page) {
-                  final items = page.items;
+                  var items = page.items;
+                  if (_type.isNotEmpty) {
+                    items = items.where((n) => n.type == _type).toList();
+                  }
+                  if (_priority.isNotEmpty) {
+                    items = items.where((n) => n.priority == _priority).toList();
+                  }
+                  final hasFilters = _type.isNotEmpty || _priority.isNotEmpty;
+                  final filtered = hasFilters && page.items.isNotEmpty;
                   if (items.isEmpty) {
                     return ListView(
-                      children: const [
-                        SizedBox(height: 120),
+                      children: [
+                        const SizedBox(height: 120),
                         EmptyView(
                           icon: Icons.notifications_none_outlined,
-                          message:
-                              'No notifications here yet. You are all caught up.',
+                          message: filtered
+                              ? 'No notifications match this filter.'
+                              : 'No notifications here yet. You are all caught up.',
                         ),
                       ],
                     );

@@ -17,6 +17,7 @@ class TimetableScreen extends ConsumerStatefulWidget {
 
 class _TimetableScreenState extends ConsumerState<TimetableScreen> {
   int _dayIndex = 0;
+  String _sectionFilter = '';
 
   @override
   Widget build(BuildContext context) {
@@ -38,34 +39,79 @@ class _TimetableScreenState extends ConsumerState<TimetableScreen> {
           ),
         ),
         data: (days) {
-          final hasAny = days.any((d) => d.cells.isNotEmpty);
+          // Faculty can filter the merged week by section (from their
+          // allocations in the by-faculty view) or view everything.
+          final allCells = [
+            for (final d in days) ...d.cells,
+          ];
+          final sections = <String>{};
+          if (widget.isFaculty) {
+            for (final c in allCells) {
+              final s = c.person?.trim() ?? '';
+              if (s.isNotEmpty) sections.add(s);
+            }
+          }
+          var visible = days;
+          if (_sectionFilter.isNotEmpty) {
+            visible = [
+              for (final d in days)
+                TimetableDay(
+                  code: d.code,
+                  cells: d.cells
+                      .where((c) => c.person == _sectionFilter)
+                      .toList(),
+                ),
+            ];
+          }
+          final hasAny = visible.any((d) => d.cells.isNotEmpty);
           if (!hasAny) {
             return const EmptyView(
               icon: Icons.calendar_month_outlined,
               message: 'No timetable has been published for you yet.',
             );
           }
-          // Default to today's tab (direct assignment — this build continues
-          // with the updated index; no setState during build).
+          // Default to today's tab — the index is updated directly on the
+          // first build (existing data, no setState during build).
           final todayCode = TimetableDay.codeForWeekday(DateTime.now().weekday);
-          final todayIdx = days.indexWhere((d) => d.code == todayCode);
+          final todayIdx = visible.indexWhere((d) => d.code == todayCode);
           if (todayIdx >= 0 && _dayIndex == 0 && todayIdx != 0) {
             _dayIndex = todayIdx;
           }
-          final day = days[_dayIndex.clamp(0, days.length - 1)];
+          final day = visible[_dayIndex.clamp(0, visible.length - 1)];
           return Column(
             children: [
+              if (widget.isFaculty && sections.length > 1)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+                  child: DropdownButtonFormField<String>(
+                    initialValue: _sectionFilter,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Section',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: [
+                      const DropdownMenuItem(
+                        value: '',
+                        child: Text('All sections'),
+                      ),
+                      for (final s in sections)
+                        DropdownMenuItem(value: s, child: Text(s)),
+                    ],
+                    onChanged: (v) => setState(() => _sectionFilter = v ?? ''),
+                  ),
+                ),
               SizedBox(
                 height: 48,
                 child: ListView(
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   children: [
-                    for (var i = 0; i < days.length; i++)
+                    for (var i = 0; i < visible.length; i++)
                       Padding(
                         padding: const EdgeInsets.only(right: 8),
                         child: ChoiceChip(
-                          label: Text(days[i].label),
+                          label: Text(visible[i].label),
                           selected: i == _dayIndex,
                           onSelected: (_) => setState(() => _dayIndex = i),
                         ),
