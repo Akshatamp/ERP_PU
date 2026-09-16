@@ -146,10 +146,10 @@ class _AttendanceMarkScreenState extends ConsumerState<AttendanceMarkScreen> {
         _error = e.message;
         _saving = false;
       });
-    } catch (_) {
+    } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = 'Failed to save attendance. Please try again.';
+        _error = ApiException.from(e).message;
         _saving = false;
       });
     }
