@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -296,6 +297,8 @@ class _ApplySheetState extends ConsumerState<_ApplySheet> {
   DateTime? _from;
   DateTime? _to;
   String _type = 'sick';
+  String? _documentPath;
+  String? _documentName;
   bool _saving = false;
   String? _error;
 
@@ -346,6 +349,7 @@ class _ApplySheetState extends ConsumerState<_ApplySheet> {
             reason: _reason.text.trim(),
             contact: _contact.text.trim(),
             address: _address.text.trim(),
+            documentPath: _documentPath ?? '',
           );
       ref.invalidate(myStudentLeavesProvider);
       if (!mounted) return;
@@ -449,6 +453,30 @@ class _ApplySheetState extends ConsumerState<_ApplySheet> {
               alignLabelWithHint: true,
             ),
           ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _pickDocument,
+                  icon: const Icon(Icons.attach_file),
+                  label: Text(
+                    _documentName ?? 'Attach document (optional)',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+              if (_documentPath != null)
+                IconButton(
+                  icon: const Icon(Icons.close),
+                  tooltip: 'Remove document',
+                  onPressed: () => setState(() {
+                    _documentPath = null;
+                    _documentName = null;
+                  }),
+                ),
+            ],
+          ),
           if (_error != null) ...[
             const SizedBox(height: 8),
             InlineError(message: _error!),
@@ -479,5 +507,20 @@ class _ApplySheetState extends ConsumerState<_ApplySheet> {
       firstDate: DateTime.now().subtract(const Duration(days: 30)),
       lastDate: DateTime.now().add(const Duration(days: 365)),
     );
+  }
+
+  Future<void> _pickDocument() async {
+    final files = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png', 'doc', 'docx'],
+    );
+    if (files.isEmpty) return;
+    final file = files.first;
+    final path = file.path;
+    if (path == null) return;
+    setState(() {
+      _documentPath = path;
+      _documentName = file.name;
+    });
   }
 }

@@ -450,18 +450,16 @@ class _RosterList extends StatelessWidget {
                   onSelectionChanged: (s) => onToggle(row, s.first),
                   showSelectedIcon: false,
                 ),
-                if (row.status != 'present') ...[
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: row.remarksController,
-                    decoration: const InputDecoration(
-                      labelText: 'Remark (optional)',
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                    textInputAction: TextInputAction.done,
+                const SizedBox(height: 8),
+                TextField(
+                  controller: row.remarksController,
+                  decoration: const InputDecoration(
+                    labelText: 'Remark (optional)',
+                    border: OutlineInputBorder(),
+                    isDense: true,
                   ),
-                ],
+                  textInputAction: TextInputAction.done,
+                ),
                 const SizedBox(height: 4),
               ],
             ),

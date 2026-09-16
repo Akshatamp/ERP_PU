@@ -293,7 +293,8 @@ class HrRepository {
   );
 
   /// Applies for a student leave (student resolved server-side; total_days
-  /// is computed in `StudentLeaveSerializer.validate`).
+  /// is computed in `StudentLeaveSerializer.validate` / `StudentLeave.save`).
+  /// An optional supporting document is sent as multipart when provided.
   Future<void> applyStudentLeave({
     required String leaveType,
     required String fromDateIso,
@@ -301,18 +302,31 @@ class HrRepository {
     required String reason,
     String contact = '',
     String address = '',
+    String documentPath = '',
   }) async {
-    await _dio.post(
-      '/student/leaves/',
-      data: {
+    final hasDoc = documentPath.isNotEmpty;
+    if (!hasDoc) {
+      await _dio.post('/student/leaves/', data: {
         'leave_type': leaveType,
         'from_date': fromDateIso,
         'to_date': toDateIso,
         'reason': reason,
         'contact_number': contact,
         if (address.isNotEmpty) 'address_during_leave': address,
-      },
-    );
+      });
+      return;
+    }
+    final form = FormData();
+    form.fields.addAll([
+      MapEntry('leave_type', leaveType),
+      MapEntry('from_date', fromDateIso),
+      MapEntry('to_date', toDateIso),
+      MapEntry('reason', reason),
+      MapEntry('contact_number', contact),
+      if (address.isNotEmpty) MapEntry('address_during_leave', address),
+    ]);
+    form.files.add(MapEntry('document', await MultipartFile.fromFile(documentPath)));
+    await _dio.post('/student/leaves/', data: form);
   }
 
   /// Cancels one of the student's own pending leaves. The detail view's
