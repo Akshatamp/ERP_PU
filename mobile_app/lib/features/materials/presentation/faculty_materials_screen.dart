@@ -20,6 +20,7 @@ class _FacultyMaterialsScreenState
     extends ConsumerState<FacultyMaterialsScreen> {
   String _type = '';
   String _subject = '';
+  String _section = '';
 
   static const _typeLabels = <String, String>{
     '': 'All types',
@@ -109,15 +110,19 @@ class _FacultyMaterialsScreenState
         ),
         data: (list) {
           final subjects = <String>[];
+          final sections = <String>[];
           for (final m in list) {
             final c = m.subjectCode;
             if (c.isNotEmpty && !subjects.contains(c)) subjects.add(c);
+            final s = m.sectionName;
+            if (s.isNotEmpty && !sections.contains(s)) sections.add(s);
           }
           final filtered = list
               .where(
                 (m) =>
                     (_subject.isEmpty || m.subjectCode == _subject) &&
-                    (_type.isEmpty || m.type == _type),
+                    (_type.isEmpty || m.type == _type) &&
+                    (_section.isEmpty || m.sectionName == _section),
               )
               .toList();
           return Column(
@@ -127,6 +132,30 @@ class _FacultyMaterialsScreenState
                   padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
                   child: FilterBar(
                     children: [
+                      if (sections.length > 1)
+                        DropdownButtonFormField<String>(
+                          initialValue: _section,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Section',
+                            border: OutlineInputBorder(),
+                          ),
+                          items: [
+                            const DropdownMenuItem(
+                              value: '',
+                              child: Text('All sections'),
+                            ),
+                            for (final s in sections)
+                              DropdownMenuItem(
+                                value: s,
+                                child: Text(
+                                  s,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                          ],
+                          onChanged: (v) => setState(() => _section = v ?? ''),
+                        ),
                       DropdownButtonFormField<String>(
                         initialValue: _subject,
                         isExpanded: true,
@@ -173,7 +202,8 @@ class _FacultyMaterialsScreenState
                           SizedBox(
                             height: list.isEmpty ||
                                     _subject.isNotEmpty ||
-                                    _type.isNotEmpty
+                                    _type.isNotEmpty ||
+                                    _section.isNotEmpty
                                 ? 60
                                 : 120,
                           ),
