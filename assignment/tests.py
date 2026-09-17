@@ -8,7 +8,7 @@ from academic.models import (
     AcademicYear, Department, Program, CourseYear,
     SubjectMaster, CourseSubject, Section
 )
-from student.models import Student
+from student.models import Student, StudentAcademicRecord
 from .models import Assignment, AssignmentSubmission
 
 
@@ -386,3 +386,155 @@ class ElectiveAssignmentTargetingTests(TestCase):
             format='json'
         )
         self.assertEqual(response.status_code, 201, response.data)
+
+
+class StudentAssignmentScopingTests(TestCase):
+    """Assignments must reach students whose current_section is NULL.
+
+    The section filter (section IN (current_section, NULL)) hides every
+    section-scoped assignment when current_section is NULL; the scope falls
+    back to the in-progress academic record and to the course year so those
+    students still see published assignments for their year."""
+    
+    def setUp(self):
+        set_allow_all(True)
+        self.institution = Institution.objects.create(name='Scope College', short_name='SC')
+        set_current_institution(self.institution)
+
+        self.faculty_role = Role.objects.create(name='faculty', hierarchy_level=4)
+        self.student_role = Role.objects.create(name='student', hierarchy_level=8)
+
+        self.faculty = CustomUser.objects.create(
+            username='scfac', email='fac@sc.com', role=self.faculty_role,
+            institution=self.institution, first_name='Pro', last_name='F'
+        )
+
+        self.academic_year = AcademicYear.objects.create(
+            year='2026-27', start_date='2026-06-01', end_date='2027-03-31', is_current=True
+        )
+        self.department = Department.objects.create(code='SCI', name='Science', short_name='SCI')
+        self.program = Program.objects.create(
+            department=self.department, code='PCMB', name='PCMB', short_name='PCMB'
+        )
+        self.course_year = CourseYear.objects.create(
+            program=self.program, year_number=1, name='Year I',
+            academic_year=self.academic_year, is_current=True
+        )
+        self.section_a = Section.objects.create(
+            course_year=self.course_year, name='A', institution=self.institution
+        )
+        self.section_b = Section.objects.create(
+            course_year=self.course_year, name='B', institution=self.institution
+        )
+
+        subject_master = SubjectMaster.objects.create(code='MATH', name='Mathematics')
+        self.course_subject = CourseSubject.objects.create(
+            course_year=self.course_year, subject=subject_master, is_elective=False
+        )
+
+        def make_assignment(section, title):
+            return Assignment.objects.create(
+                title=title,
+                description='Do the exercises',
+                course_subject=self.course_subject,
+                section=section,
+                faculty=self.faculty,
+                academic_year=self.academic_year,
+                assignment_type='homework',
+                max_marks=25,
+                due_date='2026-08-20T23:59:00Z',
+                is_published=True,
+                status='published',
+                institution=self.institution
+            )
+
+        self.assignment_a = make_assignment(self.section_a, 'Section A homework')
+        self.assignment_b = make_assignment(self.section_b, 'Section B homework')
+        self.assignment_year_wide = make_assignment(None, 'Year wide homework')
+
+        def make_student(username, email, sid, section, current_year=True):
+            user = CustomUser.objects.create(
+                username=username, email=email, role=self.student_role,
+                institution=self.institution, first_name='Stu', last_name='Dent'
+            )
+            return Student.objects.create(
+                user=user, student_id=sid, department=self.department,
+                program=self.program,
+                current_year=self.course_year if current_year else None,
+                current_section=section, academic_year=self.academic_year,
+                admission_type='regular', date_of_birth='2008-01-01',
+                gender='female', institution=self.institution
+            )
+
+        self.student_a = make_student('sc_a', 'a@sc.com', 'SC1001', self.section_a)
+
+        # Section-less student: no current_section, no record -> falls back
+        # to course-year scope.
+        self.student_loose = make_student('sc_loose', 'loose@sc.com', 'SC1002', None)
+
+        # Section-less + year-less student with an in_progress record that
+        # carries the missing scope.
+        rec_user = CustomUser.objects.create(
+            username='sc_rec', email='rec@sc.com', role=self.student_role,
+            institution=self.institution, first_name='Stu', last_name='Dent'
+        )
+        self.student_rec = Student.objects.create(
+            user=rec_user, student_id='SC1003', department=self.department,
+            program=self.program, current_year=None, current_section=None,
+            academic_year=self.academic_year, admission_type='regular',
+            date_of_birth='2008-01-01', gender='female', institution=self.institution
+        )
+        StudentAcademicRecord.objects.create(
+            student=self.student_rec, course_year=self.course_year,
+            section=self.section_b, academic_year=self.academic_year,
+            result_status='in_progress', institution=self.institution
+        )
+
+    def _ids(self, data):
+        return {item['id'] for item in data}
+
+    def test_my_assignments_sectionless_student_sees_course_year(self):
+        client = auth_client(self.student_loose.user)
+        response = client.get('/api/assignment/my-assignments/')
+        self.assertEqual(response.status_code, 200, response.data)
+        ids = self._ids(response.data)
+        self.assertIn(self.assignment_a.id, ids)
+        self.assertIn(self.assignment_b.id, ids)
+        self.assertIn(self.assignment_year_wide.id, ids)
+
+    def test_my_assignments_sectioned_student_isolated_to_own_section(self):
+        client = auth_client(self.student_a.user)
+        response = client.get('/api/assignment/my-assignments/')
+        self.assertEqual(response.status_code, 200, response.data)
+        ids = self._ids(response.data)
+        self.assertIn(self.assignment_a.id, ids)
+        self.assertIn(self.assignment_year_wide.id, ids)
+        self.assertNotIn(self.assignment_b.id, ids)
+
+    def test_my_assignments_sectionless_student_uses_in_progress_record(self):
+        client = auth_client(self.student_rec.user)
+        response = client.get('/api/assignment/my-assignments/')
+        self.assertEqual(response.status_code, 200, response.data)
+        ids = self._ids(response.data)
+        self.assertIn(self.assignment_b.id, ids)
+        self.assertIn(self.assignment_year_wide.id, ids)
+        self.assertNotIn(self.assignment_a.id, ids)
+
+    def test_assignment_list_student_branch_matches_my_assignments(self):
+        client = auth_client(self.student_loose.user)
+        response = client.get('/api/assignment/assignments/')
+        self.assertEqual(response.status_code, 200, response.data)
+        results = response.data['results'] if isinstance(response.data, dict) else response.data
+        ids = {r['id'] for r in results}
+        self.assertIn(self.assignment_a.id, ids)
+        self.assertIn(self.assignment_b.id, ids)
+        self.assertIn(self.assignment_year_wide.id, ids)
+
+    def test_assignment_list_student_branch_isolates_sectioned_student(self):
+        client = auth_client(self.student_a.user)
+        response = client.get('/api/assignment/assignments/')
+        self.assertEqual(response.status_code, 200, response.data)
+        results = response.data['results'] if isinstance(response.data, dict) else response.data
+        ids = {r['id'] for r in results}
+        self.assertIn(self.assignment_a.id, ids)
+        self.assertNotIn(self.assignment_b.id, ids)

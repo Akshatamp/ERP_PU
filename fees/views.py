@@ -705,7 +705,14 @@ class StudentFeeSummaryView(APIView):
         student_id = request.query_params.get('student_id')
         if not student_id:
             if request.user.role.name == 'student':
-                student = request.user.student_profile
+                # A student login without a linked Student row gets a clean
+                # 400, not a 500 (RelatedObjectDoesNotExist).
+                student = getattr(request.user, 'student_profile', None)
+                if student is None:
+                    return Response(
+                        {"error": "No student profile is linked to this account"},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
             else:
                  return Response({"error": "student_id is required"}, status=status.HTTP_400_BAD_REQUEST)
         else:
@@ -1511,8 +1518,8 @@ class FeeReceiptPDFView(APIView):
 
             # Check permissions - students can only view their own receipts
             if request.user.role.name == 'student':
-                student = request.user.student_profile
-                if payment.student != student:
+                student = getattr(request.user, 'student_profile', None)
+                if student is None or payment.student != student:
                     return Response({"error": "Access denied"}, status=status.HTTP_403_FORBIDDEN)
 
             institution = getattr(request.user, 'institution', None)

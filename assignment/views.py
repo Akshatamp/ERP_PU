@@ -126,6 +126,36 @@ def _notify_submission_evaluated(submission, request_user):
     except Exception:
         logger.exception("Assignment evaluation notification failed for submission %s", submission.pk)
 
+
+def student_assignment_scope(student):
+    """Resolve the (course_year, section) a student's assignments are scoped to.
+
+    ``current_year``/``current_section`` are the primary source, but many
+    students have a NULL ``current_section`` (it is only set on promotion or
+    via ``ensure_student_academic_setup``). A filter of ``section IN (NULL,
+    NULL)`` would silently hide every section-scoped assignment from them, so
+    the section (and year, when missing) is also derived from the student's
+    in-progress academic record. Returns ``(course_year, section)`` where
+    either side may be None.
+    """
+    year = student.current_year
+    section = student.current_section
+
+    if section is None or year is None:
+        record = student.academic_records.filter(
+            result_status='in_progress'
+        ).order_by('-academic_year_id').first()
+        if record is not None:
+            if section is None:
+                section = record.section
+            if year is None:
+                year = record.course_year
+
+    if year is None and section is not None:
+        year = section.course_year
+
+    return year, section
+
 class AssignmentListCreateView(generics.ListCreateAPIView):
     filter_backends = [DjangoFilterBackend, filters.SearchFilter]
     filterset_fields = ['course_subject', 'section', 'faculty', 'status', 'assignment_type', 'academic_year']
@@ -175,19 +205,29 @@ class AssignmentListCreateView(generics.ListCreateAPIView):
         if user.role.name == 'student':
             student_profile = getattr(user, 'student_profile', None)
             if student_profile:
-                # Filter by student's current year (course_year) to ensure they only see assignments for their year
-                student_year = getattr(student_profile, 'current_year', None)
-                if student_year:
+                year, section = student_assignment_scope(student_profile)
+                if year and section:
                     return queryset.filter(
-                        course_subject__course_year=student_year,
-                        section__in=[student_profile.current_section, None],
+                        course_subject__course_year=year,
+                        is_published=True
+                    ).filter(
+                        Q(section=section) | Q(section__isnull=True)
+                    )
+                if year:
+                    # Section-less student: show the whole course year so a
+                    # published assignment is never hidden just because the
+                    # student was never placed in a section.
+                    return queryset.filter(
+                        course_subject__course_year=year,
                         is_published=True
                     )
-                # Fallback to section filter if current_year is not set
-                return queryset.filter(
-                    section__in=[student_profile.current_section, None],
-                    is_published=True
-                )
+                if section:
+                    return queryset.filter(
+                        is_published=True
+                    ).filter(
+                        Q(section=section) | Q(section__isnull=True)
+                    )
+                return queryset.filter(section__isnull=True, is_published=True)
         return Assignment.objects.none()
 
     def perform_create(self, serializer):
@@ -261,8 +301,12 @@ class AssignmentDetailView(generics.RetrieveUpdateDestroyAPIView):
                 return obj
             self.permission_denied(self.request)
         if user.role.name == 'student':
-            student_profile = user.student_profile
-            if obj.is_published and (obj.section == student_profile.current_section or obj.section is None):
+            student_profile = getattr(user, 'student_profile', None)
+            if (
+                student_profile
+                and obj.is_published
+                and (obj.section == student_profile.current_section or obj.section is None)
+            ):
                 return obj
         self.permission_denied(self.request)
 
@@ -457,7 +501,14 @@ class StudentAssignmentView(APIView):
         if request.user.role.name != 'student':
             return Response({"error": "Only students can access this endpoint"}, status=status.HTTP_403_FORBIDDEN)
         
-        student = request.user.student_profile
+        # A student login without a linked Student row must get a clean
+        # 400, not a 500 (RelatedObjectDoesNotExist).
+        student = getattr(request.user, 'student_profile', None)
+        if student is None:
+            return Response(
+                {"error": "No student profile is linked to this account"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         status_filter = request.query_params.get('submission_status')
         subject_filter = request.query_params.get('course_subject')
         type_filter = request.query_params.get('assignment_type')
@@ -485,18 +536,31 @@ class StudentAssignmentView(APIView):
         if registered_subject_ids:
             elective_condition |= Q(course_subject_id__in=registered_subject_ids)
 
-        # Filter by student's current year (course_year) to ensure they only see assignments for their year
-        student_year = getattr(student, 'current_year', None)
-        if student_year:
+        # Scope by the student's course year and section (with the same
+        # fallbacks as the list-view student branch: a NULL current_section
+        # must not hide every section-scoped assignment).
+        year, section = student_assignment_scope(student)
+        if year and section:
             assignments = Assignment.objects.filter(
-                course_subject__course_year=student_year,
-                section__in=[student.current_section, None],
+                course_subject__course_year=year,
+                is_published=True
+            ).filter(
+                Q(section=section) | Q(section__isnull=True)
+            ).filter(elective_condition)
+        elif year:
+            assignments = Assignment.objects.filter(
+                course_subject__course_year=year,
                 is_published=True
             ).filter(elective_condition)
-        else:
-            # Fallback to section filter if current_year is not set
+        elif section:
             assignments = Assignment.objects.filter(
-                section__in=[student.current_section, None],
+                is_published=True
+            ).filter(
+                Q(section=section) | Q(section__isnull=True)
+            ).filter(elective_condition)
+        else:
+            assignments = Assignment.objects.filter(
+                section__isnull=True,
                 is_published=True
             ).filter(elective_condition)
 
@@ -507,6 +571,9 @@ class StudentAssignmentView(APIView):
 
         data = []
         for assignment in assignments:
+            # A CourseSubject row with no Subject link must not 500 the
+            # whole list — degrade to blank codes instead.
+            subject = getattr(assignment.course_subject, 'subject', None)
             submission = AssignmentSubmission.objects.filter(assignment=assignment, student=student).first()
             sub_status = submission.status if submission else 'not_submitted'
 
@@ -518,8 +585,8 @@ class StudentAssignmentView(APIView):
                 "title": assignment.title,
                 "description": assignment.description,
                 "course_subject": assignment.course_subject_id,
-                "subject_code": assignment.course_subject.subject.code,
-                "subject_name": assignment.course_subject.subject.name,
+                "subject_code": subject.code if subject else "",
+                "subject_name": subject.name if subject else "",
                 "section_name": assignment.section.name if assignment.section else None,
                 "assignment_type": assignment.assignment_type,
                 "due_date": assignment.due_date,
