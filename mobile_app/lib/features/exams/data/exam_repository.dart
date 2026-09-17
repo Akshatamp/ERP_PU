@@ -153,6 +153,37 @@ class MarksEntryItem {
       v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
 }
 
+/// One exam type (`/examination/exam-types/`). Used to resolve the maximum
+/// marks for a schedule independently of whether marks entries exist yet.
+class ExamTypeItem {
+  const ExamTypeItem({
+    required this.id,
+    required this.name,
+    required this.code,
+    required this.maxMarks,
+    required this.passMarks,
+  });
+
+  final int id;
+  final String name;
+  final String code;
+  final double maxMarks;
+  final double passMarks;
+
+  factory ExamTypeItem.fromJson(Map<String, dynamic> json) => ExamTypeItem(
+    id: _int(json['id']),
+    name: json['name']?.toString() ?? '',
+    code: json['code']?.toString() ?? '',
+    maxMarks: _dbl(json['max_marks']),
+    passMarks: _dbl(json['pass_marks']),
+  );
+
+  static int _int(dynamic v) => v is int ? v : int.tryParse('$v') ?? 0;
+
+  static double _dbl(dynamic v) =>
+      v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
+}
+
 /// One subject row of the student grade card.
 class GradeCardSubject {
   const GradeCardSubject({
@@ -331,6 +362,20 @@ class ExamRepository {
     }
   }
 
+  /// Exam types (id → maximum marks). Auth-only on the server, so faculty
+  /// can resolve a schedule's max even when no marks entries exist yet.
+  Future<List<ExamTypeItem>> examTypes() async {
+    try {
+      return await fetchAllPages(
+        _dio,
+        '/examination/exam-types/',
+        fromJson: ExamTypeItem.fromJson,
+      );
+    } on DioException catch (e) {
+      throw ApiException.fromDio(e);
+    }
+  }
+
   /// Bulk-creates or bulk-updates marks for one schedule.
   ///
   /// Payload shape per `MarksEntryBulkCreateSerializer`:
@@ -416,6 +461,13 @@ final examRepositoryProvider = Provider<ExamRepository>((ref) {
 final examSchedulesProvider = FutureProvider<List<ExamScheduleItem>>((ref) {
   ref.keepAlive();
   return ref.watch(assignmentRepositoryProvider).examSchedules();
+});
+
+/// Exam types, cached for the session — used to know each schedule's max
+/// marks on the marks-entry page even when no entries exist yet.
+final examTypesProvider = FutureProvider<List<ExamTypeItem>>((ref) {
+  ref.keepAlive();
+  return ref.watch(examRepositoryProvider).examTypes();
 });
 
 /// Hall tickets for the current student.

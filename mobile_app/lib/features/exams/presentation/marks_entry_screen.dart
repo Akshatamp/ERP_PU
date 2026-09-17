@@ -56,8 +56,26 @@ class _MarksEntryScreenState extends ConsumerState<MarksEntryScreen> {
       }
       final byStudent = {for (final e in entries) e.studentPk: e};
       final rows = <MarksGridRow>[];
-      // Max marks are uniform across the schedule's exam type.
+      // Max marks are uniform across the schedule's exam type. Entries carry
+      // it; for a fresh schedule resolve it from exam-types instead so the
+      // over-max guard works before any entry exists (keeps the request off
+      // the server even if the backend is an older version that returns
+      // Django's raw HTML 500 for over-max saves).
       _maxMarks = entries.isNotEmpty ? entries.first.maxMarks : null;
+      if (_maxMarks == null && widget.schedule.examTypeId != null) {
+        try {
+          final types = await ref.read(examTypesProvider.future);
+          for (final t in types) {
+            if (t.id == widget.schedule.examTypeId) {
+              _maxMarks = t.maxMarks;
+              break;
+            }
+          }
+        } catch (_) {
+          // Offline or endpoint failure — leave the max unknown rather than
+          // block the page; the server's own checks still apply.
+        }
+      }
       // Existing entries first (covers students no longer on the roster).
       for (final e in entries) {
         rows.add(
@@ -171,6 +189,22 @@ class _MarksEntryScreenState extends ConsumerState<MarksEntryScreen> {
                         ),
                       ),
                     ),
+                    if (_maxMarks != null) ...[
+                      const SizedBox(width: 8),
+                      Chip(
+                        label: Text(
+                          _maxMarks!.roundToDouble() == _maxMarks
+                              ? 'Max ${_maxMarks!.toStringAsFixed(0)}'
+                              : 'Max $_maxMarks',
+                          style: theme.textTheme.labelSmall,
+                        ),
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize:
+                            MaterialTapTargetSize.shrinkWrap,
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                      ),
+                    ],
+                    const SizedBox(width: 8),
                     StatusChip(status: _hasExisting ? 'entered' : 'not_marked'),
                   ],
                 ),
