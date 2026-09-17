@@ -1,4 +1,6 @@
 from rest_framework import serializers
+from rest_framework_simplejwt.exceptions import AuthenticationFailed
+from rest_framework_simplejwt.serializers import TokenRefreshSerializer
 from utils.swagger import LiveExampleMeta
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
@@ -591,3 +593,21 @@ class LoginSerializer(serializers.Serializer):
             raise serializers.ValidationError({"detail": "Must include email and password."})
 
         return attrs
+
+
+class TokenRefreshSafeSerializer(TokenRefreshSerializer):
+    """Refresh serializer that treats a token issued for a since-deleted user
+    as an authentication failure (401) instead of an unhandled 500.
+
+    Stock simple-jwt looks the token's user up with the model's default
+    manager; when that row is gone (user deleted after the client stored the
+    token) CustomUser.DoesNotExist escapes and the endpoint 500s, leaving
+    clients stuck with an unusable session instead of sending them to the
+    login screen.
+    """
+
+    def validate(self, attrs):
+        try:
+            return super().validate(attrs)
+        except CustomUser.DoesNotExist:
+            raise AuthenticationFailed("User not found", code="user_not_found")

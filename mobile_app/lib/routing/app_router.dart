@@ -20,6 +20,7 @@ import '../features/auth/presentation/login_screen.dart';
 import '../features/dashboard/presentation/faculty_dashboard.dart';
 import '../features/dashboard/presentation/student_dashboard.dart';
 import '../features/exams/presentation/faculty_exams_screen.dart';
+import '../features/exams/presentation/faculty_edit_marks_screen.dart';
 import '../features/exams/presentation/faculty_view_marks_screen.dart';
 import '../features/exams/presentation/student_exams_screen.dart';
 import '../features/exams/presentation/student_results_screen.dart';
@@ -78,8 +79,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       return loc == '/no-student-profile' ? null : '/no-student-profile';
     }
 
+    // Top-level (non-tab) screens usable by both roles.
+    final shared =
+        loc == '/change-password' || loc == '/edit-profile';
     final inShell = loc.startsWith('/student') || loc.startsWith('/faculty');
-    if (!inShell) {
+    if (!inShell && !shared) {
       return user.isStudent ? '/student' : '/faculty';
     }
     return null;
@@ -243,6 +247,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     GoRoute(
       path: '/faculty/exams',
       builder: (context, state) => const FacultyExamsScreen(),
+    ),
+    GoRoute(
+      path: '/faculty/exams/edit-marks',
+      builder: (context, state) => const FacultyEditMarksScreen(),
     ),
     GoRoute(
       path: '/faculty/exams/view-marks',

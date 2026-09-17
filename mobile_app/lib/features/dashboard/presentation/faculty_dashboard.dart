@@ -127,7 +127,8 @@ class FacultyDashboard extends ConsumerWidget {
   }
 }
 
-/// Pending task counters (web faculty dashboard stat cards).
+/// Pending task counters — one separate card per task (web faculty
+/// dashboard stat cards).
 class _PendingTasks extends StatelessWidget {
   const _PendingTasks({required this.dash});
 
@@ -146,81 +147,44 @@ class _PendingTasks extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const SectionHeader(title: 'Pending tasks'),
-        Card(
-          margin: EdgeInsets.zero,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 14),
-            child: Row(
-              children: [
-                _Counter(
-                  label: 'Attendance',
-                  value: d.pendingAttendance,
-                  route: '/faculty/attendance',
-                ),
-                _Counter(
-                  label: 'Assignments',
-                  value: d.pendingAssignmentsToCheck,
-                  route: '/faculty/assignments',
-                ),
-                _Counter(
-                  label: 'Marks',
-                  value: d.pendingMarksEntry,
-                  route: '/faculty/exams',
-                ),
-                _Counter(
-                  label: 'Leaves',
-                  value: d.pendingLeaves,
-                  route: '/faculty/approvals',
-                ),
-              ],
-            ),
+        GridView(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          padding: EdgeInsets.zero,
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 2,
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 10,
+            mainAxisExtent: 140,
           ),
-        ),
-      ],
-    );
-  }
-}
-
-/// One pending-task counter tile inside [_PendingTasks].
-class _Counter extends StatelessWidget {
-  const _Counter({
-    required this.label,
-    required this.value,
-    required this.route,
-  });
-
-  final String label;
-  final int value;
-  final String route;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Expanded(
-      child: InkWell(
-        onTap: () => context.push(route),
-        borderRadius: BorderRadius.circular(10),
-        child: Column(
           children: [
-            Text(
-              '$value',
-              style: theme.textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w700,
-                color: theme.colorScheme.primary,
-              ),
+            StatCard(
+              label: 'Pending Attendance',
+              icon: Icons.fact_check_outlined,
+              value: '${d.pendingAttendance}',
+              onTap: () => context.push('/faculty/attendance'),
             ),
-            const SizedBox(height: 2),
-            Text(
-              label,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+            StatCard(
+              label: 'Pending Assignments',
+              icon: Icons.assignment_outlined,
+              value: '${d.pendingAssignmentsToCheck}',
+              onTap: () => context.push('/faculty/assignments'),
+            ),
+            StatCard(
+              label: 'Pending Marks',
+              icon: Icons.edit_note_outlined,
+              value: '${d.pendingMarksEntry}',
+              onTap: () => context.push('/faculty/exams'),
+            ),
+            StatCard(
+              label: 'Pending Leaves',
+              icon: Icons.approval_outlined,
+              value: '${d.pendingLeaves}',
+              onTap: () => context.push('/faculty/approvals'),
             ),
           ],
         ),
-      ),
+      ],
     );
   }
 }
@@ -498,6 +462,7 @@ class _QuickActions extends StatelessWidget {
     ),
     ('/faculty/assignments', Icons.assignment_outlined, 'Assignments'),
     ('/faculty/exams', Icons.quiz_outlined, 'Exams'),
+    ('/faculty/exams/edit-marks', Icons.edit_outlined, 'Edit marks'),
     ('/faculty/exams/view-marks', Icons.visibility_outlined, 'View marks'),
     ('/faculty/my-subjects', Icons.menu_book_outlined, 'My subjects'),
     ('/faculty/materials', Icons.folder_shared_outlined, 'Materials'),

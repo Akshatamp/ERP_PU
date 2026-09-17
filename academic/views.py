@@ -1040,6 +1040,7 @@ class FacultyAllocatedSectionsView(APIView):
                 'course_year_year_number': section.course_year.year_number,
                 'course_year_program': section.course_year.program.short_name or section.course_year.program.name,
                 'program_name': section.course_year.program.name,
+                'program_id': section.course_year.program_id,
                 'year_name': f"Year {section.course_year.year_number or ''}",
                 'academic_year': section.course_year.academic_year_id,
             })

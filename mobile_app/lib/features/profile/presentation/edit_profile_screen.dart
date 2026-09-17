@@ -32,6 +32,24 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     _phone = TextEditingController(text: user?.phone ?? '');
   }
 
+  /// Keeps the pre-filled values in sync if the session refreshes while the
+  /// form stays open (e.g. after a profile update elsewhere).
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final user = ref.watch(authControllerProvider).value;
+    if (user == null) return;
+    if (_firstName.text != user.firstName) {
+      _firstName.text = user.firstName;
+    }
+    if (_lastName.text != user.lastName) {
+      _lastName.text = user.lastName;
+    }
+    if (_phone.text != user.phone) {
+      _phone.text = user.phone ?? '';
+    }
+  }
+
   @override
   void dispose() {
     _firstName.dispose();

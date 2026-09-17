@@ -1,10 +1,9 @@
 from django.urls import path
-from rest_framework_simplejwt.views import TokenRefreshView
 from .views import (
     LoginView, LogoutView, ChangePasswordView, CurrentUserView,
     RoleListView, RoleDetailView, ModulePermissionListView, ModulePermissionUpdateView,
     UserListCreateView, UserDetailView, FacultyHODUserCreateView, HRUserCreateView,
-    UserResetPasswordView, ForgotPasswordView
+    UserResetPasswordView, ForgotPasswordView, TokenRefreshSafeView
 )
 
 urlpatterns = [
@@ -14,7 +13,7 @@ urlpatterns = [
     path('logout/', LogoutView.as_view(), name='logout'),
     path('change-password/', ChangePasswordView.as_view(), name='change-password'),
     path('me/', CurrentUserView.as_view(), name='current-user'),
-    path('token/refresh/', TokenRefreshView.as_view(), name='token-refresh'),
+    path('token/refresh/', TokenRefreshSafeView.as_view(), name='token-refresh'),
     
     # Role endpoints
     path('roles/', RoleListView.as_view(), name='role-list'),
