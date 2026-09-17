@@ -281,10 +281,14 @@ class MarksEntryBulkCreateSerializer(serializers.Serializer):
         import logging
         logger = logging.getLogger(__name__)
         
+        logger.info(f"Starting bulk marks create with validated_data: {validated_data}")
+        
         schedule = get_object_or_404(
             ExamSchedule.objects.select_related('course_subject__subject', 'exam_type'),
             id=validated_data['exam_schedule_id']
         )
+        logger.info(f"Found exam schedule {schedule.id} with max_marks={schedule.exam_type.max_marks}")
+        
         user = self.context['request'].user
         results = []
 
@@ -296,8 +300,11 @@ class MarksEntryBulkCreateSerializer(serializers.Serializer):
                 raise serializers.ValidationError("No institution found in the system. Please contact administration.")
 
         # Pre-validate all entries before saving
-        for entry_data in validated_data['marks_list']:
+        for idx, entry_data in enumerate(validated_data['marks_list']):
+            logger.info(f"Processing entry {idx+1}: student_id_val={entry_data['student_id_val']}, marks_obtained={entry_data['marks_obtained']}, is_absent={entry_data['is_absent']}")
+            
             student = get_object_or_404(Student, student_id=entry_data['student_id_val'])
+            logger.info(f"Found student {student.id} for student_id_val={entry_data['student_id_val']}")
             
             # Manual validation before database save
             marks_obtained = entry_data['marks_obtained']
@@ -315,8 +322,9 @@ class MarksEntryBulkCreateSerializer(serializers.Serializer):
                 raise serializers.ValidationError(f"Student {entry_data['student_id_val']} is marked absent but has non-zero marks ({marks_obtained})")
 
         # Now save all entries
-        for entry_data in validated_data['marks_list']:
+        for idx, entry_data in enumerate(validated_data['marks_list']):
             student = get_object_or_404(Student, student_id=entry_data['student_id_val'])
+            logger.info(f"Saving entry {idx+1} for student {student.id}")
             try:
                 marks_entry, created = MarksEntry.objects.update_or_create(
                     exam_schedule=schedule,
@@ -330,6 +338,7 @@ class MarksEntryBulkCreateSerializer(serializers.Serializer):
                         'institution': institution
                     }
                 )
+                logger.info(f"Successfully saved entry {idx+1}, created={created}")
             except DjangoValidationError as e:
                 # MarksEntry.save() -> full_clean() raises ValidationError
                 # (e.g. marks above the exam type's max). Surface it as a
@@ -339,16 +348,17 @@ class MarksEntryBulkCreateSerializer(serializers.Serializer):
                     error_dict = {}
                     for field, errors in e.message_dict.items():
                         error_dict[field] = errors[0] if errors else str(e)
+                    logger.error(f"ValidationError (message_dict) for student {entry_data['student_id_val']}: {error_dict}")
                     raise serializers.ValidationError(error_dict) from e
                 elif hasattr(e, 'messages') and e.messages:
                     # Handle general error messages
                     error_msg = e.messages[0] if isinstance(e.messages, list) else str(e.messages)
-                    logger.error(f"ValidationError for student {entry_data['student_id_val']}: {error_msg}")
+                    logger.error(f"ValidationError (messages) for student {entry_data['student_id_val']}: {error_msg}")
                     raise serializers.ValidationError(error_msg) from e
                 else:
                     # Fallback for unexpected error format
                     error_msg = str(e)
-                    logger.error(f"ValidationError for student {entry_data['student_id_val']}: {error_msg}")
+                    logger.error(f"ValidationError (fallback) for student {entry_data['student_id_val']}: {error_msg}")
                     raise serializers.ValidationError(error_msg) from e
             except Exception as e:
                 # Catch any other unexpected errors and surface them
@@ -359,6 +369,8 @@ class MarksEntryBulkCreateSerializer(serializers.Serializer):
             # NOTE: no notification at entry time - a single generic
             # notification is sent to all students once the marks are
             # verified/approved (see MarksEntryVerifyView / ApproveView)
+        
+        logger.info(f"Successfully created {len(results)} marks entries")
         return results
 
 class MarksEntryVerifySerializer(serializers.Serializer):

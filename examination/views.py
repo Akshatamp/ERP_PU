@@ -808,13 +808,21 @@ class MarksEntryBulkCreateView(APIView):
 
     @swagger_auto_schema(request_body=MarksEntryBulkCreateSerializer)
     def post(self, request):
+        logger.info(f'Marks bulk create request from user {request.user.id}: {request.data}')
         serializer = MarksEntryBulkCreateSerializer(data=request.data, context={'request': request})
-        serializer.is_valid(raise_exception=True)
+        try:
+            serializer.is_valid(raise_exception=True)
+            logger.info(f'Marks bulk create validation passed for user {request.user.id}')
+        except Exception as e:
+            logger.error(f'Marks bulk create validation failed for user {request.user.id}: {str(e)}')
+            raise
+        
         try:
             entries = serializer.save()
             create_audit_log(user=request.user, action='CREATE', module='marks_entry', description=f"Bulk created {len(entries)} marks", request=request)
         except serializers.ValidationError as e:
             # Let DRF handle validation errors as 400
+            logger.error(f'Marks bulk create validation error for user {request.user.id}: {str(e)}')
             raise
         except Exception as e:  # noqa: BLE001 - never leak an HTML 500 to the app
             logger.exception(f'Marks bulk create failed for user {request.user.id}: {str(e)}')
@@ -830,13 +838,21 @@ class MarksEntryBulkUpdateView(APIView):
         # The serializer upserts via update_or_create, so a "bulk update" is
         # the same payload through the same serializer (was `self.post()`,
         # which raised AttributeError — this class has no post()).
+        logger.info(f'Marks bulk update request from user {request.user.id}: {request.data}')
         serializer = MarksEntryBulkCreateSerializer(data=request.data, context={'request': request})
-        serializer.is_valid(raise_exception=True)
+        try:
+            serializer.is_valid(raise_exception=True)
+            logger.info(f'Marks bulk update validation passed for user {request.user.id}')
+        except Exception as e:
+            logger.error(f'Marks bulk update validation failed for user {request.user.id}: {str(e)}')
+            raise
+        
         try:
             entries = serializer.save()
             create_audit_log(user=request.user, action='UPDATE', module='marks_entry', description=f"Bulk updated {len(entries)} marks", request=request)
         except serializers.ValidationError as e:
             # Let DRF handle validation errors as 400
+            logger.error(f'Marks bulk update validation error for user {request.user.id}: {str(e)}')
             raise
         except Exception as e:  # noqa: BLE001 - never leak an HTML 500 to the app
             logger.exception(f'Marks bulk update failed for user {request.user.id}: {str(e)}')
