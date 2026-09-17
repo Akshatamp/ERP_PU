@@ -277,7 +277,8 @@ class AttendanceDetailView(generics.RetrieveUpdateDestroyAPIView):
             if dept and obj.section.course_year.program.department == dept:
                 return obj
             self.permission_denied(self.request)
-        if user.role.name == 'student' and obj.section == user.student_profile.current_section:
+        student_profile = getattr(user, 'student_profile', None)
+        if user.role.name == 'student' and student_profile and obj.section == student_profile.current_section:
             return obj
         self.permission_denied(self.request)
 
@@ -408,7 +409,14 @@ class StudentAttendanceSummaryView(APIView):
         user = request.user
         if not student_id:
             if user.role.name == 'student':
-                student = user.student_profile
+                # A student login without a linked Student row gets a clean
+                # 400, not a 500 (RelatedObjectDoesNotExist).
+                student = getattr(user, 'student_profile', None)
+                if student is None:
+                    return Response(
+                        {"error": "No student profile is linked to this account"},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
             else:
                 return Response({"error": "student_id is required"}, status=status.HTTP_400_BAD_REQUEST)
         else:
@@ -425,7 +433,7 @@ class StudentAttendanceSummaryView(APIView):
                 return Response({"error": "No academic year found"}, status=status.HTTP_400_BAD_REQUEST)
 
         # Permission check
-        if user.role.name == 'student' and student != user.student_profile:
+        if user.role.name == 'student' and student != getattr(user, 'student_profile', None):
              return Response({"error": "Access denied"}, status=status.HTTP_403_FORBIDDEN)
 
         # Query attendance
@@ -696,6 +704,7 @@ class AllStudentsAttendanceSummaryView(APIView):
     def get(self, request):
         user = request.user
         academic_year_id = request.query_params.get('academic_year_id')
+        section_id = request.query_params.get('section_id')
         search_query = request.query_params.get('search', '')
         page = int(request.query_params.get('page', 1))
         page_size = int(request.query_params.get('page_size', 50))
@@ -746,6 +755,8 @@ class AllStudentsAttendanceSummaryView(APIView):
             students_query = students_query.filter(
                 current_section__course_year__program_id=program_id
             )
+        if section_id:
+            students_query = students_query.filter(current_section_id=section_id)
 
         # Apply role-based filtering
         if user.role.name == 'student':
@@ -871,7 +882,7 @@ class MonthWiseAttendanceView(APIView):
         user = request.user
         student = get_object_or_404(Student, pk=student_id)
 
-        if user.role.name == 'student' and student != user.student_profile:
+        if user.role.name == 'student' and student != getattr(user, 'student_profile', None):
              return Response({"error": "Access denied"}, status=status.HTTP_403_FORBIDDEN)
 
         # Build the query with optional academic year filter

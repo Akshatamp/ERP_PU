@@ -1,0 +1,71 @@
+name: campusos
+description: "Haegl CampusOS — college ERP mobile app for students and faculty."
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.11.5
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  cupertino_icons: ^1.0.8
+
+  # State management
+  flutter_riverpod: ^3.0.3
+
+  # Networking
+  dio: ^5.9.0
+
+  # Routing
+  go_router: ^16.3.0
+
+  # Secure token storage (Android Keystore / iOS Keychain)
+  flutter_secure_storage: ^10.0.1
+
+  # Connectivity / offline banner
+  connectivity_plus: ^6.1.5
+
+  # Formatting (dates, currency)
+  intl: ^0.20.2
+
+  # Model serialization annotations (runtime part)
+  json_annotation: ^4.9.0
+  file_picker: ^12.2.0
+  path_provider: ^2.1.6
+  open_filex: ^4.7.0
+  share_plus: ^13.3.0
+  firebase_core: ^4.14.0
+  firebase_messaging: ^16.6.0
+  flutter_local_notifications: ^22.3.0
+  shared_preferences: ^2.5.5
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+  flutter_lints: ^6.0.0
+
+  # Launcher icon generation (run: dart run flutter_launcher_icons)
+  flutter_launcher_icons: ^0.14.4
+
+  # Code generation for models
+  build_runner: ^2.7.1
+  json_serializable: ^6.11.1
+
+flutter_launcher_icons:
+  image_path: "assets/icon/icon.png"
+  android: true
+  ios: true
+  remove_alpha_ios: true
+  adaptive_icon_background: "#020825"
+  adaptive_icon_foreground: "assets/icon/adaptive_foreground.png"
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/icon/
+

@@ -5,10 +5,15 @@ from .views import (
     NotificationUnreadCountView, NotificationSendView,
     NotificationWhatsAppSendView, WhatsAppMessageListView
 )
+from .device_views import DeviceTokenRegisterView, DeviceTokenUnregisterView
 from .whatsapp_views import WebhookVerifyView, WebhookMessageView
 
 urlpatterns = [
     path('', NotificationListCreateView.as_view(), name='notification-list-create'),
+    # FCM device registration (CampusOS mobile app) — must come before
+    # the <int:pk>/ detail route.
+    path('devices/', DeviceTokenRegisterView.as_view(), name='device-token-register'),
+    path('devices/<str:token>/', DeviceTokenUnregisterView.as_view(), name='device-token-unregister'),
     path('<int:pk>/', NotificationDetailView.as_view(), name='notification-detail'),
     path('<int:pk>/mark-read/', NotificationMarkReadView.as_view(), name='notification-mark-read'),
     path('mark-all-read/', NotificationMarkAllReadView.as_view(), name='notification-mark-all-read'),
