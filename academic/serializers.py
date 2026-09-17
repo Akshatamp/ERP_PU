@@ -244,6 +244,7 @@ class SectionSerializer(serializers.ModelSerializer):
     year_number = serializers.IntegerField(source='course_year.year_number', read_only=True)
     class_teacher_name = serializers.SerializerMethodField(read_only=True)
     academic_year = serializers.IntegerField(source='course_year.academic_year_id', read_only=True, allow_null=True)
+    academic_year_year = serializers.CharField(source='course_year.academic_year.year', read_only=True, allow_null=True)
 
     class Meta(metaclass=LiveExampleMeta):
         model = Section
@@ -251,7 +252,7 @@ class SectionSerializer(serializers.ModelSerializer):
             'id', 'course_year', 'course_year_name', 'course_year_program',
             'program_name', 'year_number',
             'name', 'capacity', 'class_teacher', 'class_teacher_name',
-            'is_active', 'academic_year', 'created_at'
+            'is_active', 'academic_year', 'academic_year_year', 'created_at'
         ]
         read_only_fields = ['id', 'created_at']
         swagger_schema_fields = {

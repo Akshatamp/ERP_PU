@@ -9,6 +9,7 @@ urlpatterns = [
     path('fee-assignments/', views.FeeAssignmentListCreateView.as_view(), name='fee-assignment-list-create'),
     path('fee-assignments/student-assignments/', views.StudentFeeAssignmentListView.as_view(), name='fee-assignment-student-list'),
     path('fee-assignments/bulk-assign/', views.FeeAssignmentBulkCreateView.as_view(), name='fee-assignment-bulk-create'),
+    path('fee-assignments/bulk-assign-students/', views.FeeAssignmentBulkAssignStudentsView.as_view(), name='fee-assignment-bulk-assign-students'),
     path('fee-assignments/<int:pk>/', views.FeeAssignmentDetailView.as_view(), name='fee-assignment-detail'),
     path('fee-payments/', views.FeePaymentListCreateView.as_view(), name='fee-payment-list-create'),
     path('fee-payments/<int:pk>/', views.FeePaymentDetailView.as_view(), name='fee-payment-detail'),
