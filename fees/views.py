@@ -3,6 +3,7 @@ import random
 import re
 import uuid
 import logging
+from decimal import Decimal, InvalidOperation
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from django.db import transaction
@@ -451,6 +452,98 @@ class FeeAssignmentBulkCreateView(APIView):
                 
         create_audit_log(user=request.user, action='CREATE', module='fee_assignment', description=f"Bulk assigned {count} fees", request=request)
         return Response({"message": f"Successfully assigned {count} fee records."})
+
+class FeeAssignmentBulkAssignStudentsView(APIView):
+    """Assign selected fee structures to a specific list of students.
+
+    Unlike the per-(student, structure) POST flow, this endpoint applies the
+    whole assignment set inside a single transaction: either every selected
+    fee structure is assigned to every selected student, or none is. This
+    prevents the silent partial assignments seen when a batch is interrupted.
+    """
+    permission_classes = [IsSuperAdminOrAccountant]
+
+    @transaction.atomic
+    def post(self, request):
+        student_ids = request.data.get('student_ids') or request.data.get('students')
+        assignment_items = request.data.get('assignments') or request.data.get('fee_structures')
+        concession_reason = request.data.get('concession_reason', '') or ''
+
+        if not isinstance(student_ids, list) or not student_ids:
+            return Response({"error": "student_ids must be a non-empty list."}, status=status.HTTP_400_BAD_REQUEST)
+        if not isinstance(assignment_items, list) or not assignment_items:
+            return Response({"error": "assignments must be a non-empty list."}, status=status.HTTP_400_BAD_REQUEST)
+
+        # Normalize + validate the requested fee structures before touching the DB
+        items = []
+        for item in assignment_items:
+            if not isinstance(item, dict):
+                return Response({"error": "Each assignment must be an object with 'fee_structure' and optional 'concession_amount'."}, status=status.HTTP_400_BAD_REQUEST)
+            try:
+                fs_id = int(item.get('fee_structure') or item.get('fee_structure_id'))
+                concession = Decimal(str(item.get('concession_amount') or 0))
+                if concession < 0:
+                    return Response({"error": f"Concession amount cannot be negative for fee structure {fs_id}."}, status=status.HTTP_400_BAD_REQUEST)
+            except (TypeError, ValueError, InvalidOperation):
+                return Response({"error": "Each assignment must have a valid numeric 'fee_structure' id."}, status=status.HTTP_400_BAD_REQUEST)
+            items.append({'fee_structure_id': fs_id, 'concession_amount': concession})
+
+        # Load records through the institution-aware default managers
+        student_qs = list(Student.objects.filter(pk__in=student_ids))
+        structure_qs = list(FeeStructure.objects.filter(pk__in=[i['fee_structure_id'] for i in items]))
+
+        missing_students = [sid for sid in student_ids if not any(s.id == int(sid) for s in student_qs)]
+        structure_map = {fs.id: fs for fs in structure_qs}
+        missing_structures = [i['fee_structure_id'] for i in items if i['fee_structure_id'] not in structure_map]
+
+        if missing_students or missing_structures:
+            return Response({
+                "error": "Some selected records could not be found.",
+                "missing_student_ids": missing_students,
+                "missing_fee_structure_ids": missing_structures,
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        created_count = 0
+        updated_count = 0
+        for item in items:
+            structure = structure_map[item['fee_structure_id']]
+            concession_amount = FeeAssignmentSerializer._clamped_concession(item['concession_amount'], structure)
+            for student in student_qs:
+                existing = FeeAssignment.objects.filter(student=student, fee_structure=structure).first()
+                if existing:
+                    existing.original_amount = structure.amount
+                    existing.amount = structure.amount - concession_amount
+                    existing.concession_amount = concession_amount
+                    existing.concession_reason = concession_reason
+                    existing.due_date = structure.due_date
+                    existing.status = 'pending'
+                    existing.save()
+                    updated_count += 1
+                else:
+                    FeeAssignment.objects.create(
+                        student=student,
+                        fee_structure=structure,
+                        amount=structure.amount - concession_amount,
+                        original_amount=structure.amount,
+                        concession_amount=concession_amount,
+                        concession_reason=concession_reason,
+                        due_date=structure.due_date,
+                        status='pending',
+                        assigned_by=request.user,
+                    )
+                    created_count += 1
+
+        create_audit_log(
+            user=request.user, action='CREATE', module='fee_assignment',
+            description=f"Assigned {len(assignment_items)} fee structure(s) to {len(student_ids)} student(s) "
+                        f"({created_count} created, {updated_count} updated)",
+            request=request
+        )
+        return Response({
+            "message": f"{created_count} fee assignment(s) created, {updated_count} updated.",
+            "created": created_count,
+            "updated": updated_count,
+        })
 
 class FeePaymentListCreateView(generics.ListCreateAPIView):
     serializer_class = FeePaymentSerializer
