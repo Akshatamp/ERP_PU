@@ -1,4 +1,4 @@
-from rest_framework import generics, permissions, status, filters
+from rest_framework import generics, permissions, status, filters, serializers
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from datetime import datetime, time
@@ -125,59 +125,76 @@ class ExamScheduleListCreateView(generics.ListCreateAPIView):
     filter_backends = [DjangoFilterBackend]
     filterset_fields = ['exam_type', 'course_year', 'course_subject', 'section', 'academic_year', 'status']
 
+    def get_serializer_class(self):
+        if getattr(self.request, 'method', None) == 'POST':
+            return ExamScheduleCreateUpdateSerializer
+        return ExamScheduleListSerializer
+
     def get_queryset(self):
         user = self.request.user
-        auto_update_exam_statuses()
-        queryset = ExamSchedule.objects.all().select_related(
-            'exam_type',
-            'course_subject__subject',
-            'section',
-            'classroom',
-            'course_year__program',
-            'academic_year'
-        )
+        try:
+            auto_update_exam_statuses()
+        except Exception as e:
+            logger.error(f"Error auto-updating exam statuses: {e}")
+        
+        try:
+            queryset = ExamSchedule.objects.all().select_related(
+                'exam_type',
+                'course_subject__subject',
+                'section',
+                'classroom',
+                'course_year__program',
+                'academic_year'
+            )
 
-        if user.role.name in ['super_admin', 'admin_staff', 'principal']:
-            base_queryset = queryset
-        elif user.role.name == 'hod':
-            dept = None
-            if hasattr(user, 'employee_profile') and user.employee_profile:
-                dept = user.employee_profile.department
-            if not dept and hasattr(user, 'headed_department'):
-                dept = user.headed_department
-            if dept:
-                base_queryset = queryset.filter(course_year__program__department=dept)
-            else:
-                base_queryset = queryset.none()
-        elif user.role.name == 'faculty':
-            base_queryset = queryset.filter(course_subject__faculty_allocations__faculty=user).distinct()
-        elif user.role.name == 'student':
-            student_profile = getattr(user, 'student_profile', None)
-            if student_profile:
-                # Filter by current section, but also include course_year as backup
-                # This handles cases where section might not be correctly set after promotion
-                if student_profile.current_section:
-                    base_queryset = queryset.filter(section=student_profile.current_section)
-                elif student_profile.current_year:
-                    # Fallback to current_year if section is not set
-                    base_queryset = queryset.filter(course_year=student_profile.current_year)
+            if user.role.name in ['super_admin', 'admin_staff', 'principal']:
+                base_queryset = queryset
+            elif user.role.name == 'hod':
+                dept = None
+                if hasattr(user, 'employee_profile') and user.employee_profile:
+                    dept = user.employee_profile.department
+                if not dept and hasattr(user, 'headed_department'):
+                    dept = user.headed_department
+                if dept:
+                    base_queryset = queryset.filter(course_year__program__department=dept)
+                else:
+                    base_queryset = queryset.none()
+            elif user.role.name == 'faculty':
+                try:
+                    base_queryset = queryset.filter(course_subject__faculty_allocations__faculty=user).distinct()
+                except Exception as e:
+                    logger.error(f"Error fetching exam schedules for faculty {user.id}: {e}")
+                    base_queryset = queryset.none()
+            elif user.role.name == 'student':
+                student_profile = getattr(user, 'student_profile', None)
+                if student_profile:
+                    # Filter by current section, but also include course_year as backup
+                    # This handles cases where section might not be correctly set after promotion
+                    if student_profile.current_section:
+                        base_queryset = queryset.filter(section=student_profile.current_section)
+                    elif student_profile.current_year:
+                        # Fallback to current_year if section is not set
+                        base_queryset = queryset.filter(course_year=student_profile.current_year)
+                    else:
+                        base_queryset = ExamSchedule.objects.none()
+
+                    # Elective exams are only relevant to students who registered
+                    # for that elective; hide schedules for other electives.
+                    base_queryset = self._filter_electives_for_student(base_queryset, student_profile)
                 else:
                     base_queryset = ExamSchedule.objects.none()
-
-                # Elective exams are only relevant to students who registered
-                # for that elective; hide schedules for other electives.
-                base_queryset = self._filter_electives_for_student(base_queryset, student_profile)
             else:
                 base_queryset = ExamSchedule.objects.none()
-        else:
-            base_queryset = ExamSchedule.objects.none()
 
-        # Apply program filter from query params
-        program_id = self.request.query_params.get('program')
-        if program_id:
-            base_queryset = base_queryset.filter(course_year__program_id=program_id)
+            # Apply program filter from query params
+            program_id = self.request.query_params.get('program')
+            if program_id:
+                base_queryset = base_queryset.filter(course_year__program_id=program_id)
 
-        return base_queryset
+            return base_queryset
+        except Exception as e:
+            logger.error(f"Unexpected error in ExamScheduleListCreateView.get_queryset for user {user.id}: {e}")
+            return ExamSchedule.objects.none()
 
     @staticmethod
     def _filter_electives_for_student(queryset, student_profile):
@@ -793,8 +810,15 @@ class MarksEntryBulkCreateView(APIView):
     def post(self, request):
         serializer = MarksEntryBulkCreateSerializer(data=request.data, context={'request': request})
         serializer.is_valid(raise_exception=True)
-        entries = serializer.save()
-        create_audit_log(user=request.user, action='CREATE', module='marks_entry', description=f"Bulk created {len(entries)} marks", request=request)
+        try:
+            entries = serializer.save()
+            create_audit_log(user=request.user, action='CREATE', module='marks_entry', description=f"Bulk created {len(entries)} marks", request=request)
+        except serializers.ValidationError as e:
+            # Let DRF handle validation errors as 400
+            raise
+        except Exception as e:  # noqa: BLE001 - never leak an HTML 500 to the app
+            logger.exception(f'Marks bulk create failed for user {request.user.id}: {str(e)}')
+            return Response({"detail": "Could not save marks. If a mark exceeds the exam's maximum or a student is absent with a score, correct it and retry."}, status=500)
         return Response({"message": f"Successfully created {len(entries)} marks entries."})
 
 
@@ -803,7 +827,21 @@ class MarksEntryBulkUpdateView(APIView):
 
     @swagger_auto_schema(request_body=MarksEntryBulkCreateSerializer)
     def put(self, request):
-        return self.post(request)
+        # The serializer upserts via update_or_create, so a "bulk update" is
+        # the same payload through the same serializer (was `self.post()`,
+        # which raised AttributeError — this class has no post()).
+        serializer = MarksEntryBulkCreateSerializer(data=request.data, context={'request': request})
+        serializer.is_valid(raise_exception=True)
+        try:
+            entries = serializer.save()
+            create_audit_log(user=request.user, action='UPDATE', module='marks_entry', description=f"Bulk updated {len(entries)} marks", request=request)
+        except serializers.ValidationError as e:
+            # Let DRF handle validation errors as 400
+            raise
+        except Exception as e:  # noqa: BLE001 - never leak an HTML 500 to the app
+            logger.exception(f'Marks bulk update failed for user {request.user.id}: {str(e)}')
+            return Response({"detail": "Could not save marks. If a mark exceeds the exam's maximum or a student is absent with a score, correct it and retry."}, status=500)
+        return Response({"message": f"Successfully updated {len(entries)} marks entries."})
 def notify_marks_verified(request, entries_qs):
     """Send ONE generic notification per exam schedule when marks are
     verified/approved - targeted at all affected students (instead of one

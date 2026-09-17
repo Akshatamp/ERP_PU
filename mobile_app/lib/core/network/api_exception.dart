@@ -57,7 +57,20 @@ class ApiException implements Exception {
   ///  - a bare string
   static String extractErrorMessage(dynamic data, {int? statusCode}) {
     if (data == null) return _fallback(statusCode);
-    if (data is String && data.trim().isNotEmpty) return data.trim();
+
+    // Django/nginx error pages arrive as HTML markup on 4xx/5xx — don't
+    // dump the markup at the user, map it to a readable message instead.
+    if (data is String) {
+      final text = data.trim();
+      if (text.isEmpty) return _fallback(statusCode);
+      final lower = text.toLowerCase();
+      if (lower.startsWith('<!doctype html') ||
+          lower.contains('<html') ||
+          bodyContainsErrorPage(text)) {
+        return _fallback(statusCode);
+      }
+      return text;
+    }
 
     if (data is Map) {
       final detail = data['detail'] ?? data['error'];
@@ -88,6 +101,12 @@ class ApiException implements Exception {
     return _fallback(statusCode);
   }
 
+  static bool bodyContainsErrorPage(String text) {
+    return text.contains('Server Error (500)') ||
+        text.contains('Internal Server Error') ||
+        text.contains('Bad Gateway');
+  }
+
   static String _fallback(int? statusCode) {
     switch (statusCode) {
       case 400:
@@ -98,6 +117,11 @@ class ApiException implements Exception {
         return 'You do not have permission to perform this action.';
       case 404:
         return 'The requested resource was not found.';
+    }
+    if (statusCode == 500) {
+      return 'The server couldn\'t save right now (HTTP 500). If a mark '
+          'exceeds the exam\'s maximum, lower it or mark the student absent, '
+          'then try again.';
     }
     if (statusCode != null && statusCode >= 500) {
       return 'Server error. Please try again later.';

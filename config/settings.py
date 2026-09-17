@@ -76,7 +76,7 @@ INSTALLED_APPS = [
     "result",
     "fees",
     "hr",
-    "notification",
+    "notification.apps.NotificationConfig",
     "reports",
     "enrollment",
     "admissions",

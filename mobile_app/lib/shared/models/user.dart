@@ -12,6 +12,7 @@ class AppUser {
     this.firstName = '',
     this.lastName = '',
     this.roleName = '',
+    this.roleSlug = '',
     this.institutionName,
     this.institutionFullName,
     this.institutionLogo,
@@ -31,6 +32,10 @@ class AppUser {
   /// Display name from `role.display_name` (e.g. "Student", "Faculty",
   /// "Head of Department") — NOT the slug.
   final String roleName;
+
+  /// Role slug from a nested `role` object when the API provides one
+  /// (e.g. "student", "faculty"). Falls back to parsing `roleName`.
+  final String roleSlug;
 
   final String? institutionName;
   final String? institutionFullName;
@@ -53,11 +58,20 @@ class AppUser {
   }
 
   AppRole get role {
+    final slug = roleSlug.toLowerCase().trim();
+    if (slug == 'student') return AppRole.student;
+    if (slug == 'faculty' || slug == 'lecturer') return AppRole.faculty;
     final normalized = roleName.toLowerCase().trim();
+    const facultyNames = {
+      'faculty',
+      'lecturer',
+      'teaching staff',
+      'teaching',
+      'instructor',
+      'professor',
+    };
     if (normalized == 'student') return AppRole.student;
-    if (normalized == 'faculty' || normalized == 'lecturer') {
-      return AppRole.faculty;
-    }
+    if (facultyNames.contains(normalized)) return AppRole.faculty;
     return AppRole.other;
   }
 
@@ -68,6 +82,11 @@ class AppUser {
     int? asId(dynamic v) =>
         v is int ? v : (v is String ? int.tryParse(v) : null);
 
+    final role = json['role'];
+    final roleSlug = role is Map<String, dynamic>
+        ? role['name'] as String? ?? ''
+        : (role is String ? role : '');
+
     return AppUser(
       id: asId(json['id']) ?? 0,
       username: json['username'] as String? ?? '',
@@ -75,6 +94,7 @@ class AppUser {
       firstName: json['first_name'] as String? ?? '',
       lastName: json['last_name'] as String? ?? '',
       roleName: json['role_name'] as String? ?? '',
+      roleSlug: roleSlug,
       institutionName: json['institution_name'] as String?,
       institutionFullName: json['institution_full_name'] as String?,
       institutionLogo: json['institution_logo'] as String?,
@@ -101,6 +121,7 @@ class AppUser {
     'first_name': firstName,
     'last_name': lastName,
     'role_name': roleName,
+    'role_slug': roleSlug,
     'institution_name': institutionName,
     'institution_full_name': institutionFullName,
     'institution_logo': institutionLogo,

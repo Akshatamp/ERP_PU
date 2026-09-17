@@ -3,7 +3,7 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
 from rest_framework_simplejwt.tokens import RefreshToken
-from rest_framework_simplejwt.views import TokenBlacklistView
+from rest_framework_simplejwt.views import TokenBlacklistView, TokenRefreshView
 from rest_framework_simplejwt.token_blacklist.models import OutstandingToken, BlacklistedToken
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework.generics import GenericAPIView
@@ -16,7 +16,7 @@ from .serializers import (
     RoleSerializer, ModulePermissionSerializer, UserRegistrationSerializer,
     UserListSerializer, UserDetailSerializer, UserUpdateSerializer,
     ChangePasswordSerializer, LoginSerializer, FacultyHODCreateSerializer, HRUserCreateSerializer,
-    ForgotPasswordSerializer
+    ForgotPasswordSerializer, TokenRefreshSafeSerializer
 )
 from .permissions import IsSuperAdmin, IsOwnerOrSuperAdmin, IsPrincipal, IsHRManager
 from audit.utils import create_audit_log
@@ -64,9 +64,16 @@ class LoginView(GenericAPIView):
         }, status=status.HTTP_200_OK)
 
 
+class TokenRefreshSafeView(TokenRefreshView):
+    """token/refresh that 401s (not 500s) when the token's user is gone."""
+
+    permission_classes = [permissions.AllowAny]
+    serializer_class = TokenRefreshSafeSerializer
+
+
 class LogoutView(TokenBlacklistView):
     permission_classes = [permissions.AllowAny]
-    
+
     @swagger_auto_schema(request_body=serializers.Serializer)
     def post(self, request):
         try:

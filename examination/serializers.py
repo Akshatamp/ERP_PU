@@ -1,5 +1,6 @@
 from rest_framework import serializers
 from utils.swagger import LiveExampleMeta
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.shortcuts import get_object_or_404
 from .models import ExamType, ExamSchedule, HallTicket, SeatingArrangement, InvigilatorAssignment, MarksEntry
@@ -211,6 +212,18 @@ class MarksEntryCreateSerializer(serializers.ModelSerializer):
             }
         }
 
+    def validate_marks_obtained(self, value):
+        """Convert string to Decimal if needed"""
+        from decimal import Decimal
+        if value is None:
+            return None
+        if isinstance(value, str):
+            try:
+                return Decimal(value)
+            except (ValueError, TypeError) as e:
+                raise serializers.ValidationError(f"Invalid marks value: {value}")
+        return value
+
     def validate(self, attrs):
         return attrs
 
@@ -264,6 +277,10 @@ class MarksEntryBulkCreateSerializer(serializers.Serializer):
     @transaction.atomic
     def create(self, validated_data):
         from institution.models import get_current_institution, Institution
+        from decimal import Decimal
+        import logging
+        logger = logging.getLogger(__name__)
+        
         schedule = get_object_or_404(
             ExamSchedule.objects.select_related('course_subject__subject', 'exam_type'),
             id=validated_data['exam_schedule_id']
@@ -278,20 +295,65 @@ class MarksEntryBulkCreateSerializer(serializers.Serializer):
             if not institution:
                 raise serializers.ValidationError("No institution found in the system. Please contact administration.")
 
+        # Pre-validate all entries before saving
         for entry_data in validated_data['marks_list']:
             student = get_object_or_404(Student, student_id=entry_data['student_id_val'])
-            marks_entry, created = MarksEntry.objects.update_or_create(
-                exam_schedule=schedule,
-                student=student,
-                defaults={
-                    'marks_obtained': entry_data['marks_obtained'],
-                    'is_absent': entry_data['is_absent'],
-                    'remarks': entry_data.get('remarks', ''),
-                    'entered_by': user,
-                    'status': 'entered',
-                    'institution': institution
-                }
-            )
+            
+            # Manual validation before database save
+            marks_obtained = entry_data['marks_obtained']
+            if isinstance(marks_obtained, str):
+                try:
+                    marks_obtained = Decimal(marks_obtained)
+                except (ValueError, TypeError):
+                    raise serializers.ValidationError(f"Invalid marks value for student {entry_data['student_id_val']}: {marks_obtained}")
+            
+            max_marks = schedule.exam_type.max_marks
+            if marks_obtained > max_marks:
+                raise serializers.ValidationError(f"Marks for student {entry_data['student_id_val']} ({marks_obtained}) cannot exceed maximum marks ({max_marks})")
+            
+            if entry_data['is_absent'] and marks_obtained != 0:
+                raise serializers.ValidationError(f"Student {entry_data['student_id_val']} is marked absent but has non-zero marks ({marks_obtained})")
+
+        # Now save all entries
+        for entry_data in validated_data['marks_list']:
+            student = get_object_or_404(Student, student_id=entry_data['student_id_val'])
+            try:
+                marks_entry, created = MarksEntry.objects.update_or_create(
+                    exam_schedule=schedule,
+                    student=student,
+                    defaults={
+                        'marks_obtained': entry_data['marks_obtained'],
+                        'is_absent': entry_data['is_absent'],
+                        'remarks': entry_data.get('remarks', ''),
+                        'entered_by': user,
+                        'status': 'entered',
+                        'institution': institution
+                    }
+                )
+            except DjangoValidationError as e:
+                # MarksEntry.save() -> full_clean() raises ValidationError
+                # (e.g. marks above the exam type's max). Surface it as a
+                # JSON 400 instead of an HTML 500.
+                if hasattr(e, 'message_dict'):
+                    # Handle field-specific errors
+                    error_dict = {}
+                    for field, errors in e.message_dict.items():
+                        error_dict[field] = errors[0] if errors else str(e)
+                    raise serializers.ValidationError(error_dict) from e
+                elif hasattr(e, 'messages') and e.messages:
+                    # Handle general error messages
+                    error_msg = e.messages[0] if isinstance(e.messages, list) else str(e.messages)
+                    logger.error(f"ValidationError for student {entry_data['student_id_val']}: {error_msg}")
+                    raise serializers.ValidationError(error_msg) from e
+                else:
+                    # Fallback for unexpected error format
+                    error_msg = str(e)
+                    logger.error(f"ValidationError for student {entry_data['student_id_val']}: {error_msg}")
+                    raise serializers.ValidationError(error_msg) from e
+            except Exception as e:
+                # Catch any other unexpected errors and surface them
+                logger.exception(f"Unexpected error saving marks for student {entry_data['student_id_val']}: {str(e)}")
+                raise serializers.ValidationError(f"Error saving marks for student {entry_data['student_id_val']}: {str(e)}") from e
             results.append(marks_entry)
 
             # NOTE: no notification at entry time - a single generic

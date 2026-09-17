@@ -318,12 +318,18 @@ class ExamRepository {
   );
 
   /// Marks entries, optionally scoped to one exam schedule.
-  Future<List<MarksEntryItem>> marks({int? examScheduleId}) => fetchAllPages(
-    _dio,
-    '/examination/marks-entries/',
-    queryParameters: {'exam_schedule': ?examScheduleId},
-    fromJson: MarksEntryItem.fromJson,
-  );
+  Future<List<MarksEntryItem>> marks({int? examScheduleId}) async {
+    try {
+      return await fetchAllPages(
+        _dio,
+        '/examination/marks-entries/',
+        queryParameters: {'exam_schedule': ?examScheduleId},
+        fromJson: MarksEntryItem.fromJson,
+      );
+    } on DioException catch (e) {
+      throw ApiException.fromDio(e);
+    }
+  }
 
   /// Bulk-creates or bulk-updates marks for one schedule.
   ///
@@ -357,13 +363,17 @@ class ExamRepository {
           'remarks': r.remarks,
         },
     ];
-    await _dio.request(
-      update
-          ? '/examination/marks-entries/bulk-update/'
-          : '/examination/marks-entries/bulk-create/',
-      data: {'exam_schedule_id': examScheduleId, 'marks_list': marksList},
-      options: Options(method: update ? 'PUT' : 'POST'),
-    );
+    try {
+      await _dio.request(
+        update
+            ? '/examination/marks-entries/bulk-update/'
+            : '/examination/marks-entries/bulk-create/',
+        data: {'exam_schedule_id': examScheduleId, 'marks_list': marksList},
+        options: Options(method: update ? 'PUT' : 'POST'),
+      );
+    } on DioException catch (e) {
+      throw ApiException.fromDio(e);
+    }
   }
 
   /// The caller-student's grade card (server accepts the student pk as

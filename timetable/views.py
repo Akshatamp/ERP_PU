@@ -469,7 +469,7 @@ class TimetableViewBySection(APIView):
                     "subject": e.course_subject.subject.name,
                     "subject_code": e.course_subject.subject.code,
                     "faculty": e.faculty.get_full_name(),
-                    "room": e.classroom.room_number if e.classroom else e.laboratory.lab_code
+                    "room": e.classroom.room_number if e.classroom else (e.laboratory.lab_code if e.laboratory else None)
                 }
                 for e in day_entries
             ]
@@ -519,7 +519,7 @@ class TimetableViewByFaculty(APIView):
                     "subject": e.course_subject.subject.name,
                     "subject_code": e.course_subject.subject.code,
                     "section": e.section.name,
-                    "room": e.classroom.room_number if e.classroom else e.laboratory.lab_code
+                    "room": e.classroom.room_number if e.classroom else (e.laboratory.lab_code if e.laboratory else None)
                 }
                 for e in day_entries
             ]
