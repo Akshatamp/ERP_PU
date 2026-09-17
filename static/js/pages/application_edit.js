@@ -184,7 +184,7 @@ const ApplicationEdit = {
                 // Show centered popup for enrollment success
                 if (newStatus === 'enrolled' && response.enrolled_count > 0) {
                     const studentName = [this.applicationData.first_name, this.applicationData.middle_name, this.applicationData.last_name].filter(Boolean).join(' ');
-                    Utils.showEnrollmentSuccessModal(1, studentName);
+                    Utils.showEnrollmentSuccessModal(1, studentName, response.notification_ids);
                 } else {
                     Utils.showToast('Application updated successfully', 'success');
                 }

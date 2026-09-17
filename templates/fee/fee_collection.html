@@ -146,6 +146,10 @@
                     <i class="fas fa-rupee-sign"></i>
                     <span>Collect Payment</span>
                 </button>
+                <button class="btn btn-whatsapp" id="sendWhatsAppReceiptBtn" style="display: none; margin-left: 8px;">
+                    <i class="fab fa-whatsapp"></i>
+                    <span>Send WhatsApp Receipt</span>
+                </button>
             </div>
         </div>
         <div class="card-body" id="feeBreakdownList">
@@ -293,7 +297,7 @@
     </div>
 </div>
 
-<script src="{% static 'js/pages/fee_collection.js' %}?v=7"></script>
+<script src="{% static 'js/pages/fee_collection.js' %}?v=9"></script>
 <script>
     document.addEventListener('DOMContentLoaded', () => FeeCollection.init());
 </script>

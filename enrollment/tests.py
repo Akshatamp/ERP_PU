@@ -124,6 +124,9 @@ class ElectiveSelectionFlowTests(TestCase):
             'chosen_elective_subject': self.kannada.id,
         })
         self.assertEqual(response.status_code, 201, response.data)
+        # The institution-aware middleware clears the context after the
+        # request; restore it for ORM assertions below.
+        set_current_institution(self.institution)
         from enrollment.models import ElectiveSelection
         selection = ElectiveSelection.objects.get(pk=response.data['id'])
         self.assertFalse(selection.is_approved)
@@ -161,6 +164,7 @@ class ElectiveSelectionFlowTests(TestCase):
         })
         self.assertEqual(response.status_code, 200, response.data)
         self.assertTrue(response.data['is_approved'])
+        set_current_institution(self.institution)
 
         registration = StudentSubjectRegistration.objects.filter(
             student=self.student, course_subject=self.kannada
@@ -211,6 +215,7 @@ class ElectiveSelectionFlowTests(TestCase):
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data['enrolled_count'], 1)
         self.assertEqual(response.data['errors'], [])
+        set_current_institution(self.institution)
 
         admitted.refresh_from_db()
         self.assertEqual(admitted.status, 'enrolled')
@@ -285,6 +290,7 @@ class TimetableElectiveConflictTests(TestCase):
         self.room_h = Classroom.objects.create(room_number='H1', institution=self.institution)
         self.room_e = Classroom.objects.create(room_number='E1', institution=self.institution)
         self.slot = TimeSlot.objects.create(slot_number=1, start_time=time(9, 0), end_time=time(9, 50), institution=self.institution)
+        self.slot2 = TimeSlot.objects.create(slot_number=2, start_time=time(9, 55), end_time=time(10, 45), institution=self.institution)
 
         for cs, fac in [(self.english, self.faculty_e), (self.kannada, self.faculty_k), (self.hindi, self.faculty_h)]:
             FacultySubjectAllocation.objects.create(
@@ -309,18 +315,27 @@ class TimetableElectiveConflictTests(TestCase):
         }
 
     def test_parallel_elective_entries_allowed_in_same_slot(self):
-        r1 = self.client.post('/api/timetable/timetable-entries/', self._entry_payload(self.english, self.faculty_e, self.room_e))
+        r1 = self.client.post('/api/timetable/timetable-entries/', self._entry_payload(self.kannada, self.faculty_k, self.room_k))
         self.assertEqual(r1.status_code, 201, r1.data)
 
-        r2 = self.client.post('/api/timetable/timetable-entries/', self._entry_payload(self.kannada, self.faculty_k, self.room_k))
+        r2 = self.client.post('/api/timetable/timetable-entries/', self._entry_payload(self.hindi, self.faculty_h, self.room_h))
         self.assertEqual(r2.status_code, 201, r2.data)
 
-        r3 = self.client.post('/api/timetable/timetable-entries/', self._entry_payload(self.hindi, self.faculty_h, self.room_h))
-        self.assertEqual(r3.status_code, 201, r3.data)
-
+        # The institution-aware middleware clears the context after the
+        # request; restore it for ORM assertions below.
+        set_current_institution(self.institution)
         self.assertEqual(TimetableEntry.objects.filter(
             section=self.section, day='monday', time_slot=self.slot, academic_year=self.academic_year
-        ).count(), 3)
+        ).count(), 2)
+
+    def test_non_elective_blocked_from_cell_occupied_by_elective(self):
+        # Kannada and Hindi electives run in parallel at slot 1
+        r1 = self.client.post('/api/timetable/timetable-entries/', self._entry_payload(self.kannada, self.faculty_k, self.room_k))
+        self.assertEqual(r1.status_code, 201, r1.data)
+
+        # A non-elective (core) subject is never superimposed on elective groups
+        r2 = self.client.post('/api/timetable/timetable-entries/', self._entry_payload(self.english, self.faculty_e, self.room_e))
+        self.assertEqual(r2.status_code, 400, r2.data)
 
     def test_non_elective_section_conflict_still_blocked(self):
         r1 = self.client.post('/api/timetable/timetable-entries/', self._entry_payload(self.english, self.faculty_e, self.room_e))
@@ -331,8 +346,12 @@ class TimetableElectiveConflictTests(TestCase):
         self.assertEqual(r2.status_code, 400, r2.data)
 
     def test_student_sees_only_registered_subjects_in_section_view(self):
-        for cs, fac, room in [(self.english, self.faculty_e, self.room_e), (self.kannada, self.faculty_k, self.room_k), (self.hindi, self.faculty_h, self.room_h)]:
-            r = self.client.post('/api/timetable/timetable-entries/', self._entry_payload(cs, fac, room))
+        # English occupies slot 1; Kannada and Hindi electives run in parallel at slot 2
+        r = self.client.post('/api/timetable/timetable-entries/', self._entry_payload(self.english, self.faculty_e, self.room_e))
+        self.assertEqual(r.status_code, 201, r.data)
+        for cs, fac, room in [(self.kannada, self.faculty_k, self.room_k), (self.hindi, self.faculty_h, self.room_h)]:
+            payload = {**self._entry_payload(cs, fac, room), 'time_slot': self.slot2.id}
+            r = self.client.post('/api/timetable/timetable-entries/', payload)
             self.assertEqual(r.status_code, 201, r.data)
 
         # Student's approved elective is Kannada

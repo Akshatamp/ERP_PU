@@ -1,7 +1,167 @@
 from django.db.models.signals import post_save, pre_save
 from django.dispatch import receiver
 from django.db.models import Sum
+from django.utils import timezone
+import logging
+
 from .models import FeePayment, FeeRefund, FeeAssignment
+
+logger = logging.getLogger(__name__)
+
+# Snapshots of the previous financial state of a FeeAssignment before a save,
+# keyed by pk, so post_save can tell a genuine re-assign from a routine
+# status flip (e.g. the payment signal marking an assignment paid).
+_FEE_ASSIGNMENT_SNAPSHOTS = {}
+
+# Maps FeePayment pk -> Notification pk for the "Payment Received" receipt
+# notification Scenario A creates. The fee collection view reads this (and pops
+# the entry) so its create-response can expose a notification_id for the
+# button-driven WhatsApp send.
+_PAYMENT_NOTIFICATION_IDS = {}
+
+
+def _inr(amount):
+    """Format a decimal amount as Indian rupee text, e.g. ₹25,000."""
+    try:
+        num = int(round(float(amount)))
+    except (TypeError, ValueError):
+        return f"₹{amount}"
+    s = str(abs(num))
+    if len(s) > 3:
+        head, tail = s[:-3], s[-3:]
+        groups = []
+        while len(head) > 2:
+            groups.insert(0, head[-2:])
+            head = head[:-2]
+        if head:
+            groups.insert(0, head)
+        return f"₹{','.join(groups)},{tail}"
+    return f"₹{s}"
+
+
+def _send_whatsapp_for_notification(notification):
+    """Best-effort auto-send of a notification over WhatsApp. Never raises."""
+    try:
+        from utils.whatsapp import send_notification_via_whatsapp
+        result = send_notification_via_whatsapp(notification)
+        if not result.get("success"):
+            logger.warning(
+                "WhatsApp send for notification %s did not succeed: %s",
+                notification.pk, result.get("error"),
+            )
+    except Exception:
+        logger.exception("WhatsApp auto-send failed for notification %s", notification.pk)
+
+
+def _send_email_for_notification(notification):
+    """Best-effort auto-send of a notification over email. Never raises."""
+    try:
+        from utils.email import send_email_notification
+        result = send_email_notification(notification)
+        if not result.get("success"):
+            logger.warning(
+                "Email send for notification %s did not succeed: %s",
+                notification.pk, result.get("error"),
+            )
+    except Exception:
+        logger.exception("Email auto-send failed for notification %s", notification.pk)
+
+
+def _fee_component_label(fee_structure):
+    """Human label for a fee structure, e.g. 'TUITION - Year 1'."""
+    if not fee_structure:
+        return "fee"
+    try:
+        code = fee_structure.fee_component.code if fee_structure.fee_component else ""
+    except Exception:
+        code = ""
+    year = fee_structure.year_number or ""
+    label = code or "fee"
+    if year:
+        label = f"{label} - Year {year}"
+    return label
+
+
+@receiver(pre_save, sender=FeeAssignment)
+def capture_fee_assignment_snapshot(sender, instance, **kwargs):
+    """Capture the previous financial state so post_save can detect re-assigns."""
+    if not instance.pk:
+        return
+    try:
+        previous = FeeAssignment.objects.get(pk=instance.pk)
+        _FEE_ASSIGNMENT_SNAPSHOTS[instance.pk] = (
+            previous.amount,
+            previous.original_amount,
+            previous.concession_amount,
+            previous.concession_reason,
+            previous.due_date,
+        )
+    except FeeAssignment.DoesNotExist:
+        pass
+
+
+@receiver(post_save, sender=FeeAssignment)
+def notify_fee_assignment_assigned(sender, instance, created, **kwargs):
+    """
+    Notify the student + finance roles when fees are assigned or re-assigned.
+
+    Fires on every creation (single, bulk, carry-forward) and on re-assigns
+    that actually change the financial terms. Status-only saves (e.g. the
+    payment signal marking an assignment paid) never trigger a notification.
+    """
+    try:
+        from notification.models import Notification
+
+        student = instance.student
+        if not student or not student.user_id:
+            return
+
+        label = _fee_component_label(instance.fee_structure)
+        due_text = instance.due_date.strftime("%d %b %Y") if instance.due_date else "not set"
+        student_name = student.user.get_full_name() if student.user else student.student_id
+
+        previous = _FEE_ASSIGNMENT_SNAPSHOTS.pop(instance.pk, None) if not created else None
+
+        if created:
+            title = f"Fee Assigned: {label}"
+            message = (
+                f"Fee of {_inr(instance.amount)} for {label} has been assigned "
+                f"to {student_name}. Due date: {due_text}."
+            )
+        elif previous is not None:
+            old_amount, old_original, old_concession, old_reason, old_due = previous
+            financial_changed = (
+                old_amount != instance.amount
+                or old_original != instance.original_amount
+                or old_concession != instance.concession_amount
+                or old_reason != instance.concession_reason
+                or old_due != instance.due_date
+            )
+            if not financial_changed:
+                return
+            title = f"Fee Updated: {label}"
+            message = (
+                f"Fee for {label} assigned to {student_name} was updated "
+                f"from {_inr(old_amount)} to {_inr(instance.amount)}. "
+                f"Due date: {due_text}."
+            )
+        else:
+            return
+
+        notification = Notification.objects.create(
+            title=title,
+            message=message,
+            notification_type='fee',
+            priority='medium',
+            sent_by=instance.assigned_by,
+            target_users=[student.user_id],
+            target_roles=['super_admin', 'admin_staff', 'accountant'],
+            sent_at=timezone.now(),
+        )
+        _send_whatsapp_for_notification(notification)
+        _send_email_for_notification(notification)
+    except Exception:
+        logger.exception("Fee assignment notification failed for assignment %s", instance.pk)
 
 
 @receiver(post_save, sender=FeePayment)
@@ -15,6 +175,46 @@ def update_fee_assignment_status_on_payment(sender, instance, created, **kwargs)
     assignment = instance.fee_assignment
     if not assignment:
         return
+
+    # Scenario A: notify the student of a successful payment receipt
+    try:
+        from notification.models import Notification
+        student = assignment.student
+        if student and student.user_id:
+            notification = Notification.objects.create(
+                title=f"Payment Received: {instance.receipt_number}",
+                message=(
+                    f"Payment of {_inr(instance.amount_paid)} received. "
+                    f"Receipt: {instance.receipt_number}. "
+                    f"Balance: {_inr(assignment.remaining_balance)}."
+                ),
+                notification_type='fee',
+                priority='medium',
+                sent_by=instance.collected_by,
+                target_users=[student.user_id],
+                sent_at=timezone.now(),
+            )
+
+            # Attach the receipt PDF so the student can download it from the
+            # in-app notification, and it rides along on Email + WhatsApp too.
+            try:
+                from django.core.files.base import ContentFile
+                from fees.views import generate_fee_receipt_pdf
+                pdf_bytes, pdf_filename = generate_fee_receipt_pdf(instance, student.institution)
+                notification.attachment.save(pdf_filename, ContentFile(pdf_bytes), save=True)
+            except Exception:
+                logger.exception("Receipt PDF generation failed for payment %s", instance.pk)
+
+            # WhatsApp for the payment receipt is button-driven (see the fee
+            # collection UI "Send WhatsApp Receipt" action); email is automatic.
+            _send_email_for_notification(notification)
+            _PAYMENT_NOTIFICATION_IDS[instance.pk] = notification.pk
+    except Exception:
+        logger.exception("Payment receipt notification failed for payment %s", instance.pk)
+
+    # Capture previous status before recalculating so we can detect the
+    # pending -> paid transition (and avoid duplicate "settled" alerts).
+    previous_status = assignment.status
 
     # Calculate total paid amount
     total_paid = assignment.payments.filter(status='successful').aggregate(
@@ -30,6 +230,33 @@ def update_fee_assignment_status_on_payment(sender, instance, created, **kwargs)
         assignment.status = 'pending'
 
     assignment.save(update_fields=['status'])
+
+# Scenario B: notify the student + finance admins when fully settled
+    if assignment.status == 'paid' and previous_status != 'paid':
+        try:
+            from notification.models import Notification
+            student = assignment.student
+            target_user_ids = [student.user_id] if student and student.user_id else []
+            year_label = ""
+            if assignment.fee_structure and assignment.fee_structure.academic_year:
+                year_label = str(assignment.fee_structure.academic_year.year)
+            notification = Notification.objects.create(
+                title=f"Fee Settled{f' {year_label}' if year_label else ''}",
+                message=(
+                    f"Fee due{f' for {year_label}' if year_label else ''} fully settled. "
+                    "No outstanding balance."
+                ),
+                notification_type='fee',
+                priority='medium',
+                sent_by=instance.collected_by,
+                target_users=target_user_ids,
+                target_roles=['super_admin', 'admin_staff'],
+                sent_at=timezone.now(),
+            )
+            _send_whatsapp_for_notification(notification)
+            _send_email_for_notification(notification)
+        except Exception:
+            logger.exception("Fee settled notification failed for assignment %s", assignment.pk)
 
 
 @receiver(post_save, sender=FeeRefund)

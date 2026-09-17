@@ -2,6 +2,8 @@ from rest_framework import generics, permissions, status, filters
 import random
 import re
 import uuid
+import logging
+from decimal import Decimal, InvalidOperation
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from django.db import transaction
@@ -11,6 +13,7 @@ from django.shortcuts import get_object_or_404
 from django_filters.rest_framework import DjangoFilterBackend
 from django.http import HttpResponse
 from .models import FeeComponent, FeeStructure, FeeAssignment, FeePayment, Scholarship, StudentScholarship, FeeRefund
+from .signals import _inr, _fee_component_label
 from .serializers import (
     FeeComponentSerializer, FeeStructureSerializer, FeeAssignmentSerializer,
     FeePaymentSerializer, ScholarshipSerializer, StudentScholarshipSerializer,
@@ -30,6 +33,8 @@ from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, 
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
 from io import BytesIO
+
+logger = logging.getLogger(__name__)
 
 class IsAccountant(permissions.BasePermission):
     def has_permission(self, request, view):
@@ -322,6 +327,97 @@ class StudentFeeAssignmentListView(APIView):
         return Response(data)
 
 
+class FeePendingReminderView(APIView):
+    """
+    Send a per-student pending-fee reminder (in-app + email). WhatsApp is
+    deliberately NOT auto-sent here: the reminder is button-driven (the fee
+    summary UI calls this endpoint, then offers a "Send WhatsApp" action with
+    the returned notification id). Only finance roles may trigger reminders.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        user = self.request.user
+        if user.role.name not in ['super_admin', 'admin_staff', 'accountant'] and not user.is_superuser:
+            raise permissions.exceptions.PermissionDenied(
+                "Only accountants and admins can send fee reminders."
+            )
+
+        student_id = request.data.get('student_id')
+        if not student_id:
+            return Response({"error": "student_id is required."}, status=status.HTTP_400_BAD_REQUEST)
+
+        student = get_object_or_404(Student, id=student_id)
+
+        if not student.user_id:
+            return Response(
+                {"error": "This student has no linked user account to notify."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        from notification.models import Notification
+        from .models import FeeAssignment as _FA
+
+        open_assignments = FeeAssignment.objects.filter(
+            student=student,
+        ).exclude(status__in=['paid', 'waived', 'refunded']).select_related('fee_structure', 'fee_structure__fee_component')
+
+        if not open_assignments.exists():
+            return Response(
+                {"message": "No pending fees to remind about.", "notification_id": None},
+                status=status.HTTP_200_OK,
+            )
+
+        line_items = ", ".join(
+            f"{_fee_component_label(a.fee_structure)} ({_inr(a.remaining_balance)})"
+            for a in open_assignments.order_by('id')[:5]
+            if a.fee_structure
+        )
+        if not line_items:
+            line_items = "pending fees"
+        extra = f" (and more)" if open_assignments.count() > 5 else ""
+
+        student_name = student.user.get_full_name() or student.student_id
+        notification = Notification.objects.create(
+            title="Pending Fees Reminder",
+            message=(
+                f"{student_name}, you have pending fees: {line_items}{extra}. "
+                "Please clear your dues at the earliest."
+            ),
+            notification_type='fee',
+            priority='high',
+            sent_by=user,
+            target_users=[student.user_id],
+            target_roles=['super_admin', 'admin_staff', 'accountant'],
+            sent_at=timezone.now(),
+        )
+
+        try:
+            from utils.email import send_email_notification
+            result = send_email_notification(notification)
+            if not result.get("success"):
+                logger.warning(
+                    "Reminder email for notification %s did not succeed: %s",
+                    notification.pk, result.get("error"),
+                )
+        except Exception:
+            logger.exception("Fee reminder email failed for notification %s", notification.pk)
+
+        create_audit_log(
+            user=user,
+            action='CREATE',
+            module='fee_reminder',
+            description=f"Sent pending fee reminder to {student_name} ({student.student_id})",
+            request=request,
+        )
+
+        return Response({
+            "message": "Fee reminder sent.",
+            "notification_id": notification.pk,
+            "student_id": student.id,
+        }, status=status.HTTP_201_CREATED)
+
+
 class FeeAssignmentBulkCreateView(APIView):
     permission_classes = [IsSuperAdminOrAccountant]
 
@@ -356,6 +452,98 @@ class FeeAssignmentBulkCreateView(APIView):
                 
         create_audit_log(user=request.user, action='CREATE', module='fee_assignment', description=f"Bulk assigned {count} fees", request=request)
         return Response({"message": f"Successfully assigned {count} fee records."})
+
+class FeeAssignmentBulkAssignStudentsView(APIView):
+    """Assign selected fee structures to a specific list of students.
+
+    Unlike the per-(student, structure) POST flow, this endpoint applies the
+    whole assignment set inside a single transaction: either every selected
+    fee structure is assigned to every selected student, or none is. This
+    prevents the silent partial assignments seen when a batch is interrupted.
+    """
+    permission_classes = [IsSuperAdminOrAccountant]
+
+    @transaction.atomic
+    def post(self, request):
+        student_ids = request.data.get('student_ids') or request.data.get('students')
+        assignment_items = request.data.get('assignments') or request.data.get('fee_structures')
+        concession_reason = request.data.get('concession_reason', '') or ''
+
+        if not isinstance(student_ids, list) or not student_ids:
+            return Response({"error": "student_ids must be a non-empty list."}, status=status.HTTP_400_BAD_REQUEST)
+        if not isinstance(assignment_items, list) or not assignment_items:
+            return Response({"error": "assignments must be a non-empty list."}, status=status.HTTP_400_BAD_REQUEST)
+
+        # Normalize + validate the requested fee structures before touching the DB
+        items = []
+        for item in assignment_items:
+            if not isinstance(item, dict):
+                return Response({"error": "Each assignment must be an object with 'fee_structure' and optional 'concession_amount'."}, status=status.HTTP_400_BAD_REQUEST)
+            try:
+                fs_id = int(item.get('fee_structure') or item.get('fee_structure_id'))
+                concession = Decimal(str(item.get('concession_amount') or 0))
+                if concession < 0:
+                    return Response({"error": f"Concession amount cannot be negative for fee structure {fs_id}."}, status=status.HTTP_400_BAD_REQUEST)
+            except (TypeError, ValueError, InvalidOperation):
+                return Response({"error": "Each assignment must have a valid numeric 'fee_structure' id."}, status=status.HTTP_400_BAD_REQUEST)
+            items.append({'fee_structure_id': fs_id, 'concession_amount': concession})
+
+        # Load records through the institution-aware default managers
+        student_qs = list(Student.objects.filter(pk__in=student_ids))
+        structure_qs = list(FeeStructure.objects.filter(pk__in=[i['fee_structure_id'] for i in items]))
+
+        missing_students = [sid for sid in student_ids if not any(s.id == int(sid) for s in student_qs)]
+        structure_map = {fs.id: fs for fs in structure_qs}
+        missing_structures = [i['fee_structure_id'] for i in items if i['fee_structure_id'] not in structure_map]
+
+        if missing_students or missing_structures:
+            return Response({
+                "error": "Some selected records could not be found.",
+                "missing_student_ids": missing_students,
+                "missing_fee_structure_ids": missing_structures,
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        created_count = 0
+        updated_count = 0
+        for item in items:
+            structure = structure_map[item['fee_structure_id']]
+            concession_amount = FeeAssignmentSerializer._clamped_concession(item['concession_amount'], structure)
+            for student in student_qs:
+                existing = FeeAssignment.objects.filter(student=student, fee_structure=structure).first()
+                if existing:
+                    existing.original_amount = structure.amount
+                    existing.amount = structure.amount - concession_amount
+                    existing.concession_amount = concession_amount
+                    existing.concession_reason = concession_reason
+                    existing.due_date = structure.due_date
+                    existing.status = 'pending'
+                    existing.save()
+                    updated_count += 1
+                else:
+                    FeeAssignment.objects.create(
+                        student=student,
+                        fee_structure=structure,
+                        amount=structure.amount - concession_amount,
+                        original_amount=structure.amount,
+                        concession_amount=concession_amount,
+                        concession_reason=concession_reason,
+                        due_date=structure.due_date,
+                        status='pending',
+                        assigned_by=request.user,
+                    )
+                    created_count += 1
+
+        create_audit_log(
+            user=request.user, action='CREATE', module='fee_assignment',
+            description=f"Assigned {len(assignment_items)} fee structure(s) to {len(student_ids)} student(s) "
+                        f"({created_count} created, {updated_count} updated)",
+            request=request
+        )
+        return Response({
+            "message": f"{created_count} fee assignment(s) created, {updated_count} updated.",
+            "created": created_count,
+            "updated": updated_count,
+        })
 
 class FeePaymentListCreateView(generics.ListCreateAPIView):
     serializer_class = FeePaymentSerializer
@@ -407,7 +595,12 @@ class FeePaymentListCreateView(generics.ListCreateAPIView):
             # empty string when the client omits it (the UI always sends one)
             # Don't pass receipt_number to serializer.save() - serializer generates unique receipts for each component
             payment = serializer.save(collected_by=user, transaction_id=transaction_id or '')
-            
+
+            # Bulk payments share one receipt number; expose a single
+            # notification id (the first component's receipt notification).
+            if payment and payment.pk:
+                self._last_created_payment = payment
+
             # Update all affected assignment statuses (for bulk payments)
             for component in payment_components:
                 fee_assignment_id = component['fee_assignment']
@@ -460,6 +653,9 @@ class FeePaymentListCreateView(generics.ListCreateAPIView):
             # Don't pass student - it's already in validated_data from DRF deserialization
             payment = serializer.save(receipt_number=receipt, collected_by=user, transaction_id=transaction_id)
             
+            if payment and payment.pk:
+                self._last_created_payment = payment
+
             assignment = payment.fee_assignment
             total_paid = assignment.paid_amount
             if total_paid >= assignment.amount:
@@ -469,6 +665,25 @@ class FeePaymentListCreateView(generics.ListCreateAPIView):
             assignment.save()
             
             create_audit_log(user=user, action='CREATE', module='fee_payment', description=f"Collected payment {receipt}", request=self.request)
+
+        return payment
+
+    def create(self, request, *args, **kwargs):
+        """Create a fee payment and expose the receipt notification id for the
+        button-driven WhatsApp send."""
+        self._last_created_payment = None
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        self.perform_create(serializer)
+        headers = self.get_success_headers(serializer.data)
+        response = Response(serializer.data, status=status.HTTP_201_CREATED, headers=headers)
+
+        if self._last_created_payment is not None:
+            from .signals import _PAYMENT_NOTIFICATION_IDS
+            notification_id = _PAYMENT_NOTIFICATION_IDS.pop(self._last_created_payment.pk, None)
+            response.data['notification_id'] = notification_id
+
+        return response
 
 class FeePaymentDetailView(generics.RetrieveAPIView):
     queryset = FeePayment.objects.all()
@@ -979,20 +1194,325 @@ class FeeRefundProcessView(APIView):
         return Response({"error": "Invalid action"}, status=status.HTTP_400_BAD_REQUEST)
 
 
+def generate_fee_receipt_pdf(payment, institution=None):
+    """Build a fee receipt PDF for a successful payment.
+
+    Returns (pdf_bytes, filename). Used by the download endpoint and by the
+    payment "received" notification (which attaches the PDF).
+    """
+    from io import BytesIO
+
+    # Fetch all payments with the same receipt number (for consolidated bulk payments)
+    receipt_number = payment.receipt_number
+    student_id = payment.student_id
+    all_payments = FeePayment.objects.filter(
+        student_id=student_id,
+        receipt_number=receipt_number,
+        status='successful'
+    ).select_related('fee_assignment__fee_structure__fee_component', 'student__user', 'student__program', 'student__department')
+
+    # Fetch all fee assignments
+    assignments = FeeAssignment.objects.filter(student_id=student_id).select_related(
+        'fee_structure__fee_component', 'fee_structure__academic_year', 'fee_structure__program'
+    )
+
+    # Create PDF buffer
+    buffer = BytesIO()
+    doc = SimpleDocTemplate(
+        buffer,
+        pagesize=A4,
+        rightMargin=40,
+        leftMargin=40,
+        topMargin=40,
+        bottomMargin=40
+    )
+
+    # Create styles
+    styles = getSampleStyleSheet()
+
+    # Custom styles
+    title_style = ParagraphStyle(
+        'CustomTitle',
+        parent=styles['Heading1'],
+        fontSize=18,
+        textColor=colors.HexColor('#1a1a2e'),
+        alignment=TA_CENTER,
+        spaceAfter=12,
+        fontName='Helvetica-Bold'
+    )
+
+    subtitle_style = ParagraphStyle(
+        'CustomSubtitle',
+        parent=styles['Heading2'],
+        fontSize=12,
+        textColor=colors.HexColor('#4a4a6a'),
+        alignment=TA_CENTER,
+        spaceAfter=20,
+        fontName='Helvetica'
+    )
+
+    header_style = ParagraphStyle(
+        'CustomHeader',
+        parent=styles['Heading3'],
+        fontSize=11,
+        textColor=colors.white,
+        backgroundColor=colors.HexColor('#4a90e2'),
+        alignment=TA_CENTER,
+        spaceAfter=10,
+        fontName='Helvetica-Bold',
+        leading=14
+    )
+
+    normal_style = ParagraphStyle(
+        'CustomNormal',
+        parent=styles['Normal'],
+        fontSize=10,
+        textColor=colors.black,
+        alignment=TA_LEFT,
+        fontName='Helvetica',
+        leading=12
+    )
+
+    label_style = ParagraphStyle(
+        'CustomLabel',
+        parent=styles['Normal'],
+        fontSize=10,
+        textColor=colors.HexColor('#4a4a6a'),
+        alignment=TA_LEFT,
+        fontName='Helvetica-Bold',
+        leading=12
+    )
+
+    amount_style = ParagraphStyle(
+        'CustomAmount',
+        parent=styles['Normal'],
+        fontSize=10,
+        textColor=colors.black,
+        alignment=TA_RIGHT,
+        fontName='Helvetica',
+        leading=12
+    )
+
+    total_style = ParagraphStyle(
+        'CustomTotal',
+        parent=styles['Normal'],
+        fontSize=11,
+        textColor=colors.black,
+        alignment=TA_RIGHT,
+        fontName='Helvetica-Bold',
+        leading=14
+    )
+
+    # Get institution name and logo
+    institution_name = institution.name if institution else 'College'
+    institution_logo = getattr(institution, 'logo', None) if institution else None
+
+    # Build content - Generate two copies (Student and Office)
+    story = []
+
+    for copy_number in range(2):
+        copy_type = "Student Copy" if copy_number == 0 else "Office Copy"
+
+        # Header (logo + institution name, if a logo is uploaded)
+        if institution_logo:
+            try:
+                from reportlab.platypus import Image as RLImage
+                logo_img = RLImage(institution_logo.path, width=0.75*inch, height=0.75*inch)
+                header_table = Table(
+                    [[logo_img, Paragraph(f"{institution_name}<br/><font size=12>FEE RECEIPT ({copy_type})</font>", title_style)]],
+                    colWidths=[1.0*inch, 5.0*inch]
+                )
+                header_table.setStyle(TableStyle([
+                    ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                    ('ALIGN', (0, 0), (0, 0), 'CENTER'),
+                    ('ALIGN', (1, 0), (1, 0), 'CENTER'),
+                ]))
+                story.append(header_table)
+                story.append(Spacer(1, 0.2*inch))
+            except Exception:
+                story.append(Paragraph(f"{institution_name} - FEE RECEIPT ({copy_type})", title_style))
+                story.append(Spacer(1, 0.2*inch))
+        else:
+            story.append(Paragraph(f"{institution_name} - FEE RECEIPT", title_style))
+            story.append(Paragraph(f"({copy_type})", subtitle_style))
+            story.append(Spacer(1, 0.2*inch))
+
+        # Receipt info box
+        receipt_info = [
+            ['Receipt Number:', receipt_number],
+            ['Date:', payment.payment_date.strftime('%d/%m/%Y') if payment.payment_date else '-'],
+            ['Student Name:', f"{payment.student.user.first_name} {payment.student.user.last_name}"],
+            ['Student ID:', payment.student.student_id or '-'],
+            ['Roll Number:', payment.student.roll_number or '-'],
+            ['Program:', payment.student.program.name if payment.student.program else '-'],
+        ]
+
+        receipt_table = Table(receipt_info, colWidths=[1.5*inch, 4*inch])
+        receipt_table.setStyle(TableStyle([
+            ('FONTNAME', (0, 0), (0, -1), 'Helvetica-Bold'),
+            ('FONTSIZE', (0, 0), (-1, -1), 10),
+            ('TEXTCOLOR', (0, 0), (0, -1), colors.HexColor('#4a4a6a')),
+            ('ALIGN', (0, 0), (0, -1), 'LEFT'),
+            ('ALIGN', (1, 0), (1, -1), 'LEFT'),
+            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
+            ('TOPPADDING', (0, 0), (-1, -1), 6),
+        ]))
+        story.append(receipt_table)
+        story.append(Spacer(1, 0.3*inch))
+
+        # Fee details table header
+        story.append(Paragraph("Fee Details", header_style))
+
+        # Fee details table
+        fee_data = [['Fee Component', 'Assigned (₹)', 'Paid (₹)', 'Balance (₹)']]
+
+        total_assigned = 0
+        total_paid = 0
+        total_balance = 0
+
+        # Balance as of each payment (inclusive): assignment.amount
+        # minus all successful payments up to that payment. Older
+        # part-payment receipts keep their historical balance when
+        # reprinted, and the final payment correctly shows zero.
+        assignment_amounts = {a.id: float(a.amount) for a in assignments}
+        paid_upto = {}
+        balance_after = {}
+        for p in FeePayment.objects.filter(
+            fee_assignment__in=assignments, status='successful'
+        ).order_by('id'):
+            running = paid_upto.get(p.fee_assignment_id, 0.0) + float(p.amount_paid)
+            paid_upto[p.fee_assignment_id] = running
+            balance_after[p.id] = assignment_amounts.get(p.fee_assignment_id, 0.0) - running
+
+        for pay in all_payments:
+            assignment = pay.fee_assignment
+            component_name = (assignment.fee_structure.fee_component.name
+                             if assignment and assignment.fee_structure
+                             else pay.component_name or 'Fee')
+
+            assigned_amount = float(assignment.amount) if assignment and assignment.amount else float(pay.amount_paid)
+            paid_amount = float(pay.amount_paid)
+            balance = balance_after.get(pay.id)
+            if balance is None:
+                balance = float(assignment.remaining_balance) if assignment else (assigned_amount - paid_amount)
+
+            total_assigned += assigned_amount
+            total_paid += paid_amount
+            total_balance += balance
+
+            # Add concession info if present
+            component_display = component_name
+            if assignment and assignment.concession_amount > 0:
+                component_display += f"<br/><font size='8' color='#00aa00'>Concession: ₹{assignment.concession_amount}</font>"
+
+            fee_data.append([
+                Paragraph(component_display, normal_style),
+                Paragraph(f"₹{assigned_amount:.2f}", amount_style),
+                Paragraph(f"₹{paid_amount:.2f}", amount_style),
+                Paragraph(f"₹{balance:.2f}", amount_style)
+            ])
+
+        # Total row
+        fee_data.append([
+            'TOTAL',
+            f"₹{total_assigned:.2f}",
+            f"₹{total_paid:.2f}",
+            f"₹{total_balance:.2f}"
+        ])
+
+        fee_table = Table(fee_data, colWidths=[2.5*inch, 1*inch, 1*inch, 1*inch])
+        fee_table.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#4a90e2')),
+            ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
+            ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+            ('FONTSIZE', (0, 0), (-1, 0), 10),
+            ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+            ('FONTNAME', (0, 1), (0, -1), 'Helvetica'),
+            ('FONTNAME', (-1, 1), (-1, -1), 'Helvetica-Bold'),
+            ('FONTSIZE', (0, 1), (-1, -1), 9),
+            ('TOPPADDING', (0, 0), (-1, -1), 8),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 8),
+            ('GRID', (0, 0), (-1, -1), 0.5, colors.grey),
+            ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.HexColor('#f8f9fa')]),
+            ('BACKGROUND', (0, -1), (-1, -1), colors.HexColor('#e8f4f8')),
+        ]))
+
+        story.append(fee_table)
+        story.append(Spacer(1, 0.3*inch))
+
+        # Payment details
+        payment_info = [
+            ['Payment Mode:', (payment.payment_mode or '').upper()],
+        ]
+
+        # Cash payments carry no transaction reference - the legacy
+        # receipt-number fallback showed up as a bogus Transaction ID
+        if payment.transaction_id and payment.payment_mode != 'cash':
+            label = 'Transaction ID/UTR:' if payment.payment_mode not in ['cheque', 'dd'] else 'Instrument No:'
+            payment_info.append([label, payment.transaction_id])
+
+        if payment.remarks:
+            payment_info.append(['Remarks:', payment.remarks])
+
+        payment_table = Table(payment_info, colWidths=[1.5*inch, 4*inch])
+        payment_table.setStyle(TableStyle([
+            ('FONTNAME', (0, 0), (0, -1), 'Helvetica-Bold'),
+            ('FONTSIZE', (0, 0), (-1, -1), 10),
+            ('TEXTCOLOR', (0, 0), (0, -1), colors.HexColor('#4a4a6a')),
+            ('ALIGN', (0, 0), (0, -1), 'LEFT'),
+            ('ALIGN', (1, 0), (1, -1), 'LEFT'),
+            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
+            ('TOPPADDING', (0, 0), (-1, -1), 4),
+        ]))
+        story.append(payment_table)
+        story.append(Spacer(1, 0.5*inch))
+
+        # Footer
+        footer_data = [
+            [
+                Paragraph("This is a computer-generated receipt.", normal_style),
+                Paragraph("Authorized Signatory", label_style)
+            ],
+            [
+                Paragraph("No signature required.", normal_style),
+                Paragraph(f"Generated: {timezone.now().strftime('%d/%m/%Y %H:%M')}", normal_style)
+            ]
+        ]
+
+        footer_table = Table(footer_data, colWidths=[3.5*inch, 2*inch])
+        footer_table.setStyle(TableStyle([
+            ('ALIGN', (0, 0), (0, -1), 'LEFT'),
+            ('ALIGN', (1, 0), (1, -1), 'CENTER'),
+            ('VALIGN', (0, 0), (-1, -1), 'BOTTOM'),
+            ('TOPPADDING', (0, 0), (-1, -1), 6),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
+            ('LINEABOVE', (1, 0), (1, 0), 1, colors.grey),
+        ]))
+        story.append(footer_table)
+
+        # Add page break between copies
+        if copy_number == 0:
+            story.append(PageBreak())
+
+    # Build PDF
+    doc.build(story)
+
+    # Get PDF value
+    pdf_value = buffer.getvalue()
+    buffer.close()
+
+    return pdf_value, f"fee_receipt_{receipt_number}.pdf"
+
+
 class FeeReceiptPDFView(APIView):
     """Generate and download fee receipt as PDF"""
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request, payment_id):
         try:
-            from reportlab.lib.pagesizes import A4
-            from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-            from reportlab.lib.units import inch
-            from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer, PageBreak
-            from reportlab.lib import colors
-            from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
-            from io import BytesIO
-
             # Get the payment
             payment = get_object_or_404(FeePayment, id=payment_id)
 
@@ -1002,312 +1522,12 @@ class FeeReceiptPDFView(APIView):
                 if student is None or payment.student != student:
                     return Response({"error": "Access denied"}, status=status.HTTP_403_FORBIDDEN)
 
-            # Fetch all payments with the same receipt number (for consolidated bulk payments)
-            receipt_number = payment.receipt_number
-            student_id = payment.student_id
-            all_payments = FeePayment.objects.filter(
-                student_id=student_id,
-                receipt_number=receipt_number,
-                status='successful'
-            ).select_related('fee_assignment__fee_structure__fee_component', 'student__user', 'student__program', 'student__department')
-
-            # Fetch all fee assignments
-            assignments = FeeAssignment.objects.filter(student_id=student_id).select_related(
-                'fee_structure__fee_component', 'fee_structure__academic_year', 'fee_structure__program'
-            )
-
-            # Create PDF buffer
-            buffer = BytesIO()
-            doc = SimpleDocTemplate(
-                buffer,
-                pagesize=A4,
-                rightMargin=40,
-                leftMargin=40,
-                topMargin=40,
-                bottomMargin=40
-            )
-
-            # Create styles
-            styles = getSampleStyleSheet()
-
-            # Custom styles
-            title_style = ParagraphStyle(
-                'CustomTitle',
-                parent=styles['Heading1'],
-                fontSize=18,
-                textColor=colors.HexColor('#1a1a2e'),
-                alignment=TA_CENTER,
-                spaceAfter=12,
-                fontName='Helvetica-Bold'
-            )
-
-            subtitle_style = ParagraphStyle(
-                'CustomSubtitle',
-                parent=styles['Heading2'],
-                fontSize=12,
-                textColor=colors.HexColor('#4a4a6a'),
-                alignment=TA_CENTER,
-                spaceAfter=20,
-                fontName='Helvetica'
-            )
-
-            header_style = ParagraphStyle(
-                'CustomHeader',
-                parent=styles['Heading3'],
-                fontSize=11,
-                textColor=colors.white,
-                backgroundColor=colors.HexColor('#4a90e2'),
-                alignment=TA_CENTER,
-                spaceAfter=10,
-                fontName='Helvetica-Bold',
-                leading=14
-            )
-
-            normal_style = ParagraphStyle(
-                'CustomNormal',
-                parent=styles['Normal'],
-                fontSize=10,
-                textColor=colors.black,
-                alignment=TA_LEFT,
-                fontName='Helvetica',
-                leading=12
-            )
-
-            label_style = ParagraphStyle(
-                'CustomLabel',
-                parent=styles['Normal'],
-                fontSize=10,
-                textColor=colors.HexColor('#4a4a6a'),
-                alignment=TA_LEFT,
-                fontName='Helvetica-Bold',
-                leading=12
-            )
-
-            amount_style = ParagraphStyle(
-                'CustomAmount',
-                parent=styles['Normal'],
-                fontSize=10,
-                textColor=colors.black,
-                alignment=TA_RIGHT,
-                fontName='Helvetica',
-                leading=12
-            )
-
-            total_style = ParagraphStyle(
-                'CustomTotal',
-                parent=styles['Normal'],
-                fontSize=11,
-                textColor=colors.black,
-                alignment=TA_RIGHT,
-                fontName='Helvetica-Bold',
-                leading=14
-            )
-
-            # Get institution name and logo
             institution = getattr(request.user, 'institution', None)
-            institution_name = institution.name if institution else 'College'
-            institution_logo = getattr(institution, 'logo', None) if institution else None
-
-            # Build content - Generate two copies (Student and Office)
-            story = []
-
-            for copy_number in range(2):
-                copy_type = "Student Copy" if copy_number == 0 else "Office Copy"
-
-                # Header (logo + institution name, if a logo is uploaded)
-                if institution_logo:
-                    try:
-                        from reportlab.platypus import Image as RLImage
-                        logo_img = RLImage(institution_logo.path, width=0.75*inch, height=0.75*inch)
-                        header_table = Table(
-                            [[logo_img, Paragraph(f"{institution_name}<br/><font size=12>FEE RECEIPT ({copy_type})</font>", title_style)]],
-                            colWidths=[1.0*inch, 5.0*inch]
-                        )
-                        header_table.setStyle(TableStyle([
-                            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-                            ('ALIGN', (0, 0), (0, 0), 'CENTER'),
-                            ('ALIGN', (1, 0), (1, 0), 'CENTER'),
-                        ]))
-                        story.append(header_table)
-                        story.append(Spacer(1, 0.2*inch))
-                    except Exception:
-                        story.append(Paragraph(f"{institution_name} - FEE RECEIPT ({copy_type})", title_style))
-                        story.append(Spacer(1, 0.2*inch))
-                else:
-                    story.append(Paragraph(f"{institution_name} - FEE RECEIPT", title_style))
-                    story.append(Paragraph(f"({copy_type})", subtitle_style))
-                    story.append(Spacer(1, 0.2*inch))
-
-                # Receipt info box
-                receipt_info = [
-                    ['Receipt Number:', receipt_number],
-                    ['Date:', payment.payment_date.strftime('%d/%m/%Y') if payment.payment_date else '-'],
-                    ['Student Name:', f"{payment.student.user.first_name} {payment.student.user.last_name}"],
-                    ['Student ID:', payment.student.student_id or '-'],
-                    ['Roll Number:', payment.student.roll_number or '-'],
-                    ['Program:', payment.student.program.name if payment.student.program else '-'],
-                ]
-
-                receipt_table = Table(receipt_info, colWidths=[1.5*inch, 4*inch])
-                receipt_table.setStyle(TableStyle([
-                    ('FONTNAME', (0, 0), (0, -1), 'Helvetica-Bold'),
-                    ('FONTSIZE', (0, 0), (-1, -1), 10),
-                    ('TEXTCOLOR', (0, 0), (0, -1), colors.HexColor('#4a4a6a')),
-                    ('ALIGN', (0, 0), (0, -1), 'LEFT'),
-                    ('ALIGN', (1, 0), (1, -1), 'LEFT'),
-                    ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-                    ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
-                    ('TOPPADDING', (0, 0), (-1, -1), 6),
-                ]))
-                story.append(receipt_table)
-                story.append(Spacer(1, 0.3*inch))
-
-                # Fee details table header
-                story.append(Paragraph("Fee Details", header_style))
-
-                # Fee details table
-                fee_data = [['Fee Component', 'Assigned (₹)', 'Paid (₹)', 'Balance (₹)']]
-
-                total_assigned = 0
-                total_paid = 0
-                total_balance = 0
-
-                # Balance as of each payment (inclusive): assignment.amount
-                # minus all successful payments up to that payment. Older
-                # part-payment receipts keep their historical balance when
-                # reprinted, and the final payment correctly shows zero.
-                assignment_amounts = {a.id: float(a.amount) for a in assignments}
-                paid_upto = {}
-                balance_after = {}
-                for p in FeePayment.objects.filter(
-                    fee_assignment__in=assignments, status='successful'
-                ).order_by('id'):
-                    running = paid_upto.get(p.fee_assignment_id, 0.0) + float(p.amount_paid)
-                    paid_upto[p.fee_assignment_id] = running
-                    balance_after[p.id] = assignment_amounts.get(p.fee_assignment_id, 0.0) - running
-
-                for pay in all_payments:
-                    assignment = pay.fee_assignment
-                    component_name = (assignment.fee_structure.fee_component.name
-                                     if assignment and assignment.fee_structure
-                                     else pay.component_name or 'Fee')
-
-                    assigned_amount = float(assignment.amount) if assignment and assignment.amount else float(pay.amount_paid)
-                    paid_amount = float(pay.amount_paid)
-                    balance = balance_after.get(pay.id)
-                    if balance is None:
-                        balance = float(assignment.remaining_balance) if assignment else (assigned_amount - paid_amount)
-
-                    total_assigned += assigned_amount
-                    total_paid += paid_amount
-                    total_balance += balance
-
-                    # Add concession info if present
-                    component_display = component_name
-                    if assignment and assignment.concession_amount > 0:
-                        component_display += f"<br/><font size='8' color='#00aa00'>Concession: ₹{assignment.concession_amount}</font>"
-
-                    fee_data.append([
-                        Paragraph(component_display, normal_style),
-                        Paragraph(f"₹{assigned_amount:.2f}", amount_style),
-                        Paragraph(f"₹{paid_amount:.2f}", amount_style),
-                        Paragraph(f"₹{balance:.2f}", amount_style)
-                    ])
-
-                # Total row
-                fee_data.append([
-                    'TOTAL',
-                    f"₹{total_assigned:.2f}",
-                    f"₹{total_paid:.2f}",
-                    f"₹{total_balance:.2f}"
-                ])
-
-                fee_table = Table(fee_data, colWidths=[2.5*inch, 1*inch, 1*inch, 1*inch])
-                fee_table.setStyle(TableStyle([
-                    ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#4a90e2')),
-                    ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
-                    ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
-                    ('FONTSIZE', (0, 0), (-1, 0), 10),
-                    ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
-                    ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-                    ('FONTNAME', (0, 1), (0, -1), 'Helvetica'),
-                    ('FONTNAME', (-1, 1), (-1, -1), 'Helvetica-Bold'),
-                    ('FONTSIZE', (0, 1), (-1, -1), 9),
-                    ('TOPPADDING', (0, 0), (-1, -1), 8),
-                    ('BOTTOMPADDING', (0, 0), (-1, -1), 8),
-                    ('GRID', (0, 0), (-1, -1), 0.5, colors.grey),
-                    ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.HexColor('#f8f9fa')]),
-                    ('BACKGROUND', (0, -1), (-1, -1), colors.HexColor('#e8f4f8')),
-                ]))
-
-                story.append(fee_table)
-                story.append(Spacer(1, 0.3*inch))
-
-                # Payment details
-                payment_info = [
-                    ['Payment Mode:', (payment.payment_mode or '').upper()],
-                ]
-
-                # Cash payments carry no transaction reference - the legacy
-                # receipt-number fallback showed up as a bogus Transaction ID
-                if payment.transaction_id and payment.payment_mode != 'cash':
-                    label = 'Transaction ID/UTR:' if payment.payment_mode not in ['cheque', 'dd'] else 'Instrument No:'
-                    payment_info.append([label, payment.transaction_id])
-
-                if payment.remarks:
-                    payment_info.append(['Remarks:', payment.remarks])
-
-                payment_table = Table(payment_info, colWidths=[1.5*inch, 4*inch])
-                payment_table.setStyle(TableStyle([
-                    ('FONTNAME', (0, 0), (0, -1), 'Helvetica-Bold'),
-                    ('FONTSIZE', (0, 0), (-1, -1), 10),
-                    ('TEXTCOLOR', (0, 0), (0, -1), colors.HexColor('#4a4a6a')),
-                    ('ALIGN', (0, 0), (0, -1), 'LEFT'),
-                    ('ALIGN', (1, 0), (1, -1), 'LEFT'),
-                    ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-                    ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
-                    ('TOPPADDING', (0, 0), (-1, -1), 4),
-                ]))
-                story.append(payment_table)
-                story.append(Spacer(1, 0.5*inch))
-
-                # Footer
-                footer_data = [
-                    [
-                        Paragraph("This is a computer-generated receipt.", normal_style),
-                        Paragraph("Authorized Signatory", label_style)
-                    ],
-                    [
-                        Paragraph("No signature required.", normal_style),
-                        Paragraph(f"Generated: {timezone.now().strftime('%d/%m/%Y %H:%M')}", normal_style)
-                    ]
-                ]
-
-                footer_table = Table(footer_data, colWidths=[3.5*inch, 2*inch])
-                footer_table.setStyle(TableStyle([
-                    ('ALIGN', (0, 0), (0, -1), 'LEFT'),
-                    ('ALIGN', (1, 0), (1, -1), 'CENTER'),
-                    ('VALIGN', (0, 0), (-1, -1), 'BOTTOM'),
-                    ('TOPPADDING', (0, 0), (-1, -1), 6),
-                    ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
-                    ('LINEABOVE', (1, 0), (1, 0), 1, colors.grey),
-                ]))
-                story.append(footer_table)
-
-                # Add page break between copies
-                if copy_number == 0:
-                    story.append(PageBreak())
-
-            # Build PDF
-            doc.build(story)
-
-            # Get PDF value
-            pdf_value = buffer.getvalue()
-            buffer.close()
+            pdf_value, filename = generate_fee_receipt_pdf(payment, institution)
 
             # Create response
             response = HttpResponse(content_type='application/pdf')
-            response['Content-Disposition'] = f'attachment; filename="fee_receipt_{receipt_number}.pdf"'
+            response['Content-Disposition'] = f'attachment; filename="{filename}"'
             response['Content-Length'] = len(pdf_value)
             response.write(pdf_value)
 

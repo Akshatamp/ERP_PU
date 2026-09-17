@@ -323,7 +323,10 @@ class NotificationWhatsAppSendView(APIView):
         notification = get_object_or_404(Notification, pk=pk)
         can_send = (
             request.user.is_superuser
-            or request.user.role.name in ['super_admin', 'admin_staff', 'principal']
+            or request.user.role.name in [
+                'super_admin', 'admin_staff', 'principal',
+                'hod', 'faculty', 'accountant',
+            ]
         )
         if not can_send:
             return Response({"error": "Unauthorized"}, status=status.HTTP_403_FORBIDDEN)

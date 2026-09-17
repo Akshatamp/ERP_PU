@@ -892,7 +892,7 @@ const FeeAssignment = {
                 </div>
                 <div class="form-group">
                     <label class="form-label">
-                        <input type="checkbox" id="selectAllFees" checked>
+                        <input type="checkbox" id="bulkSelectAllFees" checked>
                         <strong>Select All Fees</strong>
                     </label>
                 </div>
@@ -945,21 +945,21 @@ const FeeAssignment = {
             modalBody.innerHTML = html;
 
             // Bind events for select all checkbox
-            document.getElementById('selectAllFees').addEventListener('change', (e) => {
-                document.querySelectorAll('.fee-checkbox').forEach(cb => cb.checked = e.target.checked);
+            document.getElementById('bulkSelectAllFees').addEventListener('change', (e) => {
+                document.querySelectorAll('#bulkAssignmentModalBody .fee-checkbox').forEach(cb => cb.checked = e.target.checked);
                 this.updateBulkSummary();
             });
 
             // Bind events for individual checkboxes
-            document.querySelectorAll('.fee-checkbox').forEach(cb => {
+            document.querySelectorAll('#bulkAssignmentModalBody .fee-checkbox').forEach(cb => {
                 cb.addEventListener('change', () => this.updateBulkSummary());
             });
 
             // Bind events for concession inputs
-            document.querySelectorAll('.concession-input').forEach(input => {
+            document.querySelectorAll('#bulkAssignmentModalBody .concession-input').forEach(input => {
                 input.addEventListener('input', (e) => {
                     const structureId = e.target.dataset.structureId;
-                    const checkbox = document.querySelector(`.fee-checkbox[value="${structureId}"]`);
+                    const checkbox = document.querySelector(`#bulkAssignmentModalBody .fee-checkbox[value="${structureId}"]`);
                     if (checkbox) {
                         const originalAmount = parseFloat(checkbox.dataset.amount) || 0;
                         // Clamp concession to the fee amount (never negative final)
@@ -989,10 +989,10 @@ const FeeAssignment = {
         let totalConcession = 0;
         let totalFinal = 0;
 
-        document.querySelectorAll('.fee-checkbox:checked').forEach(cb => {
+        document.querySelectorAll('#bulkAssignmentModalBody .fee-checkbox:checked').forEach(cb => {
             const originalAmount = parseFloat(cb.dataset.amount) || 0;
             const structureId = cb.value;
-            const concessionInput = document.querySelector(`.concession-input[data-structure-id="${structureId}"]`);
+            const concessionInput = document.querySelector(`#bulkAssignmentModalBody .concession-input[data-structure-id="${structureId}"]`);
             const concession = parseFloat(concessionInput?.value) || 0;
             const finalAmount = Math.max(0, originalAmount - concession);
 
@@ -1007,11 +1007,11 @@ const FeeAssignment = {
     },
 
     async executeBulkAssignment() {
-        // Get selected fee structures
+        // Get selected fee structures from the bulk modal only
         const selectedStructures = [];
-        document.querySelectorAll('.fee-checkbox:checked').forEach(cb => {
+        document.querySelectorAll('#bulkAssignmentModalBody .fee-checkbox:checked').forEach(cb => {
             const structureId = cb.value;
-            const concessionInput = document.querySelector(`.concession-input[data-structure-id="${structureId}"]`);
+            const concessionInput = document.querySelector(`#bulkAssignmentModalBody .concession-input[data-structure-id="${structureId}"]`);
             selectedStructures.push({
                 fee_structure_id: parseInt(structureId),
                 concession_amount: parseFloat(concessionInput?.value) || 0
@@ -1023,39 +1023,48 @@ const FeeAssignment = {
             return;
         }
 
+        // Target students currently loaded in the table
+        const studentIds = (this.state.students || []).filter(s => s && s.id).map(s => s.id);
+        if (studentIds.length === 0) {
+            Utils.showToast('No students available to assign fees', 'warning');
+            return;
+        }
+
         const btn = document.getElementById('bulkAssignmentSubmitBtn');
+        const originalLabel = btn.innerHTML;
         btn.disabled = true;
         btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Assigning...';
 
         try {
-            // Assign each selected fee structure to all students
-            for (const struct of selectedStructures) {
-                for (const student of (this.state.students || []).filter(s => s && s.id)) {
-                    const data = {
-                        student: student.id,
-                        fee_structure: struct.fee_structure_id,
-                        concession_amount: struct.concession_amount
-                    };
+            // Single atomic request - either all selected structures are
+            // assigned to all selected students, or none are
+            const response = await Api.post('/fees/fee-assignments/bulk-assign-students/', {
+                student_ids: studentIds,
+                assignments: selectedStructures.map(s => ({
+                    fee_structure: s.fee_structure_id,
+                    concession_amount: s.concession_amount
+                }))
+            });
 
-                    await Api.post('/fees/fee-assignments/', data);
-                }
-            }
-
-            Utils.showToast(`Fees assigned successfully to ${this.state.students.length} students`, 'success');
+            Utils.showToast(response.message || `Fees assigned successfully to ${studentIds.length} students`, 'success');
             this.closeBulkAssignmentModal();
             this.loadStudents();
 
         } catch (error) {
             console.error('Failed to assign fees:', error);
-            Utils.showToast('Failed to assign fees. ' + (error.data?.detail || error.message || 'Unknown error'), 'danger');
+            Utils.showToast('Failed to assign fees. ' + (error.data?.error || error.data?.detail || error.message || 'Unknown error'), 'danger');
         } finally {
             btn.disabled = false;
-            btn.innerHTML = '<i class="fas fa-check"></i> <span>Assign Selected Fees</span>';
+            btn.innerHTML = originalLabel;
         }
     },
 
     closeBulkAssignmentModal() {
         document.getElementById('bulkAssignmentModal').classList.remove('active');
+        // Clear the rendered body so stale checkboxes/concession inputs do not
+        // linger and collide with the next render or the assignment modal
+        const body = document.getElementById('bulkAssignmentModalBody');
+        if (body) body.innerHTML = '';
     },
 
 
@@ -1515,7 +1524,7 @@ const FeeAssignment = {
         if (selectAllCb && selectAllLabel) {
             selectAllCb.addEventListener('change', (e) => {
                 selectAllLabel.checked = e.target.checked;
-                document.querySelectorAll('.fee-checkbox').forEach(cb => {
+                document.querySelectorAll('#feeComponentsList .fee-checkbox').forEach(cb => {
                     cb.checked = e.target.checked;
                     // Enable/disable concession input
                     const row = cb.closest('tr');
@@ -1532,7 +1541,7 @@ const FeeAssignment = {
 
             selectAllLabel.addEventListener('change', (e) => {
                 selectAllCb.checked = e.target.checked;
-                document.querySelectorAll('.fee-checkbox').forEach(cb => {
+                document.querySelectorAll('#feeComponentsList .fee-checkbox').forEach(cb => {
                     cb.checked = e.target.checked;
                     // Enable/disable concession input
                     const row = cb.closest('tr');
@@ -1548,7 +1557,7 @@ const FeeAssignment = {
             });
         }
 
-        document.querySelectorAll('.fee-checkbox').forEach(cb => {
+        document.querySelectorAll('#feeComponentsList .fee-checkbox').forEach(cb => {
 
             cb.addEventListener('change', (e) => {
                 // Enable/disable concession input based on checkbox state
@@ -1568,13 +1577,13 @@ const FeeAssignment = {
 
 
 
-        document.querySelectorAll('.concession-input').forEach(input => {
+        document.querySelectorAll('#feeComponentsList .concession-input').forEach(input => {
 
             input.addEventListener('input', (e) => {
 
                 const structureId = e.target.dataset.structureId;
 
-                const checkbox = document.querySelector(`.fee-checkbox[value="${structureId}"]`);
+                const checkbox = document.querySelector(`#feeComponentsList .fee-checkbox[value="${structureId}"]`);
 
                 if (checkbox) {
 
@@ -1617,7 +1626,7 @@ const FeeAssignment = {
 
     updateAllFeeSummary() {
 
-        const checkboxes = document.querySelectorAll('.fee-checkbox:checked');
+        const checkboxes = document.querySelectorAll('#feeComponentsList .fee-checkbox:checked');
 
         let totalOriginal = 0;
 
@@ -1668,11 +1677,11 @@ const FeeAssignment = {
             return;
         }
 
-        const concessionReason = document.getElementById('allFeeReason').value.trim();
+const concessionReason = document.getElementById('allFeeReason').value.trim();
 
 
 
-        const checkedBoxes = document.querySelectorAll('.fee-checkbox:checked');
+        const checkedBoxes = document.querySelectorAll('#feeComponentsList .fee-checkbox:checked');
 
         if (checkedBoxes.length === 0) {
 
@@ -1684,89 +1693,61 @@ const FeeAssignment = {
 
 
 
-        const assignments = [];
-
         const btn = document.getElementById('assignmentSubmitBtn');
 
 
 
         try {
 
-            for (const cb of checkedBoxes) {
+            // Build the exact set of checked structures for this student
+            const assignments = [];
+
+            checkedBoxes.forEach(cb => {
 
                 const structId = cb.value;
 
-                const amount = parseFloat(cb.dataset.amount) || 0;
-
-                const concessionInput = document.querySelector(`.concession-input[data-structure-id="${structId}"]`);
+                const concessionInput = document.querySelector(`#feeComponentsList .concession-input[data-structure-id="${structId}"]`);
 
                 const concession = concessionInput ? parseFloat(concessionInput.value) || 0 : 0;
 
+                assignments.push({
 
+                    fee_structure: parseInt(structId),
 
-                const data = {
+                    concession_amount: concession
 
-                    student: studentId,
+                });
 
-                    fee_structure: structId,
-
-                    concession_amount: concession,
-
-                    concession_reason: concessionReason
-
-                };
+            });
 
 
 
-                try {
+            // Single atomic request - all selected structures assigned together
+            const response = await Api.post('/fees/fee-assignments/bulk-assign-students/', {
 
-                    await Api.post('/fees/fee-assignments/', data);
+                student_ids: [parseInt(studentId)],
 
-                    assignments.push({ success: true, structId });
+                assignments,
 
-                } catch (error) {
+                concession_reason: concessionReason
 
-                    assignments.push({ success: false, structId, error: error.message });
-
-                }
-
-            }
+            });
 
 
 
-            const successful = assignments.filter(a => a.success).length;
+            Utils.showToast(response.message || `${assignments.length} fee(s) assigned successfully`, 'success');
 
-            const failed = assignments.filter(a => !a.success).length;
+            this.closeAssignmentModal();
+
+            this.loadStudents();
 
 
-
-            if (failed === 0) {
-
-                Utils.showToast(`${successful} fee(s) assigned successfully`, 'success');
-
-                this.closeAssignmentModal();
-
-                this.loadStudents();
-
-            } else if (successful === 0) {
-
-                Utils.showToast('Failed to assign any fees', 'danger');
-
-            } else {
-
-                Utils.showToast(`${successful} fee(s) assigned, ${failed} failed`, 'warning');
-
-                this.closeAssignmentModal();
-
-                this.loadStudents();
-
-            }
 
         } catch (error) {
 
             console.error('Failed to assign fees:', error);
 
-            Utils.showToast('Failed to assign fees: ' + error.message, 'danger');
+            Utils.showToast('Failed to assign fees: ' + (error.data?.error || error.data?.detail || error.message || 'Unknown error'), 'danger');
 
         } finally {
 

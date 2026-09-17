@@ -80,15 +80,33 @@ def _send_whatsapp_for_notification(notification):
         logger.exception("WhatsApp auto-send failed for notification %s", notification.pk)
 
 
+def _send_email_for_notification(notification):
+    """Best-effort auto-send of a notification over email. Never raises."""
+    try:
+        from utils.email import send_email_notification
+        result = send_email_notification(notification)
+        if not result.get("success"):
+            logger.warning(
+                "Email send for notification %s did not succeed: %s",
+                notification.pk, result.get("error"),
+            )
+    except Exception:
+        logger.exception("Email auto-send failed for notification %s", notification.pk)
+
+
 def notify_attendance_submitted(attendance, request_user):
-    """Send notifications (in-app + WhatsApp) when attendance is recorded.
+    """Send notifications (in-app + email) when attendance is recorded.
 
     Students whose records are marked absent/late/medical_leave/leave and the
     responsible staff (super admins, admin staff, principal, and the marking
     faculty) each get a notification. Attendance is only notified once (see
     ``Attendance.notified_at``), so re-saving an already-notified session does
-    not duplicate messages. Failures never bubble up to the request.
+    not duplicate messages. WhatsApp is deliberately NOT auto-sent here: the
+    absent-attendance WhatsApp is button-driven (see the "Notify Absentees"
+    action in the attendance UI). Failures never bubble up to the request.
+    Returns the student-facing notification (or None) for the button.
     """
+    student_notification = None
     try:
         from notification.models import Notification
 
@@ -100,7 +118,7 @@ def notify_attendance_submitted(attendance, request_user):
             affected_records.values_list('student__user_id', flat=True).distinct()
         )
         if not affected_user_ids:
-            return
+            return None
 
         subject_label = "Daily Attendance"
         if attendance.course_subject and attendance.course_subject.subject_id:
@@ -122,7 +140,7 @@ def notify_attendance_submitted(attendance, request_user):
             target_users=affected_user_ids,
             sent_at=timezone.now(),
         )
-        _send_whatsapp_for_notification(student_notification)
+        _send_email_for_notification(student_notification)
 
         attendance.notified_at = timezone.now()
         attendance.save(update_fields=['notified_at'])
@@ -137,7 +155,7 @@ def notify_attendance_submitted(attendance, request_user):
         if attendance.faculty_id and attendance.faculty_id not in staff_ids:
             staff_ids.append(attendance.faculty_id)
         if not staff_ids:
-            return
+            return student_notification
 
         staff_notification = Notification.objects.create(
             title=f"Attendance Submitted: {subject_label}",
@@ -151,9 +169,10 @@ def notify_attendance_submitted(attendance, request_user):
             target_users=staff_ids,
             sent_at=timezone.now(),
         )
-        _send_whatsapp_for_notification(staff_notification)
+        _send_email_for_notification(staff_notification)
     except Exception:
         logger.exception("Attendance notification failed for session %s", attendance.pk)
+    return student_notification
 
 
 def resolve_student_academic_year_id(student, fallback_year_id=None):
@@ -219,8 +238,19 @@ class AttendanceListCreateView(generics.ListCreateAPIView):
         # The UI records attendance and saves it as a draft in one POST
         # (no separate submit step) - notify affected students/staff on the
         # first save, unless attendance was created with all students present.
+        self._last_student_notification = None
         if not attendance.notified_at:
-            notify_attendance_submitted(attendance, self.request.user)
+            self._last_student_notification = notify_attendance_submitted(attendance, self.request.user)
+        return attendance
+
+    def create(self, request, *args, **kwargs):
+        """Create attendance and expose the student alert notification id for
+        the button-driven absent-attendance WhatsApp send."""
+        response = super().create(request, *args, **kwargs)
+        notification_id = getattr(self, '_last_student_notification', None)
+        if notification_id is not None:
+            response.data['notification_id'] = notification_id.pk
+        return response
 
 class AttendanceDetailView(generics.RetrieveUpdateDestroyAPIView):
     queryset = Attendance.objects.select_related('faculty', 'course_subject__subject', 'section', 'academic_year')
@@ -272,8 +302,11 @@ class AttendanceDetailView(generics.RetrieveUpdateDestroyAPIView):
         # separate submit step - notify affected students/staff on the first
         # change, so a session is only ever notified once.
         instance.refresh_from_db()
+        notification = None
         if not instance.notified_at:
-            notify_attendance_submitted(instance, request.user)
+            notification = notify_attendance_submitted(instance, request.user)
+        if notification is not None and isinstance(response.data, dict):
+            response.data['notification_id'] = notification.pk
         return response
 
     def delete(self, request, *args, **kwargs):
@@ -295,8 +328,9 @@ class AttendanceSubmitView(APIView):
         serializer.is_valid(raise_exception=True)
         serializer.save()
         
+        notification = None
         if was_draft and not attendance.notified_at:
-            notify_attendance_submitted(attendance, request.user)
+            notification = notify_attendance_submitted(attendance, request.user)
         
         create_audit_log(
             user=request.user,
@@ -305,7 +339,10 @@ class AttendanceSubmitView(APIView):
             description=f"Submitted attendance for session {pk}",
             request=request
         )
-        return Response({"message": "Attendance submitted successfully."})
+        return Response({
+            "message": "Attendance submitted successfully.",
+            "notification_id": notification.pk if notification else None,
+        })
 
 class AttendanceApproveView(APIView):
     permission_classes = [IsHOD | IsSuperAdmin | IsPrincipal]  # Principal can approve attendance

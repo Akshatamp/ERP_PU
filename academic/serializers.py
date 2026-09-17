@@ -1,7 +1,7 @@
 from rest_framework import serializers
 from utils.swagger import LiveExampleMeta
 from .models import (
-    AcademicYear, Department, Program, CourseYear,
+    normalize_year_label, AcademicYear, Department, Program, CourseYear,
     Section, SubjectMaster, CourseSubject, FacultySubjectAllocation, StudyMaterial
 )
 from accounts.serializers import UserListSerializer
@@ -27,13 +27,29 @@ class AcademicYearSerializer(serializers.ModelSerializer):
             }
         }
 
-    def validate_year(self, value):
-        queryset = AcademicYear.objects.filter(year=value)
-        if self.instance:
-            queryset = queryset.exclude(id=self.instance.id)
-        if queryset.exists():
-            raise serializers.ValidationError("An academic year with this name already exists in this institution.")
-        return value
+        def validate_year(self, value):
+            start_date = self.initial_data.get('start_date')
+            end_date = self.initial_data.get('end_date')
+            if not start_date and self.instance:
+                start_date = self.instance.start_date
+            if not end_date and self.instance:
+                end_date = self.instance.end_date
+            value = normalize_year_label(value, start_date, end_date)
+
+            user = self.context.get('request').user if self.context.get('request') else None
+            institution_id = getattr(user, 'institution_id', None)
+            if self.instance:
+                institution_id = self.instance.institution_id
+
+            if institution_id:
+                queryset = AcademicYear.objects.filter(year=value, institution_id=institution_id)
+                if self.instance:
+                    queryset = queryset.exclude(id=self.instance.id)
+                if queryset.exists():
+                    raise serializers.ValidationError(
+                        f'Academic year {value} already exists for this institution.'
+                    )
+            return value
 
 
 class DepartmentSerializer(serializers.ModelSerializer):
@@ -228,6 +244,7 @@ class SectionSerializer(serializers.ModelSerializer):
     year_number = serializers.IntegerField(source='course_year.year_number', read_only=True)
     class_teacher_name = serializers.SerializerMethodField(read_only=True)
     academic_year = serializers.IntegerField(source='course_year.academic_year_id', read_only=True, allow_null=True)
+    academic_year_year = serializers.CharField(source='course_year.academic_year.year', read_only=True, allow_null=True)
 
     class Meta(metaclass=LiveExampleMeta):
         model = Section
@@ -235,7 +252,7 @@ class SectionSerializer(serializers.ModelSerializer):
             'id', 'course_year', 'course_year_name', 'course_year_program',
             'program_name', 'year_number',
             'name', 'capacity', 'class_teacher', 'class_teacher_name',
-            'is_active', 'academic_year', 'created_at'
+            'is_active', 'academic_year', 'academic_year_year', 'created_at'
         ]
         read_only_fields = ['id', 'created_at']
         swagger_schema_fields = {

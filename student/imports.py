@@ -8,7 +8,7 @@ POST /api/student/students/import/           -> validate (?preview=true) or impo
 from django.db import transaction
 
 from accounts.permissions import IsSuperAdminOrAdminStaff
-from academic.models import AcademicYear, CourseSubject, CourseYear, Department, Program, Section
+from academic.models import AcademicYear, CourseSubject, CourseYear, Department, Program, Section, normalize_year_label
 from student.models import Student
 from student.serializers import StudentCreateSerializer
 from student.services import EnrollmentService, register_student_subjects
@@ -137,7 +137,9 @@ class StudentImportView(BaseExcelImportView):
 
         academic_year = None
         if year_text:
-            academic_year = AcademicYear.objects.filter(year=str(year_text).strip()).first()
+            academic_year = AcademicYear.objects.filter(
+                year=normalize_year_label(str(year_text).strip())
+            ).first()
             if not academic_year:
                 errors.append(f"Academic Year '{year_text}' not found")
 

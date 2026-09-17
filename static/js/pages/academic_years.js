@@ -12,6 +12,14 @@ const AcademicYears = {
 
     },
 
+    deriveYearLabel() {
+        const startValue = document.getElementById('start_date').value;
+        const endValue = document.getElementById('end_date').value;
+        if (startValue && endValue) {
+            document.getElementById('year').value =
+                `${startValue.split('-')[0]}-${endValue.split('-')[0]}`;
+        }
+    },
 
 
     init() {
@@ -38,6 +46,9 @@ const AcademicYears = {
         // Add button
 
         document.getElementById('addBtn').addEventListener('click', () => this.openModal());
+                // Auto-derive Year label from Start/End dates
+        document.getElementById('start_date').addEventListener('change', () => this.deriveYearLabel());
+        document.getElementById('end_date').addEventListener('change', () => this.deriveYearLabel());
 
 
 
@@ -242,6 +253,7 @@ const AcademicYears = {
                 const data = await Api.get(`/academic/academic-years/${id}/`);
 
                 this.state.editingId = id;
+                
 
                 title.textContent = 'Edit Academic Year';
 
@@ -252,6 +264,8 @@ const AcademicYears = {
                 document.getElementById('start_date').value = data.start_date || '';
 
                 document.getElementById('end_date').value = data.end_date || '';
+
+                this.deriveYearLabel();
 
                 document.getElementById('status').value = data.status || 'upcoming';
 
@@ -433,7 +447,35 @@ const AcademicYears = {
 
         } catch (error) {
 
-            const errorMsg = error.data?.detail || 'Failed to save academic year';
+            let errorMsg = 'Failed to save academic year';
+
+            const data = error.data;
+
+            if (data && typeof data === 'object') {
+
+                const entry = Object.entries(data).find(
+
+                    ([, value]) => Array.isArray(value) ? value.length > 0 : value
+
+                );
+
+                if (entry) {
+
+                    const [, value] = entry;
+
+                    errorMsg = Array.isArray(value) ? value[0] : value;
+
+                } else if (data.detail) {
+
+                    errorMsg = data.detail;
+
+                }
+
+            } else if (typeof data === 'string' && data) {
+
+                errorMsg = data;
+
+            }
 
             Utils.showToast(errorMsg, 'danger');
 
@@ -441,13 +483,13 @@ const AcademicYears = {
 
             // Handle field-specific errors
 
-            if (error.data) {
+            if (data) {
 
-                Object.keys(error.data).forEach(field => {
+                Object.keys(data).forEach(field => {
 
-                    if (Array.isArray(error.data[field])) {
+                    if (Array.isArray(data[field])) {
 
-                        this.showError(field, error.data[field][0]);
+                        this.showError(field, data[field][0]);
 
                     }
 

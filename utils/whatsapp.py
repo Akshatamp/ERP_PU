@@ -82,6 +82,75 @@ def send_text_message(phone, message):
         return {"success": False, "error": str(exc)}
 
 
+def _upload_media(file_bytes, filename, mime="application/pdf"):
+    """Upload a media file to the WhatsApp Cloud API and return its media id."""
+    if not _is_configured():
+        return {"success": False, "error": "WhatsApp is not configured"}
+    try:
+        response = requests.post(
+            _api_url("media"),
+            headers={"Authorization": _headers().get("Authorization", "")},
+            data={"messaging_product": "whatsapp", "type": mime},
+            files={"file": (filename, file_bytes, mime)},
+            timeout=60,
+        )
+        data = response.json()
+        if response.status_code >= 200 and response.status_code < 300 and data.get("id"):
+            return {"success": True, "media_id": data["id"]}
+        return {"success": False, "error": data.get("error", {}).get("message", "Unknown error"), "response": data}
+    except requests.RequestException as exc:
+        logger.error("WhatsApp media upload failed for %s: %s", filename, exc)
+        return {"success": False, "error": str(exc)}
+
+
+def _load_attachment(notification):
+    """Return (file_bytes, filename) for a notification's attachment, or None."""
+    field = getattr(notification, "attachment", None)
+    if not field:
+        return None
+    try:
+        with field.open("rb") as fh:
+            data = fh.read()
+        filename = field.name.rsplit("/", 1)[-1]
+        return data, filename
+    except Exception as exc:
+        logger.error("Failed to read attachment for notification %s: %s", notification.id, exc)
+        return None
+
+
+def send_document_message(phone, media_id, filename, caption):
+    """Send a WhatsApp document (PDF/image) message via the Cloud API."""
+    if not _is_configured():
+        return {"success": False, "error": "WhatsApp is not configured"}
+
+    recipient = normalize_phone(phone)
+    if not recipient:
+        return {"success": False, "error": f"Invalid phone number: {phone}"}
+
+    payload = {
+        "messaging_product": "whatsapp",
+        "recipient_type": "individual",
+        "to": recipient,
+        "type": "document",
+        "document": {"id": media_id, "filename": filename, "caption": caption},
+    }
+
+    try:
+        response = requests.post(_api_url("messages"), headers=_headers(), json=payload, timeout=30)
+        data = response.json()
+        if response.status_code >= 200 and response.status_code < 300 and data.get("messages"):
+            return {
+                "success": True,
+                "message_id": data["messages"][0]["id"],
+                "status": data["messages"][0].get("message_status") or data["messages"][0].get("status") or "sent",
+                "recipient": recipient,
+            }
+        return {"success": False, "error": data.get("error", {}).get("message", "Unknown error"), "response": data}
+    except requests.RequestException as exc:
+        logger.error("WhatsApp document message request failed for %s: %s", recipient, exc)
+        return {"success": False, "error": str(exc)}
+
+
 def send_template_message(phone, template_name, language_code="en_US", components=None):
     """Send an approved template message via the WhatsApp Cloud API."""
     if not _is_configured():
@@ -238,6 +307,20 @@ def send_notification_via_whatsapp(notification):
             logger.error("Failed to log WhatsApp failure for notification %s: %s", notification.id, exc)
         return {"success": False, "error": "No recipients with phone numbers found"}
 
+    # When the notification carries a file (e.g. a receipt PDF), attach it as
+    # a WhatsApp document. The media upload happens once per send.
+    attachment = _load_attachment(notification)
+    media_id = None
+    if attachment:
+        upload = _upload_media(attachment[0], attachment[1])
+        if upload.get("success"):
+            media_id = upload["media_id"]
+        else:
+            logger.warning(
+                "WhatsApp media upload failed for notification %s (%s); falling back to text",
+                notification.id, upload.get("error"),
+            )
+
     results = []
 
     for user in recipients:
@@ -247,13 +330,24 @@ def send_notification_via_whatsapp(notification):
                 {"user_id": user.id, "phone": "", "success": False, "error": "No phone number on user profile"}
             )
             continue
+        used_type = "text"
         result = send_text_message(phone, body)
+        if media_id:
+            doc_result = send_document_message(phone, media_id, attachment[1], body)
+            if doc_result.get("success"):
+                result = doc_result
+                used_type = "document"
+            else:
+                logger.warning(
+                    "WhatsApp document send failed for notification %s to %s (%s); fell back to text",
+                    notification.id, phone, doc_result.get("error"),
+                )
         try:
             WhatsAppMessage.objects.create(
                 notification=notification,
                 recipient=user,
                 phone=result.get("recipient") or normalize_phone(phone) or "",
-                message_type="text",
+                message_type=used_type,
                 direction="outbound",
                 message_body=body,
                 status=result.get("status") or ("sent" if result["success"] else "failed"),

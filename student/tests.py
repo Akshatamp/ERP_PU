@@ -39,6 +39,10 @@ class MySubjectsTests(TestCase):
             username='fac', email='fac@test.com', role=self.faculty_role,
             institution=self.institution, first_name='Pro', last_name='F'
         )
+        self.faculty2 = CustomUser.objects.create(
+            username='fac2', email='fac2@test.com', role=self.faculty_role,
+            institution=self.institution, first_name='Pro2', last_name='F'
+        )
         self.student_user = CustomUser.objects.create(
             username='stud', email='stud@test.com', role=self.student_role,
             institution=self.institution, first_name='Stu', last_name='Dent'
@@ -120,15 +124,22 @@ class MySubjectsTests(TestCase):
                 academic_year=self.academic_year, allocated_by=self.super_admin,
                 institution=self.institution
             )
+        # Parallel electives must not double-book a faculty member, so Hindi
+        # gets its own faculty for the shared-slot scenario.
+        FacultySubjectAllocation.objects.create(
+            course_subject=self.hindi, faculty=self.faculty2, section=self.section,
+            academic_year=self.academic_year, allocated_by=self.super_admin,
+            institution=self.institution
+        )
 
         self._entry(self.english, self.slot1)
         self._entry(self.math, self.slot2)
 
-    def _entry(self, cs, slot, day='monday'):
+    def _entry(self, cs, slot, day='monday', faculty=None):
         return TimetableEntry.objects.create(
             course_year=self.course_year,
             section=self.section,
-            faculty=self.faculty,
+            faculty=faculty or self.faculty,
             course_subject=cs,
             classroom=self.classroom,
             day=day,
@@ -212,7 +223,7 @@ class MySubjectsTests(TestCase):
         )
         # Parallel elective slot: both Kannada and Hindi share the same slot
         self._entry(self.kannada, self.slot3)
-        self._entry(self.hindi, self.slot3)
+        self._entry(self.hindi, self.slot3, faculty=self.faculty2)
 
         client = auth_client(self.student_user)
         response = client.get('/api/timetable/timetable/by-section/', {
@@ -471,6 +482,7 @@ class StudentImportTests(TestCase):
         self.assertEqual(response.data['total'], 1)
         self.assertEqual(len(response.data['errors']), 1)
         self.assertIn("Department 'NOPE' not found", response.data['errors'][0]['message'])
+        set_current_institution(self.institution)
         self.assertEqual(Student.objects.filter(institution=self.institution).count(), 0)
 
     def test_import_creates_students_with_generated_ids(self):
@@ -487,6 +499,7 @@ class StudentImportTests(TestCase):
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data['created'], 2, response.data)
         self.assertEqual(response.data['errors'], [], response.data)
+        set_current_institution(self.institution)
         students = Student.objects.filter(institution=self.institution)
         self.assertEqual(students.count(), 2)
         self.assertNotEqual(students[0].student_id, students[1].student_id)
@@ -537,6 +550,7 @@ class StudentImportTests(TestCase):
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data['created'], 1, response.data)
 
+        set_current_institution(self.institution)
         student = Student.objects.get(institution=self.institution)
         registered = set(student.subject_registrations.values_list('course_subject_id', flat=True))
         self.assertEqual(registered, {self.english.id, self.kannada.id})
@@ -565,6 +579,7 @@ class StudentImportTests(TestCase):
             "Elective subject 'FRE' not found",
             response.data['errors'][0]['message']
         )
+        set_current_institution(self.institution)
         self.assertEqual(Student.objects.filter(institution=self.institution).count(), 0)
 
 
@@ -880,6 +895,7 @@ class StudentCreateElectiveAPITests(TestCase):
         response = client.post('/api/student/students/', self._payload(self.kannada.id), format='json')
         self.assertEqual(response.status_code, 201, response.data)
 
+        set_current_institution(self.institution)
         student = Student.objects.get(institution=self.institution)
         registered = set(student.subject_registrations.values_list('course_subject_id', flat=True))
         self.assertEqual(registered, {self.english.id, self.kannada.id})
@@ -904,6 +920,7 @@ class StudentCreateElectiveAPITests(TestCase):
         response = client.post('/api/student/students/', self._payload(other_elective.id), format='json')
         self.assertEqual(response.status_code, 400, response.data)
         self.assertIn('elective', response.data)
+        set_current_institution(self.institution)
         self.assertEqual(Student.objects.filter(institution=self.institution).count(), 0)
 
     def test_create_without_elective_still_registers_core_subjects(self):
@@ -911,6 +928,7 @@ class StudentCreateElectiveAPITests(TestCase):
         response = client.post('/api/student/students/', self._payload(None), format='json')
         self.assertEqual(response.status_code, 201, response.data)
 
+        set_current_institution(self.institution)
         student = Student.objects.get(institution=self.institution)
         registered = set(student.subject_registrations.values_list('course_subject_id', flat=True))
         self.assertEqual(registered, {self.english.id})

@@ -477,3 +477,52 @@ class ScopedDropdownTests(TestCase):
 
 def resp_programs(client, url):
     return client.get(url).json()['results']
+
+
+class AcademicYearNormalizationTests(TestCase):
+
+    def setUp(self):
+        set_allow_all(True)
+        self.institution = Institution.objects.create(name='Norm College', short_name='NC')
+        set_current_institution(self.institution)
+        self.role = Role.objects.create(name='admin_staff', hierarchy_level=2)
+        self.user = CustomUser.objects.create(
+            username='norm_admin', email='norm@norm.com', role=self.role,
+            institution=self.institution, first_name='Norm', last_name='Admin'
+        )
+
+    def test_label_normalized_on_save(self):
+        ay = AcademicYear.objects.create(
+            year='2026-27', start_date='2026-06-01', end_date='2027-03-31'
+        )
+        self.assertEqual(ay.year, '2026-2027')
+
+    def test_duplicate_create_rejected(self):
+        client = auth_client(self.user)
+        AcademicYear.objects.create(
+            year='2026-27', start_date='2026-06-01', end_date='2027-03-31'
+        )
+        resp = client.post('/api/academic/academic-years/', {
+            'year': '2026-2027',
+            'start_date': '2026-06-01',
+            'end_date': '2027-03-31',
+            'status': 'active',
+        }, format='json')
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn('already exists', resp.json()['year'][0])
+
+    def test_duplicate_label_allowed_across_institutions(self):
+        other = Institution.objects.create(name='Other College', short_name='OC')
+        set_current_institution(other)
+        AcademicYear.objects.create(
+            year='2026-2027', start_date='2026-06-01', end_date='2027-03-31'
+        )
+        set_current_institution(self.institution)
+        client = auth_client(self.user)
+        resp = client.post('/api/academic/academic-years/', {
+            'year': '2026-27',
+            'start_date': '2026-06-01',
+            'end_date': '2027-03-31',
+            'status': 'active',
+        }, format='json')
+        self.assertEqual(resp.status_code, 201)

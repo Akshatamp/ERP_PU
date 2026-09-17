@@ -99,3 +99,14 @@ $RECYCLE.BIN/
 *.bak
 *.tmp
 *.temp
+
+# Gradle
+.gradle/
+**/.gradle/
+
+# Android build files
+build/
+**/build/
+
+# Android local configuration
+local.properties

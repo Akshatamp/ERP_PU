@@ -137,6 +137,33 @@
     </div>
 </div>
 
+<!-- Notification Detail Modal -->
+<div id="notificationDetailModal" class="modal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3 class="modal-title">Notification</h3>
+            <button class="modal-close" onclick="NotificationsPage.closeDetailModal()">
+                <i class="fas fa-times"></i>
+            </button>
+        </div>
+        <div class="modal-body">
+            <div id="notifDetailBadges" class="noti-detail-badges"></div>
+            <h4 id="notifDetailTitle" class="noti-detail-title"></h4>
+            <p id="notifDetailMessage" class="noti-detail-message"></p>
+            <div class="noti-detail-meta">
+                <span id="notifDetailSender"></span>
+                <span id="notifDetailTime"></span>
+                <a id="notifDetailAttachment" class="noti-download" style="display: none;">
+                    <i class="fas fa-download"></i> Attachment
+                </a>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn btn-primary" onclick="NotificationsPage.closeDetailModal()">Close</button>
+        </div>
+    </div>
+</div>
+
 <script src="{% static 'js/pages/notifications.js' %}?v=2"></script>
 
 <script>

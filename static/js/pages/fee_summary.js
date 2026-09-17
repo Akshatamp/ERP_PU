@@ -18,7 +18,9 @@ const FeeSummary = {
 
         currentReceiptNumber: null,
 
-        selectedFeeYear: 1
+        selectedFeeYear: 1,
+
+        sendingReminder: false
 
     },
 
@@ -43,6 +45,7 @@ const FeeSummary = {
             } else {
                 console.log('Showing accountant view');
                 this.showAccountantView();
+                this.bindReminderButtons();
                 const urlParams = new URLSearchParams(window.location.search);
                 const urlStudentId = urlParams.get('student_id');
                 if (urlStudentId) {
@@ -370,6 +373,53 @@ const FeeSummary = {
         }
     },
 
+    bindReminderButtons() {
+        const role = Auth.getRole();
+        const financeRoles = ['super_admin', 'admin_staff', 'accountant'];
+        if (!financeRoles.includes(role)) return;
+
+        const wowBtn = document.getElementById('sendWhatsAppReminderBtn');
+        if (!wowBtn) return;
+
+        wowBtn.addEventListener('click', () => this.sendWhatsAppReminder());
+    },
+
+    async sendWhatsAppReminder() {
+        if (this.state.sendingReminder) return;
+        const studentId = this.state.viewedStudentId;
+        if (!studentId) {
+            Utils.showToast('Search and select a student first', 'warning');
+            return;
+        }
+
+        this.state.sendingReminder = true;
+        const btn = document.getElementById('sendWhatsAppReminderBtn');
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Sending...';
+
+        try {
+            // Creates the reminder notification (in-app + email), then sends
+            // WhatsApp against the returned notification id in one click.
+            const remindRes = await Api.post('/fees/fee-payments/remind/', {
+                student_id: parseInt(studentId)
+            });
+
+            const notificationId = remindRes?.notification_id || null;
+            if (!notificationId) {
+                Utils.showToast(remindRes?.message || 'No pending fees to remind about.', 'warning');
+                return;
+            }
+
+            const res = await Api.post(`/notifications/${notificationId}/send-whatsapp/`);
+            const sent = res?.sent || 1;
+            Utils.showToast(`WhatsApp reminder sent to ${sent} recipient(s).`, 'success');
+        } catch (error) {
+            Utils.showToast('Failed to send WhatsApp reminder. ' + (error.data?.error || error.data?.detail || ''), 'danger');
+        } finally {
+            this.state.sendingReminder = false;
+            btn.innerHTML = '<i class="fab fa-whatsapp"></i> Send WhatsApp Reminder';
+        }
+    },
+
     async searchStudent() {
 
         const searchInput = document.getElementById('studentSearchInput').value.trim();
@@ -474,6 +524,13 @@ const FeeSummary = {
             }
 
             this.renderStudentSummary('viewTotalAssigned', 'viewTotalPaid', 'viewFeeComponentsList', 'viewPaymentHistoryBody');
+
+            // WhatsApp reminder button is always visible once a student is
+            // selected; it stays enabled so a click can act or guide.
+            const wowBtnOnLoad = document.getElementById('sendWhatsAppReminderBtn');
+            if (wowBtnOnLoad) {
+                wowBtnOnLoad.style.display = 'inline-flex';
+            }
 
             document.getElementById('studentSummaryPanel').style.display = 'block';
 
