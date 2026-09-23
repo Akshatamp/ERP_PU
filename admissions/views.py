@@ -38,30 +38,14 @@ from .serializers import (
 
 def _send_whatsapp_for_notification(notification):
     """Best-effort auto-send of a notification over WhatsApp. Never raises."""
-    try:
-        from utils.whatsapp import send_notification_via_whatsapp
-        result = send_notification_via_whatsapp(notification)
-        if not result.get("success"):
-            logger.warning(
-                "WhatsApp send for notification %s did not succeed: %s",
-                notification.pk, result.get("error"),
-            )
-    except Exception:
-        logger.exception("WhatsApp auto-send failed for notification %s", notification.pk)
+    from utils.notify import send_whatsapp_auto
+    return send_whatsapp_auto(notification)
 
 
 def _send_email_for_notification(notification):
     """Best-effort auto-send of a notification over email. Never raises."""
-    try:
-        from utils.email import send_email_notification
-        result = send_email_notification(notification)
-        if not result.get("success"):
-            logger.warning(
-                "Email send for notification %s did not succeed: %s",
-                notification.pk, result.get("error"),
-            )
-    except Exception:
-        logger.exception("Email auto-send failed for notification %s", notification.pk)
+    from utils.notify import send_email_auto
+    return send_email_auto(notification)
 
 
 def _send_whatsapp_text(phone, body):
@@ -117,12 +101,11 @@ def notify_application_submitted(application):
 
 
 def notify_enrollment(application, student=None):
-    """Notify the new student (in-app welcome + email to student & admins).
+    """Notify the new student (in-app welcome + WhatsApp + email to student & admins).
 
-    WhatsApp is deliberately NOT auto-sent here: the enrollment WhatsApp is
-    button-driven (see `POST /api/enrollment/enrollments/<pk>/enroll/` and the
-    frontend "Send WhatsApp" action). Returns the created notification (or None)
-    so callers can expose it for the button.
+    The WhatsApp fan-out is exactly-once (see utils/whatsapp.py); the frontend
+    "Send WhatsApp" action may still force a re-send if needed. Returns the
+    created notification (or None) so callers can expose it for the button.
     """
     notification = None
     try:
@@ -169,6 +152,7 @@ def notify_enrollment(application, student=None):
             target_roles=['super_admin', 'admin_staff'],
             sent_at=timezone.now(),
         )
+        _send_whatsapp_for_notification(notification)
         _send_email_for_notification(notification)
     except Exception:
         logger.exception("Admission enrollment notification failed for %s", application.pk)

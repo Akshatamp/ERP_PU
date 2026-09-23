@@ -153,7 +153,7 @@ class TimetableEntryCreateUpdateSerializer(serializers.ModelSerializer):
     faculty_subject_allocation = serializers.IntegerField(write_only=True, required=False)
     # Make faculty and course_subject not required since we derive them from faculty_subject_allocation
     # NOTE: pass the Manager (not .all()) so institution-aware querysets are re-evaluated per request
-    faculty = serializers.PrimaryKeyRelatedField(queryset=CustomUser.objects.filter(role__name='faculty'), required=False)
+    faculty = serializers.PrimaryKeyRelatedField(queryset=CustomUser.objects.filter(role__name='faculty', is_active=True), required=False)
     course_subject = serializers.PrimaryKeyRelatedField(queryset=CourseSubject.objects, required=False)
 
     class Meta(metaclass=LiveExampleMeta):

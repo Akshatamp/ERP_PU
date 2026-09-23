@@ -214,3 +214,101 @@ class ForgotPasswordFlowTests(TestCase):
         }, format='json')
         self.assertNotEqual(old_login.status_code, 200)
         self.assertNotIn('access', old_login.data)
+
+
+class DeactivatedUserBlockedFromListsTests(TestCase):
+    """Deactivating a user hides them from every list and mirrors the state
+    onto Student/Employee profiles; re-activating restores them."""
+
+    def setUp(self):
+        set_allow_all(True)
+        self.institution = Institution.objects.create(name='Block College', short_name='BCL')
+        set_current_institution(self.institution)
+
+        self.super_admin_role = Role.objects.create(name='super_admin', hierarchy_level=1)
+        self.student_role = Role.objects.create(name='student', hierarchy_level=8)
+        self.faculty_role = Role.objects.create(name='faculty', hierarchy_level=5)
+
+        self.super_admin = CustomUser.objects.create(
+            username='b_admin', email='b_admin@test.com', role=self.super_admin_role,
+            institution=self.institution, first_name='B', last_name='Admin'
+        )
+
+        from academic.models import Department, Program, CourseYear, AcademicYear
+        from student.models import Student
+        from hr.models import Employee
+
+        department = Department.objects.create(code='SCI', name='Science', short_name='SCI')
+        program = Program.objects.create(department=department, code='PCMB', name='PCMB', short_name='PCMB')
+        academic_year = AcademicYear.objects.create(
+            year='2026-27', start_date='2026-06-01', end_date='2027-03-31', is_current=True
+        )
+        course_year = CourseYear.objects.create(
+            program=program, year_number=1, name='Year I', academic_year=academic_year
+        )
+
+        self.student_user = CustomUser.objects.create(
+            username='b_stu', email='b_stu@test.com', role=self.student_role,
+            institution=self.institution, first_name='Block', last_name='Student'
+        )
+        self.student = Student.objects.create(
+            user=self.student_user, student_id='BCL1001',
+            department=department, program=program,
+            current_year=course_year, academic_year=academic_year,
+            admission_type='regular', date_of_birth='2008-05-20', gender='female',
+            institution=self.institution
+        )
+
+        self.faculty_user = CustomUser.objects.create(
+            username='b_fac', email='b_fac@test.com', role=self.faculty_role,
+            institution=self.institution, first_name='Block', last_name='Faculty'
+        )
+        self.employee = Employee.objects.create(
+            user=self.faculty_user, employee_id='BCLEMP001',
+            date_of_joining='2020-06-01', date_of_birth='1985-03-15',
+            institution=self.institution
+        )
+
+    def test_default_user_list_hides_deactivated_users(self):
+        self.student_user.is_active = False
+        self.student_user.save()
+        response = auth_client(self.super_admin).get('/api/auth/users/')
+        self.assertEqual(response.status_code, 200)
+        ids = [u['id'] for u in response.data['results']]
+        self.assertNotIn(self.student_user.id, ids)
+        self.assertIn(self.faculty_user.id, ids)
+
+    def test_inactive_filter_still_lists_deactivated_users(self):
+        self.student_user.is_active = False
+        self.student_user.save()
+        response = auth_client(self.super_admin).get('/api/auth/users/', {'is_active': 'false'})
+        self.assertEqual(response.status_code, 200)
+        ids = [u['id'] for u in response.data['results']]
+        self.assertIn(self.student_user.id, ids)
+
+    def test_deactivation_cascades_to_student_and_employee(self):
+        client = auth_client(self.super_admin)
+        for user, profile in ((self.student_user, self.student), (self.faculty_user, self.employee)):
+            client.patch(f'/api/auth/users/{user.id}/', {'is_active': False}, format='json')
+            profile.refresh_from_db()
+        self.assertFalse(self.student.is_active)
+        self.assertFalse(self.employee.is_active)
+        self.assertEqual(self.employee.status, 'inactive')
+
+    def test_reactivation_mirrors_profiles_back(self):
+        client = auth_client(self.super_admin)
+        for user, profile in ((self.student_user, self.student), (self.faculty_user, self.employee)):
+            client.patch(f'/api/auth/users/{user.id}/', {'is_active': False}, format='json')
+            client.patch(f'/api/auth/users/{user.id}/', {'is_active': True}, format='json')
+            profile.refresh_from_db()
+        self.assertTrue(self.student.is_active)
+        self.assertTrue(self.employee.is_active)
+        self.assertEqual(self.employee.status, 'active')
+
+    def test_deactivated_student_hidden_from_default_student_list(self):
+        self.student_user.is_active = False
+        self.student_user.save()
+        response = auth_client(self.super_admin).get('/api/student/students/')
+        self.assertEqual(response.status_code, 200)
+        ids = [s['id'] for s in response.data['results']]
+        self.assertNotIn(self.student.id, ids)

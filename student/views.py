@@ -37,30 +37,14 @@ logger = logging.getLogger(__name__)
 
 def _send_whatsapp_for_notification(notification):
     """Best-effort auto-send of a notification over WhatsApp. Never raises."""
-    try:
-        from utils.whatsapp import send_notification_via_whatsapp
-        result = send_notification_via_whatsapp(notification)
-        if not result.get("success"):
-            logger.warning(
-                "WhatsApp send for notification %s did not succeed: %s",
-                notification.pk, result.get("error"),
-            )
-    except Exception:
-        logger.exception("WhatsApp auto-send failed for notification %s", notification.pk)
+    from utils.notify import send_whatsapp_auto
+    return send_whatsapp_auto(notification)
 
 
 def _send_email_for_notification(notification):
     """Best-effort auto-send of a notification over email. Never raises."""
-    try:
-        from utils.email import send_email_notification
-        result = send_email_notification(notification)
-        if not result.get("success"):
-            logger.warning(
-                "Email send for notification %s did not succeed: %s",
-                notification.pk, result.get("error"),
-            )
-    except Exception:
-        logger.exception("Email auto-send failed for notification %s", notification.pk)
+    from utils.notify import send_email_auto
+    return send_email_auto(notification)
 
 class StudentListCreateView(generics.ListCreateAPIView):
     """
@@ -84,7 +68,12 @@ class StudentListCreateView(generics.ListCreateAPIView):
     def get_queryset(self):
         user = self.request.user
         # Order by most recently created students first
-        queryset = Student.objects.all().order_by('-id')
+        # Deactivated students are hidden by default; an explicit
+        # ?is_active=false filter still works through DjangoFilterBackend.
+        base = Student.objects.all().order_by('-id')
+        if self.request.query_params.get('is_active') is None:
+            base = base.filter(is_active=True)
+        queryset = base
 
         # Optional language (elective) filter by subject code, e.g. HIN/KAN/SAN
         language = self.request.query_params.get('language')
@@ -1058,7 +1047,7 @@ class StudentLeaveListCreateView(generics.ListCreateAPIView):
                     notification_type='leave',
                     priority='medium',
                     sent_by=self.request.user,
-                    target_users=[class_teacher.user_id],
+                    target_users=[class_teacher.user_id, leave.student.user_id],
                     sent_at=timezone.now(),
                 )
                 _send_whatsapp_for_notification(notification)

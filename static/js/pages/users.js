@@ -8,7 +8,7 @@ const Users = {
 
         roleFilter: '',
 
-        isActiveFilter: '',
+        isActiveFilter: 'true',
 
         institutionFilter: '',
 
@@ -168,7 +168,7 @@ const Users = {
 
                 if (roleFilter) roleFilter.value = '';
 
-                if (activeFilter) activeFilter.value = '';
+                if (activeFilter) activeFilter.value = 'true';
 
                 if (institutionFilter) institutionFilter.value = '';
 
@@ -176,7 +176,7 @@ const Users = {
 
                 this.state.roleFilter = '';
 
-                this.state.isActiveFilter = '';
+                this.state.isActiveFilter = 'true';
 
                 this.state.institutionFilter = '';
 

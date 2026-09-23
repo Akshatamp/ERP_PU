@@ -82,6 +82,19 @@ class EnrollmentSessionCreateSerializer(serializers.ModelSerializer):
     def validate(self, data):
         if data['start_date'] > data['end_date']:
             raise serializers.ValidationError("Start date cannot be after end date.")
+
+        course_year = data.get('course_year')
+        academic_year = data.get('academic_year')
+        if course_year and academic_year:
+            if course_year.academic_year_id != academic_year.id:
+                raise serializers.ValidationError({
+                    "academic_year": f"Academic Year ({academic_year.year}) does not match the Course Year '{course_year}' ({course_year.academic_year})."
+                })
+            program = data.get('program')
+            if program and course_year.program_id != program.id:
+                raise serializers.ValidationError({
+                    "program": "Program does not match the selected Course Year."
+                })
         return data
 
     def create(self, validated_data):

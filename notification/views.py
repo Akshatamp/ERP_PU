@@ -331,7 +331,7 @@ class NotificationWhatsAppSendView(APIView):
         if not can_send:
             return Response({"error": "Unauthorized"}, status=status.HTTP_403_FORBIDDEN)
 
-        result = send_notification_via_whatsapp(notification)
+        result = send_notification_via_whatsapp(notification, force=True)
         create_audit_log(
             user=request.user,
             action='SEND',

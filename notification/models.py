@@ -36,6 +36,10 @@ class Notification(InstitutionAwareModel):
     
     is_global = models.BooleanField(default=False)
     attachment = models.FileField(upload_to='notifications/%Y/%m/', blank=True, null=True)
+    # Reason an attachment failed to be generated/saved to media, when the
+    # notification itself still went out (see fees/signals.py). Lets admins see
+    # why a receipt is missing instead of the failure being silently dropped.
+    attachment_error = models.TextField(blank=True, default="")
     scheduled_at = models.DateTimeField(null=True, blank=True)
     sent_at = models.DateTimeField(null=True, blank=True)
     expires_at = models.DateTimeField(null=True, blank=True)
@@ -43,6 +47,13 @@ class Notification(InstitutionAwareModel):
     # Set once the FCM push fan-out has run for this notification (see
     # notification/signals.py) so a save never triggers a second push.
     push_sent_at = models.DateTimeField(null=True, blank=True)
+    # Set once the WhatsApp fan-out has run for this notification (see
+    # utils/whatsapp.py) so an auto-send only fans out once per notification.
+    # Button-driven re-sends bypass this guard via force=True.
+    whatsapp_sent_at = models.DateTimeField(null=True, blank=True)
+    # Set once the email fan-out has run for this notification (see
+    # utils/email.py) so an auto-send only emails recipients once.
+    email_sent_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):

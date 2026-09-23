@@ -689,6 +689,16 @@ const Promotions = {
 
             const toNumber = parseInt(sem.year_number || (sem.year_number) || 0);
 
+            // Only offer equal-or-later academic years than the "from" year so
+            // users cannot promote a student into a legacy Year-2 row of the
+            // session they are leaving behind.
+
+            if (sem.academic_year_id && fromYear.academic_year_id) {
+
+                if (Number(sem.academic_year_id) < Number(fromYear.academic_year_id)) return false;
+
+            }
+
             return toNumber > fromNumber;
 
         });
