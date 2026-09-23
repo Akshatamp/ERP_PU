@@ -126,3 +126,13 @@ mobile_app/android/.cxx/
 # Flutter generated files
 mobile_app/.pub-cache/
 mobile_app/.idea/
+# ZIP files
+*.zip
+
+# Flutter generated files
+mobile_app/build/
+mobile_app/.dart_tool/
+
+# Gradle generated files
+android-app/.gradle/
+mobile_app/android/.gradle/
