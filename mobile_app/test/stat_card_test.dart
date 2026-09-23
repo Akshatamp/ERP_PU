@@ -135,4 +135,68 @@ void main() {
 
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('Compact StatCards fit the dashboard 92px grid cells', (
+    tester,
+  ) async {
+    // Regression: the compact tier + 92px `mainAxisExtent` (student/faculty
+    // dashboard stat grids) must lay out rigid content (icon → value →
+    // label → sub) without RenderFlex overflow at the smaller cell height.
+    tester.view.physicalSize = const Size(400, 900);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ListView(
+            children: [
+              GridView(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                padding: EdgeInsets.zero,
+                gridDelegate:
+                    const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 2,
+                      mainAxisSpacing: 10,
+                      crossAxisSpacing: 10,
+                      mainAxisExtent: 92,
+                    ),
+                children: const [
+                  StatCard(
+                    label: "Today's classes",
+                    icon: Icons.co_present_outlined,
+                    value: '3',
+                    compact: true,
+                  ),
+                  StatCard(
+                    label: 'Attendance',
+                    icon: Icons.fact_check_outlined,
+                    value: '54.5%',
+                    sub: '3 subjects',
+                    compact: true,
+                  ),
+                  StatCard(
+                    label: 'Pending assignments',
+                    icon: Icons.pending_actions_outlined,
+                    value: '2',
+                    sub: 'Due soon',
+                    compact: true,
+                  ),
+                  StatCard(
+                    label: 'Pending leaves',
+                    icon: Icons.beach_access_outlined,
+                    value: '1',
+                    compact: true,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    expect(tester.takeException(), isNull);
+  });
 }

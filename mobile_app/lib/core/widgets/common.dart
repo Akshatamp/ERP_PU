@@ -114,6 +114,7 @@ class StatCard extends StatelessWidget {
     this.sub,
     this.color,
     this.onTap,
+    this.compact = false,
   });
 
   final String label;
@@ -123,6 +124,9 @@ class StatCard extends StatelessWidget {
   final Color? color;
   final VoidCallback? onTap;
 
+  /// Reduced sizing for tight grid cells (dashboard stat grids).
+  final bool compact;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -131,9 +135,10 @@ class StatCard extends StatelessWidget {
 
     final valueText = Text(
       value,
-      style: theme.textTheme.headlineSmall?.copyWith(
-        fontWeight: FontWeight.w700,
-      ),
+      style: (compact
+              ? theme.textTheme.titleSmall
+              : theme.textTheme.headlineSmall)
+          ?.copyWith(fontWeight: FontWeight.w700),
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
     );
@@ -161,7 +166,7 @@ class StatCard extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.all(12),
+          padding: EdgeInsets.all(compact ? 4 : 12),
           child: LayoutBuilder(
             builder: (context, constraints) {
               // Content stacks naturally from the top with rigid sizes
@@ -175,28 +180,28 @@ class StatCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Container(
-                    width: 32,
-                    height: 32,
+                    width: compact ? 20 : 32,
+                    height: compact ? 20 : 32,
                     decoration: BoxDecoration(
                       color: tint.withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(compact ? 8 : 12),
                       border: Border.all(
                         color: tint.withValues(alpha: 0.18),
                         width: 0.5,
                       ),
                     ),
-                    child: Icon(icon, size: 18, color: tint),
+                    child: Icon(icon, size: compact ? 13 : 18, color: tint),
                   ),
-                  const SizedBox(height: 10),
+                  SizedBox(height: compact ? 4 : 10),
                   FittedBox(
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerLeft,
                     child: valueText,
                   ),
-                  const SizedBox(height: 2),
+                  SizedBox(height: compact ? 1 : 2),
                   labelText,
                   if (sub != null) ...[
-                    const SizedBox(height: 2),
+                    const SizedBox(height: 1),
                     subText!,
                   ],
                   if (bounded) const Spacer(),
@@ -282,16 +287,19 @@ class StatusChip extends StatelessWidget {
 
 /// `label : value` row used in detail cards.
 class InfoRow extends StatelessWidget {
-  const InfoRow({super.key, required this.label, required this.value});
+  const InfoRow({super.key, required this.label, required this.value, this.dense = false});
 
   final String label;
   final String value;
+
+  /// Tighter vertical spacing for compact identity cards.
+  final bool dense;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+      padding: EdgeInsets.symmetric(vertical: dense ? 2 : 4),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -451,22 +459,25 @@ class AttendanceBar extends StatelessWidget {
 /// Section header with an optional trailing action and a leading accent
 /// bar that ties every page section together visually.
 class SectionHeader extends StatelessWidget {
-  const SectionHeader({super.key, required this.title, this.action});
+  const SectionHeader({super.key, required this.title, this.action, this.dense = false});
 
   final String title;
   final Widget? action;
+
+  /// Reduced padding + accent bar for crowded dashboard home pages.
+  final bool dense;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     return Padding(
-      padding: const EdgeInsets.only(top: 20, bottom: 8),
+      padding: EdgeInsets.only(top: dense ? 12 : 20, bottom: dense ? 6 : 8),
       child: Row(
         children: [
           Container(
             width: 4,
-            height: 16,
+            height: dense ? 14 : 16,
             decoration: BoxDecoration(
               color: cs.primary,
               borderRadius: BorderRadius.circular(999),
@@ -794,7 +805,7 @@ class QuickActionsGrid extends StatelessWidget {
             crossAxisCount: cols,
             mainAxisSpacing: 10,
             crossAxisSpacing: 10,
-            mainAxisExtent: 96,
+            mainAxisExtent: 88,
           ),
           children: [
             for (final a in actions)
@@ -804,7 +815,7 @@ class QuickActionsGrid extends StatelessWidget {
                 child: Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 6,
-                    vertical: 8,
+                    vertical: 6,
                   ),
                   decoration: BoxDecoration(
                     color: theme.colorScheme.primaryContainer.withValues(
@@ -821,29 +832,29 @@ class QuickActionsGrid extends StatelessWidget {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Container(
-                        width: 42,
-                        height: 42,
+                        width: 34,
+                        height: 34,
                         decoration: BoxDecoration(
                           color:
                               (a.color ?? theme.colorScheme.primary).withValues(
                                 alpha: 0.15,
                               ),
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(10),
                         ),
                         child: Icon(
                           a.icon,
-                          size: 22,
+                          size: 19,
                           color: a.color ?? theme.colorScheme.primary,
                         ),
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 6),
                       Text(
                         a.label,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.center,
                         style: theme.textTheme.labelSmall?.copyWith(
-                          fontSize: 11.5,
+                          fontSize: 11,
                           fontWeight: FontWeight.w600,
                           height: 1.2,
                         ),

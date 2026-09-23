@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:campusos/core/network/api_exception.dart';
 import 'package:campusos/shared/models/user.dart';
@@ -42,6 +44,31 @@ void main() {
       expect(
         ApiException.extractErrorMessage(42, statusCode: 403),
         'You do not have permission to perform this action.',
+      );
+    });
+
+    test('decodes byte-mode JSON error body', () {
+      final bytes = utf8.encode('{"error": "Failed to generate PDF: boom"}');
+      expect(
+        ApiException.extractErrorMessage(bytes, statusCode: 500),
+        'Failed to generate PDF: boom',
+      );
+    });
+
+    test('decodes byte-mode detail body', () {
+      final bytes = utf8.encode('{"detail": "File not found on disk"}');
+      expect(
+        ApiException.extractErrorMessage(bytes, statusCode: 404),
+        'File not found on disk',
+      );
+    });
+
+    test('decodes byte-mode non-JSON and keeps fallback for HTML errors', () {
+      final html =
+          utf8.encode('<!doctype html><html><body>Server Error (500)</body></html>');
+      expect(
+        ApiException.extractErrorMessage(html, statusCode: 500),
+        contains('HTTP 500'),
       );
     });
   });

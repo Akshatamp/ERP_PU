@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 
 /// Unified API error surfaced to the UI layer.
@@ -57,6 +59,23 @@ class ApiException implements Exception {
   ///  - a bare string
   static String extractErrorMessage(dynamic data, {int? statusCode}) {
     if (data == null) return _fallback(statusCode);
+
+    // Downloads use ResponseType.bytes, so a DRF JSON error or an nginx/Django
+    // error page arrives as raw bytes (List<int>) — decode it, then parse it
+    // exactly like an in-memory body.
+    if (data is List<int> && data.isNotEmpty) {
+      final text = utf8.decode(data, allowMalformed: true).trim();
+      if (text.isEmpty) return _fallback(statusCode);
+      try {
+        final decoded = jsonDecode(text);
+        if (decoded is Map || decoded is List) {
+          return extractErrorMessage(decoded, statusCode: statusCode);
+        }
+      } catch (_) {
+        // Not JSON — fall through to the string handling below.
+      }
+      return extractErrorMessage(text, statusCode: statusCode);
+    }
 
     // Django/nginx error pages arrive as HTML markup on 4xx/5xx — don't
     // dump the markup at the user, map it to a readable message instead.

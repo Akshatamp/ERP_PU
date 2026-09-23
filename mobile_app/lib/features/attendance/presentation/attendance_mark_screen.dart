@@ -247,7 +247,11 @@ class _AttendanceMarkScreenState extends ConsumerState<AttendanceMarkScreen> {
                           onPressed: _loading ? null : _loadRoster,
                           icon: const Icon(Icons.people_outline),
                           label: Text(
-                            _rows.isEmpty ? 'Load roster' : 'Reload roster',
+                            _loading
+                                ? 'Loading students…'
+                                : _rows.isEmpty
+                                ? 'Load students'
+                                : 'Reload students',
                           ),
                         ),
                       ],
@@ -266,7 +270,7 @@ class _AttendanceMarkScreenState extends ConsumerState<AttendanceMarkScreen> {
                     ? const EmptyView(
                         icon: Icons.people_outline,
                         message:
-                            'Pick a section and load the roster to mark attendance.',
+                            'Pick a section and load students to mark attendance.',
                       )
                     : _RosterList(
                         rows: _rows,
@@ -492,17 +496,31 @@ class _SaveBar extends StatelessWidget {
           top: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
         ),
       ),
-      child: Row(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Expanded(
-            child: OutlinedButton.icon(
-              onPressed: saving ? null : () => onMarkAll('present'),
-              icon: const Icon(Icons.done_all),
-              label: const Text('All present'),
-            ),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: saving ? null : () => onMarkAll('present'),
+                  icon: const Icon(Icons.done_all),
+                  label: const Text('All present'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: saving ? null : () => onMarkAll('absent'),
+                  icon: const Icon(Icons.person_off_outlined),
+                  label: const Text('All absent'),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(width: 10),
-          Expanded(
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
             child: FilledButton.icon(
               onPressed: saving ? null : onSave,
               icon: saving

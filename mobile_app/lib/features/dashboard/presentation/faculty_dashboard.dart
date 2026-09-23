@@ -81,8 +81,10 @@ class FacultyDashboard extends ConsumerWidget {
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.all(12),
           children: [
+            _FacultyInfo(dash: dash),
+            SectionHeader(title: 'Overview', dense: true),
             // Equal-height stat row (mirrors the student grid so both home
-            // pages present the same card rhythm).
+            // pages present the same card rhythm) — compact variant.
             GridView(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
@@ -91,13 +93,14 @@ class FacultyDashboard extends ConsumerWidget {
                 crossAxisCount: 2,
                 mainAxisSpacing: 10,
                 crossAxisSpacing: 10,
-                mainAxisExtent: 140,
+                mainAxisExtent: 92,
               ),
               children: [
                 StatCard(
                   label: "Today's classes",
                   icon: Icons.co_present_outlined,
                   value: today.value == null ? '…' : '${today.value!.length}',
+                  compact: true,
                   onTap: () => context.push('/faculty/classes'),
                 ),
                 StatCard(
@@ -106,20 +109,20 @@ class FacultyDashboard extends ConsumerWidget {
                   value: sections.value == null
                       ? '…'
                       : '${sections.value!.length}',
+                  compact: true,
                   onTap: () => context.push('/faculty/classes'),
                 ),
               ],
             ),
             _PendingTasks(dash: dash),
-            SectionHeader(title: 'Self check-in'),
+            SectionHeader(title: 'Self check-in', dense: true),
             const _SelfCheckIn(),
-            _FacultyInfo(dash: dash),
-            SectionHeader(title: 'Approvals'),
-            _Approvals(studentLeaves: studentLeaves, hrLeaves: hrLeaves),
-            SectionHeader(title: "Today's classes"),
-            const _TodayClasses(),
-            SectionHeader(title: 'Quick actions'),
+            SectionHeader(title: 'Quick actions', dense: true),
             const _QuickActions(),
+            SectionHeader(title: 'Approvals', dense: true),
+            _Approvals(studentLeaves: studentLeaves, hrLeaves: hrLeaves),
+            SectionHeader(title: "Today's classes", dense: true),
+            const _TodayClasses(),
           ],
         ),
       ),
@@ -146,7 +149,7 @@ class _PendingTasks extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SectionHeader(title: 'Pending tasks'),
+        const SectionHeader(title: 'Pending tasks', dense: true),
         GridView(
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
@@ -155,31 +158,35 @@ class _PendingTasks extends StatelessWidget {
             crossAxisCount: 2,
             mainAxisSpacing: 10,
             crossAxisSpacing: 10,
-            mainAxisExtent: 140,
+            mainAxisExtent: 92,
           ),
           children: [
             StatCard(
               label: 'Pending Attendance',
               icon: Icons.fact_check_outlined,
               value: '${d.pendingAttendance}',
+              compact: true,
               onTap: () => context.push('/faculty/attendance'),
             ),
             StatCard(
               label: 'Pending Assignments',
               icon: Icons.assignment_outlined,
               value: '${d.pendingAssignmentsToCheck}',
+              compact: true,
               onTap: () => context.push('/faculty/assignments'),
             ),
             StatCard(
               label: 'Pending Marks',
               icon: Icons.edit_note_outlined,
               value: '${d.pendingMarksEntry}',
+              compact: true,
               onTap: () => context.push('/faculty/exams'),
             ),
             StatCard(
               label: 'Pending Leaves',
               icon: Icons.approval_outlined,
               value: '${d.pendingLeaves}',
+              compact: true,
               onTap: () => context.push('/faculty/approvals'),
             ),
           ],
@@ -209,15 +216,15 @@ class _FacultyInfo extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SectionHeader(title: 'Faculty info'),
+        const SectionHeader(title: 'Faculty info', dense: true),
         Card(
           margin: EdgeInsets.zero,
           child: Padding(
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.all(8),
             child: Column(
               children: [
                 for (final (label, value) in rows)
-                  InfoRow(label: label, value: value),
+                  InfoRow(label: label, value: value, dense: true),
               ],
             ),
           ),
@@ -285,7 +292,7 @@ class _SelfCheckInState extends ConsumerState<_SelfCheckIn> {
     return Card(
       margin: EdgeInsets.zero,
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(12),
         child: Row(
           children: [
             Icon(
@@ -383,7 +390,7 @@ class _TodayClasses extends ConsumerWidget {
           );
         }
         return SizedBox(
-          height: 96,
+          height: 80,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             itemCount: cells.length,
@@ -391,14 +398,14 @@ class _TodayClasses extends ConsumerWidget {
             itemBuilder: (context, i) {
               final c = cells[i];
               return SizedBox(
-                width: 210,
+                width: 190,
                 child: Card(
                   margin: EdgeInsets.zero,
                   child: InkWell(
                     borderRadius: BorderRadius.circular(14),
                     onTap: () => context.push('/faculty/attendance'),
                     child: Padding(
-                      padding: const EdgeInsets.all(12),
+                      padding: const EdgeInsets.all(10),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [

@@ -255,21 +255,22 @@ class _LeaveCard extends StatelessWidget {
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
         ),
-        trailing: Column(
+        trailing: Row(
           mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.end,
           children: [
             StatusChip(status: l.status),
             if (l.status == 'pending') ...[
-              const SizedBox(height: 2),
-              TextButton(
-                style: TextButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                ),
-                onPressed: onCancel,
-                child: const Text('Cancel'),
+              const SizedBox(width: 4),
+              PopupMenuButton<String>(
+                tooltip: 'Cancel request',
+                icon: const Icon(Icons.more_vert),
+                onSelected: (_) => onCancel(),
+                itemBuilder: (_) => const [
+                  PopupMenuItem(
+                    value: 'cancel',
+                    child: Text('Cancel request'),
+                  ),
+                ],
               ),
             ],
           ],

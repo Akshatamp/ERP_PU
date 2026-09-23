@@ -33,11 +33,11 @@ class _FacultyMaterialsScreenState
   Future<void> _open(StudyMaterialItem m) async {
     try {
       await ref.read(materialRepositoryProvider).openMaterial(m);
-    } on ApiException {
+    } on ApiException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not open this material.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
 

@@ -502,16 +502,29 @@ class AttendanceRepository {
     required DateTime date,
     int? courseSubjectId,
   }) async {
-    final res = await _dio.get(
-      '/attendance/',
-      queryParameters: {
+    Future<AttendanceSession?> query({required bool withSubject}) async {
+      final params = <String, dynamic>{
         'section': sectionId,
         'date': Fmt.isoDate(date),
-        'course_subject': ?courseSubjectId,
-      },
-    );
-    final items = Paginated.parse(res.data, AttendanceSession.fromJson).items;
-    return items.isEmpty ? null : items.first;
+      };
+      if (withSubject && courseSubjectId != null) {
+        params['course_subject'] = courseSubjectId;
+      }
+      final res = await _dio.get('/attendance/', queryParameters: params);
+      final items =
+          Paginated.parse(res.data, AttendanceSession.fromJson).items;
+      return items.isEmpty ? null : items.first;
+    }
+
+    // Exact match first (same subject). If the subject-filtered query misses
+    // (e.g. the session was saved without a subject and the picker now has
+    // one, or vice-versa), fall back to any session for the section+date so
+    // already-saved statuses (e.g. "absent") are restored instead of the
+    // roster silently defaulting to "present" and a duplicate all-present
+    // session being created on save.
+    final exact = await query(withSubject: true);
+    if (exact != null) return exact;
+    return query(withSubject: false);
   }
 
   /// Creates a session with records (status draft or submitted).
