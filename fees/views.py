@@ -1326,32 +1326,11 @@ def generate_fee_receipt_pdf(payment, institution=None):
         # Build content - Generate two copies (Student and Office)
         story = []
 
-<<<<<<< HEAD
-        # Header (logo + institution name, if a logo is uploaded)
-        if institution_logo:
-            try:
-                from PIL import Image as PILImage
-                from reportlab.platypus import Image as RLImage
-
-                # Convert the logo to PNG up front. ReportLab's own decoder
-                # cannot read WebP (the likely logo format), and its lazy load
-                # happens during doc.build() — outside this try/except — which
-                # surfaced as an unhandled 500.
-                with PILImage.open(institution_logo.path) as pil:
-                    if pil.mode not in ('RGB', 'RGBA'):
-                        pil = pil.convert('RGBA')
-                    logo_buf = BytesIO()
-                    pil.save(logo_buf, format='PNG')
-                    logo_buf.seek(0)
-
-                logo_img = RLImage(logo_buf, width=0.75*inch, height=0.75*inch)
-=======
         for copy_number in range(2):
             copy_type = "Student Copy" if copy_number == 0 else "Office Copy"
 
             # Header (logo + institution name, if a logo is uploaded)
             if logo_img:
->>>>>>> fe75e3b8dfcfec252096bb085416a3570fd1f813
                 header_table = Table(
                     [[logo_img, Paragraph(f"{institution_name}<br/><font size=12>FEE RECEIPT ({copy_type})</font>", title_style)]],
                     colWidths=[1.0*inch, 5.0*inch]
@@ -1373,21 +1352,7 @@ def generate_fee_receipt_pdf(payment, institution=None):
                 story.append(Paragraph(f"({copy_type})", subtitle_style))
                 story.append(Spacer(1, 0.2*inch))
 
-<<<<<<< HEAD
-        # Receipt info box
-        if payment.student is None:
-            receipt_info = [
-                ['Receipt Number:', receipt_number],
-                ['Date:', payment.payment_date.strftime('%d/%m/%Y') if payment.payment_date else '-'],
-                ['Student Name:', '-'],
-                ['Student ID:', payment.student_id or '-'],
-                ['Roll Number:', '-'],
-                ['Program:', '-'],
-            ]
-        else:
-=======
             # Receipt info box
->>>>>>> fe75e3b8dfcfec252096bb085416a3570fd1f813
             receipt_info = [
                 ['Receipt Number:', receipt_number],
                 ['Date:', payment.payment_date.strftime('%d/%m/%Y') if payment.payment_date else '-'],
@@ -1421,21 +1386,6 @@ def generate_fee_receipt_pdf(payment, institution=None):
             total_paid = 0
             total_balance = 0
 
-<<<<<<< HEAD
-        # Balance as of each payment (inclusive): assignment.amount
-        # minus all successful payments up to that payment. Older
-        # part-payment receipts keep their historical balance when
-        # reprinted, and the final payment correctly shows zero.
-        assignment_amounts = {a.id: float(a.amount) for a in assignments}
-        paid_upto = {}
-        balance_after = {}
-        for p in FeePayment.objects.filter(
-            fee_assignment__in=assignments, status='successful'
-        ).order_by('id'):
-            running = paid_upto.get(p.fee_assignment_id, 0.0) + float(p.amount_paid or 0)
-            paid_upto[p.fee_assignment_id] = running
-            balance_after[p.id] = assignment_amounts.get(p.fee_assignment_id, 0.0) - running
-=======
             # Balance as of each payment (inclusive): assignment.amount
             # minus all successful payments up to that payment. Older
             # part-payment receipts keep their historical balance when
@@ -1449,7 +1399,6 @@ def generate_fee_receipt_pdf(payment, institution=None):
                 running = paid_upto.get(p.fee_assignment_id, 0.0) + float(p.amount_paid)
                 paid_upto[p.fee_assignment_id] = running
                 balance_after[p.id] = assignment_amounts.get(p.fee_assignment_id, 0.0) - running
->>>>>>> fe75e3b8dfcfec252096bb085416a3570fd1f813
 
             for pay in all_payments:
                 assignment = pay.fee_assignment
@@ -1457,35 +1406,20 @@ def generate_fee_receipt_pdf(payment, institution=None):
                                  if assignment and assignment.fee_structure
                                  else pay.component_name or 'Fee')
 
-<<<<<<< HEAD
-            assigned_amount = float(assignment.amount) if assignment and assignment.amount else float(pay.amount_paid or 0)
-            paid_amount = float(pay.amount_paid or 0)
-            balance = balance_after.get(pay.id)
-            if balance is None:
-                balance = float(assignment.remaining_balance or 0) if assignment else (assigned_amount - paid_amount)
-=======
                 assigned_amount = float(assignment.amount) if assignment and assignment.amount else float(pay.amount_paid)
                 paid_amount = float(pay.amount_paid)
                 balance = balance_after.get(pay.id)
                 if balance is None:
                     balance = float(assignment.remaining_balance) if assignment else (assigned_amount - paid_amount)
->>>>>>> fe75e3b8dfcfec252096bb085416a3570fd1f813
 
                 total_assigned += assigned_amount
                 total_paid += paid_amount
                 total_balance += balance
 
-<<<<<<< HEAD
-            # Add concession info if present
-            component_display = component_name
-            if assignment and assignment.concession_amount and assignment.concession_amount > 0:
-                component_display += f"<br/><font size='8' color='#00aa00'>Concession: ₹{assignment.concession_amount}</font>"
-=======
                 # Add concession info if present
                 component_display = component_name
                 if assignment and assignment.concession_amount > 0:
                     component_display += f"<br/><font size='8' color='#00aa00'>Concession: ₹{assignment.concession_amount}</font>"
->>>>>>> fe75e3b8dfcfec252096bb085416a3570fd1f813
 
                 fee_data.append([
                     Paragraph(component_display, normal_style),
