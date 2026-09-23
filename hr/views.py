@@ -51,30 +51,14 @@ logger = logging.getLogger(__name__)
 
 def _send_whatsapp_for_notification(notification):
     """Best-effort auto-send of a notification over WhatsApp. Never raises."""
-    try:
-        from utils.whatsapp import send_notification_via_whatsapp
-        result = send_notification_via_whatsapp(notification)
-        if not result.get("success"):
-            logger.warning(
-                "WhatsApp send for notification %s did not succeed: %s",
-                notification.pk, result.get("error"),
-            )
-    except Exception:
-        logger.exception("WhatsApp auto-send failed for notification %s", notification.pk)
+    from utils.notify import send_whatsapp_auto
+    return send_whatsapp_auto(notification)
 
 
 def _send_email_for_notification(notification):
     """Best-effort auto-send of a notification over email. Never raises."""
-    try:
-        from utils.email import send_email_notification
-        result = send_email_notification(notification)
-        if not result.get("success"):
-            logger.warning(
-                "Email send for notification %s did not succeed: %s",
-                notification.pk, result.get("error"),
-            )
-    except Exception:
-        logger.exception("Email auto-send failed for notification %s", notification.pk)
+    from utils.notify import send_email_auto
+    return send_email_auto(notification)
 
 
 def _format_leave_dates(from_date, to_date):
@@ -206,6 +190,11 @@ class EmployeeListCreateView(generics.ListCreateAPIView):
         user_role = self.request.query_params.get('user_role')
         if user_role:
             queryset = queryset.filter(user__role__name=user_role)
+
+        # Block deactivated employees from list views by default. An explicit
+        # status filter (HR records screens) still works.
+        if not self.request.query_params.get('status'):
+            queryset = queryset.filter(is_active=True)
 
         return queryset
 
@@ -465,7 +454,7 @@ class LeaveApplicationListCreateView(generics.ListCreateAPIView):
         
         user = self.request.user
         if user.role.name in ['hr_manager', 'super_admin']:
-             return queryset
+            return queryset
         if user.role.name == 'principal':
             # Principal can see all applications with pending approval at level 2 assigned to them
             return queryset.filter(
@@ -669,6 +658,7 @@ class LeaveApplicationListCreateView(generics.ListCreateAPIView):
                     notification_type='leave',
                     priority='medium',
                     sent_by=user,
+                    target_users=[user.id],
                     target_roles=['hod', 'hr_manager'],
                     sent_at=timezone.now(),
                 )

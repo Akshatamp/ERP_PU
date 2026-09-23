@@ -151,7 +151,10 @@ class StudentImportView(BaseExcelImportView):
                 errors.append("Year Number must be a number")
             if year_number is not None:
                 if program:
-                    course_year = CourseYear.objects.filter(program=program, year_number=year_number).first()
+                    cy_qs = CourseYear.objects.filter(program=program, year_number=year_number)
+                    if academic_year:
+                        cy_qs = cy_qs.filter(academic_year=academic_year)
+                    course_year = cy_qs.first()
                     if not course_year:
                         errors.append(f"Year {year_number} not found for program '{prog_code}'")
                 else:

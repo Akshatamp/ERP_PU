@@ -86,7 +86,7 @@ class Command(BaseCommand):
 
         for dept in Department.objects.filter(is_active=True):
             for prog in Program.objects.filter(department=dept, is_active=True):
-                for cy in CourseYear.objects.filter(program=prog).order_by('year_number'):
+                for cy in CourseYear.objects.filter(program=prog, academic_year=academic_year).order_by('year_number'):
                     sections = list(Section.objects.filter(course_year=cy))
                     if not sections:
                         continue

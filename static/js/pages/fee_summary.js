@@ -927,7 +927,7 @@ const FeeSummary = {
         // Each receipt-document has page-break-after to ensure they print on separate pages
         const generateReceiptCopy = (copyType) => {
             const logoHtml = institutionLogo
-                ? `<img src="${Utils.escapeHtml(institutionLogo)}" alt="Logo" style="width: 72px; height: 72px; object-fit: contain; border: 1px solid #ccc; border-radius: 6px; padding: 3px; background: #fff; flex-shrink: 0;">`
+                ? `<img src="${Utils.escapeHtml(institutionLogo)}" alt="" onerror="this.style.display='none'" style="width: 72px; height: 72px; object-fit: contain; border: 1px solid #ccc; border-radius: 6px; padding: 3px; background: #fff; flex-shrink: 0;">`
                 : '';
 
             return `

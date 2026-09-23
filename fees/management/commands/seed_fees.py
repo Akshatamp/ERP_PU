@@ -35,7 +35,7 @@ class Command(BaseCommand):
         try:
             ay = AcademicYear.objects.filter(is_current=True).first() or AcademicYear.objects.first()
             program = Program.objects.get(code='PCMB')
-            year1 = CourseYear.objects.get(program=program, year_number=1)
+            year1 = CourseYear.objects.get(program=program, year_number=1, academic_year=ay)
             students = list(Student.objects.filter(current_section__course_year=year1))
             accountant = CustomUser.objects.filter(role__name='accountant').first() or CustomUser.objects.filter(role__name='super_admin').first()
         except Exception as e:

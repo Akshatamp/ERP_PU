@@ -104,9 +104,20 @@ class TimetableEntryImportView(BaseExcelImportView):
             errors.append("Year Number must be a number")
 
         program = Program.objects.filter(code=prog_code).first()
+
+        academic_year = None
+        ay_text = row.get('academic_year')
+        if ay_text:
+            academic_year = AcademicYear.objects.filter(year=str(ay_text).strip()).first()
+            if not academic_year:
+                errors.append(f"Academic Year '{ay_text}' not found")
+
         course_year = None
         if program and year_number is not None:
-            course_year = CourseYear.objects.filter(program=program, year_number=year_number).first()
+            cy_qs = CourseYear.objects.filter(program=program, year_number=year_number)
+            if academic_year:
+                cy_qs = cy_qs.filter(academic_year=academic_year)
+            course_year = cy_qs.first()
             if not course_year:
                 errors.append(f"Year {year_number} not found for program '{prog_code}'")
         elif not program:
@@ -129,13 +140,6 @@ class TimetableEntryImportView(BaseExcelImportView):
             ).first()
             if not section:
                 errors.append(f"Section '{section_name}' not found for the given course year")
-
-        academic_year = None
-        ay_text = row.get('academic_year')
-        if ay_text:
-            academic_year = AcademicYear.objects.filter(year=str(ay_text).strip()).first()
-            if not academic_year:
-                errors.append(f"Academic Year '{ay_text}' not found")
 
         subject_code = row.get('subject_code')
         course_subject = None

@@ -3,6 +3,7 @@ import re
 
 import requests
 from django.conf import settings
+from django.utils import timezone
 
 logger = logging.getLogger(__name__)
 
@@ -260,9 +261,26 @@ def resolve_notification_users(notification):
     return list(users.filter(conditions).distinct())
 
 
-def send_notification_via_whatsapp(notification):
+def send_notification_via_whatsapp(notification, force=False, attachment=None):
     """
     Send a notification to all resolved recipients over WhatsApp as free-form text.
+
+    Auto-sends are exactly-once: the notification's ``whatsapp_sent_at`` is
+    claimed before any fan-out, and recipients who already have a successful
+    WhatsAppMessage row for this notification are skipped, so repeated calls
+    from different code paths (create + publish, list auto-send + resend,
+    duplicate requests) can never double-deliver to the same user.
+
+    Pass ``force=True`` for explicit button-driven re-sends
+    (e.g. ``/notifications/<pk>/send-whatsapp/``), which intentionally bypass
+    both guards and re-send to every recipient.
+
+    ``attachment`` is an optional ``(file_bytes, filename)`` pair to attach
+    as a WhatsApp document, bypassing the notification's FileField. This lets
+    callers that generate a file in-memory (e.g. the fee receipt PDF) carry it
+    on the message even when the media disk write failed on the host, so a
+    media-dir permission/disk failure can no longer silently strip the receipt.
+    When ``None``, the notification's ``attachment`` FileField is used.
 
     Note: Meta requires an approved template message for the first contact with a
     recipient outside the 24-hour customer-service window. Use the template helpers
@@ -279,12 +297,21 @@ def send_notification_via_whatsapp(notification):
         return {"success": False, "error": "Notification no longer exists"}
 
     from notification.models import Notification as NotificationModel
+    from notification.models import WhatsAppMessage
 
     if not NotificationModel.objects.filter(pk=notification.pk).exists():
         logger.warning("Notification %s no longer exists; skipping WhatsApp send", notification.pk)
         return {"success": False, "error": "Notification no longer exists"}
 
-    from notification.models import WhatsAppMessage
+    if not force:
+        # Exactly-once claim: try to stamp the notification as WhatsApp-sent.
+        # Only one concurrent fan-out wins; losers skip cleanly.
+        claimed = NotificationModel.objects.filter(
+            pk=notification.pk, whatsapp_sent_at__isnull=True
+        ).update(whatsapp_sent_at=timezone.now())
+        if not claimed:
+            return {"success": True, "skipped": True, "total": 0, "sent": 0,
+                    "details": [], "error": "", "message": "already-sent"}
 
     recipients = resolve_notification_users(notification)
     body = f"{notification.title}\n\n{notification.message}"
@@ -307,18 +334,43 @@ def send_notification_via_whatsapp(notification):
             logger.error("Failed to log WhatsApp failure for notification %s: %s", notification.id, exc)
         return {"success": False, "error": "No recipients with phone numbers found"}
 
+    if not force:
+        # Per-recipient dedupe: drop users who already have a successful
+        # outbound message for this notification (e.g. a re-send racing us).
+        already_sent = set(
+            WhatsAppMessage.objects.filter(
+                notification_id=notification.pk,
+                recipient_id__isnull=False,
+                direction="outbound",
+                status__in=["sent", "delivered", "read"],
+            ).values_list("recipient_id", flat=True)
+        )
+        recipients = [u for u in recipients if u.id not in already_sent]
+        if not recipients:
+            return {"success": True, "skipped": True, "total": 0, "sent": 0,
+                    "details": [], "error": "", "message": "already-sent"}
+
     # When the notification carries a file (e.g. a receipt PDF), attach it as
     # a WhatsApp document. The media upload happens once per send.
-    attachment = _load_attachment(notification)
-    media_id = None
+    # An in-memory ``attachment`` overrides the stored FileField so generated
+    # files ride along even if the media disk write failed on the host.
     if attachment:
-        upload = _upload_media(attachment[0], attachment[1])
+        attachment_data, attachment_filename = attachment
+    else:
+        stored = _load_attachment(notification)
+        attachment_data = stored[0] if stored else None
+        attachment_filename = stored[1] if stored else ""
+    media_id = None
+    upload_error = ""
+    if attachment_data:
+        upload = _upload_media(attachment_data, attachment_filename)
         if upload.get("success"):
             media_id = upload["media_id"]
         else:
-            logger.warning(
+            upload_error = upload.get("error") or "media upload failed"
+            logger.error(
                 "WhatsApp media upload failed for notification %s (%s); falling back to text",
-                notification.id, upload.get("error"),
+                notification.id, upload_error,
             )
 
     results = []
@@ -333,7 +385,7 @@ def send_notification_via_whatsapp(notification):
         used_type = "text"
         result = send_text_message(phone, body)
         if media_id:
-            doc_result = send_document_message(phone, media_id, attachment[1], body)
+            doc_result = send_document_message(phone, media_id, attachment_filename, body)
             if doc_result.get("success"):
                 result = doc_result
                 used_type = "document"
@@ -342,6 +394,9 @@ def send_notification_via_whatsapp(notification):
                     "WhatsApp document send failed for notification %s to %s (%s); fell back to text",
                     notification.id, phone, doc_result.get("error"),
                 )
+        error_detail = result.get("error") or ""
+        if upload_error:
+            error_detail = f"attachment upload failed: {upload_error}" + (f"; {error_detail}" if error_detail else "")
         try:
             WhatsAppMessage.objects.create(
                 notification=notification,
@@ -352,7 +407,7 @@ def send_notification_via_whatsapp(notification):
                 message_body=body,
                 status=result.get("status") or ("sent" if result["success"] else "failed"),
                 message_id=result.get("message_id") or "",
-                error_detail=result.get("error") or "",
+                error_detail=error_detail,
             )
         except Exception as exc:
             logger.error(

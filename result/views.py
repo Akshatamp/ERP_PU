@@ -25,30 +25,14 @@ logger = logging.getLogger(__name__)
 
 def _send_whatsapp_for_notification(notification):
     """Best-effort auto-send of a notification over WhatsApp. Never raises."""
-    try:
-        from utils.whatsapp import send_notification_via_whatsapp
-        result = send_notification_via_whatsapp(notification)
-        if not result.get("success"):
-            logger.warning(
-                "WhatsApp send for notification %s did not succeed: %s",
-                notification.pk, result.get("error"),
-            )
-    except Exception:
-        logger.exception("WhatsApp auto-send failed for notification %s", notification.pk)
+    from utils.notify import send_whatsapp_auto
+    return send_whatsapp_auto(notification)
 
 
 def _send_email_for_notification(notification):
     """Best-effort auto-send of a notification over email. Never raises."""
-    try:
-        from utils.email import send_email_notification
-        result = send_email_notification(notification)
-        if not result.get("success"):
-            logger.warning(
-                "Email send for notification %s did not succeed: %s",
-                notification.pk, result.get("error"),
-            )
-    except Exception:
-        logger.exception("Email auto-send failed for notification %s", notification.pk)
+    from utils.notify import send_email_auto
+    return send_email_auto(notification)
 
 
 def get_current_academic_year():
@@ -510,6 +494,23 @@ class StudentPromotionProcessView(APIView):
         # target year don't block promotion. Graduation has no target year -
         # all outstanding dues must be cleared (hard block).
         fee_exclude_academic_year = None if is_graduation else academic_year
+
+        # The target year must belong to the target session. Each session now
+        # has its own Year-1/Year-2 rows, so a student moving from session A
+        # must land on a row of the target (upcoming) session, never on a
+        # legacy Year-2 row from the session being left behind.
+        if (
+            not is_graduation
+            and to_year.academic_year_id != academic_year.id
+        ):
+            return Response(
+                {"detail": (
+                    f"'To Year' {to_year} belongs to {to_year.academic_year}, but "
+                    f"promotions target {academic_year.year}. Select a Year-II row "
+                    "in the target academic year."
+                )},
+                status=status.HTTP_400_BAD_REQUEST
+            )
 
         students_data = request.data.get('students', [])
 
