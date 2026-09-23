@@ -519,7 +519,7 @@ class HODDashboardView(APIView):
         faculty_count = faculty_employees.count()
 
         # Get academic data for the department
-        semesters = CourseYear.objects.filter(program__department=dept)
+        semesters = CourseYear.objects.filter(program__department=dept, academic_year__is_current=True)
         sections = Section.objects.filter(course_year__program__department=dept, is_active=True)
         subjects = CourseSubject.objects.filter(course_year__program__department=dept)
 
@@ -1232,7 +1232,9 @@ class HODMarksVerificationView(APIView):
         else:
             # HOD sees only their department's subjects
             dept_programs = Program.objects.filter(department=dept, is_active=True)
-            dept_course_years = CourseYear.objects.filter(program__in=dept_programs)
+            dept_course_years = CourseYear.objects.filter(
+                program__in=dept_programs, academic_year__is_current=True
+            )
             subjects = CourseSubject.objects.filter(
                 course_year__in=dept_course_years
             ).select_related('subject').values(
@@ -1413,7 +1415,9 @@ class HODDepartmentStatsView(APIView):
                 'name': prog.name,
                 'short_name': prog.short_name,
                 'students_count': students.count(),
-                'current_years': CourseYear.objects.filter(program=prog, is_active=True).count(),
+                'current_years': CourseYear.objects.filter(
+                    program=prog, academic_year__is_current=True
+                ).count(),
             })
 
         return Response({

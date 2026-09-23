@@ -174,7 +174,11 @@ class CourseSubjectImportView(BaseExcelImportView):
         program = Program.objects.filter(code=prog_code).first()
         course_year = None
         if program and year_number is not None:
-            course_year = CourseYear.objects.filter(program=program, year_number=year_number).first()
+            cy_qs = CourseYear.objects.filter(program=program, year_number=year_number)
+            course_year = (
+                cy_qs.filter(academic_year__is_current=True).first()
+                or cy_qs.first()
+            )
             if not course_year:
                 errors.append(f"Year {year_number} not found for program '{prog_code}'")
         elif not program:

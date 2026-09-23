@@ -153,9 +153,9 @@ class Command(BaseCommand):
                 cy, created = CourseYear.objects.get_or_create(
                     program=prog,
                     year_number=year_num,
+                    academic_year=ay_2025_2026,
                     defaults={
                         'name': year_label,
-                        'academic_year': ay_2025_2026,
                         'is_current': (year_num == 1),
                         'start_date': date(2025, 6, 1) if year_num == 1 else date(2026, 1, 1),
                         'end_date': date(2025, 12, 31) if year_num == 1 else date(2026, 5, 31),

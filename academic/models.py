@@ -119,7 +119,7 @@ class CourseYear(InstitutionAwareModel):
     program = models.ForeignKey(Program, on_delete=models.CASCADE, related_name='course_years')
     year_number = models.IntegerField(choices=YEAR_CHOICES)
     name = models.CharField(max_length=100)
-    academic_year = models.ForeignKey(AcademicYear, on_delete=models.SET_NULL, null=True, related_name='course_years')
+    academic_year = models.ForeignKey(AcademicYear, on_delete=models.PROTECT, related_name='course_years')
     is_current = models.BooleanField(default=False)
     start_date = models.DateField(null=True, blank=True)
     end_date = models.DateField(null=True, blank=True)
@@ -127,7 +127,7 @@ class CourseYear(InstitutionAwareModel):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        unique_together = ('program', 'year_number')
+        unique_together = ('program', 'year_number', 'academic_year')
         ordering = ['year_number']
         verbose_name = 'Course Year'
         verbose_name_plural = 'Course Years'

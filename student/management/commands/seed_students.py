@@ -16,8 +16,8 @@ class Command(BaseCommand):
         try:
             dept = Department.objects.get(code='SCI')
             prog = Program.objects.get(code='PCMB')
-            year1 = CourseYear.objects.get(program=prog, year_number=1)
             academic_year = AcademicYear.objects.filter(is_current=True).first() or AcademicYear.objects.first()
+            year1 = CourseYear.objects.get(program=prog, year_number=1, academic_year=academic_year)
             student_role = Role.objects.get(name='student')
             super_admin = CustomUser.objects.filter(role__name='super_admin').first()
         except Exception as e:

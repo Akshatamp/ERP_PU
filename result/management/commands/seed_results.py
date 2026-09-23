@@ -45,8 +45,8 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS(f"Processed {result_count} results."))
 
         # 2. Generate Grade Cards
-        year1 = CourseYear.objects.get(program__code='PCMB', year_number=1)
         academic_year = AcademicYear.objects.filter(is_current=True).first() or AcademicYear.objects.first()
+        year1 = CourseYear.objects.get(program__code='PCMB', year_number=1, academic_year=academic_year)
         students = Student.objects.filter(current_section__course_year=year1)
         
         gc_count = 0

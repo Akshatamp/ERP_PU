@@ -209,10 +209,15 @@ class AssignmentCreateAcademicYearFallbackTests(TestCase):
             course_year=self.course_year_linked, subject=subject_master, is_elective=False
         )
 
-        # Course year WITHOUT an academic year linked (nullable column)
+        # A second course year tagged to a DIFFERENT (non-current) session:
+        # each academic year now hosts its own Year-1/Year-2 rows, so an
+        # assignment must follow the course year's own session.
+        self.other_academic_year = AcademicYear.objects.create(
+            year='2025-26', start_date='2025-06-01', end_date='2026-03-31', is_current=False
+        )
         self.course_year_orphan = CourseYear.objects.create(
             program=self.program, year_number=2, name='Year II',
-            academic_year=None
+            academic_year=self.other_academic_year
         )
         self.course_subject_orphan = CourseSubject.objects.create(
             course_year=self.course_year_orphan, subject=subject_master, is_elective=False
@@ -240,7 +245,7 @@ class AssignmentCreateAcademicYearFallbackTests(TestCase):
         assignment = Assignment.objects.get(id=response.data['id'])
         self.assertEqual(assignment.academic_year, self.academic_year)
 
-    def test_academic_year_falls_back_to_current_when_course_year_unlinked(self):
+    def test_academic_year_derived_from_course_year_session(self):
         client = auth_client(self.admin)
         response = client.post(
             '/api/assignment/assignments/',
@@ -250,7 +255,7 @@ class AssignmentCreateAcademicYearFallbackTests(TestCase):
 
         self.assertEqual(response.status_code, 201, response.data)
         assignment = Assignment.objects.get(id=response.data['id'])
-        self.assertEqual(assignment.academic_year, self.academic_year)
+        self.assertEqual(assignment.academic_year, self.other_academic_year)
 
 from student.models import StudentSubjectRegistration
 

@@ -1307,17 +1307,30 @@ def generate_fee_receipt_pdf(payment, institution=None):
     institution_name = institution.name if institution else 'College'
     institution_logo = getattr(institution, 'logo', None) if institution else None
 
-    # Build content - Generate two copies (Student and Office)
-    story = []
+    # Load the logo through the storage layer rather than `logo.path`, which
+    # only resolves on the machine where the upload was recorded. On shared
+    # hosts the file may live elsewhere (or not at all), so a missing or
+    # undecodable image falls back to a text-only header instead of silently
+    # dropping the logo or aborting the whole receipt.
+    logo_img = None
+    if institution_logo:
+        try:
+            from reportlab.platypus import Image as RLImage
+            with institution_logo.open('rb') as fh:
+                logo_bytes = fh.read()
+            logo_img = RLImage(BytesIO(logo_bytes), width=0.75*inch, height=0.75*inch)
+        except Exception:
+            logo_img = None
 
-    for copy_number in range(2):
-        copy_type = "Student Copy" if copy_number == 0 else "Office Copy"
+    def _build_story(logo_img):
+        # Build content - Generate two copies (Student and Office)
+        story = []
 
-        # Header (logo + institution name, if a logo is uploaded)
-        if institution_logo:
-            try:
-                from reportlab.platypus import Image as RLImage
-                logo_img = RLImage(institution_logo.path, width=0.75*inch, height=0.75*inch)
+        for copy_number in range(2):
+            copy_type = "Student Copy" if copy_number == 0 else "Office Copy"
+
+            # Header (logo + institution name, if a logo is uploaded)
+            if logo_img:
                 header_table = Table(
                     [[logo_img, Paragraph(f"{institution_name}<br/><font size=12>FEE RECEIPT ({copy_type})</font>", title_style)]],
                     colWidths=[1.0*inch, 5.0*inch]
@@ -1329,176 +1342,191 @@ def generate_fee_receipt_pdf(payment, institution=None):
                 ]))
                 story.append(header_table)
                 story.append(Spacer(1, 0.2*inch))
-            except Exception:
+            elif institution_logo is not None:
+                # A logo is on record but could not be decoded; keep a per-copy
+                # text heading instead of a broken image.
                 story.append(Paragraph(f"{institution_name} - FEE RECEIPT ({copy_type})", title_style))
                 story.append(Spacer(1, 0.2*inch))
-        else:
-            story.append(Paragraph(f"{institution_name} - FEE RECEIPT", title_style))
-            story.append(Paragraph(f"({copy_type})", subtitle_style))
-            story.append(Spacer(1, 0.2*inch))
+            else:
+                story.append(Paragraph(f"{institution_name} - FEE RECEIPT", title_style))
+                story.append(Paragraph(f"({copy_type})", subtitle_style))
+                story.append(Spacer(1, 0.2*inch))
 
-        # Receipt info box
-        receipt_info = [
-            ['Receipt Number:', receipt_number],
-            ['Date:', payment.payment_date.strftime('%d/%m/%Y') if payment.payment_date else '-'],
-            ['Student Name:', f"{payment.student.user.first_name} {payment.student.user.last_name}"],
-            ['Student ID:', payment.student.student_id or '-'],
-            ['Roll Number:', payment.student.roll_number or '-'],
-            ['Program:', payment.student.program.name if payment.student.program else '-'],
-        ]
+            # Receipt info box
+            receipt_info = [
+                ['Receipt Number:', receipt_number],
+                ['Date:', payment.payment_date.strftime('%d/%m/%Y') if payment.payment_date else '-'],
+                ['Student Name:', f"{payment.student.user.first_name} {payment.student.user.last_name}"],
+                ['Student ID:', payment.student.student_id or '-'],
+                ['Roll Number:', payment.student.roll_number or '-'],
+                ['Program:', payment.student.program.name if payment.student.program else '-'],
+            ]
 
-        receipt_table = Table(receipt_info, colWidths=[1.5*inch, 4*inch])
-        receipt_table.setStyle(TableStyle([
-            ('FONTNAME', (0, 0), (0, -1), 'Helvetica-Bold'),
-            ('FONTSIZE', (0, 0), (-1, -1), 10),
-            ('TEXTCOLOR', (0, 0), (0, -1), colors.HexColor('#4a4a6a')),
-            ('ALIGN', (0, 0), (0, -1), 'LEFT'),
-            ('ALIGN', (1, 0), (1, -1), 'LEFT'),
-            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-            ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
-            ('TOPPADDING', (0, 0), (-1, -1), 6),
-        ]))
-        story.append(receipt_table)
-        story.append(Spacer(1, 0.3*inch))
+            receipt_table = Table(receipt_info, colWidths=[1.5*inch, 4*inch])
+            receipt_table.setStyle(TableStyle([
+                ('FONTNAME', (0, 0), (0, -1), 'Helvetica-Bold'),
+                ('FONTSIZE', (0, 0), (-1, -1), 10),
+                ('TEXTCOLOR', (0, 0), (0, -1), colors.HexColor('#4a4a6a')),
+                ('ALIGN', (0, 0), (0, -1), 'LEFT'),
+                ('ALIGN', (1, 0), (1, -1), 'LEFT'),
+                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
+                ('TOPPADDING', (0, 0), (-1, -1), 6),
+            ]))
+            story.append(receipt_table)
+            story.append(Spacer(1, 0.3*inch))
 
-        # Fee details table header
-        story.append(Paragraph("Fee Details", header_style))
+            # Fee details table header
+            story.append(Paragraph("Fee Details", header_style))
 
-        # Fee details table
-        fee_data = [['Fee Component', 'Assigned (₹)', 'Paid (₹)', 'Balance (₹)']]
+            # Fee details table
+            fee_data = [['Fee Component', 'Assigned (₹)', 'Paid (₹)', 'Balance (₹)']]
 
-        total_assigned = 0
-        total_paid = 0
-        total_balance = 0
+            total_assigned = 0
+            total_paid = 0
+            total_balance = 0
 
-        # Balance as of each payment (inclusive): assignment.amount
-        # minus all successful payments up to that payment. Older
-        # part-payment receipts keep their historical balance when
-        # reprinted, and the final payment correctly shows zero.
-        assignment_amounts = {a.id: float(a.amount) for a in assignments}
-        paid_upto = {}
-        balance_after = {}
-        for p in FeePayment.objects.filter(
-            fee_assignment__in=assignments, status='successful'
-        ).order_by('id'):
-            running = paid_upto.get(p.fee_assignment_id, 0.0) + float(p.amount_paid)
-            paid_upto[p.fee_assignment_id] = running
-            balance_after[p.id] = assignment_amounts.get(p.fee_assignment_id, 0.0) - running
+            # Balance as of each payment (inclusive): assignment.amount
+            # minus all successful payments up to that payment. Older
+            # part-payment receipts keep their historical balance when
+            # reprinted, and the final payment correctly shows zero.
+            assignment_amounts = {a.id: float(a.amount) for a in assignments}
+            paid_upto = {}
+            balance_after = {}
+            for p in FeePayment.objects.filter(
+                fee_assignment__in=assignments, status='successful'
+            ).order_by('id'):
+                running = paid_upto.get(p.fee_assignment_id, 0.0) + float(p.amount_paid)
+                paid_upto[p.fee_assignment_id] = running
+                balance_after[p.id] = assignment_amounts.get(p.fee_assignment_id, 0.0) - running
 
-        for pay in all_payments:
-            assignment = pay.fee_assignment
-            component_name = (assignment.fee_structure.fee_component.name
-                             if assignment and assignment.fee_structure
-                             else pay.component_name or 'Fee')
+            for pay in all_payments:
+                assignment = pay.fee_assignment
+                component_name = (assignment.fee_structure.fee_component.name
+                                 if assignment and assignment.fee_structure
+                                 else pay.component_name or 'Fee')
 
-            assigned_amount = float(assignment.amount) if assignment and assignment.amount else float(pay.amount_paid)
-            paid_amount = float(pay.amount_paid)
-            balance = balance_after.get(pay.id)
-            if balance is None:
-                balance = float(assignment.remaining_balance) if assignment else (assigned_amount - paid_amount)
+                assigned_amount = float(assignment.amount) if assignment and assignment.amount else float(pay.amount_paid)
+                paid_amount = float(pay.amount_paid)
+                balance = balance_after.get(pay.id)
+                if balance is None:
+                    balance = float(assignment.remaining_balance) if assignment else (assigned_amount - paid_amount)
 
-            total_assigned += assigned_amount
-            total_paid += paid_amount
-            total_balance += balance
+                total_assigned += assigned_amount
+                total_paid += paid_amount
+                total_balance += balance
 
-            # Add concession info if present
-            component_display = component_name
-            if assignment and assignment.concession_amount > 0:
-                component_display += f"<br/><font size='8' color='#00aa00'>Concession: ₹{assignment.concession_amount}</font>"
+                # Add concession info if present
+                component_display = component_name
+                if assignment and assignment.concession_amount > 0:
+                    component_display += f"<br/><font size='8' color='#00aa00'>Concession: ₹{assignment.concession_amount}</font>"
 
+                fee_data.append([
+                    Paragraph(component_display, normal_style),
+                    Paragraph(f"₹{assigned_amount:.2f}", amount_style),
+                    Paragraph(f"₹{paid_amount:.2f}", amount_style),
+                    Paragraph(f"₹{balance:.2f}", amount_style)
+                ])
+
+            # Total row
             fee_data.append([
-                Paragraph(component_display, normal_style),
-                Paragraph(f"₹{assigned_amount:.2f}", amount_style),
-                Paragraph(f"₹{paid_amount:.2f}", amount_style),
-                Paragraph(f"₹{balance:.2f}", amount_style)
+                'TOTAL',
+                f"₹{total_assigned:.2f}",
+                f"₹{total_paid:.2f}",
+                f"₹{total_balance:.2f}"
             ])
 
-        # Total row
-        fee_data.append([
-            'TOTAL',
-            f"₹{total_assigned:.2f}",
-            f"₹{total_paid:.2f}",
-            f"₹{total_balance:.2f}"
-        ])
+            fee_table = Table(fee_data, colWidths=[2.5*inch, 1*inch, 1*inch, 1*inch])
+            fee_table.setStyle(TableStyle([
+                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#4a90e2')),
+                ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
+                ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+                ('FONTSIZE', (0, 0), (-1, 0), 10),
+                ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                ('FONTNAME', (0, 1), (0, -1), 'Helvetica'),
+                ('FONTNAME', (-1, 1), (-1, -1), 'Helvetica-Bold'),
+                ('FONTSIZE', (0, 1), (-1, -1), 9),
+                ('TOPPADDING', (0, 0), (-1, -1), 8),
+                ('BOTTOMPADDING', (0, 0), (-1, -1), 8),
+                ('GRID', (0, 0), (-1, -1), 0.5, colors.grey),
+                ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.HexColor('#f8f9fa')]),
+                ('BACKGROUND', (0, -1), (-1, -1), colors.HexColor('#e8f4f8')),
+            ]))
 
-        fee_table = Table(fee_data, colWidths=[2.5*inch, 1*inch, 1*inch, 1*inch])
-        fee_table.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#4a90e2')),
-            ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
-            ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
-            ('FONTSIZE', (0, 0), (-1, 0), 10),
-            ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
-            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-            ('FONTNAME', (0, 1), (0, -1), 'Helvetica'),
-            ('FONTNAME', (-1, 1), (-1, -1), 'Helvetica-Bold'),
-            ('FONTSIZE', (0, 1), (-1, -1), 9),
-            ('TOPPADDING', (0, 0), (-1, -1), 8),
-            ('BOTTOMPADDING', (0, 0), (-1, -1), 8),
-            ('GRID', (0, 0), (-1, -1), 0.5, colors.grey),
-            ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.HexColor('#f8f9fa')]),
-            ('BACKGROUND', (0, -1), (-1, -1), colors.HexColor('#e8f4f8')),
-        ]))
+            story.append(fee_table)
+            story.append(Spacer(1, 0.3*inch))
 
-        story.append(fee_table)
-        story.append(Spacer(1, 0.3*inch))
-
-        # Payment details
-        payment_info = [
-            ['Payment Mode:', (payment.payment_mode or '').upper()],
-        ]
-
-        # Cash payments carry no transaction reference - the legacy
-        # receipt-number fallback showed up as a bogus Transaction ID
-        if payment.transaction_id and payment.payment_mode != 'cash':
-            label = 'Transaction ID/UTR:' if payment.payment_mode not in ['cheque', 'dd'] else 'Instrument No:'
-            payment_info.append([label, payment.transaction_id])
-
-        if payment.remarks:
-            payment_info.append(['Remarks:', payment.remarks])
-
-        payment_table = Table(payment_info, colWidths=[1.5*inch, 4*inch])
-        payment_table.setStyle(TableStyle([
-            ('FONTNAME', (0, 0), (0, -1), 'Helvetica-Bold'),
-            ('FONTSIZE', (0, 0), (-1, -1), 10),
-            ('TEXTCOLOR', (0, 0), (0, -1), colors.HexColor('#4a4a6a')),
-            ('ALIGN', (0, 0), (0, -1), 'LEFT'),
-            ('ALIGN', (1, 0), (1, -1), 'LEFT'),
-            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-            ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
-            ('TOPPADDING', (0, 0), (-1, -1), 4),
-        ]))
-        story.append(payment_table)
-        story.append(Spacer(1, 0.5*inch))
-
-        # Footer
-        footer_data = [
-            [
-                Paragraph("This is a computer-generated receipt.", normal_style),
-                Paragraph("Authorized Signatory", label_style)
-            ],
-            [
-                Paragraph("No signature required.", normal_style),
-                Paragraph(f"Generated: {timezone.now().strftime('%d/%m/%Y %H:%M')}", normal_style)
+            # Payment details
+            payment_info = [
+                ['Payment Mode:', (payment.payment_mode or '').upper()],
             ]
-        ]
 
-        footer_table = Table(footer_data, colWidths=[3.5*inch, 2*inch])
-        footer_table.setStyle(TableStyle([
-            ('ALIGN', (0, 0), (0, -1), 'LEFT'),
-            ('ALIGN', (1, 0), (1, -1), 'CENTER'),
-            ('VALIGN', (0, 0), (-1, -1), 'BOTTOM'),
-            ('TOPPADDING', (0, 0), (-1, -1), 6),
-            ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
-            ('LINEABOVE', (1, 0), (1, 0), 1, colors.grey),
-        ]))
-        story.append(footer_table)
+            # Cash payments carry no transaction reference - the legacy
+            # receipt-number fallback showed up as a bogus Transaction ID
+            if payment.transaction_id and payment.payment_mode != 'cash':
+                label = 'Transaction ID/UTR:' if payment.payment_mode not in ['cheque', 'dd'] else 'Instrument No:'
+                payment_info.append([label, payment.transaction_id])
 
-        # Add page break between copies
-        if copy_number == 0:
-            story.append(PageBreak())
+            if payment.remarks:
+                payment_info.append(['Remarks:', payment.remarks])
+
+            payment_table = Table(payment_info, colWidths=[1.5*inch, 4*inch])
+            payment_table.setStyle(TableStyle([
+                ('FONTNAME', (0, 0), (0, -1), 'Helvetica-Bold'),
+                ('FONTSIZE', (0, 0), (-1, -1), 10),
+                ('TEXTCOLOR', (0, 0), (0, -1), colors.HexColor('#4a4a6a')),
+                ('ALIGN', (0, 0), (0, -1), 'LEFT'),
+                ('ALIGN', (1, 0), (1, -1), 'LEFT'),
+                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
+                ('TOPPADDING', (0, 0), (-1, -1), 4),
+            ]))
+            story.append(payment_table)
+            story.append(Spacer(1, 0.5*inch))
+
+            # Footer
+            footer_data = [
+                [
+                    Paragraph("This is a computer-generated receipt.", normal_style),
+                    Paragraph("Authorized Signatory", label_style)
+                ],
+                [
+                    Paragraph("No signature required.", normal_style),
+                    Paragraph(f"Generated: {timezone.now().strftime('%d/%m/%Y %H:%M')}", normal_style)
+                ]
+            ]
+
+            footer_table = Table(footer_data, colWidths=[3.5*inch, 2*inch])
+            footer_table.setStyle(TableStyle([
+                ('ALIGN', (0, 0), (0, -1), 'LEFT'),
+                ('ALIGN', (1, 0), (1, -1), 'CENTER'),
+                ('VALIGN', (0, 0), (-1, -1), 'BOTTOM'),
+                ('TOPPADDING', (0, 0), (-1, -1), 6),
+                ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
+                ('LINEABOVE', (1, 0), (1, 0), 1, colors.grey),
+            ]))
+            story.append(footer_table)
+
+            # Add page break between copies
+            if copy_number == 0:
+                story.append(PageBreak())
+
+        return story
+
+    story = _build_story(logo_img)
 
     # Build PDF
-    doc.build(story)
+    try:
+        doc.build(story)
+    except Exception:
+        # The logo is the only element that can abort the build (e.g. a corrupt
+        # image that decodes at load time but not at layout time). Rebuild
+        # without it so a receipt is always produced and can be attached to
+        # notifications instead of being lost on every channel.
+        logger.warning("Fee receipt PDF build failed with logo; rebuilding without it", exc_info=True)
+        story = _build_story(None)
+        doc.build(story)
 
     # Get PDF value
     pdf_value = buffer.getvalue()

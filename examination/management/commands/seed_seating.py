@@ -48,7 +48,7 @@ class Command(BaseCommand):
             self.stdout.write(self.style.WARNING('No exam schedules found. Creating sample exam schedules...'))
 
             # Create some sample exam schedules
-            from academic.models import CourseSubject, CourseYear, SubjectMaster
+            from academic.models import AcademicYear, CourseSubject, CourseYear, SubjectMaster
 
             # Get or create required data
             dept = departments[0]
@@ -58,6 +58,8 @@ class Command(BaseCommand):
             course_year, _ = CourseYear.objects.get_or_create(
                 program=prog,
                 year_number=1,
+                academic_year=AcademicYear.objects.filter(is_current=True).first()
+                    or AcademicYear.objects.first(),
                 defaults={'name': 'Year I'}
             )
 

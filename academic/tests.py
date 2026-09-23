@@ -207,7 +207,7 @@ class CourseSubjectImportTests(TestCase):
         self.assertEqual(cs.lecture_hours_per_week, 4)
 
     def test_import_mirrors_to_year2(self):
-        CourseYear.objects.create(program=self.program, year_number=2, name='Year II')
+        CourseYear.objects.create(program=self.program, year_number=2, name='Year II', academic_year=self.academic_year)
         client = auth_client(self.super_admin)
         buf = _make_xlsx(
             ["Program Code", "Year Number", "Subject Code", "Elective", "Practical",

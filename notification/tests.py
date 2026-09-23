@@ -1,0 +1,164 @@
+from django.test import TestCase, override_settings
+from django.utils import timezone
+from unittest import mock
+
+from institution.models import Institution, set_current_institution, set_allow_all
+from accounts.models import CustomUser, Role
+from notification.models import Notification, WhatsAppMessage, EmailMessage
+
+
+@override_settings(
+    WHATSAPP_AUTO_SEND=True,
+    EMAIL_AUTO_SEND=True,
+)
+class ExactlyOnceNotificationSendTests(TestCase):
+    """Auto-sends must fan out exactly once, while button-driven sends
+    (force=True) must re-send to every recipient."""
+
+    def setUp(self):
+        set_allow_all(True)
+        self.institution = Institution.objects.create(name='Test College', short_name='TC')
+        set_current_institution(self.institution)
+
+        self.student_role = Role.objects.create(name='student', hierarchy_level=8)
+        self.student = CustomUser.objects.create(
+            username='stu1', email='stu@test.com', phone='9876543210',
+            role=self.student_role, institution=self.institution,
+            first_name='Stu', last_name='Dent',
+        )
+        self.teacher_role = Role.objects.create(name='faculty', hierarchy_level=5)
+        self.teacher = CustomUser.objects.create(
+            username='fac1', email='fac@test.com', phone='9876543211',
+            role=self.teacher_role, institution=self.institution,
+            first_name='Fac', last_name='Ult',
+        )
+
+    def _notification(self, **overrides):
+        defaults = dict(
+            title='Test', message='Body',
+            sent_by=self.teacher,
+            target_users=[self.student.id],
+            sent_at=timezone.now(),
+            institution=self.institution,
+        )
+        defaults.update(overrides)
+        return Notification.objects.create(**defaults)
+
+    @mock.patch('utils.whatsapp.send_text_message',
+                return_value={'success': True, 'status': 'sent',
+                              'message_id': 'wamid1', 'recipient': '+919876543210'})
+    def test_whatsapp_auto_send_is_exactly_once(self, send_text):
+        notification = self._notification()
+        result1 = notification_whatsapp_send(notification)
+        result2 = notification_whatsapp_send(notification)
+
+        self.assertTrue(result1['success'])
+        self.assertEqual(result1['sent'], 1)
+        self.assertTrue(result2.get('skipped'))
+        self.assertEqual(send_text.call_count, 1)
+        self.assertEqual(WhatsAppMessage.objects.filter(notification=notification).count(), 1)
+        notification.refresh_from_db()
+        self.assertIsNotNone(notification.whatsapp_sent_at)
+
+    @mock.patch('utils.whatsapp.send_text_message',
+                return_value={'success': True, 'status': 'sent',
+                              'message_id': 'wamid1', 'recipient': '+919876543210'})
+    def test_whatsapp_force_resend_bypasses_guard(self, send_text):
+        notification = self._notification()
+        notification_whatsapp_send(notification)
+        result = whatsapp_force_send(notification)
+
+        self.assertTrue(result['success'])
+        self.assertEqual(send_text.call_count, 2)
+        self.assertEqual(WhatsAppMessage.objects.filter(notification=notification).count(), 2)
+
+    @mock.patch('utils.email.send_email_message',
+                return_value={'success': True, 'status': 'sent'})
+    def test_email_auto_send_is_exactly_once(self, send_email):
+        notification = self._notification()
+        result1 = notification_email_send(notification)
+        result2 = notification_email_send(notification)
+
+        self.assertTrue(result1['success'])
+        self.assertEqual(result1['sent'], 1)
+        self.assertTrue(result2.get('skipped'))
+        self.assertEqual(send_email.call_count, 1)
+        self.assertEqual(EmailMessage.objects.filter(notification=notification).count(), 1)
+        notification.refresh_from_db()
+        self.assertIsNotNone(notification.email_sent_at)
+
+    @mock.patch('utils.email.send_email_message',
+                return_value={'success': True, 'status': 'sent'})
+    def test_email_force_resend_bypasses_guard(self, send_email):
+        notification = self._notification()
+        notification_email_send(notification)
+        result = email_force_send(notification)
+
+        self.assertTrue(result['success'])
+        self.assertEqual(send_email.call_count, 2)
+        self.assertEqual(EmailMessage.objects.filter(notification=notification).count(), 2)
+
+    def test_migration_fields_exist(self):
+        fields = {f.name for f in Notification._meta.get_fields()}
+        self.assertIn('whatsapp_sent_at', fields)
+        self.assertIn('email_sent_at', fields)
+        self.assertIn('attachment_error', fields)
+
+    @mock.patch('utils.whatsapp._upload_media',
+                return_value={'success': True, 'media_id': 'media-1'})
+    @mock.patch('utils.whatsapp.send_document_message',
+                return_value={'success': True, 'status': 'sent',
+                              'message_id': 'wamid-doc', 'recipient': '+919876543210'})
+    @mock.patch('utils.whatsapp.send_text_message',
+                return_value={'success': True, 'status': 'sent',
+                              'message_id': 'wamid-t', 'recipient': '+919876543210'})
+    def test_whatsapp_uses_in_memory_attachment_override(self, send_text, send_doc, upload):
+        """An in-memory (bytes, filename) attachment bypasses the FileField, so
+        a receipt generated at payment time still rides along as a WhatsApp
+        document even if the media disk write failed."""
+        notification = self._notification()
+        result = notification_whatsapp_send(
+            notification, attachment=(b'%PDF-1.4-fake', 'receipt.pdf')
+        )
+
+        self.assertTrue(result['success'])
+        self.assertEqual(upload.call_count, 1)
+        self.assertEqual(upload.call_args[0][0:2], (b'%PDF-1.4-fake', 'receipt.pdf'))
+        self.assertEqual(send_doc.call_count, 1)
+        self.assertEqual(send_doc.call_args[0][1:3], ('media-1', 'receipt.pdf'))
+
+    @mock.patch('utils.email.send_email_message',
+                return_value={'success': True, 'status': 'sent'})
+    def test_email_uses_in_memory_attachment_override(self, send_email):
+        """An in-memory (filename, bytes) attachment bypasses the FileField, so
+        a receipt generated at payment time still attaches even if the media
+        disk write failed."""
+        notification = self._notification()
+        result = notification_email_send(
+            notification, attachment=('receipt.pdf', b'%PDF-1.4-fake')
+        )
+
+        self.assertTrue(result['success'])
+        self.assertEqual(send_email.call_count, 1)
+        _, _, kwargs = send_email.call_args
+        self.assertEqual(kwargs['attachments'], [('receipt.pdf', b'%PDF-1.4-fake', 'application/pdf')])
+
+
+def notification_whatsapp_send(notification, attachment=None):
+    from utils.notify import send_whatsapp_auto
+    return send_whatsapp_auto(notification, attachment=attachment)
+
+
+def whatsapp_force_send(notification):
+    from utils.notify import resend_whatsapp_forced
+    return resend_whatsapp_forced(notification)
+
+
+def notification_email_send(notification, attachment=None):
+    from utils.notify import send_email_auto
+    return send_email_auto(notification, attachment=attachment)
+
+
+def email_force_send(notification):
+    from utils.email import send_email_notification
+    return send_email_notification(notification, force=True)

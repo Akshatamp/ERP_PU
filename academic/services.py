@@ -14,10 +14,28 @@ from .models import CourseSubject, CourseYear, Section
 YEAR2_NAME_TEMPLATE = '{short} - Year II'
 
 
-def _get_or_create_year2(program):
-    """Return (year2, created) for the program, creating it when missing."""
+def _get_or_create_year2(program, academic_year_id=None):
+    """Return (year2, created) for the program's academic year, creating it when missing.
+
+    When academic_year_id is omitted it falls back to the program's current
+    (is_current=True) academic year, then any Year-1 row.
+    """
+    if academic_year_id is None:
+        academic_year_id = (
+            program.course_years.filter(
+                year_number=1, is_current=True
+            ).values_list('academic_year_id', flat=True).first()
+            or program.course_years.filter(
+                year_number=1
+            ).values_list('academic_year_id', flat=True).first()
+        )
+
     year2 = (
-        CourseYear._base_manager.filter(program=program, year_number=2).first()
+        CourseYear._base_manager.filter(
+            program=program,
+            year_number=2,
+            academic_year_id=academic_year_id,
+        ).first()
     )
     if year2:
         return year2, False
@@ -28,9 +46,7 @@ def _get_or_create_year2(program):
         name=YEAR2_NAME_TEMPLATE.format(
             short=(program.short_name or program.code or '').strip() or 'Program'
         ),
-        academic_year_id=program.course_years.filter(
-            year_number=1
-        ).values_list('academic_year_id', flat=True).first(),
+        academic_year_id=academic_year_id,
         is_current=False,
         status='active',
         institution_id=program.institution_id,
@@ -56,7 +72,7 @@ def mirror_course_subject_to_year2(course_subject):
     if not source_year or source_year.year_number != 1:
         return course_subject
 
-    year2, _ = _get_or_create_year2(source_year.program)
+    year2, _ = _get_or_create_year2(source_year.program, source_year.academic_year_id)
 
     twin, _ = CourseSubject._base_manager.get_or_create(
         course_year=year2,
@@ -85,6 +101,7 @@ def sync_year1_subjects_to_year2(year2):
     year1_subjects = CourseSubject._base_manager.filter(
         course_year__program_id=year2.program_id,
         course_year__year_number=1,
+        course_year__academic_year_id=year2.academic_year_id,
     )
     for source in year1_subjects:
         _, was_created = CourseSubject._base_manager.get_or_create(

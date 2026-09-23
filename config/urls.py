@@ -154,5 +154,7 @@ urlpatterns = [
     path("test-api/", TemplateView.as_view(template_name='test_api.html'), name='test-api'),
 ]
 
-if settings.DEBUG:
-    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
+# Serve uploaded media (logos, receipts, documents) via Django on every
+# environment. The shared host has no web-server alias for /media/, so gating
+# this on DEBUG would 404 every logo/attachment in production.
+urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
