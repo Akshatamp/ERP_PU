@@ -83,4 +83,22 @@ class Fmt {
   /// `78.0` → `78`, `78.5` → `78.5` (marks display).
   static String marks(num v) =>
       v == v.roundToDouble() ? v.round().toString() : v.toStringAsFixed(1);
+
+  static final _stopwords = {'of', 'and', 'in', 'the', 'with', 'for', 'at', '&'};
+
+  /// `"Physics Chemistry Mathematics Biology"` → `PCMB`.
+  /// `"Bachelor of Science"` → `BS`.
+  /// Single-word values are kept as-is (e.g. `"Science"` → `Science`).
+  static String initials(String text) {
+    final words = text
+        .replaceAll(RegExp(r'[(\[).,;/&]'), ' ')
+        .split(RegExp(r'\s+'))
+        .where((w) => w.isNotEmpty)
+        .toList();
+    if (words.length <= 1) return text.trim();
+    return words
+        .where((w) => !_stopwords.contains(w.toLowerCase()))
+        .map((w) => w[0].toUpperCase())
+        .join();
+  }
 }

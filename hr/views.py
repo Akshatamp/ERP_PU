@@ -43,11 +43,6 @@ from audit.utils import create_audit_log
 import datetime
 import random
 from decimal import Decimal
-try:
-    from weasyprint import HTML
-    WEASYPRINT_AVAILABLE = True
-except ImportError:
-    WEASYPRINT_AVAILABLE = False
 
 import logging
 
@@ -1405,13 +1400,11 @@ class PayslipPdfView(APIView):
         payroll = payslip.payroll
         employee = payroll.employee
 
-        # Prepare context for template
-        from django.template.loader import render_to_string
         month_names = ['', 'January', 'February', 'March', 'April', 'May', 'June',
                        'July', 'August', 'September', 'October', 'November', 'December']
 
         context = {
-            'month_name': month_names[payroll.month],
+            'month_name': month_names[payroll.month] if payroll.month else '',
             'year': payroll.year,
             'employee_name': employee.user.get_full_name() if employee.user else '',
             'employee_id': employee.employee_id,
@@ -1427,17 +1420,142 @@ class PayslipPdfView(APIView):
             'net_salary': payroll.net_salary,
         }
 
-        html = render_to_string('hr/payslip_pdf.html', context)
+        # Render the payslip as a PDF with reportlab (always available; the old
+        # weasyprint path could silently return HTML, breaking mobile viewers).
+        from io import BytesIO
+        from reportlab.lib import colors
+        from reportlab.lib.enums import TA_CENTER
+        from reportlab.lib.pagesizes import A4
+        from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+        from reportlab.lib.units import inch
+        from reportlab.platypus import (
+            SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle,
+        )
 
-        # Generate PDF
-        if WEASYPRINT_AVAILABLE:
-            pdf = HTML(string=html).write_pdf()
-            response = HttpResponse(pdf, content_type='application/pdf')
-            response['Content-Disposition'] = f'attachment; filename="payslip_{payslip.payslip_number}.pdf"'
-            return response
-        else:
-            # Fallback: return HTML
-            return HttpResponse(html, content_type='text/html')
+        buffer = BytesIO()
+        doc = SimpleDocTemplate(
+            buffer,
+            pagesize=A4,
+            rightMargin=50, leftMargin=50,
+            topMargin=50, bottomMargin=50,
+        )
+
+        styles = getSampleStyleSheet()
+        title_style = ParagraphStyle(
+            'PayslipTitle', parent=styles['Title'],
+            fontSize=16, alignment=TA_CENTER, spaceAfter=4,
+        )
+        subtitle_style = ParagraphStyle(
+            'PayslipSubtitle', parent=styles['Normal'],
+            fontSize=11, textColor=colors.HexColor('#4a4a6a'),
+            alignment=TA_CENTER, spaceAfter=16,
+        )
+        label_style = ParagraphStyle(
+            'PayslipLabel', parent=styles['Normal'],
+            fontSize=10, fontName='Helvetica-Bold', leading=14,
+        )
+        value_style = ParagraphStyle(
+            'PayslipValue', parent=styles['Normal'],
+            fontSize=10, leading=14,
+        )
+        section_style = ParagraphStyle(
+            'PayslipSection', parent=styles['Heading3'],
+            fontSize=11, fontName='Helvetica-Bold',
+            textColor=colors.white, backgroundColor=colors.HexColor('#4a90e2'),
+            alignment=TA_CENTER, spaceAfter=10, leading=16,
+        )
+
+        def _detail_table(rows):
+            data = [
+                [Paragraph(label, label_style), Paragraph(str(value or '-'), value_style)]
+                for label, value in rows
+            ]
+            table = Table(data, colWidths=[2.0 * inch, 4.4 * inch])
+            table.setStyle(TableStyle([
+                ('FONTNAME', (0, 0), (0, -1), 'Helvetica-Bold'),
+                ('FONTSIZE', (0, 0), (-1, -1), 10),
+                ('TEXTCOLOR', (0, 0), (0, -1), colors.HexColor('#4a4a6a')),
+                ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
+                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
+                ('TOPPADDING', (0, 0), (-1, -1), 4),
+            ]))
+            return table
+
+        def _money_table(rows, label):
+            data = [[Paragraph(label, label_style), Paragraph('Amount (₹)', label_style)]]
+            for name, amount in rows:
+                data.append([
+                    Paragraph(str(name), value_style),
+                    Paragraph(f'{amount:.2f}' if isinstance(amount, (int, float, Decimal)) else str(amount), value_style),
+                ])
+            table = Table(data, colWidths=[3.2 * inch, 3.2 * inch])
+            table.setStyle(TableStyle([
+                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#e8f4f8')),
+                ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+                ('FONTSIZE', (0, 0), (-1, -1), 10),
+                ('ALIGN', (1, 0), (1, -1), 'RIGHT'),
+                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
+                ('TOPPADDING', (0, 0), (-1, -1), 6),
+                ('GRID', (0, 0), (-1, -1), 0.5, colors.grey),
+                ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.HexColor('#f8f9fa')]),
+            ]))
+            return table
+
+        story = []
+        story.append(Paragraph('PAYSLIP', title_style))
+        story.append(Paragraph(
+            f"{context['month_name']} {context['year']}".strip(), subtitle_style))
+
+        story.append(_detail_table([
+            ('Employee Name', context['employee_name']),
+            ('Employee ID', context['employee_id']),
+            ('Designation', context['designation']),
+            ('Department', context['department']),
+            ('PAN Number', context['pan_number']),
+            ('Bank Account', context['bank_account']),
+            ('Status', context['status']),
+        ]))
+        story.append(Spacer(1, 0.25 * inch))
+
+        story.append(Paragraph('EARNINGS', section_style))
+        story.append(_money_table(
+            list(context['earnings'].items()), 'Earnings'))
+        story.append(Paragraph(
+            f"Total Earnings: ₹{context['total_earnings']:.2f}",
+            ParagraphStyle('EarnTotal', parent=value_style,
+                           fontName='Helvetica-Bold', alignment=2, spaceBefore=6),
+        ))
+        story.append(Spacer(1, 0.2 * inch))
+
+        story.append(Paragraph('DEDUCTIONS', section_style))
+        story.append(_money_table(
+            list(context['deductions'].items()), 'Deductions'))
+        story.append(Paragraph(
+            f"Total Deductions: ₹{context['total_deductions']:.2f}",
+            ParagraphStyle('DedTotal', parent=value_style,
+                           fontName='Helvetica-Bold', alignment=2, spaceBefore=6),
+        ))
+        story.append(Spacer(1, 0.25 * inch))
+
+        net_style = ParagraphStyle(
+            'NetTotal', parent=styles['Normal'],
+            fontSize=12, fontName='Helvetica-Bold', alignment=TA_CENTER,
+            textColor=colors.HexColor('#1a1a2e'), spaceBefore=6,
+        )
+        story.append(Paragraph(
+            f"NET SALARY: ₹{context['net_salary']:.2f}", net_style))
+
+        doc.build(story)
+        pdf_value = buffer.getvalue()
+        buffer.close()
+
+        response = HttpResponse(pdf_value, content_type='application/pdf')
+        response['Content-Disposition'] = (
+            f'attachment; filename="payslip_{payslip.payslip_number}.pdf"')
+        response['Content-Length'] = len(pdf_value)
+        return response
 
 class PayrollReportView(APIView):
     def get(self, request):

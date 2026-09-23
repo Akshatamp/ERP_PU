@@ -1316,8 +1316,21 @@ def generate_fee_receipt_pdf(payment, institution=None):
         # Header (logo + institution name, if a logo is uploaded)
         if institution_logo:
             try:
+                from PIL import Image as PILImage
                 from reportlab.platypus import Image as RLImage
-                logo_img = RLImage(institution_logo.path, width=0.75*inch, height=0.75*inch)
+
+                # Convert the logo to PNG up front. ReportLab's own decoder
+                # cannot read WebP (the likely logo format), and its lazy load
+                # happens during doc.build() — outside this try/except — which
+                # surfaced as an unhandled 500.
+                with PILImage.open(institution_logo.path) as pil:
+                    if pil.mode not in ('RGB', 'RGBA'):
+                        pil = pil.convert('RGBA')
+                    logo_buf = BytesIO()
+                    pil.save(logo_buf, format='PNG')
+                    logo_buf.seek(0)
+
+                logo_img = RLImage(logo_buf, width=0.75*inch, height=0.75*inch)
                 header_table = Table(
                     [[logo_img, Paragraph(f"{institution_name}<br/><font size=12>FEE RECEIPT ({copy_type})</font>", title_style)]],
                     colWidths=[1.0*inch, 5.0*inch]
@@ -1338,14 +1351,24 @@ def generate_fee_receipt_pdf(payment, institution=None):
             story.append(Spacer(1, 0.2*inch))
 
         # Receipt info box
-        receipt_info = [
-            ['Receipt Number:', receipt_number],
-            ['Date:', payment.payment_date.strftime('%d/%m/%Y') if payment.payment_date else '-'],
-            ['Student Name:', f"{payment.student.user.first_name} {payment.student.user.last_name}"],
-            ['Student ID:', payment.student.student_id or '-'],
-            ['Roll Number:', payment.student.roll_number or '-'],
-            ['Program:', payment.student.program.name if payment.student.program else '-'],
-        ]
+        if payment.student is None:
+            receipt_info = [
+                ['Receipt Number:', receipt_number],
+                ['Date:', payment.payment_date.strftime('%d/%m/%Y') if payment.payment_date else '-'],
+                ['Student Name:', '-'],
+                ['Student ID:', payment.student_id or '-'],
+                ['Roll Number:', '-'],
+                ['Program:', '-'],
+            ]
+        else:
+            receipt_info = [
+                ['Receipt Number:', receipt_number],
+                ['Date:', payment.payment_date.strftime('%d/%m/%Y') if payment.payment_date else '-'],
+                ['Student Name:', f"{payment.student.user.first_name} {payment.student.user.last_name}"],
+                ['Student ID:', payment.student.student_id or '-'],
+                ['Roll Number:', payment.student.roll_number or '-'],
+                ['Program:', payment.student.program.name if payment.student.program else '-'],
+            ]
 
         receipt_table = Table(receipt_info, colWidths=[1.5*inch, 4*inch])
         receipt_table.setStyle(TableStyle([
@@ -1381,7 +1404,7 @@ def generate_fee_receipt_pdf(payment, institution=None):
         for p in FeePayment.objects.filter(
             fee_assignment__in=assignments, status='successful'
         ).order_by('id'):
-            running = paid_upto.get(p.fee_assignment_id, 0.0) + float(p.amount_paid)
+            running = paid_upto.get(p.fee_assignment_id, 0.0) + float(p.amount_paid or 0)
             paid_upto[p.fee_assignment_id] = running
             balance_after[p.id] = assignment_amounts.get(p.fee_assignment_id, 0.0) - running
 
@@ -1391,11 +1414,11 @@ def generate_fee_receipt_pdf(payment, institution=None):
                              if assignment and assignment.fee_structure
                              else pay.component_name or 'Fee')
 
-            assigned_amount = float(assignment.amount) if assignment and assignment.amount else float(pay.amount_paid)
-            paid_amount = float(pay.amount_paid)
+            assigned_amount = float(assignment.amount) if assignment and assignment.amount else float(pay.amount_paid or 0)
+            paid_amount = float(pay.amount_paid or 0)
             balance = balance_after.get(pay.id)
             if balance is None:
-                balance = float(assignment.remaining_balance) if assignment else (assigned_amount - paid_amount)
+                balance = float(assignment.remaining_balance or 0) if assignment else (assigned_amount - paid_amount)
 
             total_assigned += assigned_amount
             total_paid += paid_amount
@@ -1403,7 +1426,7 @@ def generate_fee_receipt_pdf(payment, institution=None):
 
             # Add concession info if present
             component_display = component_name
-            if assignment and assignment.concession_amount > 0:
+            if assignment and assignment.concession_amount and assignment.concession_amount > 0:
                 component_display += f"<br/><font size='8' color='#00aa00'>Concession: ₹{assignment.concession_amount}</font>"
 
             fee_data.append([

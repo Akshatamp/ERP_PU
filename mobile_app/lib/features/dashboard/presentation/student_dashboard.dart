@@ -56,9 +56,13 @@ class StudentDashboard extends ConsumerWidget {
 
     String greeting() {
       final h = DateTime.now().hour;
+
+      if (h < 5) return 'Good night';
       if (h < 12) return 'Good morning';
       if (h < 17) return 'Good afternoon';
-      return 'Good evening';
+      if (h < 21) return 'Good evening';
+
+      return 'Good night';
     }
 
     return Scaffold(
@@ -110,22 +114,23 @@ class StudentDashboard extends ConsumerWidget {
                   physics: const AlwaysScrollableScrollPhysics(),
                   padding: const EdgeInsets.all(12),
                   children: [
+                    _StudentInfoCard(dash: dash),
+                    SectionHeader(title: 'Overview', dense: true),
                     _StatGrid(
                       attendance: attendance,
                       pending: pending,
                       dash: dash,
                       todayCount: today.value?.length,
                     ),
-                    SectionHeader(title: "Today's classes"),
+                    SectionHeader(title: "Today's classes", dense: true),
                     _TodayClasses(today: today),
-                    _StudentInfoCard(dash: dash),
+                    SectionHeader(title: 'Quick actions', dense: true),
+                    _QuickActions(onTap: (route) => context.push(route)),
                     _SubjectAttendance(dash: dash),
-                    SectionHeader(title: 'Upcoming exams'),
+                    SectionHeader(title: 'Upcoming exams', dense: true),
                     const _UpcomingExams(),
                     _Deadlines(dash: dash),
                     _RecentLeaves(dash: dash),
-                    SectionHeader(title: 'Quick actions'),
-                    _QuickActions(onTap: (route) => context.push(route)),
                   ],
                 ),
               );
@@ -162,15 +167,16 @@ class _StatGrid extends StatelessWidget {
         crossAxisCount: 2,
         mainAxisSpacing: 10,
         crossAxisSpacing: 10,
-        // Tall enough for icon + value + label + sub at natural text sizes
-        // so card content never overlaps (see StatCard).
-        mainAxisExtent: 140,
+        // Compact: short cells sized for the reduced StatCard variant
+        // (icon → value → label → optional sub).
+        mainAxisExtent: 92,
       ),
       children: [
         StatCard(
           label: "Today's classes",
           icon: Icons.co_present_outlined,
           value: todayCount == null ? '…' : '$todayCount',
+          compact: true,
           onTap: () => context.push('/student/timetable'),
         ),
         attendance.when(
@@ -180,18 +186,21 @@ class _StatGrid extends StatelessWidget {
             value: Fmt.percent(s.overallPercentage),
             sub: '${s.subjects.length} subjects',
             color: ac.success,
+            compact: true,
             onTap: () => context.push('/student/attendance'),
           ),
           loading: () => const StatCard(
             label: 'Attendance',
             icon: Icons.fact_check_outlined,
             value: '…',
+            compact: true,
           ),
           error: (e, _) => StatCard(
             label: 'Attendance',
             icon: Icons.fact_check_outlined,
             value: '—',
             color: ac.warning,
+            compact: true,
             onTap: () => context.push('/student/attendance'),
           ),
         ),
@@ -199,6 +208,7 @@ class _StatGrid extends StatelessWidget {
           label: 'Current year',
           icon: Icons.school_outlined,
           value: d == null || d.currentYear.isEmpty ? '…' : d.currentYear,
+          compact: true,
           onTap: () => context.push('/student/timetable'),
         ),
         pending.when(
@@ -208,17 +218,20 @@ class _StatGrid extends StatelessWidget {
             value: '$n',
             sub: n == 0 ? 'All done!' : 'Due soon',
             color: n == 0 ? ac.success : ac.accentGradient[0],
+            compact: true,
             onTap: () => context.push('/student/assignments'),
           ),
           loading: () => const StatCard(
             label: 'Assignments',
             icon: Icons.pending_actions_outlined,
             value: '…',
+            compact: true,
           ),
           error: (e, _) => StatCard(
             label: 'Assignments',
             icon: Icons.pending_actions_outlined,
             value: '—',
+            compact: true,
             onTap: () => context.push('/student/assignments'),
           ),
         ),
@@ -229,6 +242,7 @@ class _StatGrid extends StatelessWidget {
           color: d == null || d.pendingLeaveCount == 0
               ? ac.success
               : ac.warning,
+          compact: true,
           onTap: () => context.push('/student/leaves'),
         ),
       ],
@@ -250,9 +264,7 @@ class _StudentInfoCard extends StatelessWidget {
     final rows = <(String, String)>[
       if (info.name.isNotEmpty) ('Name', info.name),
       if (info.studentId.isNotEmpty) ('Student ID', info.studentId),
-      if (info.rollNumber?.isNotEmpty ?? false)
-        ('Roll number', info.rollNumber!),
-      if (info.program.isNotEmpty) ('Program', info.program),
+      if (info.program.isNotEmpty) ('Program', Fmt.initials(info.program)),
       if (info.year.isNotEmpty) ('Year', info.year),
       if (info.section?.isNotEmpty ?? false) ('Section', info.section!),
     ];
@@ -260,15 +272,15 @@ class _StudentInfoCard extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SectionHeader(title: 'Student info'),
+        const SectionHeader(title: 'Student info', dense: true),
         Card(
           margin: EdgeInsets.zero,
           child: Padding(
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.all(8),
             child: Column(
               children: [
                 for (final (label, value) in rows)
-                  InfoRow(label: label, value: value),
+                  InfoRow(label: label, value: value, dense: true),
               ],
             ),
           ),
@@ -292,7 +304,7 @@ class _SubjectAttendance extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SectionHeader(title: 'Subject-wise attendance'),
+        const SectionHeader(title: 'Subject-wise attendance', dense: true),
         Card(
           margin: EdgeInsets.zero,
           child: Padding(
@@ -333,7 +345,7 @@ class _Deadlines extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SectionHeader(title: 'Assignment deadlines'),
+        const SectionHeader(title: 'Assignment deadlines', dense: true),
         for (final a in items.take(5))
           Card(
             margin: const EdgeInsets.only(bottom: 8),
@@ -376,7 +388,7 @@ class _RecentLeaves extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SectionHeader(title: 'Recent leaves'),
+        const SectionHeader(title: 'Recent leaves', dense: true),
         for (final l in items.take(5))
           Card(
             margin: const EdgeInsets.only(bottom: 8),
@@ -429,7 +441,7 @@ class _TodayClasses extends StatelessWidget {
           );
         }
         return SizedBox(
-          height: 96,
+          height: 80,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             itemCount: cells.length,
@@ -437,11 +449,11 @@ class _TodayClasses extends StatelessWidget {
             itemBuilder: (context, i) {
               final c = cells[i];
               return SizedBox(
-                width: 210,
+                width: 190,
                 child: Card(
                   margin: EdgeInsets.zero,
                   child: Padding(
-                    padding: const EdgeInsets.all(12),
+                    padding: const EdgeInsets.all(10),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
