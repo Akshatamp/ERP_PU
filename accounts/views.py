@@ -357,10 +357,13 @@ class UserListCreateView(generics.ListCreateAPIView):
             role_names = role__in.split(',')
             queryset = queryset.filter(role__name__in=role_names)
 
-        if is_active is not None:
-            queryset = queryset.filter(
-                is_active=is_active.lower() == "true"
-            )
+        # Deactivated users are blocked from every list by default. An
+        # explicit ?is_active=true|false still lets admins filter for them
+        # (e.g. the Users page "Inactive" status filter to re-activate).
+        if is_active is None:
+            queryset = queryset.filter(is_active=True)
+        else:
+            queryset = queryset.filter(is_active=is_active.lower() == "true")
 
         if institution:
             queryset = queryset.filter(institution__short_name=institution)

@@ -2,6 +2,7 @@ import logging
 
 from django.conf import settings
 from django.core.mail import EmailMessage
+from django.utils import timezone
 
 logger = logging.getLogger(__name__)
 
@@ -69,13 +70,25 @@ def get_user_email(user):
     return None
 
 
-def send_email_notification(notification):
+def send_email_notification(notification, force=False, attachment=None):
     """
     Send a notification to all resolved recipients over email.
 
     Recipients are resolved with the same target rules used for in-app and
     WhatsApp notifications (see utils.whatsapp.resolve_notification_users).
     Every attempt is logged to the EmailMessage table for visibility.
+
+    Auto-sends are exactly-once: the notification's ``email_sent_at`` is
+    claimed before any fan-out and recipients who already have a successful
+    EmailMessage row are skipped. Button-driven re-sends pass ``force=True``
+    to bypass both guards and email every recipient again.
+
+    ``attachment`` is an optional ``(filename, file_bytes)`` pair to attach,
+    bypassing the notification's FileField. This lets callers that generate a
+    file in-memory (e.g. the fee receipt PDF) carry it on the email even when
+    the media disk write failed on the host, so a media-dir permission/disk
+    failure can no longer silently strip the receipt. When ``None``, the
+    notification's ``attachment`` FileField is used (if any).
     """
     if not getattr(settings, "EMAIL_AUTO_SEND", True):
         return {"success": False, "error": "Email auto-send is disabled"}
@@ -87,13 +100,20 @@ def send_email_notification(notification):
         return {"success": False, "error": "Notification no longer exists"}
 
     from notification.models import Notification as NotificationModel
+    from notification.models import EmailMessage
+    from utils.whatsapp import resolve_notification_users
 
     if not NotificationModel.objects.filter(pk=notification.pk).exists():
         logger.warning("Notification %s no longer exists; skipping email send", notification.pk)
         return {"success": False, "error": "Notification no longer exists"}
 
-    from notification.models import EmailMessage
-    from utils.whatsapp import resolve_notification_users
+    if not force:
+        claimed = NotificationModel.objects.filter(
+            pk=notification.pk, email_sent_at__isnull=True
+        ).update(email_sent_at=timezone.now())
+        if not claimed:
+            return {"success": True, "skipped": True, "total": 0, "sent": 0,
+                    "details": [], "error": "", "message": "already-sent"}
 
     recipients = resolve_notification_users(notification)
     subject = notification.title
@@ -101,16 +121,22 @@ def send_email_notification(notification):
 
     # Resolve an attachment from the notification's FileField (if any), so a
     # single code path attaches files (e.g. receipt PDFs) automatically.
+    # An in-memory ``attachment`` overrides the stored FileField so generated
+    # files ride along even if the media disk write failed on the host.
     attachments = None
-    attachment_field = getattr(notification, "attachment", None)
-    if attachment_field:
-        try:
-            with attachment_field.open("rb") as fh:
-                data = fh.read()
-            filename = attachment_field.name.rsplit("/", 1)[-1]
-            attachments = [(filename, data, "application/pdf")]
-        except Exception as exc:
-            logger.error("Failed to load attachment for notification %s: %s", notification.id, exc)
+    if attachment:
+        filename, data = attachment
+        attachments = [(filename, data, "application/pdf")]
+    else:
+        attachment_field = getattr(notification, "attachment", None)
+        if attachment_field:
+            try:
+                with attachment_field.open("rb") as fh:
+                    data = fh.read()
+                filename = attachment_field.name.rsplit("/", 1)[-1]
+                attachments = [(filename, data, "application/pdf")]
+            except Exception as exc:
+                logger.error("Failed to load attachment for notification %s: %s", notification.id, exc)
 
     if not recipients:
         # Persist a failed log row so silent drops are visible to admins.
@@ -127,6 +153,19 @@ def send_email_notification(notification):
         except Exception as exc:
             logger.error("Failed to log email failure for notification %s: %s", notification.id, exc)
         return {"success": False, "error": "No recipients resolved for this notification"}
+
+    if not force:
+        already_sent = set(
+            EmailMessage.objects.filter(
+                notification_id=notification.pk,
+                recipient_id__isnull=False,
+                status__in=["sent", "delivered"],
+            ).values_list("recipient_id", flat=True)
+        )
+        recipients = [u for u in recipients if u.id not in already_sent]
+        if not recipients:
+            return {"success": True, "skipped": True, "total": 0, "sent": 0,
+                    "details": [], "error": "", "message": "already-sent"}
 
     results = []
 

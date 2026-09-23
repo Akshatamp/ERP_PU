@@ -8,7 +8,7 @@ class NotificationListSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Notification
-        fields = ['id', 'title', 'message', 'attachment', 'notification_type', 'priority', 'sent_by_name', 'sent_at', 'created_at', 'is_read']
+        fields = ['id', 'title', 'message', 'attachment', 'attachment_error', 'notification_type', 'priority', 'sent_by_name', 'sent_at', 'created_at', 'is_read']
 
     def get_is_read(self, obj):
         user = self.context['request'].user

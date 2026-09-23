@@ -65,7 +65,7 @@ INSTALLED_APPS = [
     "drf_yasg",
     "corsheaders",
     "django_filters",
-    "accounts",
+    "accounts.apps.AccountsConfig",
     "audit",
     "academic",
     "student",

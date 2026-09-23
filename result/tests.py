@@ -224,9 +224,11 @@ class PromotionUpcomingAcademicYearTests(TestCase):
             program=self.program, year_number=1, name='Year I',
             academic_year=self.current_ay, is_current=True
         )
+        # Year-II of the slot the promoted batch moves into belongs to the
+        # UPCOMING session (each session hosts its own Year-1 and Year-2 rows).
         self.year2 = CourseYear.objects.create(
             program=self.program, year_number=2, name='Year II',
-            academic_year=self.current_ay
+            academic_year=self.upcoming_ay
         )
 
         user = CustomUser.objects.create(
@@ -299,6 +301,11 @@ class PromotionUpcomingAcademicYearTests(TestCase):
         self.assertFalse(StudentPromotion.objects.filter(student=self.student).exists())
 
     def test_process_fails_without_upcoming_academic_year(self):
+        # A college without a planned next session hosts its Year-II inside
+        # the current session - so re-tag before removing the upcoming year
+        # (academic years are PROTECTED once course years reference them).
+        self.year2.academic_year = self.current_ay
+        self.year2.save()
         self.upcoming_ay.delete()
         client = auth_client(self.super_admin)
         response = client.post('/api/result/promotions/process/', self.process_payload(), format='json')

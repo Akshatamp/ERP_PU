@@ -289,12 +289,24 @@ class EnrollmentService:
                 admission_cycle_to_use = admission_cycle or application.admission_cycle
                 program = admission_cycle_to_use.program if admission_cycle_to_use else application.program_preference_1
 
-                # Find appropriate course year for the program (Year 1 for new students)
+                # Find appropriate course year for the program (Year 1 for new
+                # students), preferring the admission cycle's own academic year
+                # so each session's intake maps to its own Year-1 row.
                 from academic.models import CourseYear
-                course_year = CourseYear.objects.filter(
-                    program=program,
-                    year_number=1
-                ).first()
+                course_year = None
+                if (
+                    admission_cycle_to_use
+                    and admission_cycle_to_use.academic_year_id
+                ):
+                    course_year = CourseYear.objects.filter(
+                        program=program,
+                        year_number=1,
+                        academic_year=admission_cycle_to_use.academic_year,
+                    ).first()
+                if course_year is None:
+                    course_year = CourseYear.objects.filter(
+                        program=program, year_number=1
+                    ).first()
                 if not course_year:
                     raise ValidationError(
                         "The selected program has no Year 1 course year configured; "

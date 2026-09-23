@@ -53,7 +53,7 @@ class GradeCard(InstitutionAwareModel):
     total_marks = models.DecimalField(max_digits=7, decimal_places=2, default=0)
     max_marks = models.DecimalField(max_digits=7, decimal_places=2, default=0)
     percentage = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
-    overall_grade = models.CharField(max_length=5, blank=True)
+    overall_grade = models.CharField(max_length=20, blank=True)
     result_status = models.CharField(max_length=20, choices=RESULT_STATUS_CHOICES, default='pass')
     is_published = models.BooleanField(default=False)
     published_at = models.DateTimeField(null=True, blank=True)
