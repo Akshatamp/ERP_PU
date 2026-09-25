@@ -30,6 +30,7 @@ class GradeCardListSerializer(serializers.ModelSerializer):
     student_details = serializers.SerializerMethodField()
     results = serializers.SerializerMethodField()
     program_name = serializers.CharField(source='course_year.program.name', read_only=True)
+    program_short_name = serializers.CharField(source='course_year.program.short_name', read_only=True)
     academic_year_name = serializers.CharField(source='academic_year.year', read_only=True)
     generated_date = serializers.DateTimeField(source='generated_at', read_only=True)
 
@@ -39,7 +40,7 @@ class GradeCardListSerializer(serializers.ModelSerializer):
             'id', 'student', 'student_id', 'student_name', 'student_details', 'course_year',
             'year_name', 'academic_year', 'academic_year_name', 'total_marks', 'max_marks',
             'percentage', 'overall_grade', 'result_status', 'is_published', 'results',
-            'program_name', 'generated_date'
+            'program_name', 'program_short_name', 'generated_date'
         ]
         read_only_fields = ['institution']
 
@@ -50,7 +51,8 @@ class GradeCardListSerializer(serializers.ModelSerializer):
             'roll_number': student.roll_number,
             'first_name': student.user.first_name,
             'last_name': student.user.last_name,
-            'program_name': obj.course_year.program.name if obj.course_year and obj.course_year.program else ''
+            'program_name': obj.course_year.program.name if obj.course_year and obj.course_year.program else '',
+            'program_short_name': obj.course_year.program.short_name if obj.course_year and obj.course_year.program else ''
         }
 
     def get_results(self, obj):
@@ -105,6 +107,7 @@ class StudentGradeCardSerializer(serializers.ModelSerializer):
     student_details = serializers.SerializerMethodField()
     results = serializers.SerializerMethodField()
     program_name = serializers.CharField(source='course_year.program.name', read_only=True)
+    program_short_name = serializers.CharField(source='course_year.program.short_name', read_only=True)
     year_name = serializers.CharField(source='course_year.name', read_only=True)
     academic_year_name = serializers.CharField(source='academic_year.year', read_only=True)
     generated_date = serializers.DateTimeField(source='generated_at', read_only=True)
@@ -113,6 +116,7 @@ class StudentGradeCardSerializer(serializers.ModelSerializer):
         model = GradeCard
         fields = [
             'id', 'student', 'student_details', 'course_year', 'program_name',
+            'program_short_name',
             'year_name', 'academic_year', 'academic_year_name', 'total_marks',
             'max_marks', 'percentage', 'overall_grade', 'result_status',
             'is_published', 'results', 'generated_date'
@@ -125,7 +129,8 @@ class StudentGradeCardSerializer(serializers.ModelSerializer):
             'roll_number': student.roll_number,
             'first_name': student.user.first_name,
             'last_name': student.user.last_name,
-            'program_name': obj.course_year.program.name if obj.course_year else ''
+            'program_name': obj.course_year.program.name if obj.course_year else '',
+            'program_short_name': obj.course_year.program.short_name if obj.course_year and obj.course_year.program else ''
         }
 
     def get_results(self, obj):

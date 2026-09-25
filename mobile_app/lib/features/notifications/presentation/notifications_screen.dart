@@ -181,7 +181,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
       await showModalBottomSheet<void>(
         context: context,
         showDragHandle: true,
-        builder: (_) => Padding(
+        builder: (_) => SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -209,7 +209,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
               ),
               const SizedBox(height: 12),
               Text(
-                n.messageShort,
+                n.message,
                 style: Theme.of(context).textTheme.bodyMedium,
               ),
               const SizedBox(height: 16),
@@ -300,7 +300,7 @@ class _NotificationCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      item.messageShort,
+                      item.message,
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: cs.onSurfaceVariant,
                       ),

@@ -2,7 +2,7 @@ from django.urls import path
 from .views import (
     AssignmentListCreateView, AssignmentDetailView, AssignmentPublishView,
     AssignmentSubmissionListCreateView, AssignmentSubmissionDetailView,
-    AssignmentEvaluateView, AssignmentBulkEvaluateView, StudentAssignmentView,
+    AssignmentSubmissionDownloadView, AssignmentEvaluateView, AssignmentBulkEvaluateView, StudentAssignmentView,
     AssignmentSubmissionApproveView, AssignmentSubmissionRejectView,
     SuperAdminAssignmentStatsView, SuperAdminBulkAssignmentView, SuperAdminBulkSubmissionView
 )
@@ -13,6 +13,7 @@ urlpatterns = [
     path('assignments/<int:pk>/publish/', AssignmentPublishView.as_view(), name='assignment-publish'),
     path('assignment-submissions/', AssignmentSubmissionListCreateView.as_view(), name='assignment-submission-list-create'),
     path('assignment-submissions/<int:pk>/', AssignmentSubmissionDetailView.as_view(), name='assignment-submission-detail'),
+    path('assignment-submissions/<int:pk>/download/', AssignmentSubmissionDownloadView.as_view(), name='assignment-submission-download'),
     path('assignment-submissions/<int:pk>/evaluate/', AssignmentEvaluateView.as_view(), name='assignment-evaluate'),
     path('assignment-submissions/bulk-evaluate/', AssignmentBulkEvaluateView.as_view(), name='assignment-bulk-evaluate'),
     path('submissions/<int:pk>/approve/', AssignmentSubmissionApproveView.as_view(), name='assignment-submission-approve'),
