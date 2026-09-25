@@ -393,8 +393,17 @@ class FeePendingReminderView(APIView):
         )
 
         try:
-            from utils.email import send_email_notification
-            result = send_email_notification(notification)
+            from utils.email import send_email_notification, context_rows
+            result = send_email_notification(
+                notification,
+                context={
+                    "context_rows": context_rows({
+                        "Student": student_name,
+                        "Pending Items": f"{line_items}{extra}",
+                    }),
+                    "cta_label": "Pay Online",
+                },
+            )
             if not result.get("success"):
                 logger.warning(
                     "Reminder email for notification %s did not succeed: %s",
@@ -504,45 +513,39 @@ class FeeAssignmentBulkAssignStudentsView(APIView):
             }, status=status.HTTP_400_BAD_REQUEST)
 
         created_count = 0
-        updated_count = 0
+        skipped_count = 0
         for item in items:
             structure = structure_map[item['fee_structure_id']]
             concession_amount = FeeAssignmentSerializer._clamped_concession(item['concession_amount'], structure)
             for student in student_qs:
                 existing = FeeAssignment.objects.filter(student=student, fee_structure=structure).first()
                 if existing:
-                    existing.original_amount = structure.amount
-                    existing.amount = structure.amount - concession_amount
-                    existing.concession_amount = concession_amount
-                    existing.concession_reason = concession_reason
-                    existing.due_date = structure.due_date
-                    existing.status = 'pending'
-                    existing.save()
-                    updated_count += 1
-                else:
-                    FeeAssignment.objects.create(
-                        student=student,
-                        fee_structure=structure,
-                        amount=structure.amount - concession_amount,
-                        original_amount=structure.amount,
-                        concession_amount=concession_amount,
-                        concession_reason=concession_reason,
-                        due_date=structure.due_date,
-                        status='pending',
-                        assigned_by=request.user,
-                    )
-                    created_count += 1
+                    # Fee heads are frozen once assigned — never overwrite terms.
+                    skipped_count += 1
+                    continue
+                FeeAssignment.objects.create(
+                    student=student,
+                    fee_structure=structure,
+                    amount=structure.amount - concession_amount,
+                    original_amount=structure.amount,
+                    concession_amount=concession_amount,
+                    concession_reason=concession_reason,
+                    due_date=structure.due_date,
+                    status='pending',
+                    assigned_by=request.user,
+                )
+                created_count += 1
 
         create_audit_log(
             user=request.user, action='CREATE', module='fee_assignment',
             description=f"Assigned {len(assignment_items)} fee structure(s) to {len(student_ids)} student(s) "
-                        f"({created_count} created, {updated_count} updated)",
+                        f"({created_count} created, {skipped_count} skipped as already assigned)",
             request=request
         )
         return Response({
-            "message": f"{created_count} fee assignment(s) created, {updated_count} updated.",
+            "message": f"{created_count} fee assignment(s) created, {skipped_count} skipped (already assigned).",
             "created": created_count,
-            "updated": updated_count,
+            "skipped": skipped_count,
         })
 
 class FeePaymentListCreateView(generics.ListCreateAPIView):
@@ -1063,15 +1066,23 @@ class StudentScholarshipApproveView(APIView):
         ss.approved_at = timezone.now()
         ss.save()
         
-        # Apply concession to Tuition Fee assignment
+        # Apply concession to Tuition Fee assignment, but only while the
+        # assignment is unpaid — fee heads are frozen once money is collected.
         tuition_assignment = FeeAssignment.objects.filter(student=ss.student, fee_structure__fee_component__code='TUITION').first()
-        if tuition_assignment:
+        concession_applied = False
+        if tuition_assignment and not tuition_assignment.payments.filter(status='successful').exists():
             tuition_assignment.concession_amount += ss.concession_amount
             tuition_assignment.concession_reason = f"Scholarship: {ss.scholarship.name}"
             tuition_assignment.amount -= ss.concession_amount
             tuition_assignment.save()
-            
-        return Response({"message": "Scholarship approved and fee adjusted."})
+            concession_applied = True
+
+        if concession_applied:
+            return Response({"message": "Scholarship approved and fee adjusted."})
+        return Response({
+            "message": "Scholarship approved.",
+            "note": "Concession not applied to the tuition fee assignment because it has already been paid.",
+        })
 
 class FeeRefundListCreateView(generics.ListCreateAPIView):
     serializer_class = FeeRefundSerializer
@@ -1192,6 +1203,28 @@ class FeeRefundProcessView(APIView):
             return Response({"message": "Refund rejected"})
 
         return Response({"error": "Invalid action"}, status=status.HTTP_400_BAD_REQUEST)
+
+
+def _format_rs(amount):
+    """Format a decimal amount as 'Rs. 50,000.00' (Indian digit grouping)."""
+    try:
+        cents = int(round(float(amount) * 100))
+    except (TypeError, ValueError):
+        return f"Rs. {amount}"
+    sign = '-' if cents < 0 else ''
+    cents = abs(cents)
+    whole, frac = divmod(cents, 100)
+    s = str(whole)
+    if len(s) > 3:
+        head, tail = s[:-3], s[-3:]
+        groups = []
+        while len(head) > 2:
+            groups.insert(0, head[-2:])
+            head = head[:-2]
+        if head:
+            groups.insert(0, head)
+        s = ','.join(groups) + ',' + tail
+    return f"Rs. {sign}{s}.{frac:02d}"
 
 
 def generate_fee_receipt_pdf(payment, institution=None):
@@ -1326,32 +1359,11 @@ def generate_fee_receipt_pdf(payment, institution=None):
         # Build content - Generate two copies (Student and Office)
         story = []
 
-<<<<<<< HEAD
-        # Header (logo + institution name, if a logo is uploaded)
-        if institution_logo:
-            try:
-                from PIL import Image as PILImage
-                from reportlab.platypus import Image as RLImage
-
-                # Convert the logo to PNG up front. ReportLab's own decoder
-                # cannot read WebP (the likely logo format), and its lazy load
-                # happens during doc.build() — outside this try/except — which
-                # surfaced as an unhandled 500.
-                with PILImage.open(institution_logo.path) as pil:
-                    if pil.mode not in ('RGB', 'RGBA'):
-                        pil = pil.convert('RGBA')
-                    logo_buf = BytesIO()
-                    pil.save(logo_buf, format='PNG')
-                    logo_buf.seek(0)
-
-                logo_img = RLImage(logo_buf, width=0.75*inch, height=0.75*inch)
-=======
         for copy_number in range(2):
             copy_type = "Student Copy" if copy_number == 0 else "Office Copy"
 
             # Header (logo + institution name, if a logo is uploaded)
             if logo_img:
->>>>>>> fe75e3b8dfcfec252096bb085416a3570fd1f813
                 header_table = Table(
                     [[logo_img, Paragraph(f"{institution_name}<br/><font size=12>FEE RECEIPT ({copy_type})</font>", title_style)]],
                     colWidths=[1.0*inch, 5.0*inch]
@@ -1373,21 +1385,7 @@ def generate_fee_receipt_pdf(payment, institution=None):
                 story.append(Paragraph(f"({copy_type})", subtitle_style))
                 story.append(Spacer(1, 0.2*inch))
 
-<<<<<<< HEAD
-        # Receipt info box
-        if payment.student is None:
-            receipt_info = [
-                ['Receipt Number:', receipt_number],
-                ['Date:', payment.payment_date.strftime('%d/%m/%Y') if payment.payment_date else '-'],
-                ['Student Name:', '-'],
-                ['Student ID:', payment.student_id or '-'],
-                ['Roll Number:', '-'],
-                ['Program:', '-'],
-            ]
-        else:
-=======
             # Receipt info box
->>>>>>> fe75e3b8dfcfec252096bb085416a3570fd1f813
             receipt_info = [
                 ['Receipt Number:', receipt_number],
                 ['Date:', payment.payment_date.strftime('%d/%m/%Y') if payment.payment_date else '-'],
@@ -1415,27 +1413,12 @@ def generate_fee_receipt_pdf(payment, institution=None):
             story.append(Paragraph("Fee Details", header_style))
 
             # Fee details table
-            fee_data = [['Fee Component', 'Assigned (₹)', 'Paid (₹)', 'Balance (₹)']]
+            fee_data = [['Fee Component', 'Assigned (Rs.)', 'Paid (Rs.)', 'Balance (Rs.)']]
 
             total_assigned = 0
             total_paid = 0
             total_balance = 0
 
-<<<<<<< HEAD
-        # Balance as of each payment (inclusive): assignment.amount
-        # minus all successful payments up to that payment. Older
-        # part-payment receipts keep their historical balance when
-        # reprinted, and the final payment correctly shows zero.
-        assignment_amounts = {a.id: float(a.amount) for a in assignments}
-        paid_upto = {}
-        balance_after = {}
-        for p in FeePayment.objects.filter(
-            fee_assignment__in=assignments, status='successful'
-        ).order_by('id'):
-            running = paid_upto.get(p.fee_assignment_id, 0.0) + float(p.amount_paid or 0)
-            paid_upto[p.fee_assignment_id] = running
-            balance_after[p.id] = assignment_amounts.get(p.fee_assignment_id, 0.0) - running
-=======
             # Balance as of each payment (inclusive): assignment.amount
             # minus all successful payments up to that payment. Older
             # part-payment receipts keep their historical balance when
@@ -1449,7 +1432,6 @@ def generate_fee_receipt_pdf(payment, institution=None):
                 running = paid_upto.get(p.fee_assignment_id, 0.0) + float(p.amount_paid)
                 paid_upto[p.fee_assignment_id] = running
                 balance_after[p.id] = assignment_amounts.get(p.fee_assignment_id, 0.0) - running
->>>>>>> fe75e3b8dfcfec252096bb085416a3570fd1f813
 
             for pay in all_payments:
                 assignment = pay.fee_assignment
@@ -1457,49 +1439,37 @@ def generate_fee_receipt_pdf(payment, institution=None):
                                  if assignment and assignment.fee_structure
                                  else pay.component_name or 'Fee')
 
-<<<<<<< HEAD
-            assigned_amount = float(assignment.amount) if assignment and assignment.amount else float(pay.amount_paid or 0)
-            paid_amount = float(pay.amount_paid or 0)
-            balance = balance_after.get(pay.id)
-            if balance is None:
-                balance = float(assignment.remaining_balance or 0) if assignment else (assigned_amount - paid_amount)
-=======
                 assigned_amount = float(assignment.amount) if assignment and assignment.amount else float(pay.amount_paid)
                 paid_amount = float(pay.amount_paid)
                 balance = balance_after.get(pay.id)
                 if balance is None:
                     balance = float(assignment.remaining_balance) if assignment else (assigned_amount - paid_amount)
->>>>>>> fe75e3b8dfcfec252096bb085416a3570fd1f813
+                # A concession granted after payment may have pushed the balance
+                # negative; the receipt shows remaining due, never below zero.
+                balance = max(balance, 0.0)
 
                 total_assigned += assigned_amount
                 total_paid += paid_amount
                 total_balance += balance
 
-<<<<<<< HEAD
-            # Add concession info if present
-            component_display = component_name
-            if assignment and assignment.concession_amount and assignment.concession_amount > 0:
-                component_display += f"<br/><font size='8' color='#00aa00'>Concession: ₹{assignment.concession_amount}</font>"
-=======
                 # Add concession info if present
                 component_display = component_name
                 if assignment and assignment.concession_amount > 0:
-                    component_display += f"<br/><font size='8' color='#00aa00'>Concession: ₹{assignment.concession_amount}</font>"
->>>>>>> fe75e3b8dfcfec252096bb085416a3570fd1f813
+                    component_display += f"<br/><font size='8' color='#00aa00'>Concession: {_format_rs(assignment.concession_amount)}</font>"
 
                 fee_data.append([
                     Paragraph(component_display, normal_style),
-                    Paragraph(f"₹{assigned_amount:.2f}", amount_style),
-                    Paragraph(f"₹{paid_amount:.2f}", amount_style),
-                    Paragraph(f"₹{balance:.2f}", amount_style)
+                    Paragraph(_format_rs(assigned_amount), amount_style),
+                    Paragraph(_format_rs(paid_amount), amount_style),
+                    Paragraph(_format_rs(balance), amount_style)
                 ])
 
             # Total row
             fee_data.append([
                 'TOTAL',
-                f"₹{total_assigned:.2f}",
-                f"₹{total_paid:.2f}",
-                f"₹{total_balance:.2f}"
+                _format_rs(total_assigned),
+                _format_rs(total_paid),
+                _format_rs(total_balance)
             ])
 
             fee_table = Table(fee_data, colWidths=[2.5*inch, 1*inch, 1*inch, 1*inch])

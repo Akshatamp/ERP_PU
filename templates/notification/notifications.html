@@ -55,6 +55,13 @@
     </div>
 </div>
 
+<!-- Load More -->
+<div class="text-center mt-3 mb-3" id="loadMoreContainer" style="display: none;">
+    <button class="btn btn-outline-primary" id="loadMoreBtn">
+        <i class="fas fa-sync-alt"></i> Load More
+    </button>
+</div>
+
 <!-- Create Notification Modal -->
 <div id="createNotificationModal" class="modal">
     <div class="modal-content modal-lg">
@@ -164,7 +171,7 @@
     </div>
 </div>
 
-<script src="{% static 'js/pages/notifications.js' %}?v=2"></script>
+<script src="{% static 'js/pages/notifications.js' %}?v=3"></script>
 
 <script>
 document.addEventListener('DOMContentLoaded', () => NotificationsPage.init());

@@ -547,7 +547,11 @@ const FeeAssignment = {
 
         try {
 
-            const response = await Api.get(`/academic/programs/?department=${departmentId}`);
+            const params = { department: departmentId };
+
+            if (this.state.selectedAcademicYear) params.academic_year = this.state.selectedAcademicYear;
+
+            const response = await Api.get('/academic/programs/', params);
 
             this.state.programs = response.results || response;
 
@@ -583,7 +587,11 @@ const FeeAssignment = {
 
         try {
 
-            const response = await Api.get(`/academic/course-years/?program=${programId}`);
+            const params = { program: programId };
+
+            if (this.state.selectedAcademicYear) params.academic_year = this.state.selectedAcademicYear;
+
+            const response = await Api.get('/academic/course-years/', params);
 
             this.state.semesters = response.results || response;
 

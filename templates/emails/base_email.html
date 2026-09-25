@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="x-apple-disable-message-reformatting">
+<title>{{ subject|default:"Notification" }}</title>
+<style type="text/css">
+  body, table, td, a { -webkit-text-size-adjust: 100%; -ms-text-size-adjust: 100%; }
+  table { border-collapse: collapse; mso-table-lspace: 0pt; mso-table-rspace: 0pt; }
+  img { border: 0; outline: none; text-decoration: none; }
+  @media only screen and (max-width: 640px) {
+    .container { width: 100% !important; }
+    .body-pad { padding: 24px 20px !important; }
+  }
+</style>
+{% block extra_head %}{% endblock %}
+</head>
+<body style="margin:0; padding:0; background-color:#f4f6fb;">
+  <!-- Hidden preview text -->
+  <div style="display:none; max-height:0; overflow:hidden; mso-hide:all;">
+    {% block preheader %}{% endblock %}{{ title|default:"" }}
+  </div>
+
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#f4f6fb">
+    <tr>
+      <td align="center" style="padding:30px 12px;">
+        <table role="presentation" class="container" width="600" cellspacing="0" cellpadding="0" border="0" style="width:100%; max-width:600px;">
+
+          <!-- Header -->
+          <tr>
+            <td bgcolor="#1E40AF" style="background:linear-gradient(135deg,#3B82F6,#1E40AF); border-radius:12px 12px 0 0; padding:26px 30px; color:#ffffff;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                <tr>
+                  <td align="left" style="vertical-align:middle;">
+                    {% if institution_logo_url %}
+                      <img src="{{ institution_logo_url }}" alt="{{ brand_name }}" height="42" width="auto" style="height:42px; display:inline-block;">
+                    {% endif %}
+                  </td>
+                  <td align="right" style="vertical-align:middle; font-family:Arial,Helvetica,sans-serif; font-size:18px; font-weight:bold; letter-spacing:0.5px; color:#ffffff;">
+                    {{ brand_name }}
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Body -->
+          <tr>
+            <td class="body-pad" style="background:#ffffff; border-left:1px solid #e6eaf2; border-right:1px solid #e6eaf2; padding:34px 36px; color:#333c4f; font-family:Arial,Helvetica,sans-serif; font-size:15px; line-height:24px;">
+              {% block body %}{% endblock %}
+            </td>
+          </tr>
+
+          <!-- Footer -->
+          <tr>
+            <td style="background:#eef2fa; border:1px solid #e6eaf2; border-top:none; border-radius:0 0 12px 12px; padding:22px 28px; font-family:Arial,Helvetica,sans-serif; font-size:12px; line-height:20px; color:#6b7280;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                <tr><td align="center" style="font-size:14px; font-weight:bold; color:#1E40AF;">{{ brand_name }}</td></tr>
+                {% if institution_address %}<tr><td align="center" style="padding-top:4px;">{{ institution_address }}</td></tr>{% endif %}
+                {% if institution_email %}<tr><td align="center">{{ institution_email }}</td></tr>{% endif %}
+                <tr><td style="height:10px;"></td></tr>
+                <tr><td align="center">This is an automated message. Please do not reply to this email.</td></tr>
+                <tr><td align="center" style="padding-top:12px;">&copy; {{ year }} {{ brand_name }}. All rights reserved.</td></tr>
+              </table>
+            </td>
+          </tr>
+
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>

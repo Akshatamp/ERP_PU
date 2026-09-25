@@ -317,6 +317,32 @@ class SectionSeatLimitTests(TestCase):
         response = self._create(capacity=20)
         self.assertEqual(response.status_code, 201, response.data)
 
+    def test_previous_academic_year_sections_do_not_count(self):
+        # Seats allocated to a PREVIOUS year's intake must not consume the
+        # CURRENT cycle's 60 seats. Move the fixture's 40-seat allocation to
+        # the 2025-26 Year-1, then 30 new seats must fit in 2026-27.
+        self.section_a.delete()
+
+        old_ay = AcademicYear.objects.create(
+            year='2025-26', start_date='2025-06-01', end_date='2026-03-31'
+        )
+        old_year1 = CourseYear.objects.create(
+            program=self.program, year_number=1, name='Year I', academic_year=old_ay
+        )
+        Section.objects.create(
+            course_year=old_year1, name='A', capacity=40, institution=self.institution
+        )
+
+        response = self._create(capacity=30)
+        self.assertEqual(response.status_code, 201, response.data)
+
+        # The same 30 still exceeds the limit when charged against the same year
+        Section.objects.filter(course_year__academic_year=old_ay, course_year__program=self.program).update(
+            course_year=self.year1
+        )
+        moved_to_current_ay = self._create(capacity=30)
+        self.assertEqual(moved_to_current_ay.status_code, 400, moved_to_current_ay.data)
+
     def test_update_increasing_beyond_limit_rejected(self):
         # Total at the limit: A=40 + B=20 = 60. Raising A to 41 -> 61 > 60.
         self._create(capacity=20)
