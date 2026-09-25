@@ -1444,9 +1444,7 @@ def generate_fee_receipt_pdf(payment, institution=None):
                 balance = balance_after.get(pay.id)
                 if balance is None:
                     balance = float(assignment.remaining_balance) if assignment else (assigned_amount - paid_amount)
-                # A concession granted after payment may have pushed the balance
-                # negative; the receipt shows remaining due, never below zero.
-                balance = max(balance, 0.0)
+>>>>>>> fe75e3b8dfcfec252096bb085416a3570fd1f813
 
                 total_assigned += assigned_amount
                 total_paid += paid_amount
@@ -1455,7 +1453,8 @@ def generate_fee_receipt_pdf(payment, institution=None):
                 # Add concession info if present
                 component_display = component_name
                 if assignment and assignment.concession_amount > 0:
-                    component_display += f"<br/><font size='8' color='#00aa00'>Concession: {_format_rs(assignment.concession_amount)}</font>"
+                    component_display += f"<br/><font size='8' color='#00aa00'>Concession: ₹{assignment.concession_amount}</font>"
+>>>>>>> fe75e3b8dfcfec252096bb085416a3570fd1f813
 
                 fee_data.append([
                     Paragraph(component_display, normal_style),
