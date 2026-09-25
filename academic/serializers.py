@@ -289,7 +289,7 @@ class SectionSerializer(serializers.ModelSerializer):
             return data
 
         program = course_year.program
-        status = get_program_year1_seat_status(program)
+        status = get_program_year1_seat_status(program, academic_year_id=course_year.academic_year_id)
         cycle = status['cycle']
         if cycle is None:
             # No open admission cycle for this program — nothing to enforce

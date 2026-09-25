@@ -1,0 +1,8 @@
+{% extends "emails/base_email.html" %}
+{% block body %}
+  <h1 style="margin:0 0 14px; font-family:Arial,Helvetica,sans-serif; font-size:23px; line-height:30px; color:#111827;">Payment Received</h1>
+  <p style="margin:0 0 4px; font-family:Arial,Helvetica,sans-serif; font-size:15px; line-height:24px; color:#374151;">{{ message }}</p>
+  {% include "emails/partials/_info_table.html" %}
+  <p style="margin:0; font-family:Arial,Helvetica,sans-serif; font-size:13px; color:#6b7280;">A copy of your receipt is attached to this email.</p>
+  {% include "emails/partials/_cta.html" %}
+{% endblock %}

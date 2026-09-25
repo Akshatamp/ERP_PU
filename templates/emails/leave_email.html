@@ -1,0 +1,5 @@
+{% extends "emails/base_email.html" %}
+{% block preheader %}{{ title }}{% endblock %}
+{% block body %}
+  {% include "emails/partials/_notification_card.html" with section_label="Leave Request" %}
+{% endblock %}

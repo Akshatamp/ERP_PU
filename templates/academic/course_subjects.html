@@ -20,6 +20,10 @@
 <!-- Filter Bar -->
 <div class="filter-bar">
     <input type="text" id="searchInput" placeholder="Search by subject code or name...">
+    <select id="academicYearFilter">
+        <option value="">All Academic Years</option>
+        <option value="" disabled>Loading...</option>
+    </select>
     <select id="courseYearFilter">
         <option value="">All Years</option>
         <option value="" disabled>Loading...</option>
@@ -122,7 +126,7 @@
     </div>
 </div>
 
-<script src="{% static 'js/pages/course_subjects.js' %}?v=4"></script>
+<script src="{% static 'js/pages/course_subjects.js' %}?v=5"></script>
 <script>
     document.addEventListener('DOMContentLoaded', () => CourseSubjects.init());
 </script>

@@ -377,7 +377,7 @@ class SubjectWiseAttendanceSessionTests(HindiFacultyScenarioTestMixin, TestCase)
 
 
 class AttendanceSubmissionNotificationTests(HindiFacultyScenarioTestMixin, TestCase):
-    """Submitting attendance must notify the affected (absent/late/leave)
+    """Submitting attendance must notify the affected (absent)
     students and the responsible staff in-app and by email. WhatsApp is
     button-driven (no auto-send) and the API response exposes the student
     alert notification id for that button."""

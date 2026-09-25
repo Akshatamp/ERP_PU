@@ -263,6 +263,28 @@ const FeeStructure = {
 
 
 
+        // Structure form academic year change - reload years for the selected program
+
+        document.getElementById('structureAcademicYear').addEventListener('change', (e) => {
+
+            const programId = document.getElementById('structureProgram').value;
+
+            if (programId) {
+
+                this.loadStructureYears(programId);
+
+            } else {
+
+                document.getElementById('structureYear').innerHTML = '<option value="">Select Year</option>';
+
+                document.getElementById('structureYear').disabled = true;
+
+            }
+
+        });
+
+
+
         // Structure form year change - filter components by selected year
 
         document.getElementById('structureYear').addEventListener('change', (e) => {
@@ -714,7 +736,10 @@ const FeeStructure = {
 
         try {
 
-            const response = await Api.get(`/academic/course-years/?program=${programId}`);
+            const params = { program: programId };
+            if (this.state.selectedAcademicYear) params.academic_year = this.state.selectedAcademicYear;
+
+            const response = await Api.get('/academic/course-years/', params);
 
             this.state.years = response.results || response;
 
@@ -728,7 +753,9 @@ const FeeStructure = {
 
                 option.value = sem.id;
 
-                option.textContent = Utils.escapeHtml(sem.name || `Year ${(sem.year_number || '')}`);
+                const ayLabel = sem.academic_year_year ? ` (${Utils.escapeHtml(sem.academic_year_year)})` : '';
+
+                option.textContent = Utils.escapeHtml(sem.name || `Year ${(sem.year_number || '')}`) + ayLabel;
 
                 select.appendChild(option);
 
@@ -750,7 +777,11 @@ const FeeStructure = {
 
         try {
 
-            const response = await Api.get(`/academic/course-years/?program=${programId}`);
+            const params = { program: programId };
+            const modalAy = document.getElementById('structureAcademicYear').value;
+            if (modalAy) params.academic_year = modalAy;
+
+            const response = await Api.get('/academic/course-years/', params);
 
             const select = document.getElementById('structureYear');
 
@@ -762,7 +793,9 @@ const FeeStructure = {
 
                 option.value = sem.year_number;
 
-                option.textContent = Utils.escapeHtml(sem.name || `Year ${(sem.year_number || '')}`);
+                const ayLabel = sem.academic_year_year ? ` (${Utils.escapeHtml(sem.academic_year_year)})` : '';
+
+                option.textContent = Utils.escapeHtml(sem.name || `Year ${(sem.year_number || '')}`) + ayLabel;
 
                 select.appendChild(option);
 

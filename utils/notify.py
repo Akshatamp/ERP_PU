@@ -29,7 +29,7 @@ def send_whatsapp_auto(notification, attachment=None):
         return {"success": False, "error": "whatsapp-auto-send-exception"}
 
 
-def send_email_auto(notification, attachment=None):
+def send_email_auto(notification, attachment=None, context=None, template_name=None):
     """Best-effort guarded auto-send of a notification over email.
 
     Exactly-once: the underlying send_email_notification claims email_sent_at
@@ -38,11 +38,18 @@ def send_email_auto(notification, attachment=None):
     ``attachment`` is an optional ``(filename, file_bytes)`` pair that, when
     given, bypasses the notification's FileField so a file generated in-memory
     (e.g. a fee receipt PDF) rides along even if the media disk write failed.
+    ``context`` / ``template_name`` are forwarded to the email renderer.
     """
     try:
         from utils.email import send_email_notification
 
-        result = send_email_notification(notification, force=False, attachment=attachment)
+        result = send_email_notification(
+            notification,
+            force=False,
+            attachment=attachment,
+            context=context,
+            template_name=template_name,
+        )
         if not result.get("success"):
             logger.warning(
                 "Email send for notification %s did not succeed: %s",

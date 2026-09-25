@@ -73,7 +73,7 @@ class AdmissionCycle(InstitutionAwareModel):
         # allocated for this program (sections and cycle must stay in sync).
         from academic.services import get_program_year1_seat_status
 
-        status = get_program_year1_seat_status(self.program)
+        status = get_program_year1_seat_status(self.program, academic_year_id=self.academic_year_id)
         allocated = status['allocated']
         if allocated > 0 and self.total_seats < allocated:
             raise ValidationError(

@@ -2,7 +2,11 @@ const NotificationsPage = {
     state: {
         notifications: [],
         unreadCount: 0,
-        editingId: null
+        editingId: null,
+        page: 1,
+        pageSize: 10,
+        totalPages: 1,
+        isLoading: false
     },
 
     init() {
@@ -31,10 +35,15 @@ const NotificationsPage = {
             markAllBtn.addEventListener('click', () => this.markAllAsRead());
         }
         if (typeFilter) {
-            typeFilter.addEventListener('change', () => this.renderNotifications());
+            typeFilter.addEventListener('change', () => this.loadNotifications());
         }
         if (priorityFilter) {
-            priorityFilter.addEventListener('change', () => this.renderNotifications());
+            priorityFilter.addEventListener('change', () => this.loadNotifications());
+        }
+
+        const loadMoreBtn = document.getElementById('loadMoreBtn');
+        if (loadMoreBtn) {
+            loadMoreBtn.addEventListener('click', () => this.loadMore());
         }
 
         const detailModal = document.getElementById('notificationDetailModal');
@@ -50,10 +59,25 @@ const NotificationsPage = {
         }
     },
 
-    async loadNotifications() {
+    async loadNotifications(reset = true) {
         try {
-            const response = await Api.get('/notifications/', { ordering: '-created_at' });
-            this.state.notifications = response.results || response;
+            const params = {
+                ordering: '-created_at',
+                page_size: this.state.pageSize,
+                page: reset ? 1 : this.state.page
+            };
+            const typeEl = document.getElementById('typeFilter');
+            const priorityEl = document.getElementById('priorityFilter');
+            const type = typeEl ? typeEl.value : '';
+            const priority = priorityEl ? priorityEl.value : '';
+            if (type) params.notification_type = type;
+            if (priority) params.priority = priority;
+
+            const response = await Api.get('/notifications/', params);
+            const items = response.results || response;
+            this.state.page = response.page || 1;
+            this.state.totalPages = response.total_pages || 1;
+            this.state.notifications = reset ? items : this.state.notifications.concat(items);
             this.state.unreadCount = this.state.notifications.filter(n => !n.is_read).length;
 
             // Also fetch the unread count from API for consistency
@@ -61,9 +85,38 @@ const NotificationsPage = {
 
             this.renderNotifications();
             this.updateHeaderBadge();
+            this.updateLoadMore();
         } catch (error) {
             console.error('Failed to load notifications:', error);
             this.showError();
+        }
+    },
+
+    async loadMore() {
+        if (this.state.isLoading || this.state.page >= this.state.totalPages) return;
+        this.state.isLoading = true;
+        this.updateLoadMore();
+        try {
+            this.state.page += 1;
+            await this.loadNotifications(false);
+        } finally {
+            this.state.isLoading = false;
+            this.updateLoadMore();
+        }
+    },
+
+    updateLoadMore() {
+        const container = document.getElementById('loadMoreContainer');
+        const btn = document.getElementById('loadMoreBtn');
+        if (!container || !btn) return;
+        if (this.state.page < this.state.totalPages) {
+            container.style.display = 'block';
+            btn.disabled = this.state.isLoading;
+            btn.innerHTML = this.state.isLoading
+                ? '<i class="fas fa-spinner fa-spin"></i> Loading...'
+                : '<i class="fas fa-sync-alt"></i> Load More';
+        } else {
+            container.style.display = 'none';
         }
     },
 

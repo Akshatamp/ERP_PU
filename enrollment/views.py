@@ -76,8 +76,18 @@ def _create_welcome_notification(student, request_user):
             logger.exception("Welcome WhatsApp failed for notification %s", notification.pk)
 
         try:
-            from utils.email import send_email_notification
-            result = send_email_notification(notification)
+            from utils.email import send_email_notification, context_rows
+            result = send_email_notification(
+                notification,
+                template_name="emails/welcome_email.html",
+                context={
+                    "context_rows": context_rows({
+                        "Program": program_label,
+                        "Institution": institution_label,
+                    }),
+                    "cta_label": "Complete Your Profile",
+                },
+            )
             if not result.get("success"):
                 logger.warning(
                     "Welcome email for notification %s did not succeed: %s",

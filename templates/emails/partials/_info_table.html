@@ -1,0 +1,10 @@
+{% if context_rows %}
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:22px 0 6px; border:1px solid #e6eaf2; border-radius:8px;">
+  {% for row in context_rows %}
+  <tr>
+    <td style="padding:11px 16px; font-family:Arial,Helvetica,sans-serif; font-size:13px; color:#6b7280; width:130px; vertical-align:top;{% if not forloop.last %} border-bottom:1px solid #eef2fa;{% endif %}">{{ row.key }}</td>
+    <td style="padding:11px 16px; font-family:Arial,Helvetica,sans-serif; font-size:14px; color:#111827; font-weight:600;{% if not forloop.last %} border-bottom:1px solid #eef2fa;{% endif %}">{{ row.value }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% endif %}

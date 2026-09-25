@@ -120,7 +120,7 @@ def sync_year1_subjects_to_year2(year2):
     return created
 
 
-def get_program_year1_seat_status(program):
+def get_program_year1_seat_status(program, academic_year_id=None):
     """
     Return the Year-1 seat allocation status for a program.
 
@@ -134,26 +134,32 @@ def get_program_year1_seat_status(program):
 
     `cycle` is None when the program has no open (upcoming/active) admission
     cycle — callers use this to skip seat validation.
+
+    Intake seats are scoped to one academic year: admission cycles are created
+    per (program, academic year), so a previous year's Year-1 sections must not
+    consume the current cycle's seats. Pass `academic_year_id` to restrict both
+    the section allocation and the cycle lookup to that year; omit it to
+    inspect the program as a whole.
     """
     from admissions.models import AdmissionCycle
 
-    sections = list(
-        Section.objects.filter(
-            course_year__program=program,
-            course_year__year_number=1,
-            is_active=True,
-        ).select_related('course_year')
+    sections_qs = Section.objects.filter(
+        course_year__program=program,
+        course_year__year_number=1,
+        is_active=True,
     )
+    if academic_year_id is not None:
+        sections_qs = sections_qs.filter(course_year__academic_year_id=academic_year_id)
+    sections = list(sections_qs.select_related('course_year'))
     allocated = sum(section.capacity for section in sections)
 
-    cycle = (
-        AdmissionCycle.objects.filter(
-            program=program,
-            status__in=['upcoming', 'active'],
-        )
-        .order_by('-created_at')
-        .first()
+    cycle_qs = AdmissionCycle.objects.filter(
+        program=program,
+        status__in=['upcoming', 'active'],
     )
+    if academic_year_id is not None:
+        cycle_qs = cycle_qs.filter(academic_year_id=academic_year_id)
+    cycle = cycle_qs.order_by('-created_at').first()
 
     return {
         'cycle': cycle,

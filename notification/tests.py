@@ -140,7 +140,7 @@ class ExactlyOnceNotificationSendTests(TestCase):
 
         self.assertTrue(result['success'])
         self.assertEqual(send_email.call_count, 1)
-        _, _, kwargs = send_email.call_args
+        _, kwargs = send_email.call_args
         self.assertEqual(kwargs['attachments'], [('receipt.pdf', b'%PDF-1.4-fake', 'application/pdf')])
 
 
@@ -162,3 +162,69 @@ def notification_email_send(notification, attachment=None):
 def email_force_send(notification):
     from utils.email import send_email_notification
     return send_email_notification(notification, force=True)
+
+
+class EmailTemplateTests(TestCase):
+    """Branded HTML emails render for every type and carry an HTML part."""
+
+    def setUp(self):
+        set_allow_all(True)
+        self.institution = Institution.objects.create(name='Test College', short_name='TC')
+        set_current_institution(self.institution)
+        self.role = Role.objects.create(name='student', hierarchy_level=8)
+        self.user = CustomUser.objects.create(
+            username='stu1', email='stu@test.com',
+            role=self.role, institution=self.institution,
+            first_name='Stu', last_name='Dent',
+        )
+
+    def _notification(self, **overrides):
+        defaults = dict(
+            title='Exam Schedule', message='Line one.\nLine two.',
+            sent_by=self.user, target_users=[self.user.id],
+            sent_at=timezone.now(), institution=self.institution,
+        )
+        defaults.update(overrides)
+        return Notification.objects.create(**defaults)
+
+    def test_every_type_template_renders(self):
+        from utils.email import EMAIL_TEMPLATES, DEFAULT_EMAIL_TEMPLATE, render_notification_email
+
+        templates = set(EMAIL_TEMPLATES.values()) | {DEFAULT_EMAIL_TEMPLATE}
+        self.assertGreaterEqual(len(templates), 11)
+        for template in templates:
+            html = render_notification_email(self._notification(), template_name=template)
+            self.assertTrue(html, template)
+            self.assertIn('Exam Schedule', html)
+            self.assertIn('Test College', html)
+
+    @mock.patch('utils.email.send_email_message',
+                return_value={'success': True, 'status': 'sent'})
+    def test_send_email_notification_passes_html(self, send_email):
+        from utils.email import send_email_notification
+
+        result = send_email_notification(self._notification(), force=True)
+        self.assertTrue(result['success'])
+        _, kwargs = send_email.call_args
+        self.assertIsNotNone(kwargs.get('html'))
+        self.assertIn('Exam Schedule', kwargs['html'])
+
+    @override_settings(
+        EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
+        EMAIL_HOST='smtp.example.com',
+        EMAIL_HOST_USER='user@example.com',
+        EMAIL_USE_TLS=True,
+    )
+    def test_send_email_message_builds_multipart(self):
+        from django.core import mail
+        from utils.email import send_email_message
+
+        result = send_email_message(
+            'x@test.com', 'Hello', 'Plain body', html='<p>Rich <b>body</b></p>'
+        )
+        self.assertTrue(result['success'])
+        self.assertEqual(len(mail.outbox), 1)
+        message = mail.outbox[0]
+        self.assertEqual(message.subject, 'Hello')
+        self.assertEqual(message.body, 'Plain body')
+        self.assertEqual(message.alternatives, [('<p>Rich <b>body</b></p>', 'text/html')])

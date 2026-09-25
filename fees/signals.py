@@ -45,10 +45,10 @@ def _send_whatsapp_for_notification(notification, attachment=None):
     return send_whatsapp_auto(notification, attachment=attachment)
 
 
-def _send_email_for_notification(notification, attachment=None):
+def _send_email_for_notification(notification, attachment=None, **kwargs):
     """Best-effort auto-send of a notification over email. Never raises."""
     from utils.notify import send_email_auto
-    return send_email_auto(notification, attachment=attachment)
+    return send_email_auto(notification, attachment=attachment, **kwargs)
 
 
 def _fee_component_label(fee_structure):
@@ -143,7 +143,19 @@ def notify_fee_assignment_assigned(sender, instance, created, **kwargs):
             sent_at=timezone.now(),
         )
         _send_whatsapp_for_notification(notification)
-        _send_email_for_notification(notification)
+        from utils.email import context_rows
+        _send_email_for_notification(
+            notification,
+            context={
+                "institution": student.institution,
+                "context_rows": context_rows({
+                    "Student": student_name,
+                    "Fee": label,
+                    "Amount": _inr(instance.amount),
+                    "Due Date": due_text,
+                }),
+            },
+        )
     except Exception:
         logger.exception("Fee assignment notification failed for assignment %s", instance.pk)
 
@@ -163,6 +175,7 @@ def update_fee_assignment_status_on_payment(sender, instance, created, **kwargs)
     # Scenario A: notify the student of a successful payment receipt
     try:
         from notification.models import Notification
+        from utils.email import context_rows
         student = assignment.student
         if student and student.user_id:
             notification = Notification.objects.create(
@@ -219,6 +232,15 @@ def update_fee_assignment_status_on_payment(sender, instance, created, **kwargs)
             _send_email_for_notification(
                 notification,
                 attachment=(pdf_filename, pdf_bytes) if pdf_bytes else None,
+                template_name="emails/payment_receipt_email.html",
+                context={
+                    "institution": student.institution,
+                    "context_rows": context_rows({
+                        "Receipt No.": instance.receipt_number,
+                        "Amount Paid": _inr(instance.amount_paid),
+                        "Outstanding Balance": _inr(assignment.remaining_balance),
+                    }),
+                },
             )
             _PAYMENT_NOTIFICATION_IDS[instance.pk] = notification.pk
     except Exception:
