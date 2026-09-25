@@ -10,7 +10,7 @@ class NotificationItem {
   const NotificationItem({
     required this.id,
     required this.title,
-    required this.messageShort,
+    required this.message,
     required this.type,
     required this.priority,
     required this.sentByName,
@@ -20,7 +20,10 @@ class NotificationItem {
 
   final int id;
   final String title;
-  final String messageShort;
+
+  /// Full message body (`message` on the API; `message_short` kept as a
+  /// legacy fallback).
+  final String message;
   final String type;
   final String priority;
   final String sentByName;
@@ -31,7 +34,8 @@ class NotificationItem {
       NotificationItem(
         id: _int(json['id']),
         title: json['title'] as String? ?? '',
-        messageShort: json['message_short'] as String? ?? '',
+        message:
+            (json['message'] ?? json['message_short']) as String? ?? '',
         type: json['notification_type'] as String? ?? 'general',
         priority: json['priority'] as String? ?? 'medium',
         sentByName: json['sent_by_name'] as String? ?? '',

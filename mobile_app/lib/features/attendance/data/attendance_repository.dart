@@ -489,12 +489,23 @@ class AttendanceRepository {
 
   /// Active students in [sectionId] (roster — every page, so sections
   /// with more than 100 students are not truncated).
-  Future<List<RosterStudent>> roster(int sectionId) => fetchAllPages(
-    _dio,
-    '/student/students/',
-    queryParameters: {'current_section': sectionId, 'is_active': 'true'},
-    fromJson: RosterStudent.fromJson,
-  );
+  Future<List<RosterStudent>> roster(int sectionId) async {
+    final list = await fetchAllPages(
+      _dio,
+      '/student/students/',
+      queryParameters: {'current_section': sectionId, 'is_active': 'true'},
+      fromJson: RosterStudent.fromJson,
+    );
+    list.sort((a, b) {
+      final an =
+          int.tryParse(a.studentId.replaceAll(RegExp(r'[^0-9]'), '')) ?? -1;
+      final bn =
+          int.tryParse(b.studentId.replaceAll(RegExp(r'[^0-9]'), '')) ?? -1;
+      if (an >= 0 && bn >= 0 && an != bn) return an.compareTo(bn);
+      return a.studentId.compareTo(b.studentId);
+    });
+    return list;
+  }
 
   /// Existing session for section+date+subject, if one was already saved.
   Future<AttendanceSession?> findSession({

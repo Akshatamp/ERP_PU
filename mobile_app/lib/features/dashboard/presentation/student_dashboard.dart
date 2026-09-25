@@ -204,13 +204,6 @@ class _StatGrid extends StatelessWidget {
             onTap: () => context.push('/student/attendance'),
           ),
         ),
-        StatCard(
-          label: 'Current year',
-          icon: Icons.school_outlined,
-          value: d == null || d.currentYear.isEmpty ? '…' : d.currentYear,
-          compact: true,
-          onTap: () => context.push('/student/timetable'),
-        ),
         pending.when(
           data: (n) => StatCard(
             label: 'Pending assignments',

@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/files/file_service.dart';
 import '../../../core/network/dio_client.dart';
 import '../../../core/network/paginated.dart';
 
@@ -216,9 +217,10 @@ class ExamScheduleItem {
 
 /// Read/write access to assignments, submissions and exam schedules.
 class AssignmentRepository {
-  AssignmentRepository(this._dio);
+  AssignmentRepository(this._dio, this._files);
 
   final Dio _dio;
+  final FileService _files;
 
   /// Student's assignments with submission state (bare JSON array).
   Future<List<AssignmentItem>> myAssignments() async {
@@ -335,6 +337,23 @@ class AssignmentRepository {
     fromJson: SubmissionItem.fromJson,
   );
 
+  /// Authenticated download URL for a submission's attached document.
+  String submissionDownloadUrl(SubmissionItem s) =>
+      '/assignment/assignment-submissions/${s.id}/download/';
+
+  /// Downloads and opens the student's submitted document with the platform
+  /// viewer, falling back to the share sheet when no handler exists.
+  Future<void> openSubmission(SubmissionItem s) {
+    // The serializer returns a relative /media/... path — use its tail as a
+    // friendly filename; the DRF download endpoint serves the bytes.
+    final raw = s.attachmentUrl ?? '';
+    final name = raw.split('/').last.split('?').first;
+    return _files.downloadAndOpen(
+      submissionDownloadUrl(s),
+      fileName: name.isEmpty ? 'submission' : Uri.decodeComponent(name),
+    );
+  }
+
   /// Submits the student's work (multipart with optional file).
   Future<void> submit({
     required int assignmentId,
@@ -375,7 +394,10 @@ class AssignmentRepository {
 
 final assignmentRepositoryProvider = Provider<AssignmentRepository>((ref) {
   ref.keepAlive();
-  return AssignmentRepository(ref.watch(dioProvider));
+  return AssignmentRepository(
+    ref.watch(dioProvider),
+    ref.watch(fileServiceProvider),
+  );
 });
 
 /// Student's assignments (dashboard + list tab).

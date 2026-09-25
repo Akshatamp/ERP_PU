@@ -83,7 +83,7 @@ void main() {
     }, skip: !_live);
 
     test('my assignments + exam schedules', () async {
-      final repo = AssignmentRepository(dio);
+      final repo = AssignmentRepository(dio, FileService(dio));
       expect(await repo.myAssignments(), isA<List<AssignmentItem>>());
       expect(await repo.examSchedules(), isA<List<ExamScheduleItem>>());
     }, skip: !_live);

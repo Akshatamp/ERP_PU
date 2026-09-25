@@ -136,7 +136,7 @@ class StatCard extends StatelessWidget {
     final valueText = Text(
       value,
       style: (compact
-              ? theme.textTheme.titleSmall
+              ? theme.textTheme.titleLarge
               : theme.textTheme.headlineSmall)
           ?.copyWith(fontWeight: FontWeight.w700),
       maxLines: 1,
@@ -152,7 +152,10 @@ class StatCard extends StatelessWidget {
         ? null
         : Text(
             sub!,
-            style: theme.textTheme.bodySmall?.copyWith(
+            style: (compact
+                    ? theme.textTheme.labelSmall
+                    : theme.textTheme.bodySmall)
+                ?.copyWith(
               color: tint,
               fontWeight: FontWeight.w600,
             ),
@@ -169,36 +172,102 @@ class StatCard extends StatelessWidget {
           padding: EdgeInsets.all(compact ? 4 : 12),
           child: LayoutBuilder(
             builder: (context, constraints) {
-              // Content stacks naturally from the top with rigid sizes
-              // (no Flexible): icon → value → label → sub. Texts ellipsize
-              // to one line, so nothing ever draws over its neighbour even
-              // when a grid cell is tight. The Spacer only exists in bounded
-              // height (grid) to absorb leftover space, keeping every card
-              // the same height; in unbounded scroll views it is omitted.
+              // Rigid sizes only (no Flexible): text ellipsizes to one line,
+              // so nothing ever draws over its neighbour in a tight cell.
+              // Spacer only exists in bounded height (grid) to absorb
+              // leftover space; it is omitted in unbounded scroll views.
               final bounded = constraints.hasBoundedHeight;
+
+              if (compact) {
+                // Two halves side-by-side: left = icon + value stacked
+                // vertically (value keeps most of the width), right =
+                // label (wraps to two lines instead of clipping) with the
+                // optional sub below it.
+                final compactLabel = Text(
+                  label,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: cs.onSurfaceVariant,
+                    height: 1.2,
+                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.start,
+                );
+                final left = Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 24,
+                      height: 24,
+                      decoration: BoxDecoration(
+                        color: tint.withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: tint.withValues(alpha: 0.18),
+                          width: 0.5,
+                        ),
+                      ),
+                      child: Icon(icon, size: 16, color: tint),
+                    ),
+                    const SizedBox(height: 4),
+                    valueText,
+                  ],
+                );
+                final right = Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    compactLabel,
+                    if (sub != null) ...[
+                      const SizedBox(height: 2),
+                      subText!,
+                    ],
+                  ],
+                );
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: left,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      flex: 7,
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: right,
+                      ),
+                    ),
+                  ],
+                );
+              }
+
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Container(
-                    width: compact ? 20 : 32,
-                    height: compact ? 20 : 32,
+                    width: 32,
+                    height: 32,
                     decoration: BoxDecoration(
                       color: tint.withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(compact ? 8 : 12),
+                      borderRadius: BorderRadius.circular(12),
                       border: Border.all(
                         color: tint.withValues(alpha: 0.18),
                         width: 0.5,
                       ),
                     ),
-                    child: Icon(icon, size: compact ? 13 : 18, color: tint),
+                    child: Icon(icon, size: 18, color: tint),
                   ),
-                  SizedBox(height: compact ? 4 : 10),
+                  const SizedBox(height: 10),
                   FittedBox(
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerLeft,
                     child: valueText,
                   ),
-                  SizedBox(height: compact ? 1 : 2),
+                  const SizedBox(height: 2),
                   labelText,
                   if (sub != null) ...[
                     const SizedBox(height: 1),

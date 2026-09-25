@@ -32,6 +32,7 @@ class AllocatedSection {
     required this.name,
     required this.courseYearName,
     required this.programName,
+    this.programShortName = '',
     this.programId,
     this.studentCount = 0,
     this.academicYearId,
@@ -41,12 +42,17 @@ class AllocatedSection {
   final String name;
   final String courseYearName;
   final String programName;
+
+  /// Backend `program.short_name` (e.g. `PCMB`).
+  final String programShortName;
   final int? programId;
   final int studentCount;
   final int? academicYearId;
 
-  /// e.g. "CSE · Year 1 · A".
-  String get fullName => '$programName · $courseYearName · $name';
+  /// e.g. "PCMB · Year 1 · A" (short name preferred, full as fallback).
+  String get fullName =>
+      '${programShortName.isNotEmpty ? programShortName : programName} · '
+      '$courseYearName · $name';
 
   factory AllocatedSection.fromJson(Map<String, dynamic> json) =>
       AllocatedSection(
@@ -56,6 +62,9 @@ class AllocatedSection {
         name: json['name']?.toString() ?? '',
         courseYearName: json['course_year_name']?.toString() ?? '',
         programName: json['program_name']?.toString() ?? '',
+        programShortName: json['program_short_name']?.toString() ??
+            json['course_year_program']?.toString() ??
+            '',
         programId: json['program_id'] is int
             ? json['program_id'] as int
             : int.tryParse('${json['program_id']}'),

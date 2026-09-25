@@ -1,3 +1,4 @@
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -173,6 +174,139 @@ class SuperAdminEvaluateSubmissionTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 400, response.data)
+
+
+class AssignmentSubmissionDownloadTests(TestCase):
+    """GET /api/assignment/assignment-submissions/<pk>/download/ must serve
+    the attachment to the assignment's faculty (and admins) only."""
+
+    def setUp(self):
+        set_allow_all(True)
+        self.institution = Institution.objects.create(name='Download Test College', short_name='DLT')
+        set_current_institution(self.institution)
+
+        self.super_admin_role = Role.objects.create(
+            name='super_admin', display_name='Super Admin', hierarchy_level=1
+        )
+        self.faculty_role = Role.objects.create(
+            name='faculty', display_name='Faculty', hierarchy_level=4
+        )
+        self.student_role = Role.objects.create(
+            name='student', display_name='Student', hierarchy_level=8
+        )
+
+        self.super_admin = CustomUser.objects.create(
+            username='sup', email='sup@test.com', role=self.super_admin_role,
+            institution=self.institution, first_name='Super', last_name='Admin'
+        )
+        self.faculty = CustomUser.objects.create(
+            username='facdl', email='facdl@test.com', role=self.faculty_role,
+            institution=self.institution, first_name='Pro', last_name='DL'
+        )
+        self.other_faculty = CustomUser.objects.create(
+            username='otherfac', email='other@test.com', role=self.faculty_role,
+            institution=self.institution, first_name='Other', last_name='Faculty'
+        )
+        student_user = CustomUser.objects.create(
+            username='stdl', email='stdl@test.com', role=self.student_role,
+            institution=self.institution, first_name='Stu', last_name='DL'
+        )
+
+        self.academic_year = AcademicYear.objects.create(
+            year='2026-27', start_date='2026-06-01', end_date='2027-03-31', is_current=True
+        )
+        self.department = Department.objects.create(code='BCA', name='Computer Applications', short_name='BCA')
+        self.program = Program.objects.create(
+            department=self.department, code='BCA', name='BCA', short_name='BCA'
+        )
+        self.course_year = CourseYear.objects.create(
+            program=self.program, year_number=1, name='Year I',
+            academic_year=self.academic_year, is_current=True
+        )
+        self.section = Section.objects.create(
+            course_year=self.course_year, name='A', institution=self.institution
+        )
+        subject_master = SubjectMaster.objects.create(code='MATH', name='Mathematics')
+        self.course_subject = CourseSubject.objects.create(
+            course_year=self.course_year, subject=subject_master, is_elective=False
+        )
+
+        self.assignment = Assignment.objects.create(
+            title='Unit 1 Homework',
+            description='Solve all problems',
+            course_subject=self.course_subject,
+            section=self.section,
+            faculty=self.faculty,
+            academic_year=self.academic_year,
+            assignment_type='homework',
+            max_marks=50,
+            due_date='2026-08-10T23:59:00Z',
+            is_published=True,
+            status='published',
+            institution=self.institution
+        )
+
+        self.student = Student.objects.create(
+            user=student_user, student_id='BCA270002',
+            department=self.department, program=self.program,
+            current_year=self.course_year, admission_type='regular',
+            date_of_birth='2008-01-01', gender='male',
+            academic_year=self.academic_year, institution=self.institution
+        )
+
+        self.submission = AssignmentSubmission.objects.create(
+            assignment=self.assignment,
+            student=self.student,
+            submission_text='My answers',
+            status='submitted',
+            submitted_at='2026-08-09T10:00:00Z',
+            institution=self.institution
+        )
+        self.submission.attachment.save(
+            'answers.pdf',
+            SimpleUploadedFile('answers.pdf', b'%PDF-1.4 fake pdf body'),
+            save=True,
+        )
+
+    def _url(self):
+        return f'/api/assignment/assignment-submissions/{self.submission.id}/download/'
+
+    def test_assignment_faculty_can_download_attachment(self):
+        client = auth_client(self.faculty)
+        response = client.get(self._url())
+
+        self.assertEqual(response.status_code, 200)
+        body = b''.join(response.streaming_content)
+        self.assertEqual(body, b'%PDF-1.4 fake pdf body')
+        self.assertIn(
+            'attachment; filename="answers',
+            response.headers['Content-Disposition'],
+        )
+
+    def test_super_admin_can_download_attachment(self):
+        client = auth_client(self.super_admin)
+        response = client.get(self._url())
+
+        self.assertEqual(response.status_code, 200, b''.join(response.streaming_content)[:200])
+
+    def test_other_faculty_cannot_download_attachment(self):
+        client = auth_client(self.other_faculty)
+        response = client.get(self._url())
+
+        self.assertEqual(response.status_code, 403, response.content[:200])
+
+    def test_student_cannot_download_attachment(self):
+        client = auth_client(self.student.user)
+        response = client.get(self._url())
+
+        self.assertEqual(response.status_code, 403, response.content[:200])
+
+    def test_download_404_when_no_attachment(self):
+        self.submission.attachment.delete(save=True)
+        client = auth_client(self.faculty)
+        response = client.get(self._url())
+
+        self.assertEqual(response.status_code, 404, response.content[:200])
 
 
 class AssignmentCreateAcademicYearFallbackTests(TestCase):

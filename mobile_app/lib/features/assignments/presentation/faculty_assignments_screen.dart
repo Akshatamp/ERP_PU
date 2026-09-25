@@ -322,6 +322,9 @@ class _SubmissionsSheetState extends ConsumerState<_SubmissionsSheet> {
   String? _error;
   bool _loading = true;
 
+  /// Submission ids currently downloading their attached document.
+  final Set<int> _opening = {};
+
   @override
   void initState() {
     super.initState();
@@ -378,6 +381,20 @@ class _SubmissionsSheetState extends ConsumerState<_SubmissionsSheet> {
     }
   }
 
+  Future<void> _openAttachment(SubmissionItem s) async {
+    setState(() => _opening.add(s.id));
+    try {
+      await ref.read(assignmentRepositoryProvider).openSubmission(s);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(e.message)));
+    } finally {
+      if (mounted) setState(() => _opening.remove(s.id));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -417,9 +434,50 @@ class _SubmissionsSheetState extends ConsumerState<_SubmissionsSheet> {
               margin: const EdgeInsets.only(bottom: 8),
               child: ListTile(
                 title: Text(s.studentName),
-                subtitle: Text(
-                  '${s.studentId} · ${Fmt.date(s.submittedAt)}'
-                  '${s.attachmentUrl == null ? '' : ' · 📎 attached'}',
+                subtitle: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('${s.studentId} · ${Fmt.date(s.submittedAt)}'),
+                    if (s.attachmentUrl != null)
+                      InkWell(
+                        onTap: _opening.contains(s.id)
+                            ? null
+                            : () => _openAttachment(s),
+                        borderRadius: BorderRadius.circular(6),
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (_opening.contains(s.id))
+                                const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              else
+                                Icon(
+                                  Icons.attach_file,
+                                  size: 16,
+                                  color: theme.colorScheme.primary,
+                                ),
+                              const SizedBox(width: 4),
+                              Text(
+                                _opening.contains(s.id)
+                                    ? 'Opening…'
+                                    : 'Open attached document',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: theme.colorScheme.primary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
                 trailing: FilledButton.tonal(
                   onPressed: s.marks == null ? () => _evaluate(s) : null,
