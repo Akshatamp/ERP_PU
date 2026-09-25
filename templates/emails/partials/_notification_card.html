@@ -1,0 +1,17 @@
+<span style="display:inline-block; padding:4px 12px; border-radius:999px; background:#EFF6FF; color:#1E40AF; font-family:Arial,Helvetica,sans-serif; font-size:12px; font-weight:bold; letter-spacing:0.5px; text-transform:uppercase;">{{ notification_type_label }}</span>
+<span style="display:inline-block; padding:4px 12px; border-radius:999px; background:#E5E7EB; color:#374151; font-family:Arial,Helvetica,sans-serif; font-size:12px; font-weight:bold; margin-left:6px;">{{ priority_label }}</span>
+
+<h1 style="margin:18px 0 10px; font-family:Arial,Helvetica,sans-serif; font-size:22px; line-height:28px; color:#111827;">{{ title }}</h1>
+
+<p style="margin:0; font-family:Arial,Helvetica,sans-serif; font-size:15px; line-height:24px; color:#374151;">{{ message|linebreaksbr }}</p>
+
+{% if section_label %}
+<p style="margin:18px 0 0; font-family:Arial,Helvetica,sans-serif; font-size:13px; color:#111827; font-weight:bold; text-transform:uppercase; letter-spacing:0.5px;">{{ section_label }}</p>
+{% endif %}
+
+{% include "emails/partials/_info_table.html" %}
+{% include "emails/partials/_cta.html" %}
+
+{% if sent_at %}
+<p style="margin:22px 0 0; font-family:Arial,Helvetica,sans-serif; font-size:12px; color:#9ca3af;">Sent on {{ sent_at|date:"d M Y, H:i" }}</p>
+{% endif %}

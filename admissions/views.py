@@ -58,12 +58,12 @@ def _send_whatsapp_text(phone, body):
         logger.exception("WhatsApp text send failed to %s", phone)
 
 
-def _send_email_text(to_email, subject, body):
+def _send_email_text(to_email, subject, body, **kwargs):
     """Best-effort direct email send to an applicant address. Never raises."""
     try:
         if to_email:
             from utils.email import send_email_text
-            send_email_text(to_email, subject, body)
+            send_email_text(to_email, subject, body, **kwargs)
     except Exception:
         logger.exception("Email text send failed to %s", to_email)
 
@@ -91,10 +91,20 @@ def notify_application_submitted(application):
             body += f" Program: {program_label}."
         body += " Track status on the admissions portal."
         _send_whatsapp_text(application.phone, body)
+        from utils.email import context_rows
         _send_email_text(
             application.email,
             "Admission Application Submitted",
             body,
+            template_name="emails/admission_applied_email.html",
+            context={
+                "institution": getattr(application, "institution", None),
+                "context_rows": context_rows({
+                    "Application No.": application.application_number,
+                    "Program": program_label,
+                }),
+                "cta_label": "Track Your Application",
+            },
         )
     except Exception:
         logger.exception("Admission submitted notification failed for %s", application.pk)
@@ -118,10 +128,20 @@ def notify_enrollment(application, student=None):
         body = f"Your application {application.application_number} has been enrolled."
         if program_label:
             body += f" Welcome to {program_label}!"
+        from utils.email import context_rows
         _send_email_text(
             application.email,
             "Admission Enrollment Confirmed",
             body,
+            template_name="emails/admission_confirmed_email.html",
+            context={
+                "institution": getattr(application, "institution", None),
+                "context_rows": context_rows({
+                    "Application No.": application.application_number,
+                    "Program": program_label,
+                }),
+                "cta_label": "Login to Portal",
+            },
         )
 
         # C) In-app welcome notification for the new student + admin staff

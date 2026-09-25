@@ -363,11 +363,11 @@ class ConcessionClampTests(TestCase):
         self.assertEqual(float(assignment.concession_amount), 50000)
         self.assertEqual(float(assignment.amount), 0)
 
-    def test_edit_concession_recomputes_amount(self):
-        """Regression: PUT edits used to save the concession without recomputing amount."""
+    def test_edit_concession_rejected_after_assignment(self):
+        """Fee heads are frozen once assigned — concession edits are refused."""
         from fees.models import FeeAssignment
 
-        FeeAssignment.objects.create(
+        assignment = FeeAssignment.objects.create(
             student=self.student, fee_structure=self.fs,
             amount=50000, original_amount=50000, status='paid',
             institution=self.institution
@@ -375,19 +375,17 @@ class ConcessionClampTests(TestCase):
 
         client = auth_client(self.super_admin)
         response = client.put(
-            f'/api/fees/fee-assignments/{FeeAssignment.objects.first().id}/',
+            f'/api/fees/fee-assignments/{assignment.id}/',
             self._payload(concession_amount=15000), format='json'
         )
-        self.assertEqual(response.status_code, 200, response.data)
-        set_current_institution(self.institution)
+        self.assertEqual(response.status_code, 400, response.data)
 
-        assignment = FeeAssignment.objects.get(student=self.student, fee_structure=self.fs)
-        self.assertEqual(float(assignment.concession_amount), 15000)
-        self.assertEqual(float(assignment.amount), 35000)
-        # Status resets on re-assignment (matches create semantics)
-        self.assertEqual(assignment.status, 'pending')
+        assignment.refresh_from_db()
+        self.assertEqual(float(assignment.concession_amount), 0)
+        self.assertEqual(float(assignment.amount), 50000)
+        self.assertEqual(assignment.status, 'paid')
 
-    def test_edit_clamps_over_limit_concession(self):
+    def test_edit_clamps_over_limit_concession_blocked(self):
         from fees.models import FeeAssignment
 
         assignment = FeeAssignment.objects.create(
@@ -399,11 +397,11 @@ class ConcessionClampTests(TestCase):
         client = auth_client(self.super_admin)
         response = client.put(f'/api/fees/fee-assignments/{assignment.id}/',
                               self._payload(concession_amount=80000), format='json')
-        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.status_code, 400, response.data)
 
         assignment.refresh_from_db()
-        self.assertEqual(float(assignment.concession_amount), 50000)
-        self.assertEqual(float(assignment.amount), 0)
+        self.assertEqual(float(assignment.concession_amount), 0)
+        self.assertEqual(float(assignment.amount), 50000)
 
     def test_negative_concession_rejected(self):
         client = auth_client(self.super_admin)
@@ -412,6 +410,13 @@ class ConcessionClampTests(TestCase):
         ), format='json')
         self.assertEqual(response.status_code, 400, response.data)
         self.assertIn('concession_amount', response.data)
+
+    def test_format_rs(self):
+        from fees.views import _format_rs
+        self.assertEqual(_format_rs(50000), 'Rs. 50,000.00')
+        self.assertEqual(_format_rs(1234567.8), 'Rs. 12,34,567.80')
+        self.assertEqual(_format_rs(0), 'Rs. 0.00')
+        self.assertEqual(_format_rs(-25000), 'Rs. -25,000.00')
 
 
 class FeePaymentMinimumTests(TestCase):
@@ -778,32 +783,25 @@ class FeeAssignmentNotificationTests(TestCase):
             {'notify_stu@fee.com', 'notify_super@fee.com', 'notify_staff@fee.com', 'notify_acct@fee.com'},
         )
 
-    def test_reassign_same_terms_is_idempotent(self):
+    def test_reassign_same_terms_is_rejected(self):
         client = auth_client(self.super_admin)
         payload = {'student': self.student.id, 'fee_structure': self.fs_tuition.id}
         self.assertEqual(self._post_assignment(client, payload).status_code, 201)
         self.assertEqual(self._fee_notifications().count(), 1)
 
-        # Re-assigning with identical terms must NOT spam the student again
-        self.assertEqual(self._post_assignment(client, payload).status_code, 201)
+        # Re-assigning an existing (student, head) pair is now refused
+        self.assertEqual(self._post_assignment(client, payload).status_code, 400)
         self.assertEqual(self._fee_notifications().count(), 1)
 
-    def test_reassign_with_changed_concession_notifies_update(self):
+    def test_reassign_with_concession_is_rejected(self):
         client = auth_client(self.super_admin)
         payload = {'student': self.student.id, 'fee_structure': self.fs_tuition.id}
         self.assertEqual(self._post_assignment(client, payload).status_code, 201)
 
-        # Re-assign with a concession -> financial terms changed -> "Fee Updated"
         payload['concession_amount'] = '2000.00'
         payload['concession_reason'] = 'Sports quota'
-        self.assertEqual(self._post_assignment(client, payload).status_code, 201)
-
-        notifications = self._fee_notifications()
-        self.assertEqual(notifications.count(), 2)
-        updated = notifications[1]
-        self.assertTrue(updated.title.startswith('Fee Updated'))
-        self.assertIn('20,000', updated.message)
-        self.assertIn('18,000', updated.message)
+        self.assertEqual(self._post_assignment(client, payload).status_code, 400)
+        self.assertEqual(self._fee_notifications().count(), 1)
 
     def test_status_only_update_does_not_notify(self):
         from fees.models import FeeAssignment
@@ -897,11 +895,17 @@ class PaymentReceiptNotificationTests(TestCase):
         notification = Notification.objects.get(title__startswith='Payment Received')
         notification.refresh_from_db()
         self.assertIn('PDF saved to media failed', notification.attachment_error)
-        send_wa.assert_called_once_with(
+
+        # A "Fee Settled" alert also fires for the fully-paid head, so the
+        # receipt notification is just one of the WhatsApp/email sends.
+        self.assertTrue(Notification.objects.filter(title__startswith='Fee Settled').exists())
+        send_wa.assert_any_call(
             notification, attachment=(b'%PDF-RECEIPT', 'fee_receipt_RCP-RC-001.pdf')
         )
-        send_em.assert_called_once_with(
-            notification, attachment=('fee_receipt_RCP-RC-001.pdf', b'%PDF-RECEIPT')
+        send_em.assert_any_call(
+            notification, attachment=('fee_receipt_RCP-RC-001.pdf', b'%PDF-RECEIPT'),
+            template_name='emails/payment_receipt_email.html',
+            context=mock.ANY,
         )
 
     @mock.patch('fees.views.generate_fee_receipt_pdf',
@@ -919,5 +923,10 @@ class PaymentReceiptNotificationTests(TestCase):
         notification = Notification.objects.get(title__startswith='Payment Received')
         notification.refresh_from_db()
         self.assertIn('PDF generation failed', notification.attachment_error)
-        send_wa.assert_called_once_with(notification, attachment=None)
-        send_em.assert_called_once_with(notification, attachment=None)
+        self.assertTrue(Notification.objects.filter(title__startswith='Fee Settled').exists())
+        send_wa.assert_any_call(notification, attachment=None)
+        send_em.assert_any_call(
+            notification, attachment=None,
+            template_name='emails/payment_receipt_email.html',
+            context=mock.ANY,
+        )

@@ -8,10 +8,12 @@ const CourseSubjects = {
 
         courseYearFilter: '',
 
+        academicYearFilter: '',
+
         editingId: null,
 
         courseYears: [],
-
+        academicYears: [],
         subjectMasters: []
 
     },
@@ -82,15 +84,45 @@ const CourseSubjects = {
 
 
 
+        const academicYearFilter = document.getElementById('academicYearFilter');
+        if (academicYearFilter) academicYearFilter.addEventListener('change', (e) => {
+
+            this.state.academicYearFilter = e.target.value;
+
+            this.state.page = 1;
+
+            // Repopulate Course Year dropdowns filtered by selected academic year
+            this.populateCourseYearSelect(document.getElementById('courseYearFilter'));
+            this.populateCourseYearSelect(document.getElementById('course_year'));
+            // Keep selected course year only if it still belongs to this academic year
+            const cyFilter = document.getElementById('courseYearFilter');
+            if (cyFilter) this.state.courseYearFilter = cyFilter.value;
+
+            this.loadData();
+
+        });
+
+
+
         document.getElementById('resetFilters').addEventListener('click', () => {
 
             document.getElementById('searchInput').value = '';
 
             document.getElementById('courseYearFilter').value = '';
+            const ayFilter = document.getElementById('academicYearFilter');
+            if (ayFilter) ayFilter.value = '';
 
             this.state.search = '';
 
             this.state.courseYearFilter = '';
+
+            // Reset to the current academic year (sensible default)
+            const currentYear = (this.state.academicYears || []).find(y => y.is_current);
+            this.state.academicYearFilter = currentYear ? currentYear.id : '';
+            if (ayFilter) ayFilter.value = this.state.academicYearFilter;
+
+            this.populateCourseYearSelect(document.getElementById('courseYearFilter'));
+            this.populateCourseYearSelect(document.getElementById('course_year'));
 
             this.state.page = 1;
 
@@ -122,7 +154,9 @@ const CourseSubjects = {
 
         try {
 
-            const [csResp, subResp] = await Promise.all([
+            const [ayResp, csResp, subResp] = await Promise.all([
+
+                Api.get('/academic/academic-years/'),
 
                 Api.get('/academic/course-years/', { page_size: 100 }),
 
@@ -132,11 +166,24 @@ const CourseSubjects = {
 
 
 
+            this.state.academicYears = ayResp.results || ayResp;
+
             this.state.courseYears = csResp.results || csResp;
 
             this.state.subjectMasters = subResp.results || subResp;
 
 
+
+            // Populate Academic Year filter
+            this.populateAcademicYearSelect(document.getElementById('academicYearFilter'));
+
+            // Auto-select current academic year by default
+            const currentYear = (this.state.academicYears || []).find(y => y.is_current);
+            if (currentYear) {
+                this.state.academicYearFilter = currentYear.id;
+                const aySelect = document.getElementById('academicYearFilter');
+                if (aySelect) aySelect.value = currentYear.id;
+            }
 
             this.populateCourseYearSelect(document.getElementById('course_year'));
 
@@ -154,7 +201,33 @@ const CourseSubjects = {
 
 
 
-    populateCourseYearSelect(select) {
+    populateAcademicYearSelect(select) {
+
+        if (!select) return;
+
+        const currentValue = select.value;
+
+        select.innerHTML = '<option value="">All Academic Years</option>';
+
+        (this.state.academicYears || []).forEach(year => {
+
+            const option = document.createElement('option');
+
+            option.value = year.id;
+
+            option.textContent = Utils.escapeHtml(year.year);
+
+            select.appendChild(option);
+
+        });
+
+        if (currentValue) select.value = currentValue;
+
+    },
+
+
+
+    populateCourseYearSelect(select, academicYearId) {
 
         if (!select) return;
 
@@ -168,11 +241,20 @@ const CourseSubjects = {
 
 
 
+        // Chain to the selected academic year - only show course years of that year
+        const ayId = academicYearId ?? this.state.academicYearFilter;
+
+        const years = (this.state.courseYears || []).filter(cy =>
+            !ayId || String(cy.academic_year || cy.academic_year_id || '') === String(ayId)
+        );
+
+
+
         // Group by program for better organization
 
         const grouped = {};
 
-        this.state.courseYears.forEach(cs => {
+        years.forEach(cs => {
 
             const progKey = cs.program_short_name || cs.program_name || 'Unknown Program';
 
@@ -196,7 +278,9 @@ const CourseSubjects = {
 
                 option.value = cs.id;
 
-                option.textContent = `${Utils.escapeHtml(cs.program_short_name || cs.program_name || '')} - Year ${cs.year_number}`;
+                const ayLabel = cs.academic_year_year ? ` (${Utils.escapeHtml(cs.academic_year_year)})` : '';
+
+                option.textContent = `${Utils.escapeHtml(cs.program_short_name || cs.program_name || '')} - Year ${cs.year_number}${ayLabel}`;
 
                 optgroup.appendChild(option);
 
@@ -208,7 +292,12 @@ const CourseSubjects = {
 
 
 
-        if (currentValue) select.value = currentValue;
+        // Restore the previous selection only if it still belongs to this academic year
+        if (currentValue && years.some(cs => String(cs.id) === String(currentValue))) {
+
+            select.value = currentValue;
+
+        }
 
     },
 
@@ -335,6 +424,8 @@ const CourseSubjects = {
             if (this.state.search) params.search = this.state.search;
 
             if (this.state.courseYearFilter) params.course_year = this.state.courseYearFilter;
+
+            if (this.state.academicYearFilter) params.academic_year = this.state.academicYearFilter;
 
 
 
@@ -495,6 +586,12 @@ const CourseSubjects = {
                     if (!val) return '';
                     return typeof val === 'object' ? val.id : val;
                 };
+
+                // Ensure the modal shows course years of the edited record's academic year
+                const cyAcademicYear = getOptionId(data.course_year?.academic_year);
+                if (cyAcademicYear) {
+                    this.populateCourseYearSelect(document.getElementById('course_year'), cyAcademicYear);
+                }
 
                 document.getElementById('course_year').value = getOptionId(data.course_year) || getOptionId(data.course_semester) || '';
 

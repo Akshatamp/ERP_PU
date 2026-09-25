@@ -145,7 +145,7 @@ def notify_attendance_submitted(attendance, request_user):
             title=f"Attendance Submitted: {subject_label}",
             message=(
                 f"{section_label} - {abs_date}: {len(affected_user_ids)} student(s) "
-                "marked absent/late/leave."
+                "marked absent."
             ),
             notification_type='attendance',
             priority='medium',

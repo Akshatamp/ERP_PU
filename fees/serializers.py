@@ -172,18 +172,10 @@ class FeeAssignmentSerializer(serializers.ModelSerializer):
         ).first()
 
         if existing:
-            # Update existing assignment
-            original_amount = fee_structure.amount
-            final_amount = original_amount - concession_amount
-
-            existing.original_amount = original_amount
-            existing.amount = final_amount
-            existing.concession_amount = concession_amount
-            existing.concession_reason = validated_data.get('concession_reason', '')
-            existing.due_date = validated_data.get('due_date', fee_structure.due_date)
-            existing.status = 'pending'  # Reset status when reassigned
-            existing.save()
-            return existing
+            raise serializers.ValidationError(
+                'A fee assignment for this student and fee head already exists and cannot be changed. '
+                'Set the concession at assignment time.'
+            )
 
         # Calculate amounts from fee structure
         original_amount = fee_structure.amount
@@ -200,29 +192,13 @@ class FeeAssignmentSerializer(serializers.ModelSerializer):
 
     def update(self, instance, validated_data):
         """
-        Update a fee assignment, recomputing original/final amounts from the
-        (new or existing) fee structure minus the clamped concession.
-        Without this override the read-only amount fields were never
-        recomputed, so concession edits appeared to do nothing.
+        Fee assignments are frozen once assigned. To change fees, revise the
+        fee structure or set the concession at assignment time.
         """
-        fee_structure = validated_data.get('fee_structure', instance.fee_structure)
-        concession_amount = self._clamped_concession(
-            validated_data.get('concession_amount', instance.concession_amount),
-            fee_structure
+        raise serializers.ValidationError(
+            'Fee assignments cannot be edited once assigned. '
+            'Set the concession amount at assignment time.'
         )
-
-        original_amount = fee_structure.amount
-        final_amount = original_amount - concession_amount
-
-        instance.fee_structure = fee_structure
-        instance.original_amount = original_amount
-        instance.amount = final_amount
-        instance.concession_amount = concession_amount
-        instance.concession_reason = validated_data.get('concession_reason', instance.concession_reason)
-        instance.due_date = validated_data.get('due_date', fee_structure.due_date)
-        instance.status = 'pending'  # Reset status when reassigned (matches create)
-        instance.save()
-        return instance
 
 class FeePaymentSerializer(serializers.ModelSerializer):
     student_name = serializers.SerializerMethodField(read_only=True)

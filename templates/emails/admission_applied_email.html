@@ -1,0 +1,10 @@
+{% extends "emails/base_email.html" %}
+{% block preheader %}Your application to {{ institution_name|default:"the College" }} was submitted{% endblock %}
+{% block body %}
+  <h1 style="margin:0 0 14px; font-family:Arial,Helvetica,sans-serif; font-size:23px; line-height:30px; color:#111827;">Thank You for Applying</h1>
+  <p style="margin:0 0 18px; font-family:Arial,Helvetica,sans-serif; font-size:15px; line-height:24px; color:#374151;">Dear Applicant,</p>
+  <p style="margin:0 0 0; font-family:Arial,Helvetica,sans-serif; font-size:15px; line-height:24px; color:#374151;">{{ message }}</p>
+  <p style="margin:0; font-family:Arial,Helvetica,sans-serif; font-size:15px; line-height:24px; color:#374151;">Keep your Application No. safe for tracking and future correspondence.</p>
+  {% include "emails/partials/_info_table.html" %}
+  {% include "emails/partials/_cta.html" %}
+{% endblock %}
