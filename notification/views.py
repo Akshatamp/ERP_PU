@@ -7,6 +7,8 @@ from django.utils import timezone
 from django.shortcuts import get_object_or_404
 from django_filters.rest_framework import DjangoFilterBackend
 import logging
+import mimetypes
+import os
 
 logger = logging.getLogger(__name__)
 
@@ -204,6 +206,39 @@ class NotificationDetailView(generics.RetrieveUpdateDestroyAPIView):
             request=request
         )
         return super().destroy(request, *args, **kwargs)
+
+
+class NotificationAttachmentDownloadView(APIView):
+    """
+    Serves a notification's attached document to users who can see the
+    notification in their inbox (same audience logic as the list view).
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request, pk):
+        notification = get_object_or_404(Notification, pk=pk)
+
+        reachable_ids = get_reachable_notification_ids(request.user)
+        if notification.id not in reachable_ids:
+            return Response({"error": "You don't have access to this attachment"},
+                            status=status.HTTP_403_FORBIDDEN)
+
+        if not notification.attachment:
+            return Response({"error": "No attachment on this notification"},
+                            status=status.HTTP_404_NOT_FOUND)
+
+        file_path = notification.attachment.path
+        if not os.path.exists(file_path):
+            return Response({"error": "File not found on disk"},
+                            status=status.HTTP_404_NOT_FOUND)
+
+        content_type = mimetypes.guess_type(file_path)[0] or 'application/octet-stream'
+        filename = notification.attachment.name.split('/')[-1]
+
+        from django.http import FileResponse
+        response = FileResponse(open(file_path, 'rb'), content_type=content_type)
+        response['Content-Disposition'] = f'attachment; filename="{filename}"'
+        return response
 
 
 class NotificationMarkReadView(APIView):
