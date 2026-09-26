@@ -83,7 +83,7 @@ void main() {
     }, skip: !_live);
 
     test('my assignments + exam schedules', () async {
-      final repo = AssignmentRepository(dio);
+      final repo = AssignmentRepository(dio, FileService(dio));
       expect(await repo.myAssignments(), isA<List<AssignmentItem>>());
       expect(await repo.examSchedules(), isA<List<ExamScheduleItem>>());
     }, skip: !_live);
@@ -129,7 +129,7 @@ void main() {
     }, skip: !_live);
 
     test('notifications list + unread count', () async {
-      final repo = NotificationRepository(dio);
+      final repo = NotificationRepository(dio, FileService(dio));
       expect(await repo.unreadCount(), greaterThanOrEqualTo(0));
       expect((await repo.list(page: 1)).items, isA<List<NotificationItem>>());
     }, skip: !_live);

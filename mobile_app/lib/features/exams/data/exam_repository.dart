@@ -284,6 +284,7 @@ class GradeCard {
               : ''),
       classTitle:
           json['year_name']?.toString() ??
+          json['program_short_name']?.toString() ??
           json['program_name']?.toString() ??
           json['course_year_name']?.toString() ??
           json['class_name']?.toString() ??

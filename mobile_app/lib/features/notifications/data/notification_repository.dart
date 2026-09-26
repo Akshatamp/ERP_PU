@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/files/file_service.dart';
 import '../../../core/network/dio_client.dart';
 import '../../../core/network/paged_notifier.dart';
 import '../../../core/network/paginated.dart';
@@ -10,7 +11,8 @@ class NotificationItem {
   const NotificationItem({
     required this.id,
     required this.title,
-    required this.messageShort,
+    required this.message,
+    required this.attachment,
     required this.type,
     required this.priority,
     required this.sentByName,
@@ -20,7 +22,13 @@ class NotificationItem {
 
   final int id;
   final String title;
-  final String messageShort;
+
+  /// Full message body (`message` on the API; `message_short` kept as a
+  /// legacy fallback).
+  final String message;
+
+  /// Relative `/media/...` path of the attached document, if any.
+  final String? attachment;
   final String type;
   final String priority;
   final String sentByName;
@@ -31,7 +39,9 @@ class NotificationItem {
       NotificationItem(
         id: _int(json['id']),
         title: json['title'] as String? ?? '',
-        messageShort: json['message_short'] as String? ?? '',
+        message:
+            (json['message'] ?? json['message_short']) as String? ?? '',
+        attachment: json['attachment']?.toString(),
         type: json['notification_type'] as String? ?? 'general',
         priority: json['priority'] as String? ?? 'medium',
         sentByName: json['sent_by_name'] as String? ?? '',
@@ -44,9 +54,10 @@ class NotificationItem {
 
 /// Read access + read-state mutations for the in-app inbox.
 class NotificationRepository {
-  NotificationRepository(this._dio);
+  NotificationRepository(this._dio, this._files);
 
   final Dio _dio;
+  final FileService _files;
 
   Future<Paginated<NotificationItem>> list({
     bool unreadOnly = false,
@@ -86,11 +97,29 @@ class NotificationRepository {
   /// Deactivates the device token on logout.
   Future<void> unregisterDevice(String token) =>
       _dio.delete('/notifications/devices/$token/');
+
+  /// Authenticated download URL for a notification's attached document.
+  String attachmentDownloadUrl(NotificationItem n) =>
+      '/notifications/${n.id}/attachment/';
+
+  /// Downloads and opens a notification's attached document with the platform
+  /// viewer, falling back to the share sheet when no handler exists.
+  Future<void> openAttachment(NotificationItem n) {
+    final raw = n.attachment ?? '';
+    final name = raw.split('/').last.split('?').first;
+    return _files.downloadAndOpen(
+      attachmentDownloadUrl(n),
+      fileName: name.isEmpty ? 'attachment' : Uri.decodeComponent(name),
+    );
+  }
 }
 
 final notificationRepositoryProvider = Provider<NotificationRepository>((ref) {
   ref.keepAlive();
-  return NotificationRepository(ref.watch(dioProvider));
+  return NotificationRepository(
+    ref.watch(dioProvider),
+    ref.watch(fileServiceProvider),
+  );
 });
 
 /// Badge count — invalidate after mark-read/mark-all/refresh.

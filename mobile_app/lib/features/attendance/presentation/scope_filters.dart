@@ -66,7 +66,12 @@ class ScopeFilters extends ConsumerWidget {
     for (final s in yearSections) {
       final pid = s.programId;
       if (pid != null && !programs.any((p) => p.id == pid)) {
-        programs.add((id: pid, name: s.programName));
+        programs.add((
+          id: pid,
+          name: s.programShortName.isNotEmpty
+              ? s.programShortName
+              : s.programName,
+        ));
       }
     }
     programs.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));

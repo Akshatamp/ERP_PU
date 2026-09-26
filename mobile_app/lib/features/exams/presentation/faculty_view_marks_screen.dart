@@ -144,21 +144,34 @@ class _FacultyViewMarksScreenState
                 ],
               ),
               const SizedBox(height: 8),
-              Wrap(
-                spacing: 6,
+              Row(
                 children: [
-                  for (final s in const [
+                  for (final (i, s) in const [
                     '',
                     'entered',
-                    'verified',
                     'approved',
+                    'verified',
                     'rejected',
-                  ])
-                    ChoiceChip(
-                      label: Text(s.isEmpty ? 'All' : s),
-                      selected: _status == s,
-                      onSelected: (_) => setState(() => _status = s),
+                  ].indexed) ...[
+                    if (i > 0) const SizedBox(width: 6),
+                    Expanded(
+                      child: ChoiceChip(
+                        label: Text(
+                          s.isEmpty ? 'All' : s,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        selected: _status == s,
+                        onSelected: (_) => setState(() => _status = s),
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                      ),
                     ),
+                  ],
                 ],
               ),
               SectionHeader(title: 'Entries'),

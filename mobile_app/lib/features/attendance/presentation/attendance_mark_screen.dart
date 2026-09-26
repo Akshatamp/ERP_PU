@@ -29,6 +29,7 @@ class _AttendanceMarkScreenState extends ConsumerState<AttendanceMarkScreen> {
   int? _sessionId;
   bool _loading = false;
   bool _saving = false;
+  bool _filtersOpen = true;
   String? _error;
 
   Future<void> _loadSubjects(AllocatedSection section) async {
@@ -78,11 +79,10 @@ class _AttendanceMarkScreenState extends ConsumerState<AttendanceMarkScreen> {
             _RosterRow(
               student: s,
               status: saved[s.id]?.status ?? 'present',
-              remarks: saved[s.id]?.remarks,
-              savedStatus: saved[s.id]?.status,
             ),
         ];
         _loading = false;
+        _filtersOpen = false;
       });
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -117,11 +117,7 @@ class _AttendanceMarkScreenState extends ConsumerState<AttendanceMarkScreen> {
       }
       final records = [
         for (final r in _rows)
-          AttendanceRecordRow(
-            studentId: r.student.id,
-            status: r.status,
-            remarks: r.remarksController.text.trim(),
-          ),
+          AttendanceRecordRow(studentId: r.student.id, status: r.status),
       ];
       if (_sessionId == null) {
         await repo.createSession(
@@ -157,31 +153,30 @@ class _AttendanceMarkScreenState extends ConsumerState<AttendanceMarkScreen> {
 
   void _markAll(String status) {
     setState(() {
-      _rows = [
-        for (final r in _rows)
-          _RosterRow(
-            student: r.student,
-            status: status,
-            remarks: r.remarksController.text,
-            savedStatus: r.savedStatus,
-          ),
-      ];
+      for (final r in _rows) {
+        r.status = status;
+      }
     });
-  }
-
-  @override
-  void dispose() {
-    for (final r in _rows) {
-      r.dispose();
-    }
-    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final sections = ref.watch(allocatedSectionsProvider);
     return Scaffold(
-      appBar: AppBar(title: const Text('Mark attendance')),
+      appBar: AppBar(
+        title: const Text('Mark attendance'),
+        actions: [
+          IconButton(
+            icon: Icon(
+              _filtersOpen
+                  ? Icons.filter_alt_off_outlined
+                  : Icons.filter_alt_outlined,
+            ),
+            tooltip: _filtersOpen ? 'Hide filters' : 'Show filters',
+            onPressed: () => setState(() => _filtersOpen = !_filtersOpen),
+          ),
+        ],
+      ),
       body: sections.when(
         skipLoadingOnReload: true,
         skipLoadingOnRefresh: true,
@@ -199,9 +194,10 @@ class _AttendanceMarkScreenState extends ConsumerState<AttendanceMarkScreen> {
           }
           return Column(
             children: [
-              Padding(
-                padding: const EdgeInsets.all(12),
-                child: Card(
+              if (_filtersOpen)
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Card(
                   child: Padding(
                     padding: const EdgeInsets.all(12),
                     child: Column(
@@ -347,25 +343,12 @@ class _AttendanceMarkScreenState extends ConsumerState<AttendanceMarkScreen> {
 
 /// Internal roster row with mutable toggle state.
 class _RosterRow {
-  _RosterRow({
-    required this.student,
-    required this.status,
-    required this.savedStatus,
-    String? remarks,
-  }) : remarksController = TextEditingController(text: remarks ?? '');
+  _RosterRow({required this.student, required this.status});
 
   final RosterStudent student;
 
   /// Live status being edited.
   String status;
-
-  /// Owns the remark text for this row (kept alive across rebuilds).
-  final TextEditingController remarksController;
-
-  /// What the server had saved for this student (null = new session).
-  final String? savedStatus;
-
-  void dispose() => remarksController.dispose();
 }
 
 /// Section/subject/date picker row.
@@ -389,7 +372,7 @@ class _PickerRow extends StatelessWidget {
   }
 }
 
-/// Roster with per-student status segmented control + optional remark.
+/// Roster with per-student single-line status selector (name — id + P/A/L/LV/ML).
 class _RosterList extends StatelessWidget {
   const _RosterList({required this.rows, required this.onToggle});
 
@@ -404,72 +387,111 @@ class _RosterList extends StatelessWidget {
       itemBuilder: (context, i) {
         final row = rows[i];
         return Card(
-          margin: const EdgeInsets.only(bottom: 8),
+          margin: const EdgeInsets.only(bottom: 6),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-            child: Column(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+            child: Row(
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            row.student.name.isEmpty
-                                ? row.student.studentId
-                                : row.student.name,
-                            style: Theme.of(context).textTheme.titleSmall
-                                ?.copyWith(fontWeight: FontWeight.w600),
-                          ),
-                          Text(
-                            row.student.studentId,
-                            style: Theme.of(context).textTheme.bodySmall
-                                ?.copyWith(
-                                  color: Theme.of(
-                                    context,
-                                  ).colorScheme.onSurfaceVariant,
-                                ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (row.savedStatus != null)
+                Expanded(
+                  flex: 45,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
                       Text(
-                        'saved',
-                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          color: Theme.of(context).colorScheme.outline,
+                        row.student.name.isEmpty
+                            ? row.student.studentId
+                            : row.student.name,
+                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
                         ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                  ],
-                ),
-                SegmentedButton<String>(
-                  segments: const [
-                    ButtonSegment(value: 'present', label: Text('P')),
-                    ButtonSegment(value: 'absent', label: Text('A')),
-                    ButtonSegment(value: 'late', label: Text('L')),
-                    ButtonSegment(value: 'leave', label: Text('Lv')),
-                  ],
-                  selected: {row.status},
-                  onSelectionChanged: (s) => onToggle(row, s.first),
-                  showSelectedIcon: false,
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: row.remarksController,
-                  decoration: const InputDecoration(
-                    labelText: 'Remark (optional)',
-                    border: OutlineInputBorder(),
-                    isDense: true,
+                      if (row.student.name.isNotEmpty &&
+                          row.student.studentId.isNotEmpty)
+                        Text(
+                          row.student.studentId,
+                          style: Theme.of(context).textTheme.bodyMedium
+                              ?.copyWith(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant,
+                              ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                    ],
                   ),
-                  textInputAction: TextInputAction.done,
                 ),
-                const SizedBox(height: 4),
+                Expanded(
+                  flex: 55,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      for (final (s, label) in const [
+                        ('present', 'P'),
+                        ('absent', 'A'),
+                        ('late', 'L'),
+                        ('leave', 'LV'),
+                        ('medical_leave', 'ML'),
+                      ])
+                        _StatusPill(
+                          label: label,
+                          selected: row.status == s,
+                          onTap: () => onToggle(row, s),
+                        ),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
         );
       },
+    );
+  }
+}
+
+/// Compact single-letter status toggle pill (P/A/L/LV/ML).
+class _StatusPill extends StatelessWidget {
+  const _StatusPill({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        decoration: BoxDecoration(
+          color: selected
+              ? cs.secondaryContainer.withValues(alpha: 0.55)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: selected ? cs.primary : cs.outlineVariant,
+            width: selected ? 1.2 : 1,
+          ),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 10,
+            fontWeight: FontWeight.w600,
+            color: selected ? cs.primary : cs.onSurfaceVariant,
+          ),
+        ),
+      ),
     );
   }
 }

@@ -17,6 +17,8 @@ from academic.models import CourseSubject
 from student.models import Student
 from student.services import filter_students_for_course_subject
 import logging
+import mimetypes
+import os
 
 logger = logging.getLogger(__name__)
 
@@ -406,6 +408,41 @@ class AssignmentSubmissionDetailView(generics.RetrieveAPIView):
         if user.role.name == 'student' and obj.student.user == user:
             return obj
         self.permission_denied(self.request)
+
+class AssignmentSubmissionDownloadView(APIView):
+    """
+    Serves a submission's attached document to the faculty who owns the
+    assignment (or admin roles). Students cannot download attachments in
+    the app.
+    """
+    permission_classes = [IsFaculty | IsSuperAdmin | IsAdminStaff | IsHOD | IsPrincipal]
+
+    def get(self, request, pk):
+        submission = get_object_or_404(AssignmentSubmission, pk=pk)
+
+        # Faculty can only download attachments from their own assignments.
+        if (request.user.role.name == 'faculty' and
+            submission.assignment.faculty != request.user):
+            return Response(
+                {"error": "Access denied - you can only view submissions of your own assignments"},
+                status=status.HTTP_403_FORBIDDEN)
+
+        if not submission.attachment:
+            return Response({"error": "No attachment on this submission"},
+                            status=status.HTTP_404_NOT_FOUND)
+
+        file_path = submission.attachment.path
+        if not os.path.exists(file_path):
+            return Response({"error": "File not found on disk"},
+                            status=status.HTTP_404_NOT_FOUND)
+
+        content_type = mimetypes.guess_type(file_path)[0] or 'application/octet-stream'
+        filename = submission.attachment.name.split('/')[-1]
+
+        from django.http import FileResponse
+        response = FileResponse(open(file_path, 'rb'), content_type=content_type)
+        response['Content-Disposition'] = f'attachment; filename="{filename}"'
+        return response
 
 class AssignmentEvaluateView(APIView):
     permission_classes = [IsFaculty | IsSuperAdmin | IsAdminStaff | IsHOD | IsPrincipal]

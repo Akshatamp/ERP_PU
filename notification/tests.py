@@ -1,6 +1,9 @@
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.utils import timezone
 from unittest import mock
+
+from rest_framework.test import APIClient
 
 from institution.models import Institution, set_current_institution, set_allow_all
 from accounts.models import CustomUser, Role
@@ -162,6 +165,83 @@ def notification_email_send(notification, attachment=None):
 def email_force_send(notification):
     from utils.email import send_email_notification
     return send_email_notification(notification, force=True)
+
+
+class NotificationAttachmentDownloadTests(TestCase):
+    """GET /api/notification/<pk>/attachment/ must serve the file to anyone
+    who can see the notification in their inbox."""
+
+    def setUp(self):
+        set_allow_all(True)
+        self.institution = Institution.objects.create(name='Attachment Test College', short_name='ATC')
+        set_current_institution(self.institution)
+
+        self.student_role = Role.objects.create(name='student', hierarchy_level=8)
+        self.student = CustomUser.objects.create(
+            username='attstu', email='attstu@test.com',
+            role=self.student_role, institution=self.institution,
+            first_name='Att', last_name='Student',
+        )
+        self.other_role = Role.objects.create(name='faculty', hierarchy_level=5)
+        self.other = CustomUser.objects.create(
+            username='attfac', email='attfac@test.com',
+            role=self.other_role, institution=self.institution,
+            first_name='Att', last_name='Faculty',
+        )
+        self.admin_role = Role.objects.create(name='admin_staff', hierarchy_level=2)
+        self.admin = CustomUser.objects.create(
+            username='attadmin', email='attadmin@test.com',
+            role=self.admin_role, institution=self.institution,
+            first_name='Att', last_name='Admin',
+        )
+
+        self.notification = Notification.objects.create(
+            title='Fee notice', message='Receipt attached.',
+            sent_by=self.admin,
+            target_users=[self.student.id],
+            sent_at=timezone.now(),
+            institution=self.institution,
+        )
+        self.notification.attachment.save(
+            'receipt.pdf',
+            SimpleUploadedFile('receipt.pdf', b'%PDF-1.4 fake receipt'),
+            save=True,
+        )
+
+    def _url(self):
+        return f'/api/notifications/{self.notification.id}/attachment/'
+
+    def test_recipient_can_download_attachment(self):
+        client = APIClient()
+        client.force_authenticate(user=self.student)
+        response = client.get(self._url())
+
+        self.assertEqual(response.status_code, 200)
+        body = b''.join(response.streaming_content)
+        self.assertEqual(body, b'%PDF-1.4 fake receipt')
+        self.assertIn('attachment; filename="receipt', response.headers['Content-Disposition'])
+
+    def test_admin_staff_sees_all_and_can_download(self):
+        client = APIClient()
+        client.force_authenticate(user=self.admin)
+        response = client.get(self._url())
+
+        self.assertEqual(response.status_code, 200, b''.join(response.streaming_content)[:200])
+
+    def test_unrelated_user_cannot_download(self):
+        client = APIClient()
+        client.force_authenticate(user=self.other)
+        response = client.get(self._url())
+
+        self.assertEqual(response.status_code, 403, response.content[:200])
+
+    def test_download_404_when_no_attachment(self):
+        self.notification.attachment.delete(save=True)
+        client = APIClient()
+        client.force_authenticate(user=self.student)
+        response = client.get(self._url())
+
+        self.assertEqual(response.status_code, 404, response.content[:200])
 
 
 class EmailTemplateTests(TestCase):

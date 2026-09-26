@@ -6,6 +6,54 @@ Native Flutter app for the Haegl CampusOS ERP — currently covering
 - Flutter **3.41.9** (stable) · Dart 3.11.5 — pin this version in CI/Codemagic
 - Backend: the existing Django/DRF API (JWT auth), no separate backend
 
+## Features
+
+### Common (Student + Faculty)
+
+- **Sign in** — email *or* username + password (JWT access/refresh, silent
+  token refresh; session restore on launch)
+- **Role-based navigation** — splash → login → Student/Faculty home shell;
+  unsupported-role and missing-student-profile guard screens
+- **Alerts / notifications** — inbox with live unread badge, mark read /
+  mark all read, full-message detail sheet, open attached documents
+- **Push notifications** — FCM device registration (armed when Firebase
+  `--dart-define`s are supplied; otherwise silently off)
+- **Profile** — view/update profile, change password, logout
+
+### Student
+
+- **Dashboard** — greeting, student info card, stat grid (today's classes,
+  attendance %, pending assignments, pending leaves), today's classes,
+  subject-wise attendance bars, assignment deadlines, upcoming exams,
+  recent leaves, quick actions
+- **Timetable** — weekly period schedule
+- **Attendance** — overall summary, subject-wise %, monthly view
+- **Assignments** — list assignments, submit with an attached document,
+  exam schedules
+- **Exams & results** — exam schedule, marks and results
+- **My subjects**
+- **Study materials & documents** — browse and open attached files
+- **Fees** — fee structure, payments, download receipts
+- **Leaves** — apply for leave and track status
+
+### Faculty
+
+- **Dashboard** — faculty info, today's classes, allocated sections,
+  pending-task counters (attendance / assignments / marks / leaves),
+  self check-in, approvals queues, quick actions
+- **Classes** — allocated sections
+- **Attendance** — mark class attendance, daily attendance, daily summary,
+  attendance %, my summary, self check-in
+- **Assignments** — publish assignments, review submissions, evaluate, open
+  students' submitted documents
+- **Exams** — exam schedule, enter and edit marks, view marks
+- **My subjects**
+- **Materials** — upload/manage study materials
+- **Leave & payslips** — apply for own leave, view payslips
+- **Approvals** — approve student leave requests and staff leave
+  applications
+- **Timetable**
+
 ## Run
 
 ```bash
