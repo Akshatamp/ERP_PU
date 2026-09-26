@@ -21,6 +21,9 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
   String _type = '';
   String _priority = '';
 
+  /// Notification ids currently downloading their attached document.
+  final Set<int> _opening = {};
+
   static const _typeChoices = <String, String>{
     '': 'All types',
     'exam': 'Exam',
@@ -169,6 +172,20 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     );
   }
 
+  Future<void> _openAttachment(NotificationItem n) async {
+    setState(() => _opening.add(n.id));
+    try {
+      await ref.read(notificationRepositoryProvider).openAttachment(n);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(e.message)));
+    } finally {
+      if (mounted) setState(() => _opening.remove(n.id));
+    }
+  }
+
   Future<void> _openDetail(NotificationItem n) async {
     if (!n.isRead) {
       try {
@@ -212,6 +229,46 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                 n.message,
                 style: Theme.of(context).textTheme.bodyMedium,
               ),
+              if (n.attachment != null && n.attachment!.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                InkWell(
+                  onTap: _opening.contains(n.id)
+                      ? null
+                      : () => _openAttachment(n),
+                  borderRadius: BorderRadius.circular(6),
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (_opening.contains(n.id))
+                          const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        else
+                          Icon(
+                            Icons.attach_file,
+                            size: 16,
+                            color: Theme.of(context).colorScheme.primary,
+                          ),
+                        const SizedBox(width: 4),
+                        Text(
+                          _opening.contains(n.id)
+                              ? 'Opening…'
+                              : 'Open attached document',
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                color: Theme.of(context).colorScheme.primary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: 16),
               Align(
                 alignment: Alignment.centerRight,
@@ -317,6 +374,15 @@ class _NotificationCard extends StatelessWidget {
                   ],
                 ),
               ),
+              if (item.attachment != null && item.attachment!.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(left: 6, top: 2),
+                  child: Icon(
+                    Icons.attach_file,
+                    size: 16,
+                    color: cs.outline,
+                  ),
+                ),
             ],
           ),
         ),
