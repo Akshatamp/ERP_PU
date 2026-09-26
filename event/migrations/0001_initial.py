@@ -10,7 +10,7 @@ class Migration(migrations.Migration):
     initial = True
 
     dependencies = [
-        ("notification", "0011_merge_20260923_1243"),
+        ("notification", "0011_merge_20260923_1250"),
         ("academic", "0013_courseyear_unique_per_academic_year"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
         ("institution", "0003_institution_logo"),
