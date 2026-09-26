@@ -1,5 +1,7 @@
 from django.db.models import Q
+from django.db.models.functions import Length
 from django.utils.text import slugify
+from django.http import FileResponse
 from rest_framework import generics, permissions, status, filters
 from rest_framework.views import APIView
 from rest_framework.response import Response
@@ -7,12 +9,14 @@ from django_filters.rest_framework import DjangoFilterBackend
 from django.db import transaction
 from django.shortcuts import get_object_or_404
 from institution.models import Institution, get_current_institution
-from .models import Classroom, Laboratory, TimeSlot, TimetableColumn, TimetableEntry
+from .models import Classroom, Laboratory, TimeSlot, TimetableColumn, TimetableEntry, TimetableImportBatch
 from .serializers import (
     ClassroomSerializer, LaboratorySerializer, TimeSlotSerializer, TimetableColumnSerializer,
-    TimetableEntryListSerializer, TimetableEntryCreateUpdateSerializer
+    TimetableEntryListSerializer, TimetableEntryCreateUpdateSerializer,
+    TimetableImportAttachmentSerializer, TimetableImportBatchSerializer
 )
 from accounts.permissions import IsSuperAdmin, IsAdminStaff, IsHOD, IsFaculty, IsStudent, IsPrincipal, IsSuperAdminOrHODOrPrincipal
+from config.authentication import InstitutionAwareJWTAuthentication, QueryParamsJWTAuthentication
 from audit.utils import create_audit_log
 from enrollment.models import ElectiveSelection
 
@@ -411,6 +415,9 @@ class TimetablePublishView(APIView):
 class TimetableViewBySection(APIView):
     """
     GET: organized timetable grouped by day for a section.
+
+    Also returns the source image/PDF of any Excel import that populated the
+    section, under the reserved ``attachments`` key.
     """
     permission_classes = [permissions.IsAuthenticated]
 
@@ -474,7 +481,14 @@ class TimetableViewBySection(APIView):
                 for e in day_entries
             ]
 
+        # Reserved key alongside the day codes: source documents uploaded with
+        # the Excel import that populated this section.
+        data['attachments'] = TimetableImportAttachmentSerializer(
+            _section_import_attachments(section_id, academic_year_id), many=True
+        ).data
+
         return Response(data)
+
 
 class TimetableViewByFaculty(APIView):
     """
@@ -525,3 +539,128 @@ class TimetableViewByFaculty(APIView):
             ]
 
         return Response(data)
+
+
+IMPORT_BATCH_FILE_KINDS = {'image': 'image', 'pdf': 'pdf'}
+IMPORT_BATCH_STAFF_ROLES = {'super_admin', 'platform_admin', 'hod'}
+
+
+def _scoped_import_batches(queryset=None):
+    """Import batches for the acting institution, prefetched for serialization."""
+    qs = TimetableImportBatch.objects.all() if queryset is None else queryset
+    institution = get_current_institution()
+    if institution is not None:
+        qs = qs.filter(institution=institution)
+    return qs.select_related('academic_year', 'created_by').prefetch_related('sections')
+
+
+def _batches_with_attachments(queryset):
+    """Narrow a batch queryset to rows that actually carry a source file.
+
+    A blank FileField stores '' rather than NULL, so match on length.
+    """
+    return queryset.annotate(
+        image_len=Length('image'), pdf_len=Length('pdf'),
+    ).filter(Q(image_len__gt=0) | Q(pdf_len__gt=0)).distinct()
+
+
+def _section_import_attachments(section_id, academic_year_id):
+    """Source documents attached to imports that populated a given section."""
+    if not section_id or not academic_year_id:
+        return TimetableImportBatch.objects.none()
+
+    return _batches_with_attachments(_scoped_import_batches().filter(
+        sections__id=section_id, academic_year_id=academic_year_id,
+    ))
+
+
+class TimetableImportBatchListView(APIView):
+    """List import batches that carry a source image or PDF."""
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request, *args, **kwargs):
+        is_staff = request.user.role.name in IMPORT_BATCH_STAFF_ROLES
+        section_id = request.query_params.get('section_id')
+        academic_year_id = request.query_params.get('academic_year_id')
+
+        batches = _scoped_import_batches()
+        if section_id and academic_year_id:
+            batches = batches.filter(sections__id=section_id, academic_year_id=academic_year_id)
+
+        if not is_staff:
+            student = getattr(request.user, 'student_profile', None)
+            if student is None or str(student.current_section_id) != str(section_id):
+                return Response(
+                    {"detail": "You can only view timetable attachments for your own section."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
+        # A blank FileField stores '' rather than NULL, so match on length.
+        batches = _batches_with_attachments(batches)
+
+        serializer_class = (
+            TimetableImportBatchSerializer if is_staff else TimetableImportAttachmentSerializer
+        )
+        return Response(serializer_class(batches, many=True).data)
+
+
+class TimetableImportBatchDestroyView(APIView):
+    """Delete an import batch and the files it owns."""
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def delete(self, request, pk, *args, **kwargs):
+        if request.user.role.name not in IMPORT_BATCH_STAFF_ROLES:
+            return Response({"detail": "Not allowed."}, status=status.HTTP_403_FORBIDDEN)
+
+        batch = get_object_or_404(_scoped_import_batches(), pk=pk)
+        batch.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class TimetableImportBatchFileView(APIView):
+    """Stream an attachment through an authenticated endpoint.
+
+    Media is otherwise served straight off disk, so a raw ``field.url`` would
+    hand the file to anyone who learns the path. Staff may open any batch in
+    their institution; everyone else must name a section the batch covers, and
+    students only ever see their own section.
+    """
+
+    permission_classes = [permissions.IsAuthenticated]
+    authentication_classes = [InstitutionAwareJWTAuthentication, QueryParamsJWTAuthentication]
+
+    def get(self, request, pk, kind, *args, **kwargs):
+        field = IMPORT_BATCH_FILE_KINDS.get(kind)
+        if field is None:
+            return Response({"detail": "Unknown attachment."}, status=status.HTTP_404_NOT_FOUND)
+
+        batch = get_object_or_404(_scoped_import_batches(), pk=pk)
+        attachment = getattr(batch, field, None)
+        if not attachment:
+            return Response({"detail": "This import has no such attachment."}, status=status.HTTP_404_NOT_FOUND)
+
+        if request.user.role.name not in IMPORT_BATCH_STAFF_ROLES:
+            section_id = request.query_params.get('section_id')
+            if not section_id or not batch.sections.filter(pk=section_id).exists():
+                return Response(
+                    {"detail": "You can only view timetable attachments for your own section."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            student = getattr(request.user, 'student_profile', None)
+            if student is not None and str(student.current_section_id) != str(section_id):
+                return Response(
+                    {"detail": "You can only view timetable attachments for your own section."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
+        try:
+            handle = attachment.open('rb')
+        except OSError:
+            return Response({"detail": "The stored file is missing."}, status=status.HTTP_404_NOT_FOUND)
+
+        response = FileResponse(handle, content_type='application/pdf' if field == 'pdf' else None)
+        disposition = 'attachment' if request.query_params.get('download') in ('1', 'true', 'yes') else 'inline'
+        response['Content-Disposition'] = f'{disposition}; filename="{attachment.name.rsplit("/", 1)[-1]}"'
+        return response

@@ -21,6 +21,10 @@ class NotificationDetailSerializer(serializers.ModelSerializer):
     class Meta(metaclass=LiveExampleMeta):
         model = Notification
         fields = '__all__'
+        read_only_fields = [
+            'institution', 'sent_by', 'is_active', 'attachment_error',
+            'push_sent_at', 'whatsapp_sent_at', 'email_sent_at', 'sent_at', 'created_at',
+        ]
         swagger_schema_fields = {
             'example': {
                 'title': 'Mid-semester examination schedule',
@@ -46,7 +50,10 @@ class NotificationCreateSerializer(serializers.ModelSerializer):
     class Meta(metaclass=LiveExampleMeta):
         model = Notification
         exclude = ['sent_at']
-        read_only_fields = ['institution', 'sent_by', 'is_active']
+        read_only_fields = [
+            'institution', 'sent_by', 'is_active', 'attachment_error', 'push_sent_at',
+            'whatsapp_sent_at', 'email_sent_at', 'created_at',
+        ]
         swagger_schema_fields = {
             'example': {
                 'title': 'Mid-semester examination schedule',
@@ -69,7 +76,7 @@ class NotificationCreateSerializer(serializers.ModelSerializer):
         if hasattr(data, 'getlist'):
             # For FormData, convert QueryDict to dict and parse JSON strings
             data = dict(data.items())
-            for field in ['target_roles', 'target_users', 'target_departments']:
+            for field in ['target_roles', 'target_users', 'target_departments', 'target_sections']:
                 if field in data and isinstance(data[field], str):
                     try:
                         import json

@@ -1,4 +1,5 @@
 from rest_framework import generics, permissions, status, filters
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from django.db import transaction
@@ -44,54 +45,62 @@ class IsSuperAdminOrPrincipalOrAdminStaff(permissions.BasePermission):
         )
 
 
+def user_can_receive_notification(user, notification):
+    from utils.audience import institution_for_user, resolve_users_for_targets
+
+    if not user or not user.is_authenticated or not user.is_active:
+        return False
+    if not notification.is_active or notification.sent_at is None:
+        return False
+    now = timezone.now()
+    if notification.sent_at > now:
+        return False
+    if notification.expires_at and notification.expires_at <= now:
+        return False
+
+    role = getattr(user, 'role', None)
+    if role and role.name in {'super_admin', 'platform_admin'}:
+        return True
+
+    user_institution = institution_for_user(user)
+    if not user_institution or user_institution.pk != notification.institution_id:
+        return False
+    if notification.notification_type == 'event':
+        target_user_ids = {
+            int(value) for value in (notification.target_users or [])
+            if str(value).isdigit()
+        }
+        return user.pk in target_user_ids
+    if notification.is_global:
+        return True
+    if role and role.name in {'admin_staff', 'principal'}:
+        return True
+
+    recipients = resolve_users_for_targets(
+        institution=notification.institution,
+        is_global=False,
+        target_users=notification.target_users or [],
+        target_roles=notification.target_roles or [],
+        target_departments=notification.target_departments or [],
+        target_sections=notification.target_sections or [],
+    )
+    return recipients.filter(pk=user.pk).exists()
+
+
 def get_reachable_notification_ids(user):
-    """
-    Shared function to get IDs of notifications reachable by a user.
-    Used by both list and count endpoints to ensure consistency.
-    """
-    # Get all active, sent notifications
     notifications = Notification.objects.filter(
         is_active=True,
-        sent_at__lte=timezone.now()
+        sent_at__lte=timezone.now(),
+    ).filter(
+        Q(expires_at__isnull=True) | Q(expires_at__gt=timezone.now()),
     )
-
-    # Super admins and admin staff can see all notifications
-    if user.is_authenticated and user.role and user.role.name in ['super_admin', 'admin_staff']:
+    if user.is_authenticated and user.role and user.role.name in ['super_admin', 'platform_admin']:
         return list(notifications.values_list('id', flat=True))
-
-    reachable_ids = []
-
-    for notification in notifications:
-        if notification.is_global:
-            reachable_ids.append(notification.id)
-            continue
-
-        target_users = notification.target_users or []
-        target_roles = notification.target_roles or []
-        target_departments = notification.target_departments or []
-
-        # Check if user matches (handle both string and integer IDs)
-        user_matches = (
-            user.id in target_users or
-            str(user.id) in target_users
+    if user.is_authenticated and user.role and user.role.name in ['admin_staff', 'principal']:
+        return list(
+            notifications.exclude(notification_type='event').values_list('id', flat=True)
         )
-
-        # Check if role matches
-        role_matches = user.role.name in target_roles if user.role else False
-
-        # Check if department matches (handle both string and integer IDs)
-        dept_id = getattr(user, "department_id", None)
-        department_matches = bool(
-            dept_id and (
-                dept_id in target_departments or
-                str(dept_id) in target_departments
-            )
-        )
-
-        if user_matches or role_matches or department_matches:
-            reachable_ids.append(notification.id)
-
-    return reachable_ids
+    return [notification.id for notification in notifications if user_can_receive_notification(user, notification)]
 
 
 class NotificationListCreateView(generics.ListCreateAPIView):
@@ -167,9 +176,11 @@ class NotificationListCreateView(generics.ListCreateAPIView):
                 logger.exception("WhatsApp auto-send failed for notification %s", notification.id)
 
 class NotificationDetailView(generics.RetrieveUpdateDestroyAPIView):
-    queryset = Notification.objects.all()
     serializer_class = NotificationDetailSerializer
     permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        return Notification.objects.all()
 
     def get_permissions(self):
         if getattr(self.request, 'method', None) in ['PUT', 'PATCH', 'DELETE']:
@@ -179,18 +190,9 @@ class NotificationDetailView(generics.RetrieveUpdateDestroyAPIView):
     def get_object(self):
         obj = super().get_object()
         user = self.request.user
-        # Audience check - allow access for read operations if user is in audience
-        if getattr(self.request, 'method', None) == 'GET':
-            if obj.is_global:
-                return obj
-            if str(user.id) in (obj.target_users or []):
-                return obj
-            if user.role and user.role.name in (obj.target_roles or []):
-                return obj
-            # Department check
-            dept_id = getattr(user, "department_id", None)
-            if dept_id and dept_id in (obj.target_departments or []):
-                return obj
+        if getattr(self.request, 'method', None) in {'GET', 'HEAD'}:
+            if not user_can_receive_notification(user, obj):
+                raise PermissionDenied
         return obj
 
     def destroy(self, request, *args, **kwargs):
@@ -211,7 +213,15 @@ class NotificationMarkReadView(APIView):
 
     def post(self, request, pk):
         notification = get_object_or_404(Notification, pk=pk)
-        NotificationRead.objects.get_or_create(notification=notification, user=request.user)
+        if not user_can_receive_notification(request.user, notification):
+            raise PermissionDenied
+        # institution is NOT NULL; set explicitly so institution-less platform
+        # admins do not fall back to the first institution in the DB.
+        NotificationRead.objects.get_or_create(
+            notification=notification,
+            user=request.user,
+            defaults={'institution_id': notification.institution_id},
+        )
         return Response({"message": "Marked as read."})
 
 
@@ -357,4 +367,19 @@ class WhatsAppMessageListView(generics.ListAPIView):
     ordering = ['-sent_at']
 
     def get_queryset(self):
-        return WhatsAppMessage.objects.all()
+        from utils.audience import institution_for_user
+
+        queryset = WhatsAppMessage.objects.select_related(
+            'notification', 'notification__institution', 'recipient'
+        )
+        user = self.request.user
+        role = getattr(getattr(user, 'role', None), 'name', None)
+        if role in {'super_admin', 'platform_admin'} and institution_for_user(user) is None:
+            return queryset
+        institution = institution_for_user(user)
+        if not institution:
+            return queryset.none()
+        return queryset.filter(
+            Q(notification__institution=institution)
+            | Q(notification__isnull=True, recipient__institution=institution)
+        )

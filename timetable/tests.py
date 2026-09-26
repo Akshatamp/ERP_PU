@@ -1,6 +1,10 @@
-from django.test import TestCase
+from django.test import TestCase, override_settings
 import io
+import os
+import shutil
+import tempfile
 
+from django.core.files.uploadedfile import SimpleUploadedFile
 from openpyxl import Workbook
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -11,12 +15,27 @@ from academic.models import (
     AcademicYear, Department, Program, CourseYear, Section,
     SubjectMaster, CourseSubject, FacultySubjectAllocation
 )
-from timetable.models import Classroom, TimeSlot, TimetableEntry
+from student.models import Student
+from timetable.models import Classroom, TimeSlot, TimetableEntry, TimetableImportBatch
 
 TIMETABLE_HEADERS = [
     "Program Code", "Year Number", "Section Name", "Faculty Email", "Subject Code",
     "Day", "Slot Number", "Classroom", "Laboratory", "Academic Year", "Published",
 ]
+
+ATTACHMENT_MEDIA_ROOT = tempfile.mkdtemp(prefix='timetable-import-tests-')
+
+IMPORT_URL = '/api/timetable/timetable-entries/import/'
+BATCHES_URL = '/api/timetable/timetable-entries/import/batches/'
+BY_SECTION_URL = '/api/timetable/timetable/by-section/'
+
+
+def image_file(name='circular.png', content_type='image/png'):
+    return SimpleUploadedFile(name, b'\x89PNG\r\n\x1a\n' + b'0' * 32, content_type=content_type)
+
+
+def pdf_file(name='circular.pdf'):
+    return SimpleUploadedFile(name, b'%PDF-1.4 test document', content_type='application/pdf')
 
 
 def _make_timetable_xlsx(rows):
@@ -132,6 +151,9 @@ class TimetableImportTests(TestCase):
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data['created'], 1, response.data)
         self.assertEqual(response.data['errors'], [], response.data)
+        # The request clears the institution context on exit, so restore it
+        # before reading through the institution-scoped manager.
+        set_current_institution(self.institution)
         entry = TimetableEntry.objects.get()
         self.assertEqual(entry.faculty, self.faculty)
         self.assertEqual(entry.classroom, self.classroom)
@@ -217,3 +239,704 @@ class TimetableGridApiTests(TestCase):
         self.assertEqual(len(entries), 1)
         self.assertEqual(entries[0]['id'], self.entry.id)
         self.assertEqual(entries[0]['section'], 'A')
+
+
+@override_settings(MEDIA_ROOT=ATTACHMENT_MEDIA_ROOT)
+class TimetableImportAttachmentTests(TestCase):
+
+    def setUp(self):
+        set_allow_all(True)
+        self.institution = Institution.objects.create(name='Attach College', short_name='ATC')
+        set_current_institution(self.institution)
+
+        roles = ['super_admin', 'platform_admin', 'hod', 'faculty', 'student']
+        self.roles = {}
+        for idx, name in enumerate(roles, start=1):
+            self.roles[name] = Role.objects.create(name=name, hierarchy_level=idx)
+
+        self.super_admin = CustomUser.objects.create(
+            username='att_super', email='att_super@import.com', role=self.roles['super_admin'],
+            institution=self.institution, first_name='Super', last_name='Admin'
+        )
+        self.faculty = CustomUser.objects.create(
+            username='att_fac', email='att_fac@import.com', role=self.roles['faculty'],
+            institution=self.institution, first_name='Fac', last_name='One'
+        )
+        self.other_faculty = CustomUser.objects.create(
+            username='att_fac2', email='att_fac2@import.com', role=self.roles['faculty'],
+            institution=self.institution, first_name='Fac', last_name='Two'
+        )
+        self.student_user = CustomUser.objects.create(
+            username='att_stu', email='att_stu@import.com', role=self.roles['student'],
+            institution=self.institution, first_name='Stu', last_name='Dent'
+        )
+        self.outside_student_user = CustomUser.objects.create(
+            username='att_stu2', email='att_stu2@import.com', role=self.roles['student'],
+            institution=self.institution, first_name='Other', last_name='Student'
+        )
+
+        self.academic_year = AcademicYear.objects.create(
+            year='2025-26', start_date='2025-06-01', end_date='2026-03-31', is_current=True
+        )
+        self.department = Department.objects.create(code='SCI', name='Science', short_name='SCI')
+        self.program = Program.objects.create(
+            department=self.department, code='PCMB', name='PCMB', short_name='PCMB'
+        )
+        self.course_year = CourseYear.objects.create(
+            program=self.program, year_number=1, name='Year I', academic_year=self.academic_year
+        )
+        self.section = Section.objects.create(course_year=self.course_year, name='A')
+        self.other_section = Section.objects.create(course_year=self.course_year, name='B')
+
+        self.subject_master = SubjectMaster.objects.create(code='ENG', name='English')
+        self.course_subject = CourseSubject.objects.create(
+            course_year=self.course_year, subject=self.subject_master
+        )
+        self.allocation = FacultySubjectAllocation.objects.create(
+            faculty=self.faculty, course_subject=self.course_subject, section=self.section,
+            academic_year=self.academic_year, is_active=True,
+        )
+        self.classroom = Classroom.objects.create(room_number='R101', capacity=60)
+        self.time_slot = TimeSlot.objects.create(slot_number=1, start_time='09:00', end_time='10:00')
+
+        self.student = Student.objects.create(
+            user=self.student_user, student_id='S1', department=self.department, program=self.program,
+            current_year=self.course_year, current_section=self.section,
+            admission_type='regular', date_of_birth='2007-01-01', gender='male',
+        )
+        self.outside_student = Student.objects.create(
+            user=self.outside_student_user, student_id='S2', department=self.department,
+            program=self.program, current_year=self.course_year, current_section=self.other_section,
+            admission_type='regular', date_of_birth='2007-02-02', gender='female',
+        )
+
+        self.addCleanup(shutil.rmtree, ATTACHMENT_MEDIA_ROOT, True)
+
+    def api(self, method, url, user, **kwargs):
+        """Issue a request and restore the institution context it clears.
+
+        InstitutionAwareJWTAuthentication resets the current institution when the
+        request ends, so any read through an institution-scoped manager has to
+        re-establish it first.
+        """
+        set_current_institution(self.institution)
+        response = getattr(auth_client(user), method)(url, **kwargs)
+        set_current_institution(self.institution)
+        return response
+
+    def workbook(self, **kwargs):
+        return _make_timetable_xlsx([_tt_row(faculty_email=self.faculty.email, **kwargs)])
+
+    def commit(self, user=None, **files):
+        payload = {'file': self.workbook(published='yes')}
+        payload.update(files)
+        return self.api('post', IMPORT_URL, user or self.super_admin, data=payload, format='multipart')
+
+    def stored_path(self, batch, field):
+        return os.path.join(ATTACHMENT_MEDIA_ROOT, batch.image.name if field == 'image' else batch.pdf.name)
+
+    def test_commit_stores_image_and_pdf_on_a_batch(self):
+        response = self.commit(image=image_file(), pdf=pdf_file())
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['created'], 1, response.data)
+        self.assertIsNotNone(response.data.get('batch_id'))
+
+        batch = TimetableImportBatch.objects.get()
+        self.assertEqual(batch.academic_year, self.academic_year)
+        self.assertEqual(list(batch.sections.all()), [self.section])
+        self.assertEqual(batch.source_filename, 'timetable.xlsx')
+        self.assertEqual(batch.created_count, 1)
+        self.assertEqual(batch.total_rows, 1)
+        self.assertEqual(batch.created_by, self.super_admin)
+        self.assertTrue(batch.has_image)
+        self.assertTrue(batch.has_pdf)
+        self.assertTrue(os.path.exists(self.stored_path(batch, 'image')))
+        self.assertTrue(os.path.exists(self.stored_path(batch, 'pdf')))
+
+    def test_preview_stores_nothing(self):
+        response = self.api('post', IMPORT_URL + '?preview=true', self.super_admin, data={
+            'file': self.workbook(), 'image': image_file(), 'pdf': pdf_file(),
+        }, format='multipart')
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['created'], 1, response.data)
+        self.assertNotIn('batch_id', response.data)
+        self.assertEqual(TimetableImportBatch.objects.count(), 0)
+        self.assertEqual(TimetableEntry.objects.count(), 0)
+
+    def test_rejected_extension_is_reported_on_preview(self):
+        response = self.api('post', IMPORT_URL + '?preview=true', self.super_admin, data={
+            'file': self.workbook(), 'image': pdf_file(name='notanimage.pdf'),
+        }, format='multipart')
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertIn('Unsupported image extension', response.data['detail'])
+        self.assertEqual(response.data['attachment_errors'][0]['field'], 'image')
+        self.assertEqual(TimetableImportBatch.objects.count(), 0)
+
+    def test_pdf_field_rejects_non_pdf(self):
+        response = self.api('post', IMPORT_URL + '?preview=true', self.super_admin, data={
+            'file': self.workbook(), 'pdf': image_file(name='notapdf.png'),
+        }, format='multipart')
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertIn('Unsupported PDF extension', response.data['detail'])
+
+    def test_oversize_attachment_is_rejected(self):
+        big = SimpleUploadedFile('huge.png', b'0' * (TimetableImportBatch.MAX_ATTACHMENT_BYTES + 1),
+                                 content_type='image/png')
+        response = self.api('post', IMPORT_URL + '?preview=true', self.super_admin, data={
+            'file': self.workbook(), 'image': big,
+        }, format='multipart')
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertIn('10MB', response.data['detail'])
+
+    def test_image_only_commit_is_allowed(self):
+        response = self.commit(image=image_file())
+        self.assertEqual(response.status_code, 200, response.data)
+        batch = TimetableImportBatch.objects.get()
+        self.assertTrue(batch.has_image)
+        self.assertFalse(batch.has_pdf)
+
+    def test_no_attachment_creates_no_batch(self):
+        response = self.commit()
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertNotIn('batch_id', response.data)
+        self.assertEqual(TimetableImportBatch.objects.count(), 0)
+        self.assertEqual(TimetableEntry.objects.count(), 1)
+
+    def test_rows_that_all_fail_create_no_batch(self):
+        FacultySubjectAllocation.objects.filter(id=self.allocation.id).update(is_active=False)
+        response = self.commit(image=image_file())
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['created'], 0, response.data)
+        self.assertEqual(TimetableImportBatch.objects.count(), 0)
+
+    def test_hod_outside_department_creates_no_batch(self):
+        self.allocation.delete()
+        arts = Department.objects.create(code='ART', name='Arts', short_name='ART')
+        arts_program = Program.objects.create(department=arts, code='HEB', name='HEBA', short_name='HEBA')
+        arts_year = CourseYear.objects.create(
+            program=arts_program, year_number=1, name='Year I', academic_year=self.academic_year
+        )
+        arts_section = Section.objects.create(course_year=arts_year, name='A')
+        arts_subject = CourseSubject.objects.create(course_year=arts_year, subject=self.subject_master)
+        FacultySubjectAllocation.objects.create(
+            faculty=self.faculty, course_subject=arts_subject, section=arts_section,
+            academic_year=self.academic_year, is_active=True,
+        )
+        hod = CustomUser.objects.create(
+            username='att_hod', email='att_hod@import.com', role=self.roles['hod'],
+            institution=self.institution, first_name='HOD', last_name='One',
+        )
+        self.department.hod = hod
+        self.department.save()
+
+        response = self.api('post', IMPORT_URL, hod, data={
+            'file': _make_timetable_xlsx([_tt_row(program='HEB', faculty_email=self.faculty.email)]),
+            'image': image_file(),
+        }, format='multipart')
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['created'], 0, response.data)
+        self.assertIn('only import timetable entries for your department',
+                      response.data['errors'][0]['message'])
+        self.assertEqual(TimetableImportBatch.objects.count(), 0)
+
+    def test_batch_list_is_scoped_to_section_and_year(self):
+        self.commit(image=image_file())
+        response = self.api('get', BATCHES_URL, self.super_admin, data={
+            'section_id': self.section.id,
+            'academic_year_id': self.academic_year.id,
+        })
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(len(response.data), 1)
+        row = response.data[0]
+        self.assertTrue(row['has_image'])
+        self.assertFalse(row['has_pdf'])
+        self.assertEqual(row['section_names'], ['A'])
+        self.assertEqual(row['academic_year_label'], '2025-2026')
+        self.assertEqual(row['created_count'], 1)
+        self.assertIn(f'/batches/{row["id"]}/image/', row['image_url'])
+        self.assertIsNone(row['pdf_url'])
+
+        missing = self.api('get', BATCHES_URL, self.super_admin, data={
+            'section_id': self.other_section.id,
+            'academic_year_id': self.academic_year.id,
+        })
+        self.assertEqual(missing.status_code, 200, missing.data)
+        self.assertEqual(missing.data, [])
+
+    def test_by_section_timetable_carries_attachments(self):
+        self.commit(image=image_file(), pdf=pdf_file())
+        response = self.api('get', BY_SECTION_URL, self.super_admin, data={
+            'section_id': self.section.id,
+            'academic_year_id': self.academic_year.id,
+        })
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(len(response.data['attachments']), 1)
+        attachment = response.data['attachments'][0]
+        self.assertTrue(attachment['has_image'])
+        self.assertTrue(attachment['has_pdf'])
+        # Trimmed projection: no admin-only fields leak to the view page
+        self.assertNotIn('created_count', attachment)
+        self.assertNotIn('created_by', attachment)
+        self.assertNotIn('sections', attachment)
+        self.assertEqual(len(response.data['monday']), 1)
+
+    def test_by_section_without_attachments_returns_empty_list(self):
+        self.commit()
+        response = self.api('get', BY_SECTION_URL, self.super_admin, data={
+            'section_id': self.section.id,
+            'academic_year_id': self.academic_year.id,
+        })
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['attachments'], [])
+
+    def test_file_view_streams_the_attachment(self):
+        self.commit(pdf=pdf_file())
+        batch = TimetableImportBatch.objects.get()
+        response = self.api('get', f'{BATCHES_URL}{batch.id}/pdf/', self.super_admin)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(b''.join(response.streaming_content), b'%PDF-1.4 test document')
+        self.assertEqual(response['Content-Type'], 'application/pdf')
+
+    def test_file_view_download_mode_sets_attachment_disposition(self):
+        self.commit(pdf=pdf_file())
+        batch = TimetableImportBatch.objects.get()
+        response = self.api('get', f'{BATCHES_URL}{batch.id}/pdf/', self.super_admin,
+                            data={'download': '1'})
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('attachment;', response['Content-Disposition'])
+        self.assertIn('filename=', response['Content-Disposition'])
+
+    def test_file_view_streams_inline_without_the_download_flag(self):
+        self.commit(pdf=pdf_file())
+        batch = TimetableImportBatch.objects.get()
+        response = self.api('get', f'{BATCHES_URL}{batch.id}/pdf/', self.super_admin)
+        self.assertTrue(response['Content-Disposition'].startswith('inline;'))
+
+    def test_file_view_accepts_the_token_from_the_query_string(self):
+        # The download link is a plain navigation, so it cannot carry an
+        # Authorization header; the endpoint has to read the token from ?token=
+        # the way the import template endpoint does.
+        self.commit(pdf=pdf_file())
+        batch = TimetableImportBatch.objects.get()
+        token = str(RefreshToken.for_user(self.super_admin).access_token)
+        client = APIClient()
+        response = client.get(f'{BATCHES_URL}{batch.id}/pdf/?token={token}&download=1')
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('attachment;', response['Content-Disposition'])
+
+    def test_token_in_the_query_string_does_not_bypass_the_section_check(self):
+        self.commit(pdf=pdf_file())
+        batch = TimetableImportBatch.objects.get()
+        token = str(RefreshToken.for_user(self.outside_student_user).access_token)
+        client = APIClient()
+        response = client.get(
+            f'{BATCHES_URL}{batch.id}/pdf/?token={token}&download=1&section_id={self.section.id}'
+        )
+        self.assertEqual(response.status_code, 403)
+
+    def test_file_view_rejects_unknown_kind(self):
+        self.commit(image=image_file())
+        batch = TimetableImportBatch.objects.get()
+        response = self.api('get', f'{BATCHES_URL}{batch.id}/spreadsheet/', self.super_admin)
+        self.assertEqual(response.status_code, 404)
+
+    def test_file_view_404_when_that_attachment_is_absent(self):
+        self.commit(image=image_file())
+        batch = TimetableImportBatch.objects.get()
+        response = self.api('get', f'{BATCHES_URL}{batch.id}/pdf/', self.super_admin)
+        self.assertEqual(response.status_code, 404)
+
+    def test_student_can_open_attachment_for_own_section(self):
+        self.commit(image=image_file(), pdf=pdf_file())
+        batch = TimetableImportBatch.objects.get()
+        response = self.api('get', f'{BATCHES_URL}{batch.id}/pdf/', self.student_user,
+                            data={'section_id': self.section.id})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(b''.join(response.streaming_content), b'%PDF-1.4 test document')
+
+    def test_student_cannot_open_attachment_for_another_section(self):
+        self.commit(pdf=pdf_file())
+        batch = TimetableImportBatch.objects.get()
+        response = self.api('get', f'{BATCHES_URL}{batch.id}/pdf/', self.outside_student_user,
+                            data={'section_id': self.section.id})
+        self.assertEqual(response.status_code, 403)
+
+    def test_non_staff_file_view_requires_a_section(self):
+        self.commit(pdf=pdf_file())
+        batch = TimetableImportBatch.objects.get()
+        response = self.api('get', f'{BATCHES_URL}{batch.id}/pdf/', self.student_user)
+        self.assertEqual(response.status_code, 403)
+
+    def test_faculty_file_view_requires_a_covered_section(self):
+        self.commit(pdf=pdf_file())
+        batch = TimetableImportBatch.objects.get()
+        denied = self.api('get', f'{BATCHES_URL}{batch.id}/pdf/', self.faculty,
+                          data={'section_id': self.other_section.id})
+        self.assertEqual(denied.status_code, 403)
+        allowed = self.api('get', f'{BATCHES_URL}{batch.id}/pdf/', self.faculty,
+                           data={'section_id': self.section.id})
+        self.assertEqual(allowed.status_code, 200)
+
+    def test_student_list_only_shows_own_section(self):
+        self.commit(image=image_file())
+        response = self.api('get', BATCHES_URL, self.student_user, data={
+            'section_id': self.section.id,
+            'academic_year_id': self.academic_year.id,
+        })
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(len(response.data), 1)
+        self.assertNotIn('created_count', response.data[0])
+
+        denied = self.api('get', BATCHES_URL, self.outside_student_user, data={
+            'section_id': self.section.id,
+            'academic_year_id': self.academic_year.id,
+        })
+        self.assertEqual(denied.status_code, 403)
+
+    def test_anonymous_access_is_denied(self):
+        self.commit(image=image_file())
+        batch = TimetableImportBatch.objects.get()
+        anon = APIClient()
+        self.assertEqual(anon.get(BATCHES_URL).status_code, 401)
+        self.assertEqual(anon.get(f'{BATCHES_URL}{batch.id}/image/').status_code, 401)
+        self.assertEqual(anon.delete(f'{BATCHES_URL}{batch.id}/').status_code, 401)
+
+    def test_delete_removes_the_batch_and_its_files(self):
+        self.commit(image=image_file(), pdf=pdf_file())
+        batch = TimetableImportBatch.objects.get()
+        image_path = self.stored_path(batch, 'image')
+        pdf_path = self.stored_path(batch, 'pdf')
+        self.assertTrue(os.path.exists(image_path))
+        self.assertTrue(os.path.exists(pdf_path))
+
+        response = self.api('delete', f'{BATCHES_URL}{batch.id}/', self.super_admin)
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(TimetableImportBatch.objects.count(), 0)
+        self.assertFalse(os.path.exists(image_path))
+        self.assertFalse(os.path.exists(pdf_path))
+        # Imported rows are intentionally left untouched
+        self.assertEqual(TimetableEntry.objects.count(), 1)
+
+    def test_delete_is_refused_for_non_staff(self):
+        self.commit(image=image_file())
+        batch = TimetableImportBatch.objects.get()
+        response = self.api('delete', f'{BATCHES_URL}{batch.id}/', self.faculty)
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(TimetableImportBatch.objects.count(), 1)
+
+    def test_other_institution_cannot_see_the_batch(self):
+        self.commit(image=image_file())
+        batch = TimetableImportBatch.objects.get()
+
+        # Isolation follows the JWT's institution, so a genuinely separate
+        # institution (with its own admin) is what has to be exercised here.
+        other = Institution.objects.create(name='Other College', short_name='OTH')
+        other_admin = CustomUser.objects.create(
+            username='att_other', email='att_other@other.com', role=self.roles['super_admin'],
+            institution=other, first_name='Other', last_name='Admin',
+        )
+
+        response = auth_client(other_admin).get(BATCHES_URL, {
+            'section_id': self.section.id,
+            'academic_year_id': self.academic_year.id,
+        })
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data, [])
+        self.assertEqual(
+            auth_client(other_admin).get(f'{BATCHES_URL}{batch.id}/image/').status_code, 404
+        )
+
+
+@override_settings(MEDIA_ROOT=ATTACHMENT_MEDIA_ROOT)
+class TimetableImportDocumentOnlyTests(TestCase):
+    """The workbook is optional: a circular may be stored on its own."""
+
+    def setUp(self):
+        set_allow_all(True)
+        self.institution = Institution.objects.create(name='Circular College', short_name='CC')
+        set_current_institution(self.institution)
+
+        roles = ['super_admin', 'platform_admin', 'hod', 'faculty', 'student']
+        self.roles = {}
+        for idx, name in enumerate(roles, start=1):
+            self.roles[name] = Role.objects.create(name=name, hierarchy_level=idx)
+
+        self.super_admin = CustomUser.objects.create(
+            username='doc_super', email='doc_super@import.com', role=self.roles['super_admin'],
+            institution=self.institution, first_name='Super', last_name='Admin'
+        )
+        self.hod = CustomUser.objects.create(
+            username='doc_hod', email='doc_hod@import.com', role=self.roles['hod'],
+            institution=self.institution, first_name='Head', last_name='One'
+        )
+        self.faculty = CustomUser.objects.create(
+            username='doc_fac', email='doc_fac@import.com', role=self.roles['faculty'],
+            institution=self.institution, first_name='Fac', last_name='One'
+        )
+        self.student_user = CustomUser.objects.create(
+            username='doc_stu', email='doc_stu@import.com', role=self.roles['student'],
+            institution=self.institution, first_name='Stu', last_name='Dent'
+        )
+
+        self.academic_year = AcademicYear.objects.create(
+            year='2025-26', start_date='2025-06-01', end_date='2026-03-31', is_current=True
+        )
+        self.other_academic_year = AcademicYear.objects.create(
+            year='2024-25', start_date='2024-06-01', end_date='2025-03-31', is_current=False
+        )
+        self.sci = Department.objects.create(code='SCI', name='Science', short_name='SCI')
+        self.sci.hod = self.hod
+        self.sci.save()
+        self.art = Department.objects.create(code='ART', name='Arts', short_name='ART')
+
+        self.program = Program.objects.create(
+            department=self.sci, code='PCMB', name='PCMB', short_name='PCMB'
+        )
+        self.course_year = CourseYear.objects.create(
+            program=self.program, year_number=1, name='Year I', academic_year=self.academic_year
+        )
+        self.section = Section.objects.create(course_year=self.course_year, name='A')
+        self.other_section = Section.objects.create(course_year=self.course_year, name='B')
+        self.retired_section = Section.objects.create(
+            course_year=self.course_year, name='C', is_active=False
+        )
+        self.stale_section = Section.objects.create(
+            course_year=CourseYear.objects.create(
+                program=self.program, year_number=2, name='Year II',
+                academic_year=self.other_academic_year,
+            ),
+            name='A',
+        )
+        self.arts_program = Program.objects.create(
+            department=self.art, code='HIST', name='History', short_name='HIST'
+        )
+        self.arts_section = Section.objects.create(
+            course_year=CourseYear.objects.create(
+                program=self.arts_program, year_number=1, name='Year I',
+                academic_year=self.academic_year,
+            ),
+            name='A',
+        )
+
+        self.subject_master = SubjectMaster.objects.create(code='ENG', name='English')
+        self.course_subject = CourseSubject.objects.create(
+            course_year=self.course_year, subject=self.subject_master
+        )
+        FacultySubjectAllocation.objects.create(
+            faculty=self.faculty, course_subject=self.course_subject, section=self.section,
+            academic_year=self.academic_year, is_active=True,
+        )
+        self.classroom = Classroom.objects.create(room_number='R101', capacity=60)
+        self.time_slot = TimeSlot.objects.create(slot_number=1, start_time='09:00', end_time='10:00')
+
+        self.student = Student.objects.create(
+            user=self.student_user, student_id='S1', department=self.sci, program=self.program,
+            current_year=self.course_year, current_section=self.section,
+            admission_type='regular', date_of_birth='2007-01-01', gender='male',
+        )
+
+        self.addCleanup(shutil.rmtree, ATTACHMENT_MEDIA_ROOT, True)
+
+    def api(self, method, url, user, **kwargs):
+        """Issue a request and restore the institution context it clears."""
+        set_current_institution(self.institution)
+        response = getattr(auth_client(user), method)(url, **kwargs)
+        set_current_institution(self.institution)
+        return response
+
+    def store(self, user=None, section=None, academic_year=None, url=IMPORT_URL, **files):
+        """POST attachments with no ``file`` part, as the single-Upload button does."""
+        payload = dict(files)
+        if section is not None:
+            payload['section_id'] = section.id
+        if academic_year is not None:
+            payload['academic_year_id'] = academic_year.id
+        return self.api('post', url, user or self.super_admin, data=payload, format='multipart')
+
+    def target(self, section=None, academic_year=None):
+        return {
+            'section_id': (section or self.section).id,
+            'academic_year_id': (academic_year or self.academic_year).id,
+        }
+
+    def stored_path(self, batch, field):
+        return os.path.join(ATTACHMENT_MEDIA_ROOT, batch.image.name if field == 'image' else batch.pdf.name)
+
+    def test_image_only_stores_a_batch_without_rows(self):
+        response = self.store(image=image_file(), **self.target())
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertTrue(response.data['document_only'])
+        self.assertEqual(response.data['created'], 0)
+        self.assertIsNotNone(response.data.get('batch_id'))
+
+        batch = TimetableImportBatch.objects.get()
+        self.assertEqual(batch.academic_year, self.academic_year)
+        self.assertEqual(list(batch.sections.all()), [self.section])
+        self.assertEqual(batch.source_filename, 'circular.png')
+        self.assertEqual(batch.total_rows, 0)
+        self.assertEqual(batch.created_count, 0)
+        self.assertEqual(batch.created_by, self.super_admin)
+        self.assertTrue(batch.has_image)
+        self.assertFalse(batch.has_pdf)
+        self.assertTrue(os.path.exists(self.stored_path(batch, 'image')))
+        self.assertEqual(TimetableEntry.objects.count(), 0)
+
+    def test_pdf_only_stores_a_batch_without_rows(self):
+        response = self.store(pdf=pdf_file(), **self.target())
+        self.assertEqual(response.status_code, 200, response.data)
+
+        batch = TimetableImportBatch.objects.get()
+        self.assertEqual(batch.source_filename, 'circular.pdf')
+        self.assertTrue(batch.has_pdf)
+        self.assertFalse(batch.has_image)
+        self.assertTrue(os.path.exists(self.stored_path(batch, 'pdf')))
+        self.assertEqual(TimetableEntry.objects.count(), 0)
+
+    def test_both_documents_store_a_single_batch(self):
+        response = self.store(image=image_file('notice.png'), pdf=pdf_file('notice.pdf'), **self.target())
+        self.assertEqual(response.status_code, 200, response.data)
+
+        batch = TimetableImportBatch.objects.get()
+        self.assertEqual(batch.source_filename, 'notice.png + notice.pdf')
+        self.assertTrue(batch.has_image)
+        self.assertTrue(batch.has_pdf)
+
+    def test_preview_stores_nothing(self):
+        response = self.api('post', IMPORT_URL + '?preview=true', self.super_admin, data={
+            'image': image_file(), **self.target(),
+        }, format='multipart')
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertTrue(response.data['document_only'])
+        self.assertNotIn('batch_id', response.data)
+        self.assertEqual(TimetableImportBatch.objects.count(), 0)
+
+    def test_nothing_chosen_is_rejected(self):
+        response = self.store(**self.target())
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertIn('at least one', response.data['detail'])
+        self.assertEqual(TimetableImportBatch.objects.count(), 0)
+
+    def test_academic_year_is_required(self):
+        response = self.store(image=image_file(), section=self.section)
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertIn('academic year', response.data['detail'])
+        self.assertEqual(TimetableImportBatch.objects.count(), 0)
+
+    def test_section_is_required(self):
+        response = self.store(image=image_file(), academic_year=self.academic_year)
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertIn('section', response.data['detail'])
+        self.assertEqual(TimetableImportBatch.objects.count(), 0)
+
+    def test_unknown_section_is_rejected(self):
+        payload = self.target()
+        payload['section_id'] = 999999
+        response = self.api('post', IMPORT_URL, self.super_admin,
+                            data={'image': image_file(), **payload}, format='multipart')
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertIn('does not exist', response.data['detail'])
+        self.assertEqual(TimetableImportBatch.objects.count(), 0)
+
+    def test_inactive_section_is_rejected(self):
+        response = self.store(image=image_file(), **self.target(section=self.retired_section))
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertIn('does not exist', response.data['detail'])
+        self.assertEqual(TimetableImportBatch.objects.count(), 0)
+
+    def test_section_from_another_academic_year_is_rejected(self):
+        response = self.store(
+            image=image_file(), section=self.stale_section, academic_year=self.academic_year
+        )
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertIn('does not belong to the selected academic year', response.data['detail'])
+        self.assertEqual(TimetableImportBatch.objects.count(), 0)
+
+    def test_academic_year_is_derived_from_the_section(self):
+        response = self.store(
+            image=image_file(), section=self.stale_section, academic_year=self.other_academic_year
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        batch = TimetableImportBatch.objects.get()
+        self.assertEqual(batch.academic_year, self.other_academic_year)
+        self.assertEqual(list(batch.sections.all()), [self.stale_section])
+
+    def test_hod_can_target_own_department(self):
+        response = self.store(user=self.hod, image=image_file(), **self.target())
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(list(TimetableImportBatch.objects.get().sections.all()), [self.section])
+
+    def test_hod_cannot_target_another_department(self):
+        response = self.store(
+            user=self.hod, image=image_file(), section=self.arts_section,
+            academic_year=self.academic_year,
+        )
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertIn('your department', response.data['detail'])
+        self.assertEqual(TimetableImportBatch.objects.count(), 0)
+
+    def test_non_import_role_is_refused(self):
+        response = self.store(user=self.faculty, image=image_file(), **self.target())
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(TimetableImportBatch.objects.count(), 0)
+
+    def test_rejected_extension_is_reported_before_anything_is_written(self):
+        response = self.store(image=image_file('circular.txt', 'text/plain'), **self.target())
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertIn('image', response.data['detail'])
+        self.assertEqual(TimetableImportBatch.objects.count(), 0)
+
+    def test_workbook_wins_over_the_picker(self):
+        """With a workbook the batch follows the created rows, not the picker."""
+        response = self.api('post', IMPORT_URL, self.super_admin, data={
+            'file': _make_timetable_xlsx([_tt_row(faculty_email=self.faculty.email)]),
+            'image': image_file(),
+            'section_id': self.other_section.id,
+            'academic_year_id': self.other_academic_year.id,
+        }, format='multipart')
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertFalse(response.data.get('document_only', False))
+        self.assertEqual(response.data['created'], 1, response.data)
+
+        batch = TimetableImportBatch.objects.get()
+        self.assertEqual(batch.source_filename, 'timetable.xlsx')
+        self.assertEqual(batch.academic_year, self.academic_year)
+        self.assertEqual(list(batch.sections.all()), [self.section])
+        self.assertEqual(batch.created_count, 1)
+
+    def test_document_only_batch_reaches_view_timetable(self):
+        self.store(image=image_file(), pdf=pdf_file(), **self.target())
+        response = self.api('get', BY_SECTION_URL, self.super_admin, data=self.target())
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(len(response.data['attachments']), 1)
+        attachment = response.data['attachments'][0]
+        self.assertTrue(attachment['has_image'])
+        self.assertTrue(attachment['has_pdf'])
+        self.assertEqual(attachment['source_filename'], 'circular.png + circular.pdf')
+        # The grid stays empty: a document-only batch imports no rows.
+        self.assertEqual(response.data['monday'], [])
+
+    def test_section_student_can_open_a_document_only_attachment(self):
+        self.store(pdf=pdf_file(), **self.target())
+        batch = TimetableImportBatch.objects.get()
+        response = self.api('get', f'{BATCHES_URL}{batch.id}/pdf/', self.student_user,
+                            data={'section_id': self.section.id})
+        self.assertEqual(response.status_code, 200)
+
+    def test_other_institution_cannot_store_against_our_section(self):
+        other = Institution.objects.create(name='Elsewhere', short_name='ELS')
+        other_admin = CustomUser.objects.create(
+            username='doc_other', email='doc_other@elsewhere.com',
+            role=self.roles['super_admin'], institution=other, first_name='Other', last_name='Admin',
+        )
+        payload = {'image': image_file(), **self.target()}
+        response = auth_client(other_admin).post(IMPORT_URL, payload, format='multipart')
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertIn('does not exist', response.data['detail'])
+        self.assertEqual(TimetableImportBatch.objects.count(), 0)
+
+    def test_importers_without_the_opt_in_still_require_a_workbook(self):
+        """The shared base class keeps rejecting an empty submission elsewhere."""
+        response = self.api('post', '/api/student/students/import/', self.super_admin, data={},
+                            format='multipart')
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertEqual(response.data['detail'], 'No file was uploaded.')

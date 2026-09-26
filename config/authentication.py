@@ -1,5 +1,5 @@
 from rest_framework_simplejwt.authentication import JWTAuthentication
-from institution.models import set_current_institution, set_allow_all
+from institution.models import clear_institution, set_current_institution, set_allow_all
 
 
 class InstitutionAwareJWTAuthentication(JWTAuthentication):
@@ -27,8 +27,11 @@ class InstitutionAwareJWTAuthentication(JWTAuthentication):
                 # Employee users have institution on their employee_profile
                 set_current_institution(user.employee_profile.institution)
             else:
-                # Platform admin (institution is NULL) — allow all data
-                set_allow_all(True)
+                role_name = getattr(getattr(user, 'role', None), 'name', None)
+                if role_name in {'platform_admin', 'super_admin'}:
+                    set_allow_all(True)
+                else:
+                    clear_institution()
         return result
 
 

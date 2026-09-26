@@ -5,15 +5,30 @@ GET  /api/timetable/timetable-entries/import/template/  -> downloadable .xlsx te
 POST /api/timetable/timetable-entries/import/           -> validate (?preview=true) or import entries
 
 Rows that reference a missing active Faculty Subject Allocation are skipped with an error.
+
+A submission may also carry a source ``image`` and/or ``pdf``. They are validated on every
+request but only written on a successful commit, where they are recorded on a
+TimetableImportBatch covering the sections that were created.
+
+The workbook itself is optional for this importer: sending only an image and/or PDF stores
+them against the academic year and section named in the request, which is how a circular is
+published on its own. Those two fields are ignored when a workbook is also present, because
+the batch then takes its section and year from the rows that were created.
 """
 
 from django.db import transaction
+from rest_framework import serializers
 from rest_framework.permissions import IsAuthenticated
 
 from accounts.models import CustomUser
-from academic.models import AcademicYear, CourseSubject, CourseYear, FacultySubjectAllocation, Program, Section
-from timetable.models import Classroom, Laboratory, TimeSlot
-from timetable.serializers import TimetableEntryCreateUpdateSerializer
+from academic.models import (
+    AcademicYear, CourseSubject, CourseYear, FacultySubjectAllocation, Program, Section,
+    normalize_year_label,
+)
+from timetable.models import Classroom, Laboratory, TimeSlot, TimetableImportBatch
+from timetable.serializers import (
+    TimetableEntryCreateUpdateSerializer, validate_import_image, validate_import_pdf,
+)
 from utils.imports import BaseExcelImportView
 from utils.xlsx import XLSXTemplateField, parse_bool
 
@@ -38,6 +53,15 @@ TEMPLATE_NOTE = ("One timetable entry per row. Required columns: Program Code, Y
                  "without one are skipped with an error.")
 
 
+def hod_department(user):
+    """The department an HOD heads, or None when it cannot be determined."""
+    profile = getattr(user, 'employee_profile', None)
+    department = getattr(profile, 'department', None) if profile else None
+    if not department:
+        department = getattr(user, 'headed_department', None)
+    return department
+
+
 class TimetableImportPermission(IsAuthenticated):
     """Only super/platform admins, or HODs (department checked per row), may import timetables."""
 
@@ -53,6 +77,16 @@ class TimetableEntryImportView(BaseExcelImportView):
     template_filename = "timetable_import_template.xlsx"
     template_sheet_title = "Timetable Import"
     template_note = TEMPLATE_NOTE
+    attachment_fields = {
+        'image': validate_import_image,
+        'pdf': validate_import_pdf,
+    }
+    allow_document_only = True
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.created_section_ids = set()
+        self.created_academic_year_ids = set()
 
     def process_rows(self, rows, report, request, save):
         for row in rows:
@@ -87,7 +121,124 @@ class TimetableEntryImportView(BaseExcelImportView):
                 except Exception as exc:
                     report.add_error(row_no, str(exc))
                     continue
+                self.created_section_ids.add(payload['section'].id)
+                self.created_academic_year_ids.add(payload['academic_year'].id)
             report.add_ok(row_no, created=True)
+
+    def after_commit(self, rows, report, request, attachments, upload):
+        """Store the optional source image/PDF against the rows just imported.
+
+        A batch is only recorded when an attachment was actually supplied, so
+        plain Excel imports leave no extra rows and the View Timetable
+        attachment card only lists imports that carry a source document.
+        """
+        if not attachments or not report.created:
+            return None
+
+        academic_year = AcademicYear.objects.filter(
+            pk__in=self.created_academic_year_ids
+        ).first()
+        if academic_year is None:
+            return None
+
+        return self.store_batch(
+            request=request,
+            attachments=attachments,
+            academic_year=academic_year,
+            sections=Section.objects.filter(pk__in=self.created_section_ids),
+            source_filename=getattr(upload, 'name', '') or '',
+            total_rows=report.total,
+            created_count=report.created,
+            skipped_count=report.skipped,
+            error_count=len(report.errors),
+        )
+
+    def after_document_commit(self, attachments, request):
+        """Store a source document that arrived without a workbook.
+
+        The caller names the academic year and section; the year is taken from
+        the section so the two can never disagree, and the batch is reachable
+        from that section's View Timetable page.
+        """
+        if not attachments:
+            return None
+
+        section, academic_year = self.resolve_document_target(request)
+
+        return self.store_batch(
+            request=request,
+            attachments=attachments,
+            academic_year=academic_year,
+            sections=[section],
+            source_filename=self.attachment_label(attachments),
+            total_rows=0,
+            created_count=0,
+            skipped_count=0,
+            error_count=0,
+        )
+
+    def resolve_document_target(self, request):
+        academic_year_id = request.data.get('academic_year_id')
+        section_id = request.data.get('section_id')
+        if not academic_year_id:
+            raise serializers.ValidationError("Select the academic year for this source document.")
+        if not section_id:
+            raise serializers.ValidationError("Select the section this source document belongs to.")
+
+        section = Section.objects.filter(pk=section_id, is_active=True).select_related(
+            'course_year__academic_year', 'course_year__program',
+        ).first()
+        if section is None:
+            raise serializers.ValidationError("The selected section does not exist.")
+
+        academic_year = section.course_year.academic_year
+        if academic_year is None:
+            raise serializers.ValidationError("The selected section has no academic year.")
+        if str(academic_year.pk) != str(academic_year_id):
+            raise serializers.ValidationError(
+                "The selected section does not belong to the selected academic year."
+            )
+
+        if request.user.role.name == 'hod':
+            department = hod_department(request.user)
+            if not department or section.course_year.program.department_id != department.id:
+                raise serializers.ValidationError(
+                    "You can only attach timetable source documents for your department"
+                )
+
+        return section, academic_year
+
+    @staticmethod
+    def attachment_label(attachments):
+        names = [
+            attachments[field].name for field in ('image', 'pdf')
+            if attachments.get(field) is not None and attachments[field].name
+        ]
+        return ' + '.join(names)
+
+    def store_batch(self, request, attachments, academic_year, sections,
+                    source_filename, total_rows, created_count, skipped_count, error_count):
+        batch = TimetableImportBatch(
+            academic_year=academic_year,
+            source_filename=source_filename,
+            total_rows=total_rows,
+            created_count=created_count,
+            skipped_count=skipped_count,
+            error_count=error_count,
+            created_by=request.user,
+        )
+        batch.save()
+        batch.sections.set(sections)
+
+        image = attachments.get('image')
+        if image is not None:
+            batch.image.save(image.name, image, save=False)
+        pdf = attachments.get('pdf')
+        if pdf is not None:
+            batch.pdf.save(pdf.name, pdf, save=False)
+        batch.save()
+
+        return batch
 
     def build_payload(self, row, request):
         errors = []
@@ -108,7 +259,12 @@ class TimetableEntryImportView(BaseExcelImportView):
         academic_year = None
         ay_text = row.get('academic_year')
         if ay_text:
-            academic_year = AcademicYear.objects.filter(year=str(ay_text).strip()).first()
+            # AcademicYear.save() normalizes labels to YYYY-YYYY, so accept both
+            # '2025-26' and '2025-2026' from the workbook.
+            ay_label = str(ay_text).strip()
+            academic_year = AcademicYear.objects.filter(
+                year__in={ay_label, normalize_year_label(ay_label) or ay_label}
+            ).first()
             if not academic_year:
                 errors.append(f"Academic Year '{ay_text}' not found")
 
@@ -124,12 +280,8 @@ class TimetableEntryImportView(BaseExcelImportView):
             errors.append(f"Program '{prog_code}' not found")
 
         if request.user.role.name == 'hod':
-            dept = None
-            if hasattr(request.user, 'employee_profile') and request.user.employee_profile:
-                dept = request.user.employee_profile.department
-            if not dept and hasattr(request.user, 'headed_department'):
-                dept = request.user.headed_department
-            if course_year and (not dept or course_year.program.department != dept):
+            department = hod_department(request.user)
+            if course_year and (not department or course_year.program.department != department):
                 errors.append("You can only import timetable entries for your department")
 
         section = None

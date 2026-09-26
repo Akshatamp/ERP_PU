@@ -1,5 +1,7 @@
 from django.db import models
 from django.core.exceptions import ValidationError
+from django.db.models.signals import pre_delete
+from django.dispatch import receiver
 from accounts.models import CustomUser
 from academic.models import CourseYear, Section, CourseSubject, AcademicYear, FacultySubjectAllocation
 from institution.models import InstitutionAwareModel
@@ -248,3 +250,65 @@ class TimetableEntry(InstitutionAwareModel):
                     )
 
         super().save(*args, **kwargs)
+
+
+class TimetableImportBatch(InstitutionAwareModel):
+    """Audit record for one committed Excel bulk import of timetable entries.
+
+    Rows are attributed to the import through ``sections`` and ``academic_year``
+    so the optional source image/PDF can be surfaced again on the section-scoped
+    View Timetable page.
+    """
+
+    ALLOWED_IMAGE_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.gif', '.webp'}
+    ALLOWED_PDF_EXTENSIONS = {'.pdf'}
+    MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
+
+    academic_year = models.ForeignKey(
+        AcademicYear, on_delete=models.CASCADE, related_name='timetable_import_batches'
+    )
+    sections = models.ManyToManyField(
+        Section, related_name='timetable_import_batches', blank=True
+    )
+    source_filename = models.CharField(max_length=255, blank=True)
+    image = models.FileField(upload_to='timetable/imports/%Y/%m/', blank=True, null=True)
+    pdf = models.FileField(upload_to='timetable/imports/%Y/%m/', blank=True, null=True)
+    total_rows = models.PositiveIntegerField(default=0)
+    created_count = models.PositiveIntegerField(default=0)
+    skipped_count = models.PositiveIntegerField(default=0)
+    error_count = models.PositiveIntegerField(default=0)
+    created_by = models.ForeignKey(
+        CustomUser, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='timetable_import_batches'
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at', '-id']
+        indexes = [
+            models.Index(fields=['institution', 'academic_year', 'created_at']),
+        ]
+
+    def __str__(self):
+        label = self.source_filename or 'Timetable import'
+        return f"{label} ({self.created_at:%Y-%m-%d %H:%M})"
+
+    @property
+    def has_image(self):
+        return bool(self.image)
+
+    @property
+    def has_pdf(self):
+        return bool(self.pdf)
+
+
+@receiver(pre_delete, sender=TimetableImportBatch)
+def delete_timetable_import_batch_files(sender, instance, **kwargs):
+    for field in ('image', 'pdf'):
+        attachment = getattr(instance, field, None)
+        if not attachment:
+            continue
+        try:
+            attachment.delete(save=False)
+        except OSError:
+            pass

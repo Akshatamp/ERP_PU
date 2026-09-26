@@ -15,6 +15,7 @@
         <div class="modal-body">
             <p class="text-secondary" style="margin-top: 0;">
                 Download the template, fill in your data, then upload the file to validate before importing.
+                You can also upload only an image or PDF of the approved circular, without a spreadsheet.
             </p>
 
             <button class="btn btn-secondary" id="importDownloadTemplate">
@@ -27,6 +28,49 @@
                 <input type="file" id="importFileInput" class="form-control" accept=".xlsx">
             </div>
 
+            <div class="form-group" id="importAttachments" style="display: none; margin-top: 16px;">
+                <label>Source Documents</label>
+                <p class="text-secondary" style="margin: 4px 0 10px; font-size: 13px;">
+                    Choose any one of the three inputs above: the Excel file, an image, or a PDF.
+                    Attachments are stored against this import and shown on the View Timetable page for
+                    every section the import covers.
+                </p>
+                <div style="display: flex; gap: 12px; flex-wrap: wrap;">
+                    <div style="flex: 1; min-width: 200px;">
+                        <label for="importImageInput">Image (.jpg, .jpeg, .png, .gif, .webp)</label>
+                        <input type="file" id="importImageInput" class="form-control"
+                               accept=".jpg,.jpeg,.png,.gif,.webp">
+                    </div>
+                    <div style="flex: 1; min-width: 200px;">
+                        <label for="importPdfInput">PDF Document (.pdf)</label>
+                        <input type="file" id="importPdfInput" class="form-control" accept=".pdf">
+                    </div>
+                </div>
+                <div class="text-secondary" style="font-size: 12px; margin-top: 6px;">
+                    10MB maximum per file.
+                </div>
+                <div id="importDocTarget" style="display: none; margin-top: 14px;">
+                    <div class="alert alert-info" style="display: block; padding: 10px; border-radius: 6px; margin-bottom: 12px;">
+                        No Excel file selected, so no rows will be imported. Pick the section this
+                        document belongs to and it will be shown on that section's View Timetable page.
+                    </div>
+                    <div style="display: flex; gap: 12px; flex-wrap: wrap;">
+                        <div style="flex: 1; min-width: 200px;">
+                            <label for="importDocAcademicYear">Academic Year</label>
+                            <select id="importDocAcademicYear" class="form-control">
+                                <option value="">-- Select Academic Year --</option>
+                            </select>
+                        </div>
+                        <div style="flex: 1; min-width: 200px;">
+                            <label for="importDocSection">Section</label>
+                            <select id="importDocSection" class="form-control" disabled>
+                                <option value="">-- Select Academic Year First --</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
             <div id="importProgressWrap" style="display: none; margin-top: 16px;">
                 <div class="progress-container">
                     <div class="progress-bar progress-success" id="importProgressBar" style="width: 0%;"></div>
@@ -35,6 +79,8 @@
             </div>
 
             <div id="importPreviewResult" style="display: none; margin-top: 16px;"></div>
+
+            <div id="importAttachmentHistory" style="display: none; margin-top: 16px;"></div>
         </div>
         <div class="modal-footer">
             <button class="btn btn-secondary" id="importCancelBtn">
@@ -47,6 +93,10 @@
             <button class="btn btn-success" id="importConfirmBtn" style="display: none;">
                 <i class="fas fa-check"></i>
                 <span>Confirm Import</span>
+            </button>
+            <button class="btn btn-success" id="importUploadOnlyBtn" style="display: none;">
+                <i class="fas fa-upload"></i>
+                <span>Upload</span>
             </button>
         </div>
     </div>

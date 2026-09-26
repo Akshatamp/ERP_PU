@@ -225,40 +225,27 @@ def get_user_phone(user):
 
 
 def resolve_notification_users(notification):
-    """Resolve the list of CustomUser recipients for a notification."""
-    from django.db.models import Q
+    from utils.audience import resolve_users_for_targets
 
-    from accounts.models import CustomUser
-
-    users = CustomUser.objects.filter(is_active=True)
-
-    if notification.is_global:
-        return list(users.filter(role__isnull=False))
-
-    conditions = Q(pk__in=[])
-
-    target_users = notification.target_users or []
-    target_user_ids = [int(uid) for uid in target_users if str(uid).isdigit()]
-    if target_user_ids:
-        conditions |= Q(id__in=target_user_ids)
-
-    target_roles = notification.target_roles or []
-    for role in target_roles:
-        conditions |= Q(role__name=role)
-
-    target_departments = notification.target_departments or []
-    dept_ids = [int(did) for did in target_departments if str(did).isdigit()]
-    if dept_ids:
-        conditions |= Q(student_profile__department_id__in=dept_ids) | Q(
-            employee_profile__department_id__in=dept_ids
+    if notification.notification_type == 'event':
+        return list(
+            resolve_users_for_targets(
+                institution=getattr(notification, 'institution', None),
+                is_global=False,
+                target_users=notification.target_users or [],
+            )
         )
 
-    target_sections = notification.target_sections or []
-    section_ids = [int(sid) for sid in target_sections if str(sid).isdigit()]
-    if section_ids:
-        conditions |= Q(student_profile__current_section_id__in=section_ids)
-
-    return list(users.filter(conditions).distinct())
+    return list(
+        resolve_users_for_targets(
+            institution=getattr(notification, 'institution', None),
+            is_global=notification.is_global,
+            target_users=notification.target_users or [],
+            target_roles=notification.target_roles or [],
+            target_departments=notification.target_departments or [],
+            target_sections=notification.target_sections or [],
+        )
+    )
 
 
 def send_notification_via_whatsapp(notification, force=False, attachment=None):
@@ -299,14 +286,14 @@ def send_notification_via_whatsapp(notification, force=False, attachment=None):
     from notification.models import Notification as NotificationModel
     from notification.models import WhatsAppMessage
 
-    if not NotificationModel.objects.filter(pk=notification.pk).exists():
+    if not NotificationModel._base_manager.filter(pk=notification.pk).exists():
         logger.warning("Notification %s no longer exists; skipping WhatsApp send", notification.pk)
         return {"success": False, "error": "Notification no longer exists"}
 
     if not force:
         # Exactly-once claim: try to stamp the notification as WhatsApp-sent.
         # Only one concurrent fan-out wins; losers skip cleanly.
-        claimed = NotificationModel.objects.filter(
+        claimed = NotificationModel._base_manager.filter(
             pk=notification.pk, whatsapp_sent_at__isnull=True
         ).update(whatsapp_sent_at=timezone.now())
         if not claimed:

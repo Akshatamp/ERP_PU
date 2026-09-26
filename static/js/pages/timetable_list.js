@@ -66,6 +66,10 @@ const TimetableList = {
 
             roles: ['super_admin', 'platform_admin', 'hod'],
 
+            attachments: true,
+
+            attachmentsUrl: '/timetable/timetable-entries/import/batches/',
+
             onComplete: () => this.loadData(),
 
         });

@@ -312,3 +312,53 @@ class DeactivatedUserBlockedFromListsTests(TestCase):
         self.assertEqual(response.status_code, 200)
         ids = [s['id'] for s in response.data['results']]
         self.assertNotIn(self.student.id, ids)
+
+
+class SeedPermissionsTests(TestCase):
+    def setUp(self):
+        set_allow_all(True)
+        self.addCleanup(set_allow_all, True)
+        self.inst_a = Institution.objects.create(name='Seed A', short_name='SA')
+        self.inst_b = Institution.objects.create(name='Seed B', short_name='SB')
+        for name, level in (('super_admin', 0), ('student', 8), ('faculty', 5)):
+            Role.objects.create(name=name, hierarchy_level=level)
+
+    def test_seed_assigns_institution_to_every_permission(self):
+        from django.core.management import call_command
+        from io import StringIO
+
+        out = StringIO()
+        call_command('seed_permissions', stdout=out)
+
+        from accounts.models import ModulePermission
+        self.assertEqual(ModulePermission.objects.filter(institution=None).count(), 0)
+        for institution in (self.inst_a, self.inst_b):
+            perms = ModulePermission.objects.filter(institution=institution)
+            self.assertTrue(perms.exists(), institution.short_name)
+            self.assertTrue(perms.filter(module='events').exists(), institution.short_name)
+
+        student = Role.objects.get(name='student')
+        inst_a_events = ModulePermission.objects.get(
+            role=student, institution=self.inst_a, module='events'
+        )
+        self.assertTrue(inst_a_events.can_view)
+        self.assertFalse(inst_a_events.can_create)
+
+    def test_seed_is_idempotent(self):
+        from django.core.management import call_command
+        from io import StringIO
+
+        call_command('seed_permissions', stdout=StringIO())
+        from accounts.models import ModulePermission
+        first = ModulePermission.objects.count()
+        call_command('seed_permissions', stdout=StringIO())
+        self.assertEqual(ModulePermission.objects.count(), first)
+
+    def test_seed_without_institutions_reports_error(self):
+        from django.core.management import call_command
+        from io import StringIO
+
+        Institution.objects.all().delete()
+        out = StringIO()
+        call_command('seed_permissions', stdout=out)
+        self.assertIn('No institution found', out.getvalue())

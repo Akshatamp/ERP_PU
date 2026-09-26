@@ -1,5 +1,6 @@
 from django.core.management.base import BaseCommand
 from accounts.models import Role, ModulePermission
+from institution.models import Institution
 
 
 MODULES = [
@@ -7,7 +8,7 @@ MODULES = [
     'subjects', 'course_subjects', 'faculty_allocations', 'students', 'student_documents',
     'promotions', 'timetable', 'attendance', 'assignments', 'submissions', 'examinations',
     'marks_entry', 'results', 'fee_structures', 'fee_collections', 'scholarships',
-    'employees', 'payroll', 'leave_management', 'notifications', 'reports', 'users',
+    'employees', 'payroll', 'leave_management', 'notifications', 'events', 'reports', 'users',
     'roles', 'permissions', 'audit_logs'
 ]
 
@@ -41,6 +42,7 @@ ACADEMIC_MODULES = ['academic_years', 'departments', 'programs', 'semesters', 's
 
 DEFAULT_PERMISSIONS = {
     'super_admin': ALL,
+    'platform_admin': ALL,
 
     'principal': merge(_view_only(MODULES), {
         'academic_years':       {'can_create': True, 'can_update': True},
@@ -69,6 +71,7 @@ DEFAULT_PERMISSIONS = {
         'notifications':        {'can_create': True, 'can_update': True, 'can_delete': True},
         'reports':              {'can_export': True},
         'users':                {'can_create': True, 'can_update': True},
+        'events':               {'can_create': True, 'can_update': True, 'can_delete': True},
         'roles':                {'can_update': True},
         'permissions':          {'can_update': True},
         'audit_logs':           {'can_export': True},
@@ -91,6 +94,7 @@ DEFAULT_PERMISSIONS = {
         'results':              {'can_create': True, 'can_approve': True, 'can_export': True},
         'reports':              {'can_export': True},
         'notifications':        {'can_create': True},
+        'events':               {'can_create': True, 'can_update': True, 'can_delete': True},
         'leave_management':     {'can_approve': True},
     }),
 
@@ -113,6 +117,8 @@ DEFAULT_PERMISSIONS = {
         'marks_entry':          {'can_create': True, 'can_update': True},
         'results':              {'can_view': True},
         'notifications':        {'can_view': True},
+        'events':               {'can_create': True, 'can_update': True, 'can_delete': True},
+
     }),
 
     'admin_staff': merge(_view_only(MODULES), {
@@ -136,6 +142,7 @@ DEFAULT_PERMISSIONS = {
         'fee_collections':      {'can_create': True},
         'scholarships':         {'can_create': True, 'can_update': True},
         'notifications':        {'can_create': True, 'can_update': True, 'can_delete': True},
+        'events':               {'can_create': True, 'can_update': True, 'can_delete': True},
         'reports':              {'can_export': True},
         'users':                {'can_create': True, 'can_update': True},
     }),
@@ -150,6 +157,7 @@ DEFAULT_PERMISSIONS = {
         'fee_refunds':          {'can_create': True, 'can_view': True, 'can_approve': True},
         'reports':              {'can_view': True, 'can_export': True},
         'notifications':        {'can_view': True},
+        'events':               {'can_create': True, 'can_update': True, 'can_delete': True},
     }),
 
     'hr_manager': merge(NONE, {
@@ -162,6 +170,7 @@ DEFAULT_PERMISSIONS = {
         'payroll':              {'can_create': True, 'can_view': True, 'can_update': True},
         'reports':              {'can_view': True, 'can_export': True},
         'notifications':        {'can_create': True, 'can_view': True},
+        'events':               {'can_create': True, 'can_update': True, 'can_delete': True},
         'users':                {'can_create': True, 'can_view': True, 'can_update': True},
     }),
 
@@ -181,6 +190,7 @@ DEFAULT_PERMISSIONS = {
         'fee_structures':       {'can_view': True},
         'fee_collections':      {'can_view': True},
         'notifications':        {'can_view': True},
+        'events':               {'can_view': True},
     }),
 }
 
@@ -189,6 +199,17 @@ class Command(BaseCommand):
     help = 'Seed default module permissions for all roles'
 
     def handle(self, *args, **options):
+        institutions = list(Institution.objects.filter(is_active=True))
+        if not institutions:
+            institutions = list(Institution.objects.all())
+        if not institutions:
+            self.stdout.write(
+                self.style.ERROR(
+                    'No institution found. Create at least one institution before seeding permissions.'
+                )
+            )
+            return
+
         created_count = 0
         skipped_count = 0
 
@@ -199,18 +220,24 @@ class Command(BaseCommand):
                 self.stdout.write(self.style.WARNING(f'Role "{role_name}" not found, skipping'))
                 continue
 
-            for module, perms in module_perms.items():
-                obj, created = ModulePermission.objects.update_or_create(
-                    role=role,
-                    module=module,
-                    defaults=perms
-                )
-                if created:
-                    created_count += 1
-                else:
-                    skipped_count += 1
+            for institution in institutions:
+                for module, perms in module_perms.items():
+                    obj, created = ModulePermission.objects.update_or_create(
+                        role=role,
+                        institution=institution,
+                        module=module,
+                        defaults=perms
+                    )
+                    if created:
+                        created_count += 1
+                    else:
+                        skipped_count += 1
 
-            self.stdout.write(self.style.SUCCESS(f'  [OK] {role.display_name} - {len(module_perms)} modules'))
+            self.stdout.write(
+                self.style.SUCCESS(
+                    f'  [OK] {role.display_name} - {len(module_perms)} modules x {len(institutions)} institutions'
+                )
+            )
 
         self.stdout.write(
             self.style.SUCCESS(

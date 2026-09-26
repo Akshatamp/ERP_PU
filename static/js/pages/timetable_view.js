@@ -1,3 +1,8 @@
+const ATTACHMENT_ZOOM_STEP = 0.25;
+const ATTACHMENT_ZOOM_MIN = 0.25;
+const ATTACHMENT_ZOOM_MAX = 4;
+const ATTACHMENT_SCROLL_STEP = 0.25;
+
 const TimetableView = {
 
     state: {
@@ -27,7 +32,11 @@ const TimetableView = {
 
         canAddEntry: false,
 
-        canManageTimeSlots: false
+        canManageTimeSlots: false,
+
+        attachmentUrls: [],
+
+        attachmentRequestId: 0
 
     },
 
@@ -792,6 +801,8 @@ const TimetableView = {
 
             this.renderGrid();
 
+            this.renderAttachments();
+
         } catch (error) {
 
             Utils.showError('grid-body', 'Failed to load timetable. ' + (error.data?.detail || 'Please try again.'), () => this.fetchSectionTimetable());
@@ -800,6 +811,556 @@ const TimetableView = {
 
     },
 
+
+    releaseAttachmentUrls() {
+
+        this.state.attachmentUrls.forEach(url => URL.revokeObjectURL(url));
+
+        this.state.attachmentUrls = [];
+
+    },
+
+
+    trackAttachmentUrl(url) {
+
+        this.state.attachmentUrls.push(url);
+
+        return url;
+
+    },
+
+
+    // The file endpoint is auth-gated, so attachments are streamed as blobs
+    // rather than linked as raw media URLs. Everyone below HOD must name a
+    // section the batch covers, so the section filter of the view currently on
+    // screen is the one that has to be sent.
+    attachmentFileParams() {
+
+        const sectionId = this.attachmentSectionId();
+
+        return sectionId ? { section_id: sectionId } : {};
+
+    },
+
+
+    attachmentSectionId() {
+
+        if (this.state.viewType === 'faculty') {
+
+            return document.getElementById('facultySection')?.value || '';
+
+        }
+
+        return document.getElementById('section')?.value || '';
+
+    },
+
+
+    attachmentFileUrl(attachment, kind) {
+
+        return '/timetable/timetable-entries/import/batches/' + attachment.id + '/' + kind + '/';
+
+    },
+
+
+    renderAttachments() {
+
+        const card = document.getElementById('ttAttachmentsCard');
+
+        const container = document.getElementById('ttAttachments');
+
+        if (!card || !container) return;
+
+        this.releaseAttachmentUrls();
+
+        const requestId = ++this.state.attachmentRequestId;
+
+        const attachments = (this.state.timetableData && this.state.timetableData.attachments) || [];
+
+        if (!attachments.length) {
+
+            card.style.display = 'none';
+
+            container.innerHTML = '';
+
+            return;
+
+        }
+
+        container.innerHTML = '';
+
+        attachments.forEach(attachment => {
+
+            const block = document.createElement('section');
+
+            block.className = 'tt-doc';
+
+            block.appendChild(this.attachmentHeader(attachment));
+
+            if (attachment.has_image) {
+
+                const stage = document.createElement('div');
+
+                stage.className = 'tt-doc-stage';
+
+                stage.dataset.kind = 'image';
+
+                block.appendChild(this.attachmentToolbar(stage, true));
+
+                block.appendChild(stage);
+
+                this.syncAttachmentZoom(stage);
+
+                this.loadAttachmentImage(attachment, requestId, stage);
+
+            }
+
+            if (attachment.has_pdf) {
+
+                const stage = document.createElement('div');
+
+                stage.className = 'tt-doc-stage tt-doc-stage-pdf';
+
+                stage.dataset.kind = 'pdf';
+
+                block.appendChild(this.attachmentToolbar(stage, false));
+
+                block.appendChild(stage);
+
+                this.syncAttachmentZoom(stage);
+
+                this.loadAttachmentPdf(attachment, requestId, stage);
+
+            }
+
+            container.appendChild(block);
+
+        });
+
+        card.style.display = 'block';
+
+    },
+
+
+    attachmentHeader(attachment) {
+
+        const kinds = [];
+
+        if (attachment.has_image) kinds.push(['image', 'Download image']);
+
+        if (attachment.has_pdf) kinds.push(['pdf', 'Download PDF']);
+
+        const head = document.createElement('header');
+
+        head.className = 'tt-doc-head';
+
+        const icon = document.createElement('i');
+
+        icon.className = 'fas ' + (kinds.length > 1 ? 'fa-paperclip' : (attachment.has_image ? 'fa-file-image' : 'fa-file-pdf'));
+
+        const text = document.createElement('div');
+
+        text.className = 'tt-doc-text';
+
+        const name = document.createElement('div');
+
+        name.className = 'tt-doc-name';
+
+        name.textContent = attachment.source_filename || 'Timetable import';
+
+        const sub = document.createElement('div');
+
+        sub.className = 'tt-doc-sub';
+
+        sub.textContent = [attachment.academic_year_label, this.formatDate(attachment.created_at)]
+
+            .filter(Boolean)
+
+            .join(' · ');
+
+        text.appendChild(name);
+
+        text.appendChild(sub);
+
+        head.appendChild(icon);
+
+        head.appendChild(text);
+
+        const actions = document.createElement('div');
+
+        actions.className = 'tt-doc-actions';
+
+        kinds.forEach(([kind, label]) => {
+
+            const download = document.createElement('button');
+
+            download.type = 'button';
+
+            download.className = 'btn btn-secondary tt-doc-download';
+
+            download.innerHTML = '<i class="fas fa-download"></i> <span>' + label + '</span>';
+
+            download.addEventListener('click', () => this.downloadAttachment(attachment, kind));
+
+            actions.appendChild(download);
+
+        });
+
+        head.appendChild(actions);
+
+        return head;
+
+    },
+
+
+    // The toolbar is a sibling of the stage, never a child: the loaders clear
+    // the stage's own innerHTML when the blob lands, which would take the
+    // controls with it.
+    attachmentToolbar(stage, verticalScroll) {
+
+        stage.dataset.zoom = '1';
+
+        const tools = document.createElement('div');
+
+        tools.className = 'tt-doc-tools';
+
+        const tool = (role, icon, title, handler) => {
+
+            const button = document.createElement('button');
+
+            button.type = 'button';
+
+            button.className = 'tt-doc-tool';
+
+            button.dataset.role = role;
+
+            button.title = title;
+
+            button.setAttribute('aria-label', title);
+
+            button.innerHTML = '<i class="fas ' + icon + '"></i>';
+
+            button.addEventListener('click', handler);
+
+            tools.appendChild(button);
+
+            return button;
+
+        };
+
+        const label = document.createElement('span');
+
+        label.className = 'tt-doc-zoom';
+
+        label.textContent = '100%';
+
+        const reset = document.createElement('button');
+
+        reset.type = 'button';
+
+        reset.className = 'tt-doc-reset';
+
+        reset.dataset.role = 'zoom-reset';
+
+        reset.textContent = 'Reset';
+
+        reset.title = 'Reset to 100%';
+
+        reset.addEventListener('click', () => this.setAttachmentZoom(stage, 1));
+
+        tool('zoom-out', 'fa-minus', 'Zoom out', () => this.zoomAttachment(stage, -ATTACHMENT_ZOOM_STEP));
+
+        tools.appendChild(label);
+
+        tool('zoom-in', 'fa-plus', 'Zoom in', () => this.zoomAttachment(stage, ATTACHMENT_ZOOM_STEP));
+
+        tools.appendChild(reset);
+
+        tools.appendChild(this.attachmentSeparator());
+
+        tool('scroll-left', 'fa-arrow-left', 'Scroll left', () => this.scrollAttachmentStage(stage, -1, 0));
+
+        if (verticalScroll) {
+
+            tool('scroll-up', 'fa-arrow-up', 'Scroll up', () => this.scrollAttachmentStage(stage, 0, -1));
+
+            tool('scroll-down', 'fa-arrow-down', 'Scroll down', () => this.scrollAttachmentStage(stage, 0, 1));
+
+        }
+
+        tool('scroll-right', 'fa-arrow-right', 'Scroll right', () => this.scrollAttachmentStage(stage, 1, 0));
+
+        return tools;
+
+    },
+
+
+    attachmentSeparator() {
+
+        const separator = document.createElement('span');
+
+        separator.className = 'tt-doc-sep';
+
+        return separator;
+
+    },
+
+
+    attachmentZoomParts(stage) {
+
+        const tools = stage.previousElementSibling;
+
+        if (!tools || !tools.classList.contains('tt-doc-tools')) return null;
+
+        return {
+            label: tools.querySelector('.tt-doc-zoom'),
+            reset: tools.querySelector('[data-role="zoom-reset"]'),
+            out: tools.querySelector('[data-role="zoom-out"]'),
+            in: tools.querySelector('[data-role="zoom-in"]')
+        };
+
+    },
+
+
+    attachmentZoom(stage) {
+
+        return Number(stage.dataset.zoom) || 1;
+
+    },
+
+
+    setAttachmentZoom(stage, scale) {
+
+        const clamped = Math.min(ATTACHMENT_ZOOM_MAX, Math.max(ATTACHMENT_ZOOM_MIN, scale));
+
+        stage.dataset.zoom = String(clamped);
+
+        if (stage.dataset.kind === 'pdf') {
+
+            this.sizeAttachmentFrame(stage, clamped);
+
+        } else {
+
+            this.sizeAttachmentImage(stage, clamped);
+
+        }
+
+        this.syncAttachmentZoom(stage);
+
+    },
+
+
+    zoomAttachment(stage, delta) {
+
+        this.setAttachmentZoom(stage, Math.round((this.attachmentZoom(stage) + delta) * 100) / 100);
+
+    },
+
+
+    syncAttachmentZoom(stage) {
+
+        const parts = this.attachmentZoomParts(stage);
+
+        if (!parts) return;
+
+        const scale = this.attachmentZoom(stage);
+
+        if (parts.label) parts.label.textContent = Math.round(scale * 100) + '%';
+
+        if (parts.out) parts.out.disabled = scale <= ATTACHMENT_ZOOM_MIN;
+
+        if (parts.in) parts.in.disabled = scale >= ATTACHMENT_ZOOM_MAX;
+
+        if (parts.reset) parts.reset.disabled = scale === 1;
+
+    },
+
+
+    sizeAttachmentImage(stage, scale) {
+
+        const image = stage.querySelector('.tt-doc-image');
+
+        if (!image || !image.naturalWidth) return;
+
+        image.style.width = Math.round(image.naturalWidth * scale) + 'px';
+
+    },
+
+
+    // The viewer inside an iframe cannot be scripted, but every mainstream
+    // browser fits the page to the frame width, so widening the frame is what
+    // actually zooms a PDF. The width is measured from the client box because a
+    // permanent scrollbar makes `width: 100%` overflow by the bar's own width.
+    sizeAttachmentFrame(stage, scale) {
+
+        const frame = stage.querySelector('.tt-doc-frame');
+
+        if (!frame) return;
+
+        const available = stage.clientWidth || 1;
+
+        frame.style.width = Math.round(available * scale) + 'px';
+
+    },
+
+
+    scrollAttachmentStage(stage, horizontal, vertical) {
+
+        const x = Math.round(stage.clientWidth * ATTACHMENT_SCROLL_STEP) * horizontal;
+
+        const y = Math.round(stage.clientHeight * ATTACHMENT_SCROLL_STEP) * vertical;
+
+        if (!x && !y) return;
+
+        stage.scrollBy({ left: x, top: y, behavior: 'smooth' });
+
+    },
+
+
+    attachmentLoadingStage(stage, label) {
+
+        stage.innerHTML = '';
+
+        const status = document.createElement('div');
+
+        status.className = 'tt-doc-status';
+
+        status.innerHTML = '<i class="fas fa-spinner fa-spin"></i> <span>Loading ' + label + '…</span>';
+
+        stage.appendChild(status);
+
+    },
+
+
+    attachmentErrorStage(stage, label, retry) {
+
+        stage.innerHTML = '';
+
+        const status = document.createElement('div');
+
+        status.className = 'tt-doc-status is-error';
+
+        const icon = document.createElement('i');
+
+        icon.className = 'fas fa-triangle-exclamation';
+
+        const text = document.createElement('span');
+
+        text.textContent = 'Could not load this ' + label + '.';
+
+        const button = document.createElement('button');
+
+        button.type = 'button';
+
+        button.className = 'btn btn-secondary';
+
+        button.innerHTML = '<i class="fas fa-rotate-right"></i> <span>Retry</span>';
+
+        button.addEventListener('click', retry);
+
+        status.appendChild(icon);
+
+        status.appendChild(text);
+
+        status.appendChild(button);
+
+        stage.appendChild(status);
+
+    },
+
+
+    loadAttachmentImage(attachment, requestId, stage) {
+
+        this.attachmentLoadingStage(stage, 'image');
+
+        Api.get(this.attachmentFileUrl(attachment, 'image'), this.attachmentFileParams(), 'blob').then(blob => {
+
+            if (requestId !== this.state.attachmentRequestId) return;
+
+            stage.innerHTML = '';
+
+            const image = document.createElement('img');
+
+            image.className = 'tt-doc-image';
+
+            image.alt = attachment.source_filename || 'Timetable source document';
+
+            image.src = this.trackAttachmentUrl(URL.createObjectURL(blob));
+
+            image.addEventListener('load', () => this.sizeAttachmentImage(stage, this.attachmentZoom(stage)));
+
+            stage.appendChild(image);
+
+            this.sizeAttachmentImage(stage, this.attachmentZoom(stage));
+
+        }).catch(() => {
+
+            if (requestId !== this.state.attachmentRequestId) return;
+
+            this.attachmentErrorStage(stage, 'image', () => this.loadAttachmentImage(attachment, requestId, stage));
+
+        });
+
+    },
+
+
+    loadAttachmentPdf(attachment, requestId, stage) {
+
+        this.attachmentLoadingStage(stage, 'PDF');
+
+        Api.get(this.attachmentFileUrl(attachment, 'pdf'), this.attachmentFileParams(), 'blob').then(blob => {
+
+            if (requestId !== this.state.attachmentRequestId) return;
+
+            stage.innerHTML = '';
+
+            const frame = document.createElement('iframe');
+
+            frame.className = 'tt-doc-frame';
+
+            frame.title = attachment.source_filename || 'Timetable source document';
+
+            frame.src = this.trackAttachmentUrl(URL.createObjectURL(blob));
+
+            stage.appendChild(frame);
+
+            this.sizeAttachmentFrame(stage, this.attachmentZoom(stage));
+
+        }).catch(() => {
+
+            if (requestId !== this.state.attachmentRequestId) return;
+
+            this.attachmentErrorStage(stage, 'PDF', () => this.loadAttachmentPdf(attachment, requestId, stage));
+
+        });
+
+    },
+
+
+    // A blob plus an a[download] anchor is not dependable: the browser can
+    // ignore the attribute and navigate to the object URL, which breaks as soon
+    // as the URL is revoked. Navigating at the endpoint lets the browser save
+    // the file itself, the same way the import template does.
+    downloadAttachment(attachment, kind) {
+
+        const params = { ...this.attachmentFileParams(), download: '1' };
+
+        window.location.href = Api.downloadUrl(this.attachmentFileUrl(attachment, kind), params);
+
+    },
+
+
+    formatDate(value) {
+
+        if (!value) return '';
+
+        const date = new Date(value);
+
+        if (isNaN(date.getTime())) return '';
+
+        return date.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+
+    },
 
 
     async fetchFacultyTimetable() {
@@ -855,6 +1416,8 @@ const TimetableView = {
             this.state.timetableData = response;
 
             this.renderGrid();
+
+            this.renderAttachments();
 
         } catch (error) {
 

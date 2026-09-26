@@ -1,8 +1,92 @@
+import os
+
+from django.urls import reverse
 from rest_framework import serializers
 from utils.swagger import LiveExampleMeta
-from .models import Classroom, Laboratory, TimeSlot, TimetableColumn, TimetableEntry
+from .models import (
+    Classroom, Laboratory, TimeSlot, TimetableColumn, TimetableEntry, TimetableImportBatch
+)
 from academic.models import CourseSubject, FacultySubjectAllocation
 from accounts.models import CustomUser
+
+
+def validate_import_attachment(value, allowed, label):
+    """Shared size/extension gate for bulk-import source attachments."""
+    if value is None:
+        return value
+
+    ext = os.path.splitext(value.name or '')[1].lower()
+    if ext not in allowed:
+        allowed_text = ', '.join(sorted(e.lstrip('.') for e in allowed))
+        raise serializers.ValidationError(
+            f"Unsupported {label} extension '{ext or 'unknown'}'. Allowed: {allowed_text}."
+        )
+
+    if value.size > TimetableImportBatch.MAX_ATTACHMENT_BYTES:
+        limit_mb = TimetableImportBatch.MAX_ATTACHMENT_BYTES // (1024 * 1024)
+        raise serializers.ValidationError(f"{label.capitalize()} size cannot exceed {limit_mb}MB.")
+
+    return value
+
+
+def validate_import_image(value):
+    return validate_import_attachment(
+        value, TimetableImportBatch.ALLOWED_IMAGE_EXTENSIONS, 'image'
+    )
+
+
+def validate_import_pdf(value):
+    return validate_import_attachment(
+        value, TimetableImportBatch.ALLOWED_PDF_EXTENSIONS, 'PDF'
+    )
+
+
+class TimetableImportBatchSerializer(serializers.ModelSerializer):
+    """Full import-batch record for the admin import-history list."""
+
+    academic_year_label = serializers.CharField(source='academic_year.year', read_only=True)
+    section_names = serializers.SerializerMethodField()
+    created_by_name = serializers.CharField(source='created_by.get_full_name', read_only=True)
+    has_image = serializers.BooleanField(read_only=True)
+    has_pdf = serializers.BooleanField(read_only=True)
+    image_url = serializers.SerializerMethodField()
+    pdf_url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = TimetableImportBatch
+        fields = [
+            'id', 'academic_year', 'academic_year_label', 'sections', 'section_names',
+            'source_filename', 'has_image', 'has_pdf', 'image_url', 'pdf_url',
+            'total_rows', 'created_count', 'skipped_count', 'error_count',
+            'created_by', 'created_by_name', 'created_at',
+        ]
+        read_only_fields = fields
+
+    def get_section_names(self, obj):
+        return [section.name for section in obj.sections.all()]
+
+    def get_image_url(self, obj):
+        return self._file_url(obj, 'image')
+
+    def get_pdf_url(self, obj):
+        return self._file_url(obj, 'pdf')
+
+    @staticmethod
+    def _file_url(obj, kind):
+        if not getattr(obj, kind):
+            return None
+        return reverse('timetable-import-batch-file', args=[obj.id, kind])
+
+
+class TimetableImportAttachmentSerializer(TimetableImportBatchSerializer):
+    """Trimmed projection exposed to students/faculty on View Timetable."""
+
+    class Meta(TimetableImportBatchSerializer.Meta):
+        fields = [
+            'id', 'academic_year_label', 'source_filename', 'created_at',
+            'has_image', 'has_pdf', 'image_url', 'pdf_url',
+        ]
+        read_only_fields = fields
 
 class ClassroomSerializer(serializers.ModelSerializer):
     class Meta(metaclass=LiveExampleMeta):

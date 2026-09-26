@@ -271,12 +271,12 @@ def send_email_notification(notification, force=False, attachment=None, context=
     from notification.models import EmailMessage
     from utils.whatsapp import resolve_notification_users
 
-    if not NotificationModel.objects.filter(pk=notification.pk).exists():
+    if not NotificationModel._base_manager.filter(pk=notification.pk).exists():
         logger.warning("Notification %s no longer exists; skipping email send", notification.pk)
         return {"success": False, "error": "Notification no longer exists"}
 
     if not force:
-        claimed = NotificationModel.objects.filter(
+        claimed = NotificationModel._base_manager.filter(
             pk=notification.pk, email_sent_at__isnull=True
         ).update(email_sent_at=timezone.now())
         if not claimed:

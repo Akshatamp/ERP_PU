@@ -27,30 +27,12 @@ class InstitutionMiddleware:
 
                         if user_institution:
                             set_current_institution(user_institution)
+                        elif request.user.role.name in {'platform_admin', 'super_admin'}:
+                            set_allow_all(True)
                         else:
-                            # Other roles (super_admin, etc.) should have an institution
-                            # If they don't, use the first available ACTIVE institution as fallback
-                            from .models import Institution
-                            first_institution = Institution.objects.filter(is_active=True).first()
-                            if first_institution:
-                                set_current_institution(first_institution)
-                            else:
-                                # No active institution exists - try any institution
-                                any_institution = Institution.objects.first()
-                                if any_institution:
-                                    set_current_institution(any_institution)
-                                else:
-                                    # No institution exists at all - allow all
-                                    set_allow_all(True)
+                            clear_institution()
                 else:
-                    # User without role - try to set first active institution
-                    from .models import Institution
-                    first_institution = Institution.objects.filter(is_active=True).first()
-                    if first_institution:
-                        set_current_institution(first_institution)
-                    else:
-                        # No institution exists at all - allow all
-                        set_allow_all(True)
+                    clear_institution()
         else:
             # Not authenticated - set first active institution as default
             from .models import Institution
@@ -62,6 +44,7 @@ class InstitutionMiddleware:
         # InstitutionAwareJWTAuthentication which runs inside DRF's
         # dispatch() lifecycle, after this middleware has passed.
 
-        response = self.get_response(request)
-        clear_institution()
-        return response
+        try:
+            return self.get_response(request)
+        finally:
+            clear_institution()

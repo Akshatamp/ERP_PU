@@ -58,6 +58,10 @@ const Api = {
             delete config.headers['Content-Type'];
         }
 
+        // responseType is consumed here, never forwarded to fetch()
+        const wantsBlob = options.responseType === 'blob';
+        delete config.responseType;
+
         try {
             const response = await fetch(url, config);
 
@@ -71,7 +75,7 @@ const Api = {
                         const error = await retryResponse.json().catch(() => ({}));
                         throw { status: retryResponse.status, data: error };
                     }
-                    return retryResponse.json();
+                    return wantsBlob ? retryResponse.blob() : retryResponse.json();
                 } else {
                     this.clearTokens();
                     window.location.href = '/login/';
@@ -93,8 +97,10 @@ const Api = {
                     errorData: error
                 });
 
-                // Handle 403 Forbidden - Show access denied message
-                if (response.status === 403) {
+                // Handle 403 Forbidden - Show access denied message. A binary
+                // fetch must never blow away the page: it is a background
+                // transfer, not a navigation, so the caller shows its own error.
+                if (response.status === 403 && !wantsBlob) {
                     const contentDiv = document.querySelector('.content');
                     if (contentDiv) {
                         contentDiv.innerHTML = `
@@ -122,7 +128,7 @@ const Api = {
                 throw { status: response.status, data: error };
             }
 
-            return response.json();
+            return wantsBlob ? response.blob() : response.json();
         } catch (error) {
             if (error instanceof TypeError && error.message.includes('fetch')) {
                 throw { status: 0, data: { detail: 'Network error. Please check your connection.' } };
@@ -151,10 +157,39 @@ const Api = {
     },
 
     // Convenience methods
-    get(endpoint, params = {}) {
+    get(endpoint, params = {}, responseType = 'json') {
         const queryString = new URLSearchParams(params).toString();
         const url = queryString ? endpoint + '?' + queryString : endpoint;
-        return this.request(url, { method: 'GET' });
+        return this.request(url, { method: 'GET', responseType });
+    },
+
+    // Fetch an authenticated binary file and open it in a new tab
+    async openFile(endpoint, params = {}) {
+        const blob = await this.get(endpoint, params, 'blob');
+        const url = URL.createObjectURL(blob);
+        window.open(url, '_blank', 'noopener');
+        setTimeout(() => URL.revokeObjectURL(url), 300000);
+    },
+
+    // Builds the URL for a direct file download, carrying the access token in
+    // the query string.
+    //
+    // A navigation cannot send an Authorization header, and downloading through
+    // a blob plus an a[download] anchor is not dependable: the browser can
+    // ignore the attribute, which turns the anchor into a plain link that
+    // navigates to the blob: URL instead of saving the file. Letting the
+    // browser fetch the file itself avoids both problems.
+    //
+    // The endpoint must accept the token from the query string (list
+    // QueryParamsJWTAuthentication) and answer with
+    // Content-Disposition: attachment, as the import template endpoint does.
+    downloadUrl(endpoint, params = {}) {
+        const normalizedEndpoint = endpoint.startsWith('/') ? endpoint : '/' + endpoint;
+        const query = new URLSearchParams(params);
+        const token = this.getAccessToken();
+        if (token) query.set('token', token);
+        const separator = normalizedEndpoint.includes('?') ? '&' : '?';
+        return API_BASE_URL + normalizedEndpoint + separator + query.toString();
     },
 
     post(endpoint, data) {
@@ -201,9 +236,18 @@ const Api = {
 
     // Upload file with progress callback
     upload(endpoint, file, fieldName = 'file', additionalData = {}, onProgress = null) {
+        return this.uploadFiles(endpoint, [{ field: fieldName, file }], additionalData, onProgress);
+    },
+
+    // Upload one or more files under different field names in a single request
+    uploadFiles(endpoint, entries, additionalData = {}, onProgress = null) {
         return new Promise((resolve, reject) => {
             const formData = new FormData();
-            formData.append(fieldName, file);
+            entries.forEach(entry => {
+                if (entry && entry.file) {
+                    formData.append(entry.field, entry.file);
+                }
+            });
             Object.keys(additionalData).forEach(key => {
                 formData.append(key, additionalData[key]);
             });

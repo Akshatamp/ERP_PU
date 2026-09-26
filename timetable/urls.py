@@ -5,7 +5,9 @@ from .views import (
     TimeSlotListCreateView, TimeSlotDetailView,
     TimetableColumnListCreateView, TimetableColumnDetailView,
     TimetableEntryListCreateView, TimetableEntryDetailView,
-    TimetablePublishView, TimetableViewBySection, TimetableViewByFaculty
+    TimetablePublishView, TimetableViewBySection, TimetableViewByFaculty,
+    TimetableImportBatchListView, TimetableImportBatchDestroyView,
+    TimetableImportBatchFileView
 )
 from .imports import TimetableEntryImportView
 
@@ -20,6 +22,9 @@ urlpatterns = [
     path('columns/<int:pk>/', TimetableColumnDetailView.as_view(), name='timetable-column-detail'),
     path('timetable-entries/import/template/', TimetableEntryImportView.as_view(), name='timetable-entry-import-template'),
     path('timetable-entries/import/', TimetableEntryImportView.as_view(), name='timetable-entry-import'),
+    path('timetable-entries/import/batches/', TimetableImportBatchListView.as_view(), name='timetable-import-batches'),
+    path('timetable-entries/import/batches/<int:pk>/', TimetableImportBatchDestroyView.as_view(), name='timetable-import-batch-detail'),
+    path(f'timetable-entries/import/batches/<int:pk>/<str:kind>/', TimetableImportBatchFileView.as_view(), name='timetable-import-batch-file'),
     path('timetable-entries/', TimetableEntryListCreateView.as_view(), name='timetable-entry-list-create'),
     path('timetable-entries/<int:pk>/', TimetableEntryDetailView.as_view(), name='timetable-entry-detail'),
     path('timetable-entries/publish/', TimetablePublishView.as_view(), name='timetable-publish'),

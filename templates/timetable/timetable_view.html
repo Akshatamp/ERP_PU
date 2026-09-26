@@ -108,6 +108,11 @@
             display: none !important;
         }
 
+        /* Source documents are a screen reference, not part of the printed grid */
+        #ttAttachmentsCard {
+            display: none !important;
+        }
+
         /* Add print header */
         .timetable-grid-wrapper::before {
             content: "Timetable";
@@ -232,6 +237,173 @@
         border-color: var(--danger, #ef4444);
         background: var(--danger-50, #fef2f2);
     }
+
+    /* ===== Source documents (import attachments) ===== */
+    .tt-docs {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+    }
+    .tt-doc {
+        border: 1px solid var(--border-color, #e2e8f0);
+        border-radius: 10px;
+        overflow: hidden;
+        background: #fff;
+    }
+    .tt-doc-head {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 12px;
+        background: var(--bg-secondary, #f8fafc);
+        border-bottom: 1px solid var(--border-color, #e2e8f0);
+    }
+    .tt-doc-head .fa-file-image {
+        color: #16a34a;
+        font-size: 18px;
+    }
+    .tt-doc-head .fa-file-pdf {
+        color: #dc2626;
+        font-size: 18px;
+    }
+    .tt-doc-head .fa-paperclip {
+        color: var(--text-secondary, #64748b);
+        font-size: 18px;
+    }
+    .tt-doc-text {
+        flex: 1;
+        min-width: 0;
+    }
+    .tt-doc-name {
+        font-weight: 600;
+        font-size: 14px;
+        word-break: break-word;
+    }
+    .tt-doc-sub {
+        font-size: 12px;
+        color: var(--text-secondary, #64748b);
+    }
+    .tt-doc-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        flex: 0 0 auto;
+    }
+    .tt-doc-download {
+        padding: 4px 10px;
+        font-size: 12px;
+    }
+    .tt-doc-tools {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+        padding: 8px 12px;
+        background: #fff;
+        border-bottom: 1px solid var(--border-color, #e2e8f0);
+    }
+    .tt-doc-tool {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 30px;
+        height: 30px;
+        padding: 0;
+        font-size: 12px;
+        color: var(--text-secondary, #64748b);
+        background: #fff;
+        border: 1px solid var(--border-color, #e2e8f0);
+        border-radius: var(--radius-md, 6px);
+        cursor: pointer;
+        transition: background-color var(--transition, 0.15s), color var(--transition, 0.15s),
+            border-color var(--transition, 0.15s);
+    }
+    .tt-doc-tool:hover:not(:disabled) {
+        color: var(--text-primary, #0f172a);
+        background: var(--bg-secondary, #f8fafc);
+        border-color: #cbd5e1;
+    }
+    .tt-doc-tool:disabled,
+    .tt-doc-reset:disabled {
+        opacity: 0.4;
+        cursor: not-allowed;
+    }
+    .tt-doc-tool:focus-visible,
+    .tt-doc-reset:focus-visible {
+        outline: 2px solid var(--primary, #6366f1);
+        outline-offset: 1px;
+    }
+    .tt-doc-zoom {
+        min-width: 52px;
+        text-align: center;
+        font-size: 12px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        color: var(--text-secondary, #64748b);
+    }
+    .tt-doc-reset {
+        height: 30px;
+        padding: 0 10px;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--text-secondary, #64748b);
+        background: #fff;
+        border: 1px solid var(--border-color, #e2e8f0);
+        border-radius: var(--radius-md, 6px);
+        cursor: pointer;
+    }
+    .tt-doc-reset:hover:not(:disabled) {
+        color: var(--text-primary, #0f172a);
+        background: var(--bg-secondary, #f8fafc);
+    }
+    .tt-doc-sep {
+        width: 1px;
+        height: 18px;
+        margin: 0 4px;
+        background: var(--border-color, #e2e8f0);
+    }
+    /* `scroll` rather than `auto` so the vertical and horizontal bars are
+       always present and draggable, not only when the document overflows. */
+    .tt-doc-stage {
+        box-sizing: border-box;
+        max-height: min(70vh, 720px);
+        overflow: scroll;
+        background: #f1f5f9;
+        padding: 8px;
+    }
+    /* Rendered at natural size on purpose: an oversized scan scrolls in both
+       directions instead of being squeezed to fit the card. The !important
+       values are needed to beat the global `img` rule in style.css. */
+    .tt-doc-stage .tt-doc-image {
+        display: block;
+        width: auto;
+        max-width: none !important;
+        height: auto !important;
+        margin: 0 auto;
+    }
+    .tt-doc-stage-pdf {
+        overflow: scroll;
+        background: #fff;
+        padding: 0;
+    }
+    .tt-doc-frame {
+        display: block;
+        height: min(70vh, 720px);
+        border: 0;
+    }
+    .tt-doc-status {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-wrap: wrap;
+        gap: 8px;
+        padding: 28px 16px;
+        font-size: 13px;
+        color: var(--text-secondary, #64748b);
+    }
+    .tt-doc-status.is-error {
+        color: #dc2626;
+    }
 </style>
 {% endblock %}
 
@@ -344,6 +516,12 @@
         <i class="fas fa-plus"></i>
         <span>Add Time Slot Row</span>
     </button>
+</div>
+
+<!-- Source documents uploaded with the Excel import for this section -->
+<div class="card" id="ttAttachmentsCard" style="display: none; padding: 16px; margin-bottom: 20px;">
+    <h2 style="font-size: 16px; margin: 0 0 12px 0;">Source Documents</h2>
+    <div class="tt-docs" id="ttAttachments"></div>
 </div>
 
 <!-- Timetable Grid -->
@@ -501,7 +679,7 @@
     </div>
 </div>
 
-<script src="{% static 'js/pages/timetable_view.js' %}?v=24"></script>
+<script src="{% static 'js/pages/timetable_view.js' %}?v=30"></script>
 <script>
     document.addEventListener('DOMContentLoaded', () => TimetableView.init());
 </script>

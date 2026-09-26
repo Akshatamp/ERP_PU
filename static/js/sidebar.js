@@ -78,6 +78,7 @@ const MENU_CONFIG = {
             { label: 'Payslips', icon: 'fas fa-file-pdf', url: '/hr/payslips/' },
         ]},
         { group: 'Communication', items: [
+            { label: 'Events', icon: 'fas fa-calendar-day', url: '/events/' },
             { label: 'Notifications', icon: 'fas fa-bell', url: '/notifications/', badge: 'unread_count' },
         ]},
         { group: 'System', items: [
@@ -94,6 +95,10 @@ const MENU_CONFIG = {
         ]},
         { group: 'Institutions', items: [
             { label: 'All Institutions', icon: 'fas fa-university', url: '/institutions/' },
+        ]},
+        { group: 'Communication', items: [
+            { label: 'Events', icon: 'fas fa-calendar-day', url: '/events/' },
+            { label: 'Notifications', icon: 'fas fa-bell', url: '/notifications/', badge: 'unread_count' },
         ]},
         { group: 'Access Control', items: [
             { label: 'User Management', icon: 'fas fa-users-cog', url: '/users/' },
@@ -153,6 +158,7 @@ const MENU_CONFIG = {
             { label: 'My Leaves', icon: 'fas fa-calendar-minus', url: '/my-leaves/' },
         ]},
         { group: 'Communication', items: [
+            { label: 'Events', icon: 'fas fa-calendar-day', url: '/events/' },
             { label: 'Notifications', icon: 'fas fa-bell', url: '/notifications/', badge: 'unread_count' },
         ]},
         { group: 'Reports', items: [
@@ -203,6 +209,7 @@ const MENU_CONFIG = {
             { label: 'My Leaves', icon: 'fas fa-calendar-minus', url: '/my-leaves/' },
         ]},
         { group: 'Communication', items: [
+            { label: 'Events', icon: 'fas fa-calendar-day', url: '/events/' },
             { label: 'Notifications', icon: 'fas fa-bell', url: '/notifications/', badge: 'unread_count' },
         ]},
     ],
@@ -237,6 +244,7 @@ const MENU_CONFIG = {
             { label: 'My Payslips', icon: 'fas fa-file-pdf', url: '/hr/payslips/' },
         ]},
         { group: 'Other', items: [
+            { label: 'Events', icon: 'fas fa-calendar-day', url: '/events/' },
             { label: 'Notifications', icon: 'fas fa-bell', url: '/notifications/', badge: 'unread_count' },
         ]},
     ],
@@ -266,6 +274,7 @@ const MENU_CONFIG = {
             { label: 'Apply Leave', icon: 'fas fa-calendar-minus', url: '/leaves/' },
         ]},
         { group: 'Other', items: [
+            { label: 'Events', icon: 'fas fa-calendar-day', url: '/events/' },
             { label: 'Notifications', icon: 'fas fa-bell', url: '/notifications/', badge: 'unread_count' },
         ]},
     ],
@@ -307,6 +316,7 @@ const MENU_CONFIG = {
             { label: 'Marks Verification', icon: 'fas fa-clipboard-check', url: '/exams/marks-verification/' },
         ]},
         { group: 'Communication', items: [
+            { label: 'Events', icon: 'fas fa-calendar-day', url: '/events/' },
             { label: 'Notifications', icon: 'fas fa-bell', url: '/notifications/', badge: 'unread_count' },
         ]},
         { group: 'HR', items: [
@@ -327,6 +337,7 @@ const MENU_CONFIG = {
             { label: 'Fee Reports', icon: 'fas fa-chart-line', url: '/fees/reports/' },
         ]},
         { group: 'Communication', items: [
+            { label: 'Events', icon: 'fas fa-calendar-day', url: '/events/' },
             { label: 'Notifications', icon: 'fas fa-bell', url: '/notifications/', badge: 'unread_count' },
         ]},
         { group: 'HR', items: [
@@ -354,6 +365,7 @@ const MENU_CONFIG = {
             { label: 'HR Reports', icon: 'fas fa-chart-bar', url: '/hr/reports/' },
         ]},
         { group: 'Communication', items: [
+            { label: 'Events', icon: 'fas fa-calendar-day', url: '/events/' },
             { label: 'Notifications', icon: 'fas fa-bell', url: '/notifications/', badge: 'unread_count' },
         ]},
     ],
