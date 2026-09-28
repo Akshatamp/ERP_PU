@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/files/file_service.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/widgets/common.dart';
+import '../../auth/presentation/auth_controller.dart';
 import '../data/timetable_repository.dart';
 
 /// Weekly timetable with day tabs (student + faculty views).
@@ -127,6 +129,8 @@ class _TimetableScreenState extends ConsumerState<TimetableScreen> {
                       )
                     : _DayList(day: day),
               ),
+              const SizedBox(height: 12),
+              SourceDocuments(isFaculty: widget.isFaculty),
             ],
           );
         },
@@ -135,7 +139,191 @@ class _TimetableScreenState extends ConsumerState<TimetableScreen> {
   }
 }
 
-/// One day's period cards.
+/// Source documents card: shows the image/PDF files the admin imported the
+/// published timetable from, opened through the authenticated download
+/// endpoint. Hidden entirely when the section has no attachments.
+class SourceDocuments extends ConsumerWidget {
+  const SourceDocuments({super.key, required this.isFaculty});
+
+  final bool isFaculty;
+
+  /// File docked name per kind — PDFs must keep a `.pdf` suffix so the
+  /// platform viewer picks the right handler, images keep their extension.
+  static String _fileName(TimetableAttachment a, String kind) {
+    final ext =
+        kind == 'pdf' ? 'pdf' : _ext(a.sourceFilename, fallback: 'jpg');
+    return 'timetable_${a.id}.$ext';
+  }
+
+  static String _ext(String name, {required String fallback}) {
+    final dot = name.lastIndexOf('.');
+    if (dot <= 0 || dot == name.length - 1) return fallback;
+    final e = name.substring(dot + 1).toLowerCase();
+    return e.isEmpty ? fallback : e;
+  }
+
+  Future<void> _open(
+    BuildContext context,
+    WidgetRef ref,
+    TimetableAttachment a,
+    String kind,
+    int sectionId,
+  ) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref
+          .read(fileServiceProvider)
+          .downloadAndOpen(a.fileUrl(kind, sectionId), fileName: _fileName(a, kind));
+    } on ApiException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final attachmentsAsync = isFaculty
+        ? ref.watch(facultyTimetableAttachmentsProvider)
+        : ref.watch(studentTimetableAttachmentsProvider);
+    return attachmentsAsync.when(
+      skipLoadingOnReload: true,
+      loading: () => const SizedBox.shrink(),
+      error: (e, _) => const SizedBox.shrink(),
+      data: (list) {
+        if (list.isEmpty) return const SizedBox.shrink();
+        final theme = Theme.of(context);
+        final studentSectionId = isFaculty
+            ? null
+            : ref.watch(authUserProvider)?.studentProfile?.currentSectionId;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const SectionHeader(title: 'Source documents', dense: true),
+            SizedBox(
+              height: 118,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: list.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 10),
+                itemBuilder: (context, i) {
+                  final entry = list[i];
+                  // Faculty entries carry the section that must be sent to
+                  // the file endpoint's access guard.
+                  final a = entry is SectionTimetableAttachment
+                      ? entry.attachment
+                      : entry as TimetableAttachment;
+                  final sid = entry is SectionTimetableAttachment
+                      ? entry.sectionId
+                      : studentSectionId;
+                  return SizedBox(
+                    width: 180,
+                    child: Card(
+                      margin: EdgeInsets.zero,
+                      clipBehavior: Clip.antiAlias,
+                      child: Padding(
+                        padding: const EdgeInsets.all(10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(
+                                  a.hasImage
+                                      ? Icons.image_outlined
+                                      : Icons.picture_as_pdf_outlined,
+                                  size: 18,
+                                  color: theme.colorScheme.primary,
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    a.sourceFilename.isEmpty
+                                        ? 'Imported timetable'
+                                        : a.sourceFilename,
+                                    style: theme.textTheme.labelSmall
+                                        ?.copyWith(fontWeight: FontWeight.w600),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              a.academicYearLabel.isEmpty
+                                  ? 'Source document'
+                                  : 'Academic year ${a.academicYearLabel}',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                            const Spacer(),
+                            Row(
+                              children: [
+                                if (a.hasImage && sid != null)
+                                  _OpenButton(
+                                    label: 'Image',
+                                    onTap: () => _open(
+                                      context,
+                                      ref,
+                                      a,
+                                      'image',
+                                      sid,
+                                    ),
+                                  ),
+                                if (a.hasPdf && sid != null)
+                                  _OpenButton(
+                                    label: 'PDF',
+                                    onTap: () => _open(
+                                      context,
+                                      ref,
+                                      a,
+                                      'pdf',
+                                      sid,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Small text-button link inside a source-document card.
+class _OpenButton extends StatelessWidget {
+  const _OpenButton({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return InkWell(
+      borderRadius: BorderRadius.circular(6),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+        child: Text(
+          label,
+          style: theme.textTheme.labelMedium?.copyWith(
+            color: theme.colorScheme.primary,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+    );
+  }
+}
 class _DayList extends StatelessWidget {
   const _DayList({required this.day});
 

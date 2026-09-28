@@ -107,13 +107,25 @@ class StudentAttendanceScreen extends ConsumerWidget {
                   ),
                 ),
               ),
-              SectionHeader(title: 'Month view'),
+              SectionHeader(title: 'Reports'),
               Card(
                 child: ListTile(
                   leading: const Icon(Icons.calendar_month_outlined),
                   title: const Text('Month-wise calendar'),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => context.push('/student/attendance/month'),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.today_outlined),
+                  title: const Text("Today's attendance"),
+                  subtitle: const Text(
+                    'Your daily status for any date',
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => context.push('/student/attendance/daily'),
                 ),
               ),
             ],

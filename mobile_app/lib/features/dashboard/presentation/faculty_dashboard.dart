@@ -455,6 +455,7 @@ class _QuickActions extends StatelessWidget {
 
   static const _items = <(String, IconData, String)>[
     ('/faculty/attendance', Icons.fact_check_outlined, 'Attendance'),
+    ('/faculty/events', Icons.event_outlined, 'Events'),
     ('/faculty/attendance/daily', Icons.touch_app_outlined, 'My attendance'),
     (
       '/faculty/attendance/daily-summary',

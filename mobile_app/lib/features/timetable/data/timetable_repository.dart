@@ -42,6 +42,46 @@ class TimetableCell {
   static int _int(dynamic v) => v is int ? v : int.tryParse('$v') ?? 0;
 }
 
+/// A source document attached to an Excel timetable import that populated
+/// a section — the "Source documents" gallery mirrors the web View
+/// Timetable attachments. Files are streamed through the authenticated
+/// `timetable-import-batch-file` endpoint (never raw `/media/`).
+class TimetableAttachment {
+  const TimetableAttachment({
+    required this.id,
+    required this.sourceFilename,
+    required this.academicYearLabel,
+    this.createdAt,
+    this.hasImage = false,
+    this.hasPdf = false,
+  });
+
+  final int id;
+  final String sourceFilename;
+  final String academicYearLabel;
+  final String? createdAt;
+  final bool hasImage;
+  final bool hasPdf;
+
+  factory TimetableAttachment.fromJson(Map<String, dynamic> json) =>
+      TimetableAttachment(
+        id: _int(json['id']),
+        sourceFilename: json['source_filename']?.toString() ?? '',
+        academicYearLabel: json['academic_year_label']?.toString() ?? '',
+        createdAt: json['created_at']?.toString(),
+        hasImage: json['has_image'] == true,
+        hasPdf: json['has_pdf'] == true,
+      );
+
+  /// Authenticated file URL for [kind] (`image` | `pdf`), resolved against
+  /// the dio base URL. [sectionId] satisfies the server's section guard.
+  String fileUrl(String kind, int sectionId) =>
+      '/timetable/timetable-entries/import/batches/$id/$kind/'
+      '?section_id=$sectionId';
+
+  static int _int(dynamic v) => v is int ? v : int.tryParse('$v') ?? 0;
+}
+
 /// One day of the week with its period cells, in backend order.
 class TimetableDay {
   const TimetableDay({required this.code, required this.cells});
@@ -135,13 +175,34 @@ class TimetableRepository {
 
     final days = <TimetableDay>[];
     data.forEach((code, raw) {
-      final cells = (raw as List? ?? const [])
+      // The section view embeds a reserved `attachments` key (source
+      // documents) alongside the week — never register it as a day.
+      if (code == 'attachments' || raw is! List) return;
+      final cells = raw
           .whereType<Map<String, dynamic>>()
           .map(TimetableCell.fromJson)
           .toList(growable: false);
       days.add(TimetableDay(code: code, cells: cells));
     });
     return days;
+  }
+
+  /// Source documents for a section's imported timetable
+  /// (`timetable-entries/import/batches/`). The endpoint only returns
+  /// imports that actually carry an image or PDF file.
+  Future<List<TimetableAttachment>> attachmentsForSection({
+    required int sectionId,
+    required int academicYearId,
+  }) async {
+    final res = await _dio.get(
+      '/timetable/timetable-entries/import/batches/',
+      queryParameters: {'section_id': sectionId, 'academic_year_id': academicYearId},
+    );
+    final list = res.data is List ? res.data as List : const [];
+    return list
+        .whereType<Map<String, dynamic>>()
+        .map(TimetableAttachment.fromJson)
+        .toList(growable: false);
   }
 
   /// Today's cells for [query] — dashboards show these on the home tab.
@@ -218,3 +279,63 @@ final todayClassesProvider = FutureProvider<List<TimetableCell>>((ref) async {
       : await ref.watch(facultyTimetableProvider.future);
   return TimetableRepository.cellsForDay(days, DateTime.now());
 });
+
+/// Student's section source documents (timetable import images/PDFs).
+final studentTimetableAttachmentsProvider =
+    FutureProvider<List<TimetableAttachment>>((ref) async {
+      final user = ref.watch(authUserProvider);
+      final sectionId = user?.studentProfile?.currentSectionId;
+      final ayId = user?.studentProfile?.academicYearId;
+      if (sectionId == null || ayId == null) return const [];
+      return ref
+          .watch(timetableRepositoryProvider)
+          .attachmentsForSection(sectionId: sectionId, academicYearId: ayId);
+    });
+
+/// An attachment plus one allocated section it covers — the section id is
+/// sent to the file endpoint's access guard so faculty can open documents
+/// they fetched. (Each attachment already covers every section it was
+/// fetched for.)
+class SectionTimetableAttachment {
+  const SectionTimetableAttachment({
+    required this.attachment,
+    required this.sectionId,
+  });
+
+  final TimetableAttachment attachment;
+  final int sectionId;
+}
+
+/// Faculty's source documents across every allocated section, deduped by
+/// upload (the same import can cover several allocations).
+final facultyTimetableAttachmentsProvider =
+    FutureProvider<List<SectionTimetableAttachment>>((ref) async {
+      final sections = await ref.watch(allocatedSectionsProvider.future);
+      final repo = ref.watch(timetableRepositoryProvider);
+      final pairs = <(AllocatedSection, Future<List<TimetableAttachment>>)>[
+        for (final s in sections)
+          if (s.academicYearId != null)
+            (
+              s,
+              repo.attachmentsForSection(
+                sectionId: s.id,
+                academicYearId: s.academicYearId!,
+              ),
+            ),
+      ];
+      final results = await Future.wait([for (final p in pairs) p.$2]);
+      final byId = <int, SectionTimetableAttachment>{};
+      for (final (i, list) in results.indexed) {
+        final sectionId = pairs[i].$1.id;
+        for (final a in list) {
+          byId.putIfAbsent(
+            a.id,
+            () => SectionTimetableAttachment(
+              attachment: a,
+              sectionId: sectionId,
+            ),
+          );
+        }
+      }
+      return byId.values.toList(growable: false);
+    });
