@@ -170,11 +170,30 @@ class SourceDocuments extends ConsumerWidget {
     int sectionId,
   ) async {
     final messenger = ScaffoldMessenger.of(context);
+    
+    // Show loading indicator
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const Center(
+        child: CircularProgressIndicator(),
+      ),
+    );
+    
     try {
       await ref
           .read(fileServiceProvider)
           .downloadAndOpen(a.fileUrl(kind, sectionId), fileName: _fileName(a, kind));
+      
+      // Close loading dialog on success
+      if (context.mounted) {
+        Navigator.of(context).pop();
+      }
     } on ApiException catch (e) {
+      // Close loading dialog on error
+      if (context.mounted) {
+        Navigator.of(context).pop();
+      }
       messenger.showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
