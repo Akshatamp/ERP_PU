@@ -417,7 +417,8 @@ class TimetableViewBySection(APIView):
     GET: organized timetable grouped by day for a section.
 
     Also returns the source image/PDF of any Excel import that populated the
-    section, under the reserved ``attachments`` key.
+    section, under the reserved ``attachments`` key. Students only ever receive
+    documents for their own section.
     """
     permission_classes = [permissions.IsAuthenticated]
 
@@ -483,8 +484,18 @@ class TimetableViewBySection(APIView):
 
         # Reserved key alongside the day codes: source documents uploaded with
         # the Excel import that populated this section.
+        #
+        # The grid above is readable by any signed-in user, but the batch list
+        # and file endpoints both hold students to their own section, so the
+        # documents must not become a way around that: a student asking for
+        # someone else's section gets the timetable and no documents.
+        attachments_for = section_id
+        if request.user.role.name == 'student':
+            acting = getattr(request.user, 'student_profile', None)
+            if acting is None or str(acting.current_section_id) != str(section_id):
+                attachments_for = None
         data['attachments'] = TimetableImportAttachmentSerializer(
-            _section_import_attachments(section_id, academic_year_id), many=True
+            _section_import_attachments(attachments_for, academic_year_id), many=True
         ).data
 
         return Response(data)
@@ -493,6 +504,10 @@ class TimetableViewBySection(APIView):
 class TimetableViewByFaculty(APIView):
     """
     GET: organized timetable grouped by day for a faculty.
+
+    Also returns the source image/PDF of any Excel import that populated the
+    section, under the reserved ``attachments`` key, but only when the optional
+    section filter names one.
     """
     def get(self, request, *args, **kwargs):
         faculty_id = request.query_params.get('faculty_id')
@@ -516,9 +531,10 @@ class TimetableViewByFaculty(APIView):
 
         if section_id:
             try:
-                entries = entries.filter(section_id=int(section_id))
-            except (ValueError, TypeError):
-                pass
+                section_id = int(section_id)
+                entries = entries.filter(section_id=section_id)
+            except (TypeError, ValueError):
+                section_id = None
 
         ensure_default_columns()
         columns = list(TimetableColumn.objects.filter(is_active=True).order_by('column_number'))
@@ -537,6 +553,17 @@ class TimetableViewByFaculty(APIView):
                 }
                 for e in day_entries
             ]
+
+        # Source documents are per section, so they are only meaningful once the
+        # optional section filter names one. Without it a faculty member's
+        # timetable spans many sections and no single set of documents would be
+        # right to show.
+        if section_id:
+            data['attachments'] = TimetableImportAttachmentSerializer(
+                _section_import_attachments(section_id, academic_year_id), many=True
+            ).data
+        else:
+            data['attachments'] = []
 
         return Response(data)
 

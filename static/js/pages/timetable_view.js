@@ -36,7 +36,11 @@ const TimetableView = {
 
         attachmentUrls: [],
 
-        attachmentRequestId: 0
+        attachmentRequestId: 0,
+
+        filterRequestId: 0,
+
+        timetableSectionId: ''
 
     },
 
@@ -105,8 +109,10 @@ const TimetableView = {
                 section_id: sp.current_section,
                 academic_year_id: sp.academic_year
             });
+            this.state.timetableSectionId = String(sp.current_section || '');
             this.state.timetableData = response;
             this.renderGrid();
+            this.renderAttachments();
         } catch (error) {
             Utils.showError('grid-body', 'Failed to load timetable. ' + (error.data?.detail || 'Please try again.'), () => this.loadStudentTimetable());
         }
@@ -267,7 +273,8 @@ const TimetableView = {
 
             if (e.target.value) {
 
-                this.loadSemesters(e.target.value);
+                const academicYearId = document.getElementById('academicYear').value;
+                this.loadSemesters(e.target.value, academicYearId);
 
             }
 
@@ -428,11 +435,21 @@ const TimetableView = {
 
 
 
+    // The filter dropdowns form a chain (Academic Year -> Program -> Year ->
+    // Section) and each step is an async load. Changing an earlier step again
+    // before its request resolves would otherwise let the slower, now-stale
+    // response win and repopulate a dropdown from the previous academic year,
+    // leaving Academic Year and Year describing different years. Every loader
+    // claims a ticket and drops out once a newer one has been issued.
     async loadPrograms(academicYearId) {
+
+        const requestId = ++this.state.filterRequestId;
 
         try {
 
             const response = await Api.get(`/academic/programs/?academic_year=${academicYearId}`);
+
+            if (requestId !== this.state.filterRequestId) return;
 
             this.state.programs = response.results || response;
 
@@ -486,11 +503,21 @@ const TimetableView = {
 
 
 
-    async loadSemesters(programId) {
+    async loadSemesters(programId, academicYearId = null) {
+
+        const requestId = ++this.state.filterRequestId;
 
         try {
 
-            const response = await Api.get(`/academic/course-years/?program=${programId}`);
+            const selectedAcademicYearId = academicYearId || document.getElementById('academicYear')?.value || '';
+            let url = `/academic/course-years/?program=${programId}`;
+            if (selectedAcademicYearId) {
+                url += `&academic_year=${selectedAcademicYearId}`;
+            }
+
+            const response = await Api.get(url);
+
+            if (requestId !== this.state.filterRequestId) return;
 
             this.state.semesters = response.results || response;
 
@@ -526,6 +553,8 @@ const TimetableView = {
 
     async loadSections(semesterId, programId = null) {
 
+        const requestId = ++this.state.filterRequestId;
+
         try {
 
             // Filter by course_year, and optionally by program
@@ -535,6 +564,8 @@ const TimetableView = {
             }
 
             const response = await Api.get(url);
+
+            if (requestId !== this.state.filterRequestId) return;
 
             this.state.sections = response.results || response;
 
@@ -797,6 +828,8 @@ const TimetableView = {
 
             const response = await Api.get('/timetable/timetable/by-section/', params);
 
+            this.state.timetableSectionId = String(sectionId || '');
+
             this.state.timetableData = response;
 
             this.renderGrid();
@@ -832,8 +865,14 @@ const TimetableView = {
 
     // The file endpoint is auth-gated, so attachments are streamed as blobs
     // rather than linked as raw media URLs. Everyone below HOD must name a
-    // section the batch covers, so the section filter of the view currently on
-    // screen is the one that has to be sent.
+    // section the batch covers, and the documents on screen belong to the
+    // timetable that was loaded, so the section is taken from that rather than
+    // from the filter dropdowns.
+    //
+    // Reading the dropdowns was wrong twice over: a student has no filter at
+    // all (their timetable comes from their profile, and the filter card is
+    // hidden), and a staff member who changed the section without re-fetching
+    // would have had the documents on screen requested as a different section.
     attachmentFileParams() {
 
         const sectionId = this.attachmentSectionId();
@@ -845,13 +884,7 @@ const TimetableView = {
 
     attachmentSectionId() {
 
-        if (this.state.viewType === 'faculty') {
-
-            return document.getElementById('facultySection')?.value || '';
-
-        }
-
-        return document.getElementById('section')?.value || '';
+        return this.state.timetableSectionId || '';
 
     },
 
@@ -1413,6 +1446,8 @@ const TimetableView = {
 
             const response = await Api.get('/timetable/timetable/by-faculty/', params);
 
+            this.state.timetableSectionId = String(sectionId || '');
+
             this.state.timetableData = response;
 
             this.renderGrid();
@@ -1687,6 +1722,21 @@ const TimetableView = {
         const tbody = document.getElementById('grid-body');
 
         tbody.innerHTML = '<tr><td colspan="7" class="text-center text-secondary">Select filters and click "Fetch Timetable" to view</td></tr>';
+
+        // The documents belong to the timetable that just went away, so they go
+        // with it. Leaving them up would show one view's source documents under
+        // another view's grid, and their object URLs would never be released.
+        const attachments = document.getElementById('ttAttachments');
+
+        if (attachments) attachments.innerHTML = '';
+
+        const attachmentsCard = document.getElementById('ttAttachmentsCard');
+
+        if (attachmentsCard) attachmentsCard.style.display = 'none';
+
+        this.releaseAttachmentUrls();
+
+        this.state.timetableSectionId = '';
 
     },
 

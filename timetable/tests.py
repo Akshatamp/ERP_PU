@@ -28,6 +28,7 @@ ATTACHMENT_MEDIA_ROOT = tempfile.mkdtemp(prefix='timetable-import-tests-')
 IMPORT_URL = '/api/timetable/timetable-entries/import/'
 BATCHES_URL = '/api/timetable/timetable-entries/import/batches/'
 BY_SECTION_URL = '/api/timetable/timetable/by-section/'
+BY_FACULTY_URL = '/api/timetable/timetable/by-faculty/'
 
 
 def image_file(name='circular.png', content_type='image/png'):
@@ -488,6 +489,72 @@ class TimetableImportAttachmentTests(TestCase):
         })
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data['attachments'], [])
+
+    def test_faculty_view_carries_attachments_for_the_chosen_section(self):
+        self.commit(image=image_file())
+        response = self.api('get', BY_FACULTY_URL, self.faculty, data={
+            'faculty_id': self.faculty.id,
+            'academic_year_id': self.academic_year.id,
+            'section_id': self.section.id,
+        })
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(len(response.data['attachments']), 1)
+        self.assertTrue(response.data['attachments'][0]['has_image'])
+
+    def test_faculty_view_has_no_attachments_without_a_section(self):
+        # A faculty timetable spans every section they teach, so with no section
+        # named there is no single set of documents that would be right to show.
+        self.commit(image=image_file())
+        response = self.api('get', BY_FACULTY_URL, self.faculty, data={
+            'faculty_id': self.faculty.id,
+            'academic_year_id': self.academic_year.id,
+        })
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['attachments'], [])
+
+    def test_faculty_view_ignores_attachments_for_an_unrelated_section(self):
+        self.commit(image=image_file())
+        response = self.api('get', BY_FACULTY_URL, self.faculty, data={
+            'faculty_id': self.faculty.id,
+            'academic_year_id': self.academic_year.id,
+            'section_id': self.other_section.id,
+        })
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['attachments'], [])
+
+    def test_student_still_receives_own_section_attachment_metadata(self):
+        self.commit(image=image_file())
+        response = self.api('get', BY_SECTION_URL, self.student_user, data={
+            'section_id': self.section.id,
+            'academic_year_id': self.academic_year.id,
+        })
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(len(response.data['attachments']), 1)
+
+    def test_student_does_not_receive_another_sections_attachment_metadata(self):
+        # The batch list and file endpoints both hold a student to their own
+        # section, so by-section must not hand out another section's documents
+        # as a side effect. The published grid itself stays as it was.
+        self.commit(image=image_file())
+        response = self.api('get', BY_SECTION_URL, self.outside_student_user, data={
+            'section_id': self.section.id,
+            'academic_year_id': self.academic_year.id,
+        })
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['attachments'], [])
+        # The grid itself is untouched: the response still carries the full day
+        # structure, simply with no entries this student is entitled to.
+        self.assertIn('monday', response.data)
+        self.assertEqual(response.data['monday'], [])
+
+    def test_staff_are_not_held_to_the_student_section_rule(self):
+        self.commit(image=image_file())
+        response = self.api('get', BY_SECTION_URL, self.faculty, data={
+            'section_id': self.section.id,
+            'academic_year_id': self.academic_year.id,
+        })
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(len(response.data['attachments']), 1)
 
     def test_file_view_streams_the_attachment(self):
         self.commit(pdf=pdf_file())

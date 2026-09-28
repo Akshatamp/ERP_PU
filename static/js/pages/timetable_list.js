@@ -172,7 +172,7 @@ const TimetableList = {
 
             if (e.target.value) {
 
-                this.loadyears(e.target.value, 'yearFilter');
+                this.loadyears(e.target.value, 'yearFilter', this.state.academicYearFilter);
 
             }
 
@@ -301,6 +301,7 @@ const TimetableList = {
             const programId = e.target.value;
 
             const yearSelect = document.getElementById('year');
+            const academicYearId = document.getElementById('academic_year').value;
 
 
 
@@ -318,7 +319,7 @@ const TimetableList = {
 
                 try {
 
-                    await this.loadyears(programId, 'year');
+                    await this.loadyears(programId, 'year', academicYearId);
 
                 } catch (error) {
 
@@ -603,11 +604,17 @@ const TimetableList = {
 
 
 
-    async loadyears(programId, targetId) {
+    async loadyears(programId, targetId, academicYearId = null) {
 
         try {
 
-            const response = await Api.get(`/academic/course-years/?program=${programId}`);
+            const selectedAcademicYearId = academicYearId || this.state.academicYearFilter || document.getElementById('academic_year')?.value || '';
+            let url = `/academic/course-years/?program=${programId}`;
+            if (selectedAcademicYearId) {
+                url += `&academic_year=${selectedAcademicYearId}`;
+            }
+
+            const response = await Api.get(url);
 
             this.state.years = response.results || response;
 
