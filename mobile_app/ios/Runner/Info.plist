@@ -26,6 +26,23 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>This app needs to access your local network for API calls</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>This app needs access to your photo library to select profile pictures and documents</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>This app needs access to add photos to your profile and documents</string>
+	<key>NSCameraUsageDescription</key>
+	<string>This app needs camera access to take profile pictures and scan documents</string>
+	<key>NSNotificationsUsageDescription</key>
+	<string>This app needs notification permission to send you updates about your classes, assignments, and events</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
