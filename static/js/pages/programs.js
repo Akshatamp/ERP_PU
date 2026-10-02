@@ -190,7 +190,6 @@ const Programs = {
     },
 
 
-
     renderTable(data) {
 
         const tbody = document.getElementById('table-body');
