@@ -15,10 +15,15 @@ import '../features/attendance/presentation/faculty_classes_screen.dart';
 import '../features/attendance/presentation/faculty_daily_attendance_screen.dart';
 import '../features/attendance/presentation/faculty_my_summary_screen.dart';
 import '../features/attendance/presentation/student_attendance_screen.dart';
+import '../features/attendance/presentation/student_daily_summary_screen.dart';
 import '../features/auth/presentation/auth_controller.dart';
 import '../features/auth/presentation/login_screen.dart';
 import '../features/dashboard/presentation/faculty_dashboard.dart';
 import '../features/dashboard/presentation/student_dashboard.dart';
+import '../features/events/presentation/event_form_screen.dart';
+import '../features/events/presentation/faculty_events_screen.dart';
+import '../features/events/presentation/student_events_screen.dart';
+import '../features/events/data/event_repository.dart';
 import '../features/exams/presentation/faculty_exams_screen.dart';
 import '../features/exams/presentation/faculty_edit_marks_screen.dart';
 import '../features/exams/presentation/faculty_view_marks_screen.dart';
@@ -192,8 +197,16 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       builder: (context, state) => const StudentAttendanceScreen(),
     ),
     GoRoute(
+      path: '/student/attendance/daily',
+      builder: (context, state) => const StudentDailySummaryScreen(),
+    ),
+    GoRoute(
       path: '/student/attendance/month',
       builder: (context, state) => const AttendanceMonthScreen(),
+    ),
+    GoRoute(
+      path: '/student/events',
+      builder: (context, state) => const StudentEventsScreen(),
     ),
     GoRoute(
       path: '/student/exams',
@@ -243,6 +256,16 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     GoRoute(
       path: '/faculty/attendance/my-summary',
       builder: (context, state) => const FacultyMySummaryScreen(),
+    ),
+    GoRoute(
+      path: '/faculty/events',
+      builder: (context, state) => const FacultyEventsScreen(),
+    ),
+    GoRoute(
+      path: '/faculty/events/edit',
+      builder: (context, state) => EventFormScreen(
+        event: state.extra is EventItem ? state.extra as EventItem : null,
+      ),
     ),
     GoRoute(
       path: '/faculty/exams',

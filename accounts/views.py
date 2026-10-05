@@ -172,7 +172,7 @@ class RoleListView(generics.ListCreateAPIView):
             'promotions', 'timetable', 'attendance', 'assignments', 'submissions', 'examinations',
             'marks_entry', 'results', 'fee_structures', 'fee_collections', 'scholarships',
             'employees', 'payroll', 'leave_management', 'notifications', 'reports', 'users',
-            'roles', 'permissions', 'audit_logs'
+            'roles', 'permissions', 'audit_logs', 'alumni'
         ]
         for module in modules:
             ModulePermission.objects.get_or_create(

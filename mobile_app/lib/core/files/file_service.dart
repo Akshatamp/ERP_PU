@@ -68,7 +68,13 @@ class FileService {
     String? fileName,
     void Function(int received, int total)? onProgress,
   }) async {
-    final bytes = await _fetch(urlPath, onProgress: onProgress);
+    // Default progress callback if none provided
+    final progressCallback = onProgress ?? (received, total) {
+      // Progress callback for download monitoring
+      // Could be extended to show progress to UI in the future
+    };
+    
+    final bytes = await _fetch(urlPath, onProgress: progressCallback);
     final name = fileName ?? urlPath.split('/').last.split('?').first;
     // PDFs are the only files that must be exactly what the server sent —
     // when a backend error page (HTML/JSON) lands as "bytes", refuse to

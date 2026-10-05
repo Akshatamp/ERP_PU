@@ -1,0 +1,24 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}Approved Alumni - Haegl CampusOS{% endblock %}
+
+{% block content %}
+<div class="dashboard-container alumni-page">
+    <div class="page-header">
+        <h1>Approved Alumni</h1>
+        <p class="text-secondary">View all approved alumni profiles</p>
+    </div>
+
+    <div id="approved-alumni-container">
+        <!-- Will be populated by JavaScript -->
+    </div>
+</div>
+
+<script src="{% static 'js/alumni/approved.js' %}?v=2"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        AlumniApproved.init();
+    });
+</script>
+{% endblock %}

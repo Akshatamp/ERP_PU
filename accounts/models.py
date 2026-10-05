@@ -13,6 +13,7 @@ class Role(models.Model):
         ('admin_staff', 'Admin Staff'),
         ('accountant', 'Accountant'),
         ('hr_manager', 'HR Manager'),
+        ('alumni', 'Alumni'),
     ]
     
     name = models.CharField(max_length=50, unique=True)

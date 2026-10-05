@@ -1,0 +1,38 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}Alumni Dashboard - Haegl CampusOS{% endblock %}
+
+{% block content %}
+<div class="dashboard-container alumni-page alumni-dashboard">
+    <!-- Page Header -->
+    <div class="page-header">
+        <h1>Alumni Dashboard</h1>
+        <p class="text-secondary">Manage alumni registrations and profiles</p>
+    </div>
+
+    {% include "print_export_buttons.html" %}
+
+    <!-- Stats Cards Grid -->
+    <div id="stats-container" class="stats-grid">
+        <!-- Dynamically populated -->
+    </div>
+
+    <!-- Charts Grid -->
+    <div id="charts-container" class="charts-grid">
+        <!-- Dynamically populated -->
+    </div>
+
+    <!-- Lists Grid -->
+    <div id="lists-container" class="lists-grid">
+        <!-- Dynamically populated -->
+    </div>
+</div>
+
+<script src="{% static 'js/alumni/dashboard.js' %}?v=3"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        AlumniDashboard.init();
+    });
+</script>
+{% endblock %}

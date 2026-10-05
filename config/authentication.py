@@ -26,6 +26,9 @@ class InstitutionAwareJWTAuthentication(JWTAuthentication):
             elif hasattr(user, 'employee_profile') and user.employee_profile and hasattr(user.employee_profile, 'institution') and user.employee_profile.institution:
                 # Employee users have institution on their employee_profile
                 set_current_institution(user.employee_profile.institution)
+            elif hasattr(user, 'alumni_profile') and user.alumni_profile and user.alumni_profile.student.institution:
+                # Alumni users have institution on their alumni_profile.student.institution
+                set_current_institution(user.alumni_profile.student.institution)
             else:
                 role_name = getattr(getattr(user, 'role', None), 'name', None)
                 if role_name in {'platform_admin', 'super_admin'}:

@@ -83,6 +83,7 @@ INSTALLED_APPS = [
     "admissions",
     "enquiry",
     "institution",
+    "alumni",
 ]
 
 STATICFILES_STORAGE = "whitenoise.storage.CompressedManifestStaticFilesStorage"
@@ -191,6 +192,7 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # REST Framework Configuration
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
+        "rest_framework.authentication.SessionAuthentication",
         "config.authentication.InstitutionAwareJWTAuthentication",
     ],
     "DEFAULT_PERMISSION_CLASSES": [
@@ -211,7 +213,15 @@ SIMPLE_JWT = {
 }
 
 # CORS Configuration
-CORS_ALLOW_ALL_ORIGINS = True
+# For development, allow all origins. For production, specify allowed origins.
+if DEBUG:
+    CORS_ALLOW_ALL_ORIGINS = True
+else:
+    CORS_ALLOWED_ORIGINS = [
+        'https://campusos.haegl.in',
+        'https://alumni.haegl.in',
+    ]
+    CORS_ALLOW_CREDENTIALS = True
 
 # Media Files Configuration
 MEDIA_URL = "/media/"

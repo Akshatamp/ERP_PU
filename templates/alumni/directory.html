@@ -1,0 +1,24 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}Alumni Directory - Haegl CampusOS{% endblock %}
+
+{% block content %}
+<div class="dashboard-container alumni-page">
+    <div class="page-header">
+        <h1>Alumni Directory</h1>
+        <p class="text-secondary">Search and browse alumni profiles</p>
+    </div>
+
+    <div id="directory-container">
+        <!-- Will be populated by JavaScript -->
+    </div>
+</div>
+
+<script src="{% static 'js/alumni/directory.js' %}?v=2"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        AlumniDirectory.init();
+    });
+</script>
+{% endblock %}

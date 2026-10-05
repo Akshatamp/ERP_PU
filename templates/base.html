@@ -13,7 +13,11 @@
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
-    {% block extra_css %}{% endblock %}
+    {% block extra_css %}
+        {% if request.path|slice:":8" == "/alumni/" %}
+            <link rel="stylesheet" href="{% static 'css/alumni.css' %}?v=3">
+        {% endif %}
+    {% endblock %}
 </head>
 
 <body class="{% block body_class %}{% endblock %}">

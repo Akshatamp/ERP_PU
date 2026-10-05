@@ -1,0 +1,84 @@
+/* === SEARCH SUGGESTIONS === */
+#searchSuggestions {
+    position: absolute !important;
+    z-index: 99999 !important;
+    background: #ffffff !important;
+    border: 2px solid #2563EB !important;
+    border-radius: 8px !important;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3) !important;
+    max-height: 400px !important;
+    overflow-y: auto !important;
+    padding: 8px 0 !important;
+    min-width: 300px !important;
+    max-width: 600px !important;
+    width: auto !important;
+}
+
+#searchSuggestions .suggestion-item {
+    padding: 16px 20px !important;
+    margin: 0 !important;
+    background: #ffffff !important;
+    border-bottom: 1px solid #E2E8F0 !important;
+    cursor: pointer !important;
+    transition: all 0.2s ease !important;
+    display: block !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
+}
+
+#searchSuggestions .suggestion-item:hover {
+    background: #f0f4ff !important;
+    border-left: 4px solid #2563EB !important;
+    padding-left: 16px !important;
+}
+
+#searchSuggestions .suggestion-item:last-child {
+    border-bottom: none !important;
+}
+
+#searchSuggestions .suggestion-name {
+    display: block !important;
+    font-size: 16px !important;
+    font-weight: 600 !important;
+    color: #0F172A !important;
+    margin-bottom: 6px !important;
+}
+
+#searchSuggestions .suggestion-details {
+    display: flex !important;
+    gap: 12px !important;
+    align-items: center !important;
+}
+
+#searchSuggestions .suggestion-roll {
+    display: inline-block !important;
+    background: #2563EB !important;
+    color: #ffffff !important;
+    padding: 4px 12px !important;
+    border-radius: 20px !important;
+    font-size: 13px !important;
+    font-weight: 600 !important;
+}
+
+#searchSuggestions .suggestion-program {
+    display: inline-block !important;
+    color: #14B8A6 !important;
+    font-size: 14px !important;
+    font-weight: 500 !important;
+}
+
+/* Search wrapper */
+.search-wrapper {
+    position: relative !important;
+    width: 100% !important;
+    max-width: 100% !important;
+}
+
+/* Fix parent overflow */
+.card-body {
+    overflow: visible !important;
+}
+
+.d-flex {
+    overflow: visible !important;
+}

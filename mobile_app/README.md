@@ -78,6 +78,44 @@ flutter build apk --release
 (Release signing lands in Phase 8; the debug-signed release APK is fine for
 internal testing.)
 
+## iOS Support
+
+iOS support has been configured but requires a Mac with Xcode to build.
+
+### iOS Configuration Completed:
+- ✅ iOS Podfile with Firebase dependencies
+- ✅ Info.plist with required permissions (network, notifications, camera, photo library)
+- ✅ AppDelegate.swift with Firebase initialization
+- ✅ GoogleService-Info.plist placeholder (needs actual Firebase config)
+- ✅ iOS app icons generated
+
+### To Build for iOS:
+
+1. **Prerequisites** (on Mac):
+   - macOS 13.0+ with Xcode 15+
+   - Apple Developer Account ($99/year)
+   - CocoaPods installed
+
+2. **Setup Steps**:
+   ```bash
+   cd mobile_app/ios
+   pod install
+   open Runner.xcworkspace
+   ```
+
+3. **Configure in Xcode**:
+   - Set development team and bundle identifier
+   - Add Push Notifications capability
+   - Add Background Modes capability
+   - Replace GoogleService-Info.plist with actual Firebase config
+
+4. **Build**:
+   ```bash
+   flutter build ios
+   ```
+
+**See [IOS_SETUP_GUIDE.md](IOS_SETUP_GUIDE.md) for detailed iOS setup instructions.**
+
 ## Test / analyze
 
 ```bash

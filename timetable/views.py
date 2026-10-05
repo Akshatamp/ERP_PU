@@ -569,7 +569,7 @@ class TimetableViewByFaculty(APIView):
 
 
 IMPORT_BATCH_FILE_KINDS = {'image': 'image', 'pdf': 'pdf'}
-IMPORT_BATCH_STAFF_ROLES = {'super_admin', 'platform_admin', 'hod'}
+IMPORT_BATCH_STAFF_ROLES = {'super_admin', 'platform_admin', 'hod', 'faculty'}
 
 
 def _scoped_import_batches(queryset=None):
