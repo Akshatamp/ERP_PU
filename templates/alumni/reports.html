@@ -1,0 +1,24 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}Alumni Reports - Haegl CampusOS{% endblock %}
+
+{% block content %}
+<div class="dashboard-container alumni-page">
+    <div class="page-header">
+        <h1>Alumni Reports</h1>
+        <p class="text-secondary">A clear overview of alumni engagement, registrations, and job opportunities.</p>
+    </div>
+
+    <div id="reports-container">
+        <p class="text-secondary">Loading alumni reports…</p>
+    </div>
+</div>
+
+<script src="{% static 'js/alumni/reports.js' %}?v=3"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        AlumniReports.init();
+    });
+</script>
+{% endblock %}

@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from rest_framework import serializers
 from rest_framework_simplejwt.exceptions import AuthenticationFailed
 from rest_framework_simplejwt.serializers import TokenRefreshSerializer
@@ -309,8 +311,8 @@ class ChangePasswordSerializer(serializers.Serializer):
 
 class ForgotPasswordSerializer(serializers.Serializer):
     """
-    Self-service password reset verified by registered email + date of birth
-    (from the student or employee profile). All verification failures raise
+    Self-service password reset verified by registered email + date of birth.
+    All verification failures raise
     the same generic error so the response never reveals whether an email
     exists in the system.
     """
@@ -332,14 +334,37 @@ class ForgotPasswordSerializer(serializers.Serializer):
         }
 
     def _profile_dob(self, user):
-        """Return the DOB on file for the user (student or employee profile)."""
+        """Return the date of birth recorded for the user's account type."""
         student = getattr(user, 'student_profile', None)
         if student is not None:
             return student.date_of_birth
         employee = getattr(user, 'employee_profile', None)
         if employee is not None:
             return employee.date_of_birth
+        from alumni.models import AlumniRegistrationRequest
+        registration = AlumniRegistrationRequest.objects.filter(
+            applicant_user=user,
+        ).only('date_of_birth').first()
+        if registration is not None:
+            return registration.date_of_birth
         return None
+
+    def _matches_legacy_alumni_dob(self, user, date_of_birth):
+        """Support old alumni requests whose DOB predates the stored DOB field."""
+        if getattr(getattr(user, 'role', None), 'name', None) != 'alumni':
+            return False
+
+        from alumni.models import AlumniRegistrationRequest
+        registration = AlumniRegistrationRequest.objects.filter(
+            applicant_user=user,
+            status='approved',
+        ).only('date_of_birth').first()
+        if registration is None or registration.date_of_birth is not None:
+            return False
+
+        return user.check_password(date_of_birth.strftime('%d%m%Y')) or user.check_password(
+            date_of_birth.isoformat(),
+        )
 
     def validate_new_password(self, value):
         if len(value) < 8:
@@ -365,7 +390,12 @@ class ForgotPasswordSerializer(serializers.Serializer):
 
         # The DOB must single out exactly one account - several accounts can
         # legitimately share one email (e.g. siblings with a parent's email)
-        matches = [u for u in candidates if self._profile_dob(u) == attrs['date_of_birth']]
+        date_of_birth = attrs['date_of_birth']
+        matches = [
+            user for user in candidates
+            if self._profile_dob(user) == date_of_birth
+            or self._matches_legacy_alumni_dob(user, date_of_birth)
+        ]
 
         if len(matches) != 1:
             raise serializers.ValidationError({"detail": self.GENERIC_ERROR})
@@ -582,11 +612,33 @@ class LoginSerializer(serializers.Serializer):
             if user is None:
                 raise serializers.ValidationError({"detail": "Invalid email or password."})
 
-            if not user.check_password(password):
+            password_matches = user.check_password(password)
+            legacy_alumni_password = False
+            if (
+                not password_matches
+                and getattr(getattr(user, 'role', None), 'name', None) == 'alumni'
+                and len(password) == 8
+                and password.isdigit()
+            ):
+                try:
+                    legacy_date = datetime.strptime(password, '%d%m%Y').date()
+                except ValueError:
+                    legacy_date = None
+                if legacy_date is not None and user.check_password(
+                    legacy_date.isoformat(),
+                ):
+                    password_matches = True
+                    legacy_alumni_password = True
+
+            if not password_matches:
                 raise serializers.ValidationError({"detail": "Invalid email or password."})
 
             if not user.is_active:
                 raise serializers.ValidationError({"detail": "Your account has been disabled. Please contact the administrator."})
+
+            if legacy_alumni_password:
+                user.set_password(password)
+                user.save(update_fields=['password'])
 
             attrs['user'] = user
         else:

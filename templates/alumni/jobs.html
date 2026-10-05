@@ -1,0 +1,24 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}Alumni Jobs - Haegl CampusOS{% endblock %}
+
+{% block content %}
+<div class="dashboard-container alumni-page">
+    <div class="page-header">
+        <h1>Alumni Jobs</h1>
+        <p class="text-secondary">Explore opportunities and share jobs with the alumni community.</p>
+    </div>
+
+    <div id="jobs-container">
+        <p class="text-secondary">Loading jobs…</p>
+    </div>
+</div>
+
+<script src="{% static 'js/alumni/jobs.js' %}?v=3"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        AlumniJobs.init();
+    });
+</script>
+{% endblock %}

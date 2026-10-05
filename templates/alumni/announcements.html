@@ -1,0 +1,75 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}Alumni Announcements - Haegl CampusOS{% endblock %}
+
+{% block content %}
+<div class="dashboard-container alumni-page">
+    <div class="page-header">
+        <h1>Alumni Announcements</h1>
+        <p class="text-secondary">Stay up to date with news and opportunities from your institution.</p>
+    </div>
+
+    <section id="announcement-form-section" class="announcement-form-card" hidden>
+        <div class="announcement-form-heading">
+            <div>
+                <h2 id="announcement-form-title">Create announcement</h2>
+                <p>Share an update with all alumni or a specific student group.</p>
+            </div>
+            <button id="announcement-cancel-edit" class="btn btn-secondary" type="button" hidden>Cancel edit</button>
+        </div>
+        <form id="announcement-form" class="announcement-form" enctype="multipart/form-data">
+            <label>
+                <span>Title</span>
+                <input class="form-control" name="title" maxlength="300" required>
+            </label>
+            <label class="announcement-form-wide">
+                <span>Description</span>
+                <textarea class="form-control" name="description" rows="5"></textarea>
+            </label>
+            <label>
+                <span>Audience</span>
+                <select class="form-control" name="target_audience" required>
+                    <option value="all">All alumni</option>
+                    <option value="specific_batch">Specific batch</option>
+                    <option value="specific_course">Specific course</option>
+                    <option value="specific_department">Specific department</option>
+                </select>
+            </label>
+            <label id="announcement-target-field" hidden>
+                <span id="announcement-target-label">Target value</span>
+                <input class="form-control" name="target_value" maxlength="100">
+                <small id="announcement-target-hint"></small>
+            </label>
+            <label id="announcement-institution-field" hidden>
+                <span>Institution</span>
+                <select class="form-control" name="institution_id"></select>
+            </label>
+            <label>
+                <span>Image (optional)</span>
+                <input class="form-control" name="image" type="file" accept="image/*">
+                <small id="announcement-image-current"></small>
+            </label>
+            <label class="announcement-active-option">
+                <input name="is_active" type="checkbox" checked>
+                <span>Publish announcement</span>
+            </label>
+            <div class="announcement-form-actions announcement-form-wide">
+                <button id="announcement-submit" class="btn btn-primary" type="submit">Publish announcement</button>
+            </div>
+            <div id="announcement-form-error" class="announcement-form-error announcement-form-wide" role="alert" hidden></div>
+        </form>
+    </section>
+
+    <div id="announcements-container">
+        <p class="text-secondary">Loading announcements…</p>
+    </div>
+</div>
+
+<script src="{% static 'js/alumni/announcements.js' %}?v=3"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        AlumniAnnouncements.init();
+    });
+</script>
+{% endblock %}

@@ -5,6 +5,10 @@ const Dashboard = {
     init() {
         if (!Auth.requireAuth()) return;
         this.currentRole = Auth.getRole();
+        if (this.currentRole === 'alumni_admin') {
+            window.location.replace('/alumni/dashboard/');
+            return;
+        }
         this.setPageHeader();
         this.loadDashboard();
     },
@@ -44,9 +48,14 @@ const Dashboard = {
 
             console.log("Current Role:", this.currentRole);
             console.log("Available Endpoints:", endpoints);
-            console.log("Selected Endpoint:", endpoints[this.currentRole]);
+            const endpoint = endpoints[this.currentRole];
+            console.log("Selected Endpoint:", endpoint);
 
-            const data = await Api.get(endpoints[this.currentRole]);
+            if (!endpoint) {
+                throw new Error(`No dashboard is configured for role "${this.currentRole || 'unknown'}".`);
+            }
+
+            const data = await Api.get(endpoint);
             console.log("Dashboard Data:", data);
 
             // Clear containers

@@ -1,5 +1,6 @@
 import secrets
 import string
+from django.db import transaction
 from django.db.models import Q
 from rest_framework import generics, permissions, status
 from rest_framework.exceptions import PermissionDenied
@@ -97,7 +98,34 @@ class InstitutionDetailView(generics.RetrieveUpdateDestroyAPIView):
         role_name = self.request.user.role.name if getattr(self.request.user, 'role', None) else None
         if role_name not in ('platform_admin', 'super_admin'):
             raise PermissionDenied('Only platform admin or super admin can update institution details')
-        serializer.save()
+
+        institution = serializer.instance
+        previous_email = institution.email
+        previous_short_name = institution.short_name
+        with transaction.atomic():
+            institution = serializer.save()
+            if institution.email.casefold() != previous_email.casefold():
+                from accounts.models import CustomUser
+
+                institution_admins = CustomUser.objects.filter(
+                    institution=institution,
+                    role__name='super_admin',
+                )
+                generated_username = 'admin_' + previous_short_name.lower().replace(' ', '_')
+                institution_admin = institution_admins.filter(
+                    username=generated_username,
+                ).first()
+                if institution_admin is None:
+                    institution_admin = institution_admins.filter(
+                        email__iexact=previous_email,
+                    ).first()
+                if institution_admin is None and institution_admins.count() == 1:
+                    institution_admin = institution_admins.first()
+
+                if institution_admin:
+                    institution_admin.email = institution.email
+                    institution_admin.last_name = institution.name
+                    institution_admin.save(update_fields=['email', 'last_name', 'updated_at'])
 
     def destroy(self, request, *args, **kwargs):
         institution = self.get_object()

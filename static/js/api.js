@@ -35,6 +35,10 @@ const Api = {
 
     // Core request method
     async request(endpoint, options = {}) {
+        if (typeof endpoint !== 'string' || !endpoint.trim()) {
+            throw new TypeError('API request requires a non-empty endpoint string.');
+        }
+
         // Ensure endpoint starts with / for correct URL concatenation
         const normalizedEndpoint = endpoint.startsWith('/') ? endpoint : '/' + endpoint;
         const url = endpoint.startsWith('http') ? endpoint : API_BASE_URL + normalizedEndpoint;
@@ -48,6 +52,14 @@ const Api = {
             },
             ...options,
         };
+        // Add CSRF token for session auth if not using Bearer token
+        if (!token) {
+            const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]')?.value || 
+                             document.cookie.split('; ').find(row => row.startsWith('csrftoken='))?.split('=')[1];
+            if (csrfToken) {
+                config.headers['X-CSRFToken'] = csrfToken;
+            }
+        }
 
         if (token) {
             config.headers['Authorization'] = 'Bearer ' + token;

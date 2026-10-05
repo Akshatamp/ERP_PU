@@ -1,0 +1,24 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}Rejected Alumni - Haegl CampusOS{% endblock %}
+
+{% block content %}
+<div class="dashboard-container alumni-page">
+    <div class="page-header">
+        <h1>Rejected Alumni</h1>
+        <p class="text-secondary">View rejected alumni registrations</p>
+    </div>
+
+    <div id="rejected-alumni-container">
+        <!-- Will be populated by JavaScript -->
+    </div>
+</div>
+
+<script src="{% static 'js/alumni/rejected.js' %}?v=2"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        AlumniRejected.init();
+    });
+</script>
+{% endblock %}

@@ -1,0 +1,24 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}Registration Detail - Haegl CampusOS{% endblock %}
+
+{% block content %}
+<div class="dashboard-container alumni-page">
+    <div class="page-header">
+        <h1>Registration Request Detail</h1>
+        <p class="text-secondary">Review and process alumni registration</p>
+    </div>
+
+    <div id="registration-detail-container">
+        <!-- Will be populated by JavaScript -->
+    </div>
+</div>
+
+<script src="{% static 'js/alumni/registration_detail.js' %}?v=5"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        AlumniRegistrationDetail.init();
+    });
+</script>
+{% endblock %}

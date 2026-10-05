@@ -130,6 +130,21 @@ urlpatterns = [
     path("leaves/", TemplateView.as_view(template_name='student/leaves.html'), name='student_leaves'),
     # Walk-in enquiry flow muted — replaced by per-institute admission application form
     # path("enquiry/", TemplateView.as_view(template_name='enquiry/enquiry_form.html'), name='enquiry'),
+    
+    # Alumni template routes
+    path("alumni/dashboard/", TemplateView.as_view(template_name='alumni/dashboard.html'), name='alumni_dashboard'),
+    path("alumni/registrations/", TemplateView.as_view(template_name='alumni/registrations.html'), name='alumni_registrations'),
+    path("alumni/registrations/<int:id>/", TemplateView.as_view(template_name='alumni/registration_detail.html'), name='alumni_registration_detail'),
+    path("alumni/approved/", TemplateView.as_view(template_name='alumni/approved.html'), name='alumni_approved'),
+    path("alumni/pending/", TemplateView.as_view(template_name='alumni/pending.html'), name='alumni_pending'),
+    path("alumni/rejected/", TemplateView.as_view(template_name='alumni/rejected.html'), name='alumni_rejected'),
+    path("alumni/suspended/", TemplateView.as_view(template_name='alumni/suspended.html'), name='alumni_suspended'),
+    path("alumni/directory/", TemplateView.as_view(template_name='alumni/directory.html'), name='alumni_directory'),
+    path("alumni/directory/<str:alumni_id>/", TemplateView.as_view(template_name='alumni/directory_detail.html'), name='alumni_directory_detail'),
+    path("alumni/events/", TemplateView.as_view(template_name='alumni/events.html'), name='alumni_events'),
+    path("alumni/jobs/", TemplateView.as_view(template_name='alumni/jobs.html'), name='alumni_jobs'),
+    path("alumni/announcements/", TemplateView.as_view(template_name='alumni/announcements.html'), name='alumni_announcements'),
+    path("alumni/reports/", TemplateView.as_view(template_name='alumni/reports.html'), name='alumni_reports'),
 
     # API routes
     path("admin/", admin.site.urls),
@@ -150,6 +165,7 @@ urlpatterns = [
     path("api/enrollment/", include("enrollment.api_urls")),
     path("api/reports/", include("reports.urls")),
     path("api/institutions/", include("institution.urls")),
+    path("api/alumni/", include("alumni.urls")),
     # path("api/enquiry/", include("enquiry.urls")),  # Walk-in enquiry API muted
     path("api/docs/", schema_view.with_ui('swagger', cache_timeout=0), name='schema-swagger-ui'),
     path("api/swagger.json", schema_view.without_ui(cache_timeout=0), name='schema-json'),
