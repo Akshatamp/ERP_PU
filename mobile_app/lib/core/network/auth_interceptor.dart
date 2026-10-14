@@ -5,7 +5,11 @@ import 'api_exception.dart';
 
 /// Replicates the web app's token behavior from `static/js/api.js`:
 ///
-///  - attaches `Authorization: Bearer <access>` to every request;
+///  - attaches `Authorization: Bearer <access>` to every request EXCEPT the
+///    auth endpoints themselves — a stale leftover token on `/auth/login/`
+///    would otherwise make the backend's JWT authenticator 401 the whole
+///    request (`detail: Given token not valid for any token type`) before
+///    credentials are even checked;
 ///  - on 401 (except login/refresh endpoints) refreshes the access token
 ///    once (single-flight, queued) and replays the failed request;
 ///  - on refresh failure clears the session and fires [onSessionExpired]
@@ -27,13 +31,17 @@ class AuthInterceptor extends Interceptor {
   Future<String>? _refreshing;
 
   bool _isAuthPath(String path) =>
-      path.contains('/auth/login/') || path.contains('/auth/token/refresh/');
+      path.contains('/auth/login/') ||
+      path.contains('/auth/logout/') ||
+      path.contains('/auth/token/refresh/');
 
   @override
   void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
-    final token = _tokenStore.accessToken;
-    if (token != null) {
-      options.headers['Authorization'] = 'Bearer $token';
+    if (!_isAuthPath(options.path)) {
+      final token = _tokenStore.accessToken;
+      if (token != null) {
+        options.headers['Authorization'] = 'Bearer $token';
+      }
     }
     handler.next(options);
   }
@@ -66,6 +74,21 @@ class AuthInterceptor extends Interceptor {
       final response = await Dio().fetch(requestOptions);
       handler.resolve(response);
     } on ApiException {
+      // Refresh failed (invalid/blacklisted/foreign refresh token) — the
+      // stored session is unusable.
+      await _tokenStore.clear();
+      _onSessionExpired();
+      handler.next(err);
+    } on DioException catch (replayErr) {
+      // The replayed request failed again. Only a completing HTTP response
+      // means the fresh access token is still rejected (e.g. it was signed by
+      // a different server's key) — clear the session. Connection-level
+      // failures pass through as the original error so a flaky network does
+      // not log the user out.
+      if (replayErr.response == null) {
+        handler.next(err);
+        return;
+      }
       await _tokenStore.clear();
       _onSessionExpired();
       handler.next(err);

@@ -10,6 +10,8 @@ const DailyAttendanceSummary = {
         departments: [],
         programs: [],
         academicYears: [],
+        subjects: [],
+        subjectFilterMonth: '',
         studentsData: [],
         monthlyData: null,
         currentPage: 1,
@@ -183,6 +185,16 @@ const DailyAttendanceSummary = {
             languageFilterMonth.addEventListener('change', (e) => {
                 this.state.selectedLanguage = e.target.value;
                 this.state.currentPage = 1;
+                this.loadMonthlyReport();
+            });
+        }
+
+        // Subject filter change (monthly) - scopes the day cells to one
+        // subject so several sessions on the same day are not merged.
+        const subjectFilterMonth = document.getElementById('subjectFilterMonth');
+        if (subjectFilterMonth) {
+            subjectFilterMonth.addEventListener('change', (e) => {
+                this.state.subjectFilterMonth = e.target.value;
                 this.loadMonthlyReport();
             });
         }
@@ -468,6 +480,7 @@ const DailyAttendanceSummary = {
 
             const response = await Api.get('/attendance/daily-summary/', params);
             this.state.studentsData = response.results || [];
+            this.state.subjects = response.subjects || [];
             this.renderStudents();
 
             // Update stats
@@ -484,15 +497,31 @@ const DailyAttendanceSummary = {
         const thead = table.querySelector('thead');
         const tbody = document.getElementById('dailyAttendanceBody');
 
-        // Restore daily view header
-        const dailyHeader = `
+        // One column per subject that has a session this day, so several
+        // subject sessions on the same date are shown separately instead of
+        // being collapsed into a single "Daily Status".
+        const subjects = this.state.subjects || [];
+
+        let dailyHeader = `
             <tr>
                 <th style="width: 120px;">Student ID</th>
                 <th style="width: 120px;">Roll Number</th>
                 <th>Student Name</th>
                 <th style="width: 100px;">Section</th>
                 <th style="width: 100px;">Program</th>
-                <th style="width: 140px;">Daily Status</th>
+        `;
+        if (subjects.length > 0) {
+            subjects.forEach(subject => {
+                const label = subject.subject_code
+                    ? Utils.escapeHtml(subject.subject_code)
+                    : Utils.escapeHtml(subject.subject_name || 'General');
+                const title = Utils.escapeHtml(subject.subject_name || '');
+                dailyHeader += `<th style="width: 120px;" title="${title}">${label}</th>`;
+            });
+        } else {
+            dailyHeader += '<th style="width: 140px;">Daily Status</th>';
+        }
+        dailyHeader += `
                 <th style="width: 160px;">Overall Attendance</th>
             </tr>
         `;
@@ -510,15 +539,37 @@ const DailyAttendanceSummary = {
             );
         }
 
+        const colspan = 6 + Math.max(subjects.length, 1);
+
         if (students.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="7" class="text-center text-secondary">No students found</td></tr>';
+            tbody.innerHTML = `<tr><td colspan="${colspan}" class="text-center text-secondary">No students found</td></tr>`;
             return;
         }
 
         tbody.innerHTML = students.map(student => {
-            const dailyStatus = this.getDailyStatusBadge(student.daily_status);
             const overallPercentage = student.overall_percentage || 0;
             const overallColor = this.getPercentageColorClass(overallPercentage);
+
+            // Map subject -> status for this student (backs the per-subject cells)
+            const statusBySubject = {};
+            (student.subject_statuses || []).forEach(item => {
+                const key = item.course_subject === null || item.course_subject === undefined
+                    ? 'general'
+                    : String(item.course_subject);
+                statusBySubject[key] = item.status;
+            });
+
+            let statusCells = '';
+            if (subjects.length > 0) {
+                subjects.forEach(subject => {
+                    const key = subject.course_subject === null || subject.course_subject === undefined
+                        ? 'general'
+                        : String(subject.course_subject);
+                    statusCells += `<td>${this.getDailyStatusBadge(statusBySubject[key] || 'not_marked')}</td>`;
+                });
+            } else {
+                statusCells = `<td>${this.getDailyStatusBadge(student.daily_status)}</td>`;
+            }
 
             return `
                 <tr>
@@ -527,7 +578,7 @@ const DailyAttendanceSummary = {
                     <td>${Utils.escapeHtml(`${student.first_name} ${student.last_name}`.trim())}</td>
                     <td>${Utils.escapeHtml(student.section_name || '-')}</td>
                     <td>${Utils.escapeHtml(student.program_name || '-')}</td>
-                    <td>${dailyStatus}</td>
+                    ${statusCells}
                     <td>
                         <span style="font-weight: 600; color: ${overallColor};">${overallPercentage.toFixed(1)}%</span>
                         <small class="text-muted">(${student.overall_present}/${student.overall_total_classes})</small>
@@ -559,12 +610,24 @@ const DailyAttendanceSummary = {
 
     updateStats(response) {
         const total = response.total_students || 0;
-        const students = response.results || [];
+        const stats = response.stats;
 
-        const present = students.filter(s => s.daily_status === 'present').length;
-        const absent = students.filter(s => s.daily_status === 'absent').length;
-        const leave = students.filter(s => ['leave', 'medical_leave'].includes(s.daily_status)).length;
-        const notMarked = students.filter(s => s.daily_status === 'not_marked').length;
+        // The backend counts each subject-session record (a student with two
+        // subjects that day contributes two entries), so the cards reflect
+        // every session rather than one collapsed status per student.
+        let present, absent, leave, notMarked;
+        if (stats) {
+            present = stats.present || 0;
+            absent = stats.absent || 0;
+            leave = stats.leave || 0;
+            notMarked = stats.not_marked || 0;
+        } else {
+            const students = response.results || [];
+            present = students.filter(s => s.daily_status === 'present').length;
+            absent = students.filter(s => s.daily_status === 'absent').length;
+            leave = students.filter(s => ['leave', 'medical_leave'].includes(s.daily_status)).length;
+            notMarked = students.filter(s => s.daily_status === 'not_marked').length;
+        }
 
         document.getElementById('statTotal').textContent = total;
         document.getElementById('statPresent').textContent = present;

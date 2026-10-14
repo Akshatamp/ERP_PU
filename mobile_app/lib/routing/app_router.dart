@@ -8,14 +8,12 @@ import '../features/approvals/presentation/faculty_approvals_screen.dart';
 import '../features/assignments/presentation/faculty_assignments_screen.dart';
 import '../features/assignments/presentation/student_assignments_screen.dart';
 import '../features/attendance/presentation/attendance_mark_screen.dart';
-import '../features/attendance/presentation/attendance_month_screen.dart';
 import '../features/attendance/presentation/attendance_summary_screen.dart';
 import '../features/attendance/presentation/daily_summary_screen.dart';
 import '../features/attendance/presentation/faculty_classes_screen.dart';
 import '../features/attendance/presentation/faculty_daily_attendance_screen.dart';
 import '../features/attendance/presentation/faculty_my_summary_screen.dart';
 import '../features/attendance/presentation/student_attendance_screen.dart';
-import '../features/attendance/presentation/student_daily_summary_screen.dart';
 import '../features/auth/presentation/auth_controller.dart';
 import '../features/auth/presentation/login_screen.dart';
 import '../features/dashboard/presentation/faculty_dashboard.dart';
@@ -85,8 +83,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     }
 
     // Top-level (non-tab) screens usable by both roles.
-    final shared =
-        loc == '/change-password' || loc == '/edit-profile';
+    final shared = loc == '/change-password' || loc == '/edit-profile';
     final inShell = loc.startsWith('/student') || loc.startsWith('/faculty');
     if (!inShell && !shared) {
       return user.isStudent ? '/student' : '/faculty';
@@ -195,14 +192,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     GoRoute(
       path: '/student/attendance',
       builder: (context, state) => const StudentAttendanceScreen(),
-    ),
-    GoRoute(
-      path: '/student/attendance/daily',
-      builder: (context, state) => const StudentDailySummaryScreen(),
-    ),
-    GoRoute(
-      path: '/student/attendance/month',
-      builder: (context, state) => const AttendanceMonthScreen(),
     ),
     GoRoute(
       path: '/student/events',

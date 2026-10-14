@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/network/api_exception.dart';
 import '../../../core/network/dio_client.dart';
 import '../../../core/network/paginated.dart';
 import '../../../core/utils/formatters.dart';
@@ -141,6 +142,7 @@ class AttendanceSession {
     this.courseSubjectId,
     required this.sectionId,
     required this.records,
+    this.remarks = '',
   });
 
   final int id;
@@ -150,6 +152,9 @@ class AttendanceSession {
   final String status;
   final int? courseSubjectId;
   final int sectionId;
+
+  /// Session-level remark.
+  final String remarks;
 
   /// Records keyed by student id.
   final Map<int, AttendanceRecordRow> records;
@@ -163,6 +168,7 @@ class AttendanceSession {
             ? null
             : _iid(json['course_subject']),
         sectionId: _iid(json['section']),
+        remarks: json['remarks']?.toString() ?? '',
         records: {
           for (final r in ((json['records'] as List?) ?? const []))
             if (r is Map<String, dynamic>)
@@ -229,6 +235,8 @@ class DailySummaryRow {
     required this.programName,
     required this.dailyStatus,
     required this.overallPercentage,
+    this.overallTotalClasses = 0,
+    this.overallPresent = 0,
   });
 
   final String studentId;
@@ -240,6 +248,8 @@ class DailySummaryRow {
   /// `present` | `absent` | `leave` | `not_marked`.
   final String dailyStatus;
   final double overallPercentage;
+  final int overallTotalClasses;
+  final int overallPresent;
 
   factory DailySummaryRow.fromJson(Map<String, dynamic> json) =>
       DailySummaryRow(
@@ -253,7 +263,12 @@ class DailySummaryRow {
         programName: json['program_name']?.toString() ?? '',
         dailyStatus: json['daily_status']?.toString() ?? 'not_marked',
         overallPercentage: _dbl(json['overall_percentage']),
+        overallTotalClasses: _int(json['overall_total_classes']),
+        overallPresent: _int(json['overall_present']),
       );
+
+  static int _int(dynamic value) =>
+      value is int ? value : int.tryParse('$value') ?? 0;
 
   static double _dbl(dynamic v) =>
       v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
@@ -333,7 +348,12 @@ class MonthlyReport {
     year: _int(json['year']),
     month: _int(json['month']),
     monthName: json['month_name']?.toString() ?? '',
-    days: (json['days_in_month'] as List?)?.whereType<num>().map((e) => e.toInt()).toList(growable: false) ?? const [],
+    days:
+        (json['days_in_month'] as List?)
+            ?.whereType<num>()
+            .map((e) => e.toInt())
+            .toList(growable: false) ??
+        const [],
     rows: ((json['results'] as List?) ?? const [])
         .whereType<Map>()
         .map((r) => MonthlyReportRow.fromJson(Map<String, dynamic>.from(r)))
@@ -346,6 +366,7 @@ class MonthlyReport {
 /// One student row of `/attendance/monthly-report/`.
 class MonthlyReportRow {
   const MonthlyReportRow({
+    required this.id,
     required this.studentId,
     required this.rollNumber,
     required this.name,
@@ -359,6 +380,7 @@ class MonthlyReportRow {
     required this.percentage,
   });
 
+  final int id;
   final String studentId;
   final String rollNumber;
   final String name;
@@ -374,40 +396,48 @@ class MonthlyReportRow {
   final int leave;
   final double percentage;
 
-  factory MonthlyReportRow.fromJson(Map<String, dynamic> json) =>
-      MonthlyReportRow(
-        studentId: json['student_id']?.toString() ?? '',
-        rollNumber: json['roll_number']?.toString() ?? '',
-        name: [
-          json['first_name'],
-          json['last_name'],
-        ].whereType<String>().where((s) => s.isNotEmpty).join(' '),
-        sectionName: json['section_name']?.toString() ?? '',
-        programName: json['program_name']?.toString() ?? '',
-        byDate: {
-          if (json['daily_attendance'] is Map)
-            for (final e in (json['daily_attendance'] as Map).entries)
-              if (e.value != null) '${e.key}': '${e.value}',
-        },
-        totalClasses: MonthlyReport._int((json['month_stats'] is Map)
-            ? json['month_stats']['total_classes']
-            : null),
-        present: MonthlyReport._int((json['month_stats'] is Map)
-            ? json['month_stats']['present']
-            : null),
-        absent: MonthlyReport._int((json['month_stats'] is Map)
-            ? json['month_stats']['absent']
-            : null),
-        leave: MonthlyReport._int((json['month_stats'] is Map)
-            ? json['month_stats']['leave']
-            : null),
-        percentage: (json['month_stats'] is Map
-                ? json['month_stats']['percentage']
-                : null) is num
-            ? ((json['month_stats']['percentage'] as num)).toDouble()
-            : double.tryParse('${(json['month_stats'] is Map) ? json['month_stats']['percentage'] : null}') ??
-                  0.0,
-      );
+  factory MonthlyReportRow.fromJson(
+    Map<String, dynamic> json,
+  ) => MonthlyReportRow(
+    id: json['id'] is int
+        ? json['id'] as int
+        : int.tryParse('${json['id']}') ?? 0,
+    studentId: json['student_id']?.toString() ?? '',
+    rollNumber: json['roll_number']?.toString() ?? '',
+    name: [
+      json['first_name'],
+      json['last_name'],
+    ].whereType<String>().where((s) => s.isNotEmpty).join(' '),
+    sectionName: json['section_name']?.toString() ?? '',
+    programName: json['program_name']?.toString() ?? '',
+    byDate: {
+      if (json['daily_attendance'] is Map)
+        for (final e in (json['daily_attendance'] as Map).entries)
+          if (e.value != null) '${e.key}': '${e.value}',
+    },
+    totalClasses: MonthlyReport._int(
+      (json['month_stats'] is Map)
+          ? json['month_stats']['total_classes']
+          : null,
+    ),
+    present: MonthlyReport._int(
+      (json['month_stats'] is Map) ? json['month_stats']['present'] : null,
+    ),
+    absent: MonthlyReport._int(
+      (json['month_stats'] is Map) ? json['month_stats']['absent'] : null,
+    ),
+    leave: MonthlyReport._int(
+      (json['month_stats'] is Map) ? json['month_stats']['leave'] : null,
+    ),
+    percentage:
+        (json['month_stats'] is Map ? json['month_stats']['percentage'] : null)
+            is num
+        ? ((json['month_stats']['percentage'] as num)).toDouble()
+        : double.tryParse(
+                '${(json['month_stats'] is Map) ? json['month_stats']['percentage'] : null}',
+              ) ??
+              0.0,
+  );
 }
 
 /// One faculty row of `/attendance/faculty-monthly-report/` — the month
@@ -444,6 +474,16 @@ class AttendanceRepository {
 
   final Dio _dio;
 
+  /// Runs [run], converting any raw [DioException] into an [ApiException] so
+  /// callers surface the server's real error message instead of a generic one.
+  Future<T> _guard<T>(Future<T> Function() run) async {
+    try {
+      return await run();
+    } on DioException catch (e) {
+      throw ApiException.fromDio(e);
+    }
+  }
+
   /// Student summary (auto-scoped for students; staff pass [studentId]).
   Future<StudentAttendanceSummary> studentSummary({
     int? studentId,
@@ -463,7 +503,8 @@ class AttendanceRepository {
     );
   }
 
-  /// `{'2026-09-01': 'present', ...}` for one month.
+  /// The signed-in student's dates for one month, using the same endpoint as
+  /// the website's month-wise attendance calendar.
   Future<Map<DateTime, String>> monthWise({
     required int studentIdPk,
     required int month,
@@ -477,23 +518,42 @@ class AttendanceRepository {
         'year': year,
       },
     );
+
     final out = <DateTime, String>{};
-    if (res.data is Map) {
-      (res.data as Map).forEach((key, value) {
-        final d = DateTime.tryParse(key.toString());
-        if (d != null && value != null) out.putIfAbsent(d, () => '$value');
-      });
+    final data = Map<String, dynamic>.from(res.data as Map);
+    for (final entry in data.entries) {
+      final date = DateTime.tryParse(entry.key);
+      final status = entry.value?.toString();
+      if (date == null ||
+          date.year != year ||
+          date.month != month ||
+          status == null) {
+        continue;
+      }
+      out.putIfAbsent(DateTime(date.year, date.month, date.day), () => status);
     }
     return out;
   }
 
   /// Active students in [sectionId] (roster — every page, so sections
   /// with more than 100 students are not truncated).
-  Future<List<RosterStudent>> roster(int sectionId) async {
+  ///
+  /// For an elective class (e.g. a language), pass [electiveSubjectId] (the
+  /// selected `course_subject`) so the server narrows the roster to students
+  /// registered for that elective — mirroring `mark_attendance.js`. Core
+  /// classes take the whole section and pass nothing.
+  Future<List<RosterStudent>> roster(
+    int sectionId, {
+    int? electiveSubjectId,
+  }) => _guard(() async {
     final list = await fetchAllPages(
       _dio,
       '/student/students/',
-      queryParameters: {'current_section': sectionId, 'is_active': 'true'},
+      queryParameters: {
+        'current_section': sectionId,
+        'is_active': 'true',
+        'elective_subject': ?electiveSubjectId,
+      },
       fromJson: RosterStudent.fromJson,
     );
     list.sort((a, b) {
@@ -505,56 +565,54 @@ class AttendanceRepository {
       return a.studentId.compareTo(b.studentId);
     });
     return list;
-  }
+  });
 
+  /// Existing session for section+date+subject in [academicYearId], if one was
+  /// already saved. Uses the exact same key as the website
+  /// (`section`+`date`+`course_subject`+`academic_year`) so an edit made on
+  /// either platform resolves to the very same session.
   /// Existing session for section+date+subject, if one was already saved.
+  ///
+  /// The lookup intentionally omits `academic_year` so it matches the server's
+  /// unique key `(section, date, course_subject)`. If a legacy session was
+  /// tagged with a different academic year, including it here would miss the
+  /// existing row and cause a duplicate-create (400) instead of an edit.
   Future<AttendanceSession?> findSession({
     required int sectionId,
     required DateTime date,
-    int? courseSubjectId,
-  }) async {
-    Future<AttendanceSession?> query({required bool withSubject}) async {
-      final params = <String, dynamic>{
+    required int courseSubjectId,
+  }) => _guard(() async {
+    final res = await _dio.get(
+      '/attendance/',
+      queryParameters: {
         'section': sectionId,
         'date': Fmt.isoDate(date),
-      };
-      if (withSubject && courseSubjectId != null) {
-        params['course_subject'] = courseSubjectId;
-      }
-      final res = await _dio.get('/attendance/', queryParameters: params);
-      final items =
-          Paginated.parse(res.data, AttendanceSession.fromJson).items;
-      return items.isEmpty ? null : items.first;
-    }
-
-    // Exact match first (same subject). If the subject-filtered query misses
-    // (e.g. the session was saved without a subject and the picker now has
-    // one, or vice-versa), fall back to any session for the section+date so
-    // already-saved statuses (e.g. "absent") are restored instead of the
-    // roster silently defaulting to "present" and a duplicate all-present
-    // session being created on save.
-    final exact = await query(withSubject: true);
-    if (exact != null) return exact;
-    return query(withSubject: false);
-  }
+        'course_subject': courseSubjectId,
+      },
+    );
+    final items = Paginated.parse(res.data, AttendanceSession.fromJson).items;
+    return items.isEmpty ? null : items.first;
+  });
 
   /// Creates a session with records (status draft or submitted).
   Future<AttendanceSession> createSession({
     required int sectionId,
     required DateTime date,
     required int academicYearId,
-    int? courseSubjectId,
+    required int courseSubjectId,
     required List<AttendanceRecordRow> records,
     String status = 'submitted',
-  }) async {
+    String remarks = '',
+  }) => _guard(() async {
     final res = await _dio.post(
       '/attendance/',
       data: {
         'section': sectionId,
         'date': Fmt.isoDate(date),
         'academic_year': academicYearId,
-        'course_subject': ?courseSubjectId,
+        'course_subject': courseSubjectId,
         'status': status,
+        'remarks': remarks,
         'records': [
           for (final r in records)
             {
@@ -568,16 +626,18 @@ class AttendanceRepository {
     return AttendanceSession.fromJson(
       Map<String, dynamic>.from(res.data as Map),
     );
-  }
+  });
 
   /// Edits records / resubmits an existing session.
   Future<void> updateSession({
     required int sessionId,
     required List<AttendanceRecordRow> records,
-  }) async {
+    String remarks = '',
+  }) => _guard(() async {
     await _dio.patch(
       '/attendance/$sessionId/',
       data: {
+        'remarks': remarks,
         'records': [
           for (final r in records)
             {
@@ -588,7 +648,7 @@ class AttendanceRepository {
         ],
       },
     );
-  }
+  });
 
   /// Faculty self check-in for today: existing record or `not_marked`.
   Future<Map<String, dynamic>> facultyDailyStatus() async {

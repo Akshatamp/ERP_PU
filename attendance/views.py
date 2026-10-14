@@ -66,6 +66,32 @@ def scope_students_for_faculty(user, students_query):
     return students_query.none()
 
 
+def faculty_allocation_session_filter(user):
+    """A `Q` matching attendance sessions a faculty may view/edit: every
+    session in one of their allocated sections for a subject they are
+    allocated, plus section-wide sessions (no `course_subject`) in those
+    sections. This lets a session recorded by a super admin on the web show up
+    for the faculty (and vice versa) in both the app and the website."""
+    allocations = FacultySubjectAllocation.objects.filter(
+        faculty=user, is_active=True, section__isnull=False
+    ).values_list('section_id', 'course_subject_id')
+
+    section_ids = set()
+    pair_q = None
+    for section_id, course_subject_id in allocations:
+        section_ids.add(section_id)
+        if course_subject_id:
+            this = Q(section_id=section_id, course_subject_id=course_subject_id)
+            pair_q = this if pair_q is None else pair_q | this
+
+    criteria = pair_q if pair_q is not None else Q(pk__in=[])
+    if section_ids:
+        criteria = criteria | Q(
+            section_id__in=section_ids, course_subject__isnull=True
+        )
+    return criteria
+
+
 def _send_whatsapp_for_notification(notification):
     """Best-effort auto-send of a notification over WhatsApp. Never raises."""
     from utils.notify import send_whatsapp_auto
@@ -192,7 +218,12 @@ class AttendanceListCreateView(generics.ListCreateAPIView):
         if user.role.name in ['super_admin', 'admin_staff', 'principal']:
             return queryset
         if user.role.name == 'faculty':
-            return queryset.filter(faculty=user)
+            # Faculty see their own sessions plus every session in a section
+            # and subject they are allocated to (so attendance recorded by a
+            # super admin on the web reflects in the app and vice versa).
+            return queryset.filter(
+                Q(faculty=user) | faculty_allocation_session_filter(user)
+            )
         if user.role.name == 'hod':
             # Get HOD's department - prefer employee_profile.department over headed_department
             dept = None
@@ -249,8 +280,14 @@ class AttendanceDetailView(generics.RetrieveUpdateDestroyAPIView):
         user = self.request.user
         if user.role.name in ['super_admin', 'admin_staff', 'principal']:
             return obj
-        if user.role.name == 'faculty' and obj.faculty == user:
-            return obj
+        if user.role.name == 'faculty':
+            if obj.faculty == user:
+                return obj
+            if Attendance.objects.filter(pk=obj.pk).filter(
+                faculty_allocation_session_filter(user)
+            ).exists():
+                return obj
+            self.permission_denied(self.request)
         if user.role.name == 'hod':
             # Get HOD's department - prefer employee_profile.department over headed_department
             dept = None
@@ -268,17 +305,33 @@ class AttendanceDetailView(generics.RetrieveUpdateDestroyAPIView):
 
     def update(self, request, *args, **kwargs):
         instance = self.get_object()
-        if instance.status != 'draft' and request.user.role.name != 'super_admin':
-            return Response({"error": "Only draft attendance can be updated."}, status=status.HTTP_400_BAD_REQUEST)
+        role_name = request.user.role.name
 
-        # Allow the UI to submit via a PATCH carrying status='submitted'
-        # (mirrors the dedicated /submit/ endpoint).
-        submit_requested = bool(request.data.get('status') == 'submitted')
-        if submit_requested and instance.faculty != request.user and request.user.role.name != 'super_admin':
+        # Students may never edit attendance.
+        if role_name == 'student':
             return Response(
-                {"error": "Only the creator can submit this attendance."},
+                {"error": "You do not have permission to edit attendance."},
                 status=status.HTTP_403_FORBIDDEN,
             )
+
+        # Draft and submitted attendance are editable by the creator faculty
+        # and by administrative roles (the view already scopes get_object).
+        # Approved attendance is locked except for faculty (their own or an
+        # allocated session, already scoped above) and super admins.
+        if role_name not in ['super_admin', 'admin_staff', 'principal', 'hod', 'faculty']:
+            return Response(
+                {"error": "You do not have permission to edit attendance."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        if instance.status == 'approved' and role_name not in ['faculty', 'super_admin']:
+            return Response(
+                {"error": "Approved attendance cannot be edited."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # Submitting via a PATCH carrying status='submitted' is allowed for any
+        # role that reached this point - `get_object` already scoped faculty to
+        # their own sessions or their allocated sections/subjects.
 
         response = super().update(request, *args, **kwargs)
 
@@ -295,8 +348,21 @@ class AttendanceDetailView(generics.RetrieveUpdateDestroyAPIView):
 
     def delete(self, request, *args, **kwargs):
         instance = self.get_object()
-        if instance.status != 'draft' and request.user.role.name != 'super_admin':
-            return Response({"error": "Only draft attendance can be deleted."}, status=status.HTTP_400_BAD_REQUEST)
+        role_name = request.user.role.name
+        if role_name == 'student':
+            return Response(
+                {"error": "You do not have permission to delete attendance."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        # Faculty may only delete sessions they created; viewing/editing an
+        # allocated-section session does not grant deletion.
+        if role_name == 'faculty' and instance.faculty != request.user:
+            return Response(
+                {"error": "Only the creator can delete this attendance."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        if instance.status not in ['draft', 'submitted'] and role_name != 'super_admin':
+            return Response({"error": "Only draft or submitted attendance can be deleted."}, status=status.HTTP_400_BAD_REQUEST)
         return super().delete(request, *args, **kwargs)
 
 class AttendanceSubmitView(APIView):
@@ -305,7 +371,11 @@ class AttendanceSubmitView(APIView):
     def post(self, request, pk):
         attendance = get_object_or_404(Attendance, pk=pk)
         if attendance.faculty != request.user and request.user.role.name != 'super_admin':
-            return Response({"error": "Only the creator can submit this attendance."}, status=status.HTTP_403_FORBIDDEN)
+            allocated = request.user.role.name == 'faculty' and Attendance.objects.filter(
+                pk=attendance.pk
+            ).filter(faculty_allocation_session_filter(request.user)).exists()
+            if not allocated:
+                return Response({"error": "Only the creator can submit this attendance."}, status=status.HTTP_403_FORBIDDEN)
         
         was_draft = attendance.status == 'draft'
         serializer = AttendanceSubmitSerializer(attendance, data={}, partial=True)
@@ -343,7 +413,9 @@ class AttendanceApproveView(APIView):
             if attendance.section.course_year.program.department != dept:
                 return Response({"error": "You can only approve attendance for your department."}, status=status.HTTP_403_FORBIDDEN)
             
-        serializer = AttendanceApproveSerializer(attendance, data=request.data, partial=True)
+        serializer = AttendanceApproveSerializer(
+            attendance, data=request.data, partial=True, context={'request': request}
+        )
         serializer.is_valid(raise_exception=True)
         serializer.save()
         
@@ -406,9 +478,10 @@ class StudentAttendanceSummaryView(APIView):
         else:
             student = get_object_or_404(Student, pk=student_id)
 
-        if not academic_year_id:
-            # Default to the student's own section year (where attendance is
-            # recorded), falling back to the current academic year
+        if not academic_year_id and user.role.name != 'student':
+            # Staff reports default to the student's section year, falling
+            # back to the current academic year. Student reports include all
+            # tagged years unless the student explicitly selects one.
             fallback_year = AcademicYear.objects.filter(is_current=True).first()
             academic_year_id = resolve_student_academic_year_id(
                 student, fallback_year.id if fallback_year else None
@@ -421,7 +494,9 @@ class StudentAttendanceSummaryView(APIView):
              return Response({"error": "Access denied"}, status=status.HTTP_403_FORBIDDEN)
 
         # Query attendance
-        queryset = AttendanceRecord.objects.filter(student=student, attendance__academic_year_id=academic_year_id)
+        queryset = AttendanceRecord.objects.filter(student=student)
+        if academic_year_id:
+            queryset = queryset.filter(attendance__academic_year_id=academic_year_id)
 
         # NEW: Apply date/month filters
         if month and year:
@@ -856,12 +931,20 @@ class AllStudentsAttendanceSummaryView(APIView):
 class MonthWiseAttendanceView(APIView):
     def get(self, request):
         student_id = request.query_params.get('student_id')
-        month = request.query_params.get('month')
-        year = request.query_params.get('year')
+        raw_month = request.query_params.get('month')
+        raw_year = request.query_params.get('year')
         academic_year_id = request.query_params.get('academic_year_id')
 
-        if not all([student_id, month, year]):
+        if not all([student_id, raw_month, raw_year]):
             return Response({"error": "student_id, month, and year are required"}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            year = int(raw_year)
+            month = int(raw_month)
+        except (TypeError, ValueError):
+            return Response({"error": "month and year must be integers"}, status=status.HTTP_400_BAD_REQUEST)
+        if not (1 <= month <= 12) or not (1900 <= year <= 2100):
+            return Response({"error": "invalid month or year"}, status=status.HTTP_400_BAD_REQUEST)
 
         user = request.user
         student = get_object_or_404(Student, pk=student_id)
@@ -876,11 +959,13 @@ class MonthWiseAttendanceView(APIView):
             attendance__date__month=month
         )
 
-        # Apply academic year filter if provided; otherwise default to the
-        # student's own section year (where their attendance is recorded)
+        # The selected calendar month and year identify the student's
+        # attendance dates. A student's section year can differ from the
+        # academic year stored on an attendance session, so only apply that
+        # filter when it was explicitly requested.
         if academic_year_id:
             records_query = records_query.filter(attendance__academic_year_id=academic_year_id)
-        else:
+        elif user.role.name != 'student':
             student_ay_id = resolve_student_academic_year_id(student)
             if student_ay_id:
                 records_query = records_query.filter(attendance__academic_year_id=student_ay_id)
@@ -1086,8 +1171,6 @@ class DailyAttendanceSummaryView(APIView):
         academic_year_id = request.query_params.get('academic_year_id')
         department_id = request.query_params.get('department_id')
         program_id = request.query_params.get('program_id')
-        academic_year_explicit = bool(academic_year_id)
-
         if not date:
             return Response({"error": "date parameter is required (format: YYYY-MM-DD)"}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -1149,29 +1232,64 @@ class DailyAttendanceSummaryView(APIView):
 
         students = students_query.order_by('student_id')
 
-        # Get academic year if not provided
-        if not academic_year_id:
+        # Staff reports default to the globally current academic year.
+        # Student calendars are selected by calendar month/year; applying the
+        # global default can hide their entries when the section/session is
+        # tagged with a different academic-year record.
+        if not academic_year_id and user.role.name != 'student':
             current_year = AcademicYear.objects.filter(is_current=True).first()
             if current_year:
                 academic_year_id = current_year.id
 
+        # Collect every subject session recorded for these students on this
+        # date. A student can have several sessions the same day (one per
+        # subject); the report renders one column per subject instead of
+        # collapsing them into a single status with `.first()`.
+        day_records = list(
+            AttendanceRecord.objects.filter(
+                student_id__in=students.values('id'),
+                attendance__date=date,
+            ).select_related('attendance__course_subject__subject')
+        )
+
+        subjects_map = {}
+        records_by_student = {}
+        day_status_counts = {}
+        for record in day_records:
+            course_subject = record.attendance.course_subject
+            key = course_subject.id if course_subject else None
+            if key not in subjects_map:
+                subject = course_subject.subject if course_subject else None
+                subjects_map[key] = {
+                    'course_subject': key,
+                    'subject_code': subject.code if subject else '',
+                    'subject_name': subject.name if subject else 'General',
+                }
+            records_by_student.setdefault(record.student_id, {})[key] = record.status
+            day_status_counts[record.status] = day_status_counts.get(record.status, 0) + 1
+
         # Build results
         results = []
         for student in students:
-            # Get attendance record for this specific date (daily attendance)
-            attendance_records = AttendanceRecord.objects.filter(
-                student=student,
-                attendance__date=date
-            )
+            student_status_map = records_by_student.get(student.id, {})
+            subject_statuses = [
+                {**meta, 'status': student_status_map.get(key, 'not_marked')}
+                for key, meta in subjects_map.items()
+            ]
 
-            # Get the status for this date
-            daily_status = None
-            if attendance_records.exists():
-                daily_status = attendance_records.first().status
+            # Legacy single-status field: keeps older clients and CSV exports
+            # working. A student with one marked subject reports that status.
+            marked_statuses = [
+                item['status'] for item in subject_statuses
+                if item['status'] != 'not_marked'
+            ]
+            daily_status = marked_statuses[0] if marked_statuses else 'not_marked'
 
             # Get overall attendance stats for the academic year
             overall_records = AttendanceRecord.objects.filter(student=student)
-            student_ay_id = academic_year_id or resolve_student_academic_year_id(student, academic_year_id)
+            student_ay_id = academic_year_id
+            if not student_ay_id and user.role.name != 'student':
+                student_ay_id = resolve_student_academic_year_id(student)
             if student_ay_id:
                 overall_records = overall_records.filter(attendance__academic_year_id=student_ay_id)
 
@@ -1201,7 +1319,8 @@ class DailyAttendanceSummaryView(APIView):
                 'last_name': student.user.last_name,
                 'section_name': section_name,
                 'program_name': student.current_section.course_year.program.short_name if student.current_section and student.current_section.course_year else None,
-                'daily_status': daily_status or 'not_marked',
+                'daily_status': daily_status,
+                'subject_statuses': subject_statuses,
                 'overall_total_classes': total_classes,
                 'overall_present': present_count,
                 'overall_absent': absent_count,
@@ -1209,9 +1328,23 @@ class DailyAttendanceSummaryView(APIView):
                 'overall_percentage': round(overall_percentage, 2)
             })
 
+        # Per-subject counters for the summary cards. Present/absent/leave/late
+        # count each subject-session record; "not_marked" counts students with
+        # no session at all on this date.
+        stats = {
+            'total': len(results),
+            'present': day_status_counts.get('present', 0),
+            'absent': day_status_counts.get('absent', 0),
+            'leave': day_status_counts.get('leave', 0) + day_status_counts.get('medical_leave', 0),
+            'late': day_status_counts.get('late', 0),
+            'not_marked': len(results) - len(records_by_student),
+        }
+
         return Response({
             'date': date,
             'results': results,
+            'subjects': list(subjects_map.values()),
+            'stats': stats,
             'total_students': len(results),
             'academic_year_id': academic_year_id
         })
@@ -1233,6 +1366,9 @@ class MonthlyAttendanceReportView(APIView):
         academic_year_id = request.query_params.get('academic_year_id')
         department_id = request.query_params.get('department_id')
         program_id = request.query_params.get('program_id')
+        # Optional subject scope: a student can have several subject sessions on
+        # the same day, so the caller can pick one subject to report on.
+        course_subject_id = request.query_params.get('course_subject_id')
 
         if not all([year, month]):
             return Response({"error": "year and month parameters are required"}, status=status.HTTP_400_BAD_REQUEST)
@@ -1296,7 +1432,7 @@ class MonthlyAttendanceReportView(APIView):
         students = students_query.distinct().order_by('student_id')
 
         # Get academic year if not provided
-        if not academic_year_id:
+        if not academic_year_id and user.role.name != 'student':
             current_year = AcademicYear.objects.filter(is_current=True).first()
             if current_year:
                 academic_year_id = current_year.id
@@ -1304,37 +1440,87 @@ class MonthlyAttendanceReportView(APIView):
         # Get days in month
         num_days = calendar.monthrange(year, month)[1]
         days_in_month = list(range(1, num_days + 1))
+        month_start = f"{year}-{month:02d}-01"
+        month_end = f"{year}-{month:02d}-{num_days:02d}"
+
+        # Subjects with at least one session this month for these students, so
+        # the UI can offer a subject filter and break a day into per-subject
+        # rows instead of collapsing several sessions into one status.
+        month_records = AttendanceRecord.objects.filter(
+            student_id__in=students.values('id'),
+            attendance__date__gte=month_start,
+            attendance__date__lte=month_end,
+        )
+        if academic_year_id:
+            month_records = month_records.filter(
+                attendance__academic_year_id=academic_year_id
+            )
+        subjects_map = {}
+        for record in month_records.select_related('attendance__course_subject__subject'):
+            course_subject = record.attendance.course_subject
+            key = course_subject.id if course_subject else None
+            if key not in subjects_map:
+                subject = course_subject.subject if course_subject else None
+                subjects_map[key] = {
+                    'course_subject': key,
+                    'subject_code': subject.code if subject else '',
+                    'subject_name': subject.name if subject else 'General',
+                }
 
         # Build results with daily attendance
         results = []
         for student in students:
             # Build daily attendance dict for this student
             daily_attendance = {}
+            daily_subject_attendance = {}
             for day in days_in_month:
                 date_str = f"{year}-{month:02d}-{day:02d}"
                 attendance_records = AttendanceRecord.objects.filter(
                     student=student,
                     attendance__date=date_str,
-                    attendance__academic_year_id=academic_year_id
                 )
+                if academic_year_id:
+                    attendance_records = attendance_records.filter(
+                        attendance__academic_year_id=academic_year_id
+                    )
+                if course_subject_id:
+                    attendance_records = attendance_records.filter(
+                        attendance__course_subject_id=course_subject_id
+                    )
 
-                if attendance_records.exists():
-                    # Get the status - prioritize present, then others
-                    record = attendance_records.first()
-                    daily_attendance[date_str] = record.status
-                else:
+                day_map = {}
+                day_statuses = []
+                for record in attendance_records:
+                    key = record.attendance.course_subject_id
+                    day_map[str(key) if key else 'general'] = record.status
+                    day_statuses.append(record.status)
+
+                daily_subject_attendance[date_str] = day_map
+
+                # Legacy single-status value: with one subject (or a subject
+                # filter) it is that status; when several subjects disagree the
+                # day is reported as 'mixed' rather than silently showing one.
+                if not day_statuses:
                     daily_attendance[date_str] = 'not_marked'
+                elif len(set(day_statuses)) == 1:
+                    daily_attendance[date_str] = day_statuses[0]
+                else:
+                    daily_attendance[date_str] = 'mixed'
 
             # Get overall stats for the month
-            month_start = f"{year}-{month:02d}-01"
-            month_end = f"{year}-{month:02d}-{num_days:02d}"
-
             overall_records = AttendanceRecord.objects.filter(
                 student=student,
                 attendance__date__gte=month_start,
                 attendance__date__lte=month_end,
-                attendance__academic_year_id=academic_year_id
             )
+            if academic_year_id:
+                overall_records = overall_records.filter(
+                    attendance__academic_year_id=academic_year_id
+                )
+            if course_subject_id:
+                overall_records = overall_records.filter(
+                    attendance__course_subject_id=course_subject_id
+                )
 
             total_classes = overall_records.count()
             present_count = overall_records.filter(status='present').count()
@@ -1363,6 +1549,7 @@ class MonthlyAttendanceReportView(APIView):
                 'section_name': section_name,
                 'program_name': student.current_section.course_year.program.short_name if student.current_section and student.current_section.course_year else None,
                 'daily_attendance': daily_attendance,
+                'daily_subject_attendance': daily_subject_attendance,
                 'month_stats': {
                     'total_classes': total_classes,
                     'present': present_count,
@@ -1381,6 +1568,7 @@ class MonthlyAttendanceReportView(APIView):
             'month_name': month_name,
             'days_in_month': days_in_month,
             'results': results,
+            'subjects': list(subjects_map.values()),
             'total_students': len(results),
             'academic_year_id': academic_year_id
         })

@@ -19,6 +19,7 @@ class TimetableScreen extends ConsumerStatefulWidget {
 
 class _TimetableScreenState extends ConsumerState<TimetableScreen> {
   int _dayIndex = 0;
+  bool _dayInitialized = false;
   String _sectionFilter = '';
 
   @override
@@ -72,12 +73,15 @@ class _TimetableScreenState extends ConsumerState<TimetableScreen> {
               message: 'No timetable has been published for you yet.',
             );
           }
-          // Default to today's tab — the index is updated directly on the
-          // first build (existing data, no setState during build).
-          final todayCode = TimetableDay.codeForWeekday(DateTime.now().weekday);
-          final todayIdx = visible.indexWhere((d) => d.code == todayCode);
-          if (todayIdx >= 0 && _dayIndex == 0 && todayIdx != 0) {
-            _dayIndex = todayIdx;
+          // Default to today's tab once; preserve user's explicit selection.
+          if (!_dayInitialized) {
+            final todayCode =
+                TimetableDay.codeForWeekday(DateTime.now().weekday);
+            final todayIdx = visible.indexWhere((d) => d.code == todayCode);
+            if (todayIdx >= 0) {
+              _dayIndex = todayIdx;
+            }
+            _dayInitialized = true;
           }
           final day = visible[_dayIndex.clamp(0, visible.length - 1)];
           return Column(
@@ -115,7 +119,10 @@ class _TimetableScreenState extends ConsumerState<TimetableScreen> {
                         child: ChoiceChip(
                           label: Text(visible[i].label),
                           selected: i == _dayIndex,
-                          onSelected: (_) => setState(() => _dayIndex = i),
+                          onSelected: (_) => setState(() {
+                            _dayIndex = i;
+                            _dayInitialized = true;
+                          }),
                         ),
                       ),
                   ],
