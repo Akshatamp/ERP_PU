@@ -163,17 +163,17 @@ class AttendanceUpdateSerializer(serializers.ModelSerializer):
         }
 
     def validate_status(self, value):
-        if value != 'submitted':
+        if value not in ('draft', 'submitted', 'approved'):
             raise serializers.ValidationError(
-                "Only 'submitted' can be set via this endpoint (use the approve endpoint for approval)."
+                "Status must be one of: draft, submitted, approved."
             )
         return value
 
     @transaction.atomic
     def update(self, instance, validated_data):
-        # Draft and submitted sessions are editable (approved sessions are
-        # locked at the view level). This lets an edit made on the website
-        # reflect in the mobile app and vice versa.
+        # Attendance in any status (draft, submitted or approved) is editable;
+        # this lets an edit made on the website reflect in the mobile app and
+        # vice versa, even after approval.
 
         # Attendance is markable for today and the previous day only
         today = timezone.localdate()
@@ -185,9 +185,10 @@ class AttendanceUpdateSerializer(serializers.ModelSerializer):
         new_status = validated_data.pop('status', None)
         records_data = validated_data.pop('records', None)
         instance.remarks = validated_data.get('remarks', instance.remarks)
-        if new_status == 'submitted':
-            instance.status = 'submitted'
-            instance.submitted_at = timezone.now()
+        if new_status:
+            instance.status = new_status
+            if new_status == 'submitted':
+                instance.submitted_at = timezone.now()
         instance.save()
 
         if records_data:

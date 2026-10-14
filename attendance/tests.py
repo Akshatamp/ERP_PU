@@ -821,8 +821,8 @@ class AttendanceSubmissionNotificationTests(HindiFacultyScenarioTestMixin, TestC
 
 class AttendanceEditPermissionTests(HindiFacultyScenarioTestMixin, TestCase):
     """Editing attendance must work for the creator faculty on both draft and
-    submitted sessions, stay locked once approved (except super admin) and
-    never be allowed for students."""
+    submitted sessions, remain editable once approved for faculty (their own or
+    an allocated session) and super admin, and never be allowed for students."""
 
     def _session(self, status='submitted'):
         session = Attendance.objects.create(
@@ -931,7 +931,7 @@ class AttendanceEditPermissionTests(HindiFacultyScenarioTestMixin, TestCase):
         self.assertEqual(response.status_code, 403, response.data)
         self.assertTrue(Attendance.objects.filter(pk=session.pk).exists())
 
-    def test_approved_session_locked_for_creator(self):
+    def test_approved_session_editable_by_creator_faculty(self):
         set_current_institution(self.institution)
         session = self._session(status='submitted')
 
@@ -951,10 +951,12 @@ class AttendanceEditPermissionTests(HindiFacultyScenarioTestMixin, TestCase):
             format='json',
         )
         set_current_institution(self.institution)
+        session.refresh_from_db()
 
-        self.assertEqual(response.status_code, 400, response.data)
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(session.status, 'approved')
         self.assertEqual(
-            session.records.get(student=self.hindi_student).status, 'present'
+            session.records.get(student=self.hindi_student).status, 'absent'
         )
 
     def test_approved_session_editable_by_super_admin(self):
@@ -1295,3 +1297,88 @@ class AttendanceEditPermissionTests(HindiFacultyScenarioTestMixin, TestCase):
             f'/api/attendance/{session.id}/'
         )
         self.assertEqual(detail.status_code, 403, detail.data)
+
+    def test_daily_summary_shows_latest_updated_status(self):
+        """When a student has two subject sessions the same day, the daily
+        summary shows a SINGLE status - the record most recently updated -
+        so a later edit (here, the core session marked absent) wins over the
+        older Hindi session (present)."""
+        set_current_institution(self.institution)
+        core_session = Attendance.objects.create(
+            section=self.section, date=self.today, academic_year=self.section_ay,
+            faculty=self.class_teacher, course_subject=self.core_cs,
+            status='submitted',
+        )
+        AttendanceRecord.objects.create(
+            attendance=core_session, student=self.hindi_student,
+            status='absent', institution=self.institution,
+        )
+        AttendanceRecord.objects.create(
+            attendance=core_session, student=self.other_student,
+            status='present', institution=self.institution,
+        )
+
+        response = auth_client(self.super_admin).get(
+            '/api/attendance/daily-summary/',
+            {'date': self.today.isoformat(), 'academic_year_id': self.section_ay.id},
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+
+        # No subject-wise payload is emitted anymore.
+        self.assertNotIn('subjects', response.data)
+
+        hindi_row = next(
+            r for r in response.data['results']
+            if r['student_id'] == self.hindi_student.student_id
+        )
+        # Core session was written after the Hindi session, so its record is
+        # the most recently updated one.
+        self.assertEqual(hindi_row['daily_status'], 'absent')
+        self.assertNotIn('subject_statuses', hindi_row)
+
+        other_row = next(
+            r for r in response.data['results']
+            if r['student_id'] == self.other_student.student_id
+        )
+        self.assertEqual(other_row['daily_status'], 'present')
+
+        # Stats count each student's single displayed status.
+        self.assertEqual(response.data['stats']['present'], 1)
+        self.assertEqual(response.data['stats']['absent'], 1)
+        self.assertEqual(response.data['stats']['not_marked'], 0)
+
+    def test_monthly_report_shows_latest_updated_status(self):
+        """With several subjects on one day the monthly report shows the most
+        recently updated record's status (no 'mixed' sentinel, no per-subject
+        map)."""
+        set_current_institution(self.institution)
+        core_session = Attendance.objects.create(
+            section=self.section, date=self.today, academic_year=self.section_ay,
+            faculty=self.class_teacher, course_subject=self.core_cs,
+            status='submitted',
+        )
+        AttendanceRecord.objects.create(
+            attendance=core_session, student=self.hindi_student,
+            status='absent', institution=self.institution,
+        )
+        # setUp already created a Hindi session for this date (present), but the
+        # core session above is newer, so it wins.
+
+        params = {
+            'month': self.today.month,
+            'year': self.today.year,
+            'academic_year_id': self.section_ay.id,
+        }
+
+        response = auth_client(self.super_admin).get(
+            '/api/attendance/monthly-report/', params
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertNotIn('subjects', response.data)
+
+        row = next(
+            r for r in response.data['results']
+            if r['student_id'] == self.hindi_student.student_id
+        )
+        self.assertEqual(row['daily_attendance'][self.today.isoformat()], 'absent')
+        self.assertNotIn('daily_subject_attendance', row)

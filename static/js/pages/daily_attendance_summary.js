@@ -10,8 +10,6 @@ const DailyAttendanceSummary = {
         departments: [],
         programs: [],
         academicYears: [],
-        subjects: [],
-        subjectFilterMonth: '',
         studentsData: [],
         monthlyData: null,
         currentPage: 1,
@@ -185,16 +183,6 @@ const DailyAttendanceSummary = {
             languageFilterMonth.addEventListener('change', (e) => {
                 this.state.selectedLanguage = e.target.value;
                 this.state.currentPage = 1;
-                this.loadMonthlyReport();
-            });
-        }
-
-        // Subject filter change (monthly) - scopes the day cells to one
-        // subject so several sessions on the same day are not merged.
-        const subjectFilterMonth = document.getElementById('subjectFilterMonth');
-        if (subjectFilterMonth) {
-            subjectFilterMonth.addEventListener('change', (e) => {
-                this.state.subjectFilterMonth = e.target.value;
                 this.loadMonthlyReport();
             });
         }
@@ -480,7 +468,6 @@ const DailyAttendanceSummary = {
 
             const response = await Api.get('/attendance/daily-summary/', params);
             this.state.studentsData = response.results || [];
-            this.state.subjects = response.subjects || [];
             this.renderStudents();
 
             // Update stats
@@ -497,35 +484,19 @@ const DailyAttendanceSummary = {
         const thead = table.querySelector('thead');
         const tbody = document.getElementById('dailyAttendanceBody');
 
-        // One column per subject that has a session this day, so several
-        // subject sessions on the same date are shown separately instead of
-        // being collapsed into a single "Daily Status".
-        const subjects = this.state.subjects || [];
-
-        let dailyHeader = `
+        // A single status per student: the record most recently updated that
+        // day (a later edit to `absent` therefore wins over an older session).
+        thead.innerHTML = `
             <tr>
                 <th style="width: 120px;">Student ID</th>
                 <th style="width: 120px;">Roll Number</th>
                 <th>Student Name</th>
                 <th style="width: 100px;">Section</th>
                 <th style="width: 100px;">Program</th>
-        `;
-        if (subjects.length > 0) {
-            subjects.forEach(subject => {
-                const label = subject.subject_code
-                    ? Utils.escapeHtml(subject.subject_code)
-                    : Utils.escapeHtml(subject.subject_name || 'General');
-                const title = Utils.escapeHtml(subject.subject_name || '');
-                dailyHeader += `<th style="width: 120px;" title="${title}">${label}</th>`;
-            });
-        } else {
-            dailyHeader += '<th style="width: 140px;">Daily Status</th>';
-        }
-        dailyHeader += `
+                <th style="width: 140px;">Daily Status</th>
                 <th style="width: 160px;">Overall Attendance</th>
             </tr>
         `;
-        thead.innerHTML = dailyHeader;
 
         let students = this.state.studentsData;
 
@@ -539,37 +510,14 @@ const DailyAttendanceSummary = {
             );
         }
 
-        const colspan = 6 + Math.max(subjects.length, 1);
-
         if (students.length === 0) {
-            tbody.innerHTML = `<tr><td colspan="${colspan}" class="text-center text-secondary">No students found</td></tr>`;
+            tbody.innerHTML = '<tr><td colspan="7" class="text-center text-secondary">No students found</td></tr>';
             return;
         }
 
         tbody.innerHTML = students.map(student => {
             const overallPercentage = student.overall_percentage || 0;
             const overallColor = this.getPercentageColorClass(overallPercentage);
-
-            // Map subject -> status for this student (backs the per-subject cells)
-            const statusBySubject = {};
-            (student.subject_statuses || []).forEach(item => {
-                const key = item.course_subject === null || item.course_subject === undefined
-                    ? 'general'
-                    : String(item.course_subject);
-                statusBySubject[key] = item.status;
-            });
-
-            let statusCells = '';
-            if (subjects.length > 0) {
-                subjects.forEach(subject => {
-                    const key = subject.course_subject === null || subject.course_subject === undefined
-                        ? 'general'
-                        : String(subject.course_subject);
-                    statusCells += `<td>${this.getDailyStatusBadge(statusBySubject[key] || 'not_marked')}</td>`;
-                });
-            } else {
-                statusCells = `<td>${this.getDailyStatusBadge(student.daily_status)}</td>`;
-            }
 
             return `
                 <tr>
@@ -578,7 +526,7 @@ const DailyAttendanceSummary = {
                     <td>${Utils.escapeHtml(`${student.first_name} ${student.last_name}`.trim())}</td>
                     <td>${Utils.escapeHtml(student.section_name || '-')}</td>
                     <td>${Utils.escapeHtml(student.program_name || '-')}</td>
-                    ${statusCells}
+                    <td>${this.getDailyStatusBadge(student.daily_status)}</td>
                     <td>
                         <span style="font-weight: 600; color: ${overallColor};">${overallPercentage.toFixed(1)}%</span>
                         <small class="text-muted">(${student.overall_present}/${student.overall_total_classes})</small>
@@ -651,14 +599,8 @@ const DailyAttendanceSummary = {
             existingModal.remove();
         }
 
-        // Per-subject breakdown for the selected date
-        const subjectRows = (student.subject_statuses || []).map(item => {
-            const label = item.subject_name || item.subject_code || 'General';
-            return `<li style="margin-bottom: 4px;"><strong>${Utils.escapeHtml(label)}:</strong> ${this.getDailyStatusBadge(item.status)}</li>`;
-        }).join('');
-        const subjectBlock = subjectRows
-            ? `<p class="mb-1"><strong>Status by subject (${this.state.selectedDate}):</strong></p><ul style="list-style: none; padding-left: 0; margin-bottom: 8px;">${subjectRows}</ul>`
-            : `<p><strong>Daily Status (${this.state.selectedDate}):</strong> ${this.getDailyStatusBadge(student.daily_status)}</p>`;
+        // Single status for the selected date (most recently updated record).
+        const statusBlock = `<p><strong>Daily Status (${this.state.selectedDate}):</strong> ${this.getDailyStatusBadge(student.daily_status)}</p>`;
 
         const modalHtml = `
             <div class="modal" id="studentDetailModal" style="display: none;">
@@ -677,7 +619,7 @@ const DailyAttendanceSummary = {
                             </div>
                             <div class="col-md-6">
                                 <p><strong>Program:</strong> ${Utils.escapeHtml(student.program_name || '-')}</p>
-                                ${subjectBlock}
+                                ${statusBlock}
                                 <p><strong>Overall Attendance:</strong> ${student.overall_percentage.toFixed(1)}%</p>
                             </div>
                         </div>
@@ -735,39 +677,16 @@ const DailyAttendanceSummary = {
             return;
         }
 
-        // One status column per subject (falls back to the legacy single
-        // "Daily Status" when no subjects are present).
-        const subjects = this.state.subjects || [];
-        const subjectHeaders = subjects.length > 0
-            ? subjects.map(s => s.subject_code || s.subject_name || 'General')
-            : ['Daily Status'];
-
-        const headers = ['Student ID', 'Roll Number', 'Name', 'Section', 'Program', ...subjectHeaders, 'Overall %', 'Present', 'Absent', 'Leave'];
+        // Single "Daily Status" column - the most recently updated record.
+        const headers = ['Student ID', 'Roll Number', 'Name', 'Section', 'Program', 'Daily Status', 'Overall %', 'Present', 'Absent', 'Leave'];
         const rows = this.state.studentsData.map(s => {
-            const statusBySubject = {};
-            (s.subject_statuses || []).forEach(item => {
-                const key = item.course_subject === null || item.course_subject === undefined
-                    ? 'general'
-                    : String(item.course_subject);
-                statusBySubject[key] = item.status;
-            });
-
-            const statusCells = subjects.length > 0
-                ? subjects.map(subject => {
-                    const key = subject.course_subject === null || subject.course_subject === undefined
-                        ? 'general'
-                        : String(subject.course_subject);
-                    return statusBySubject[key] || 'not_marked';
-                })
-                : [s.daily_status];
-
             return [
                 s.student_id,
                 s.roll_number,
                 `${s.first_name} ${s.last_name}`,
                 s.section_name || '',
                 s.program_name || '',
-                ...statusCells,
+                s.daily_status,
                 s.overall_percentage.toFixed(1) + '%',
                 s.overall_present,
                 s.overall_absent,
@@ -1010,17 +929,7 @@ const DailyAttendanceSummary = {
                 params.academic_year_id = academicYearId;
             }
 
-            const courseSubjectId = document.getElementById('subjectFilterMonth')?.value;
-            if (courseSubjectId) {
-                params.course_subject_id = courseSubjectId;
-            }
-
-            console.log('Loading monthly report with params:', params);
-
             const response = await Api.get('/attendance/monthly-report/', params);
-            console.log('Monthly report response:', response);
-
-            this.populateSubjectFilterMonth(response.subjects || []);
 
             this.state.monthlyData = response;
             this.renderMonthlyView(response);

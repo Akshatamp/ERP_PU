@@ -323,15 +323,10 @@ class AttendanceDetailView(generics.RetrieveUpdateDestroyAPIView):
                 {"error": "You do not have permission to edit attendance."},
                 status=status.HTTP_403_FORBIDDEN,
             )
-        if instance.status == 'approved' and role_name not in ['faculty', 'super_admin']:
-            return Response(
-                {"error": "Approved attendance cannot be edited."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        # Submitting via a PATCH carrying status='submitted' is allowed for any
-        # role that reached this point - `get_object` already scoped faculty to
-        # their own sessions or their allocated sections/subjects.
+        # Any role that reached this point (get_object already scoped faculty
+        # to their own sessions or their allocated sections/subjects) may edit
+        # attendance in ANY status - draft, submitted or approved.
+        # Submitting via a PATCH carrying status='submitted' is allowed too.
 
         response = super().update(request, *args, **kwargs)
 
@@ -1241,49 +1236,25 @@ class DailyAttendanceSummaryView(APIView):
             if current_year:
                 academic_year_id = current_year.id
 
-        # Collect every subject session recorded for these students on this
-        # date. A student can have several sessions the same day (one per
-        # subject); the report renders one column per subject instead of
-        # collapsing them into a single status with `.first()`.
-        day_records = list(
+        # A student can have several subject sessions the same day (one per
+        # subject). The report shows a SINGLE status per student - the one that
+        # was most recently updated (a faculty edit to `absent` therefore wins
+        # over an older session), instead of collapsing them with `.first()`.
+        day_records = (
             AttendanceRecord.objects.filter(
                 student_id__in=students.values('id'),
                 attendance__date=date,
-            ).select_related('attendance__course_subject__subject')
+            ).order_by('student_id', '-updated_at')
         )
-
-        subjects_map = {}
-        records_by_student = {}
-        day_status_counts = {}
+        latest_status_by_student = {}
         for record in day_records:
-            course_subject = record.attendance.course_subject
-            key = course_subject.id if course_subject else None
-            if key not in subjects_map:
-                subject = course_subject.subject if course_subject else None
-                subjects_map[key] = {
-                    'course_subject': key,
-                    'subject_code': subject.code if subject else '',
-                    'subject_name': subject.name if subject else 'General',
-                }
-            records_by_student.setdefault(record.student_id, {})[key] = record.status
-            day_status_counts[record.status] = day_status_counts.get(record.status, 0) + 1
+            if record.student_id not in latest_status_by_student:
+                latest_status_by_student[record.student_id] = record.status
 
         # Build results
         results = []
         for student in students:
-            student_status_map = records_by_student.get(student.id, {})
-            subject_statuses = [
-                {**meta, 'status': student_status_map.get(key, 'not_marked')}
-                for key, meta in subjects_map.items()
-            ]
-
-            # Legacy single-status field: keeps older clients and CSV exports
-            # working. A student with one marked subject reports that status.
-            marked_statuses = [
-                item['status'] for item in subject_statuses
-                if item['status'] != 'not_marked'
-            ]
-            daily_status = marked_statuses[0] if marked_statuses else 'not_marked'
+            daily_status = latest_status_by_student.get(student.id, 'not_marked')
 
             # Get overall attendance stats for the academic year
             overall_records = AttendanceRecord.objects.filter(student=student)
@@ -1320,7 +1291,6 @@ class DailyAttendanceSummaryView(APIView):
                 'section_name': section_name,
                 'program_name': student.current_section.course_year.program.short_name if student.current_section and student.current_section.course_year else None,
                 'daily_status': daily_status,
-                'subject_statuses': subject_statuses,
                 'overall_total_classes': total_classes,
                 'overall_present': present_count,
                 'overall_absent': absent_count,
@@ -1328,22 +1298,32 @@ class DailyAttendanceSummaryView(APIView):
                 'overall_percentage': round(overall_percentage, 2)
             })
 
-        # Per-subject counters for the summary cards. Present/absent/leave/late
-        # count each subject-session record; "not_marked" counts students with
-        # no session at all on this date.
+        # Counters for the summary cards, based on each student's single
+        # displayed status ("not_marked" = no session that day).
         stats = {
             'total': len(results),
-            'present': day_status_counts.get('present', 0),
-            'absent': day_status_counts.get('absent', 0),
-            'leave': day_status_counts.get('leave', 0) + day_status_counts.get('medical_leave', 0),
-            'late': day_status_counts.get('late', 0),
-            'not_marked': len(results) - len(records_by_student),
+            'present': 0,
+            'absent': 0,
+            'leave': 0,
+            'late': 0,
+            'not_marked': 0,
         }
+        for row in results:
+            status_value = row['daily_status']
+            if status_value == 'present':
+                stats['present'] += 1
+            elif status_value == 'absent':
+                stats['absent'] += 1
+            elif status_value in ('leave', 'medical_leave'):
+                stats['leave'] += 1
+            elif status_value == 'late':
+                stats['late'] += 1
+            else:
+                stats['not_marked'] += 1
 
         return Response({
             'date': date,
             'results': results,
-            'subjects': list(subjects_map.values()),
             'stats': stats,
             'total_students': len(results),
             'academic_year_id': academic_year_id
@@ -1366,9 +1346,6 @@ class MonthlyAttendanceReportView(APIView):
         academic_year_id = request.query_params.get('academic_year_id')
         department_id = request.query_params.get('department_id')
         program_id = request.query_params.get('program_id')
-        # Optional subject scope: a student can have several subject sessions on
-        # the same day, so the caller can pick one subject to report on.
-        course_subject_id = request.query_params.get('course_subject_id')
 
         if not all([year, month]):
             return Response({"error": "year and month parameters are required"}, status=status.HTTP_400_BAD_REQUEST)
@@ -1443,69 +1420,40 @@ class MonthlyAttendanceReportView(APIView):
         month_start = f"{year}-{month:02d}-01"
         month_end = f"{year}-{month:02d}-{num_days:02d}"
 
-        # Subjects with at least one session this month for these students, so
-        # the UI can offer a subject filter and break a day into per-subject
-        # rows instead of collapsing several sessions into one status.
-        month_records = AttendanceRecord.objects.filter(
-            student_id__in=students.values('id'),
-            attendance__date__gte=month_start,
-            attendance__date__lte=month_end,
+        # A student can have several subject sessions the same day. For each
+        # (student, date) the report shows a SINGLE status - the record that
+        # was most recently updated - so a later faculty edit (e.g. `absent`)
+        # wins over an older session. Fetched in one pass to avoid per-day
+        # queries on large sections.
+        latest_status = {}
+        month_records = (
+            AttendanceRecord.objects.filter(
+                student_id__in=students.values('id'),
+                attendance__date__gte=month_start,
+                attendance__date__lte=month_end,
+            )
+            .select_related('attendance')
+            .order_by('student_id', 'attendance__date', '-updated_at')
         )
         if academic_year_id:
             month_records = month_records.filter(
                 attendance__academic_year_id=academic_year_id
             )
-        subjects_map = {}
-        for record in month_records.select_related('attendance__course_subject__subject'):
-            course_subject = record.attendance.course_subject
-            key = course_subject.id if course_subject else None
-            if key not in subjects_map:
-                subject = course_subject.subject if course_subject else None
-                subjects_map[key] = {
-                    'course_subject': key,
-                    'subject_code': subject.code if subject else '',
-                    'subject_name': subject.name if subject else 'General',
-                }
+        for record in month_records:
+            key = (record.student_id, record.attendance.date)
+            if key not in latest_status:
+                latest_status[key] = record.status
 
         # Build results with daily attendance
         results = []
         for student in students:
             # Build daily attendance dict for this student
             daily_attendance = {}
-            daily_subject_attendance = {}
             for day in days_in_month:
-                date_str = f"{year}-{month:02d}-{day:02d}"
-                attendance_records = AttendanceRecord.objects.filter(
-                    student=student,
-                    attendance__date=date_str,
+                date_value = datetime(year, month, day).date()
+                daily_attendance[f"{year}-{month:02d}-{day:02d}"] = (
+                    latest_status.get((student.id, date_value), 'not_marked')
                 )
-                if academic_year_id:
-                    attendance_records = attendance_records.filter(
-                        attendance__academic_year_id=academic_year_id
-                    )
-                if course_subject_id:
-                    attendance_records = attendance_records.filter(
-                        attendance__course_subject_id=course_subject_id
-                    )
-
-                day_map = {}
-                day_statuses = []
-                for record in attendance_records:
-                    key = record.attendance.course_subject_id
-                    day_map[str(key) if key else 'general'] = record.status
-                    day_statuses.append(record.status)
-
-                daily_subject_attendance[date_str] = day_map
-
-                # Legacy single-status value: with one subject (or a subject
-                # filter) it is that status; when several subjects disagree the
-                # day is reported as 'mixed' rather than silently showing one.
-                if not day_statuses:
-                    daily_attendance[date_str] = 'not_marked'
-                elif len(set(day_statuses)) == 1:
-                    daily_attendance[date_str] = day_statuses[0]
-                else:
-                    daily_attendance[date_str] = 'mixed'
 
             # Get overall stats for the month
             overall_records = AttendanceRecord.objects.filter(
@@ -1516,10 +1464,6 @@ class MonthlyAttendanceReportView(APIView):
             if academic_year_id:
                 overall_records = overall_records.filter(
                     attendance__academic_year_id=academic_year_id
-                )
-            if course_subject_id:
-                overall_records = overall_records.filter(
-                    attendance__course_subject_id=course_subject_id
                 )
 
             total_classes = overall_records.count()
@@ -1549,7 +1493,6 @@ class MonthlyAttendanceReportView(APIView):
                 'section_name': section_name,
                 'program_name': student.current_section.course_year.program.short_name if student.current_section and student.current_section.course_year else None,
                 'daily_attendance': daily_attendance,
-                'daily_subject_attendance': daily_subject_attendance,
                 'month_stats': {
                     'total_classes': total_classes,
                     'present': present_count,
@@ -1568,7 +1511,6 @@ class MonthlyAttendanceReportView(APIView):
             'month_name': month_name,
             'days_in_month': days_in_month,
             'results': results,
-            'subjects': list(subjects_map.values()),
             'total_students': len(results),
             'academic_year_id': academic_year_id
         })
