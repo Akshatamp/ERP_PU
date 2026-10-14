@@ -651,6 +651,15 @@ const DailyAttendanceSummary = {
             existingModal.remove();
         }
 
+        // Per-subject breakdown for the selected date
+        const subjectRows = (student.subject_statuses || []).map(item => {
+            const label = item.subject_name || item.subject_code || 'General';
+            return `<li style="margin-bottom: 4px;"><strong>${Utils.escapeHtml(label)}:</strong> ${this.getDailyStatusBadge(item.status)}</li>`;
+        }).join('');
+        const subjectBlock = subjectRows
+            ? `<p class="mb-1"><strong>Status by subject (${this.state.selectedDate}):</strong></p><ul style="list-style: none; padding-left: 0; margin-bottom: 8px;">${subjectRows}</ul>`
+            : `<p><strong>Daily Status (${this.state.selectedDate}):</strong> ${this.getDailyStatusBadge(student.daily_status)}</p>`;
+
         const modalHtml = `
             <div class="modal" id="studentDetailModal" style="display: none;">
                 <div class="modal-content modal-content-lg">
