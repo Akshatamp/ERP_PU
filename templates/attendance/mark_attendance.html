@@ -112,12 +112,19 @@
                         </div>
                     </div>
                 </th>
+                <th style="width: 220px;">Remarks</th>
             </tr>
         </thead>
         <tbody id="studentGrid">
             <!-- Student rows will be rendered here -->
         </tbody>
     </table>
+</div>
+
+<!-- Session Remarks -->
+<div class="form-group" style="margin-top: 20px;">
+    <label for="sessionRemarks">Session Remarks (optional)</label>
+    <textarea id="sessionRemarks" class="form-control" rows="2" placeholder="Optional remarks for this attendance session..."></textarea>
 </div>
 
 <!-- Submit Actions -->
@@ -163,7 +170,7 @@
     </div>
 </div>
 
-<script src="{% static 'js/pages/mark_attendance.js' %}?v=26"></script>
+<script src="{% static 'js/pages/mark_attendance.js' %}?v=27"></script>
 <script>
     document.addEventListener('DOMContentLoaded', () => MarkAttendance.init());
 </script>

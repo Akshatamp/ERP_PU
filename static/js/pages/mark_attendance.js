@@ -18,6 +18,10 @@ const MarkAttendance = {
 
         records: {}, // student_id -> status
 
+        recordRemarks: {}, // student_id -> remark
+
+        sessionRemarks: '',
+
         editingId: null,
 
         lastAttendanceNotificationId: null,
@@ -494,6 +498,27 @@ const MarkAttendance = {
             }
 
         });
+
+        // Per-student remarks - keep them in state as the user types
+        document.getElementById('studentGrid').addEventListener('input', (e) => {
+
+            const input = e.target.closest('.remarks-input');
+
+            if (input) {
+
+                this.state.recordRemarks[input.dataset.studentId] = input.value;
+
+            }
+
+        });
+
+        // Session-level remarks
+        const sessionRemarksInput = document.getElementById('sessionRemarks');
+        if (sessionRemarksInput) {
+            sessionRemarksInput.addEventListener('input', (e) => {
+                this.state.sessionRemarks = e.target.value;
+            });
+        }
 
     },
 
@@ -1024,13 +1049,14 @@ const MarkAttendance = {
 
 
             // Check if attendance already exists for this section, date and
-            // subject - scope the lookup to this subject's own session so a
-            // different subject's session on the same day neither blocks
-            // nor shadows it.
+            // subject. The lookup omits academic_year so it matches the
+            // server's unique key (section, date, course_subject): a session
+            // tagged with a different academic year is still found and edited
+            // instead of a duplicate create being attempted.
 
             console.log('[MarkAttendance] Checking existing attendance for section:', section, 'date:', attDate, 'subject:', subjectId);
             const courseSubjectId = subjectId;
-            let attUrl = `/attendance/?section=${section}&date=${attDate}&course_subject=${courseSubjectId}&academic_year=${academicYear}`;
+            let attUrl = `/attendance/?section=${section}&date=${attDate}&course_subject=${courseSubjectId}`;
             const attResponse = await Api.get(attUrl);
 
             console.log('[MarkAttendance] Attendance response:', attResponse);
@@ -1040,6 +1066,14 @@ const MarkAttendance = {
             console.log('[MarkAttendance] Existing attendance:', existingAttendance);
 
 
+
+            // Reset any previously loaded state so a reload never carries
+            // statuses/remarks from another section/subject/date.
+            this.state.records = {};
+            this.state.recordRemarks = {};
+            this.state.sessionRemarks = '';
+            const sessionRemarksInput = document.getElementById('sessionRemarks');
+            if (sessionRemarksInput) sessionRemarksInput.value = '';
 
             if (existingAttendance) {
 
@@ -1052,11 +1086,15 @@ const MarkAttendance = {
 
                 console.log('[MarkAttendance] Attendance details:', detailResponse);
 
+                this.state.sessionRemarks = detailResponse.remarks || '';
+                if (sessionRemarksInput) sessionRemarksInput.value = this.state.sessionRemarks;
+
                 if (detailResponse.records) {
 
                     detailResponse.records.forEach(record => {
 
                         this.state.records[record.student] = record.status;
+                        this.state.recordRemarks[record.student] = record.remarks || '';
 
                     });
 
@@ -1138,7 +1176,7 @@ const MarkAttendance = {
 
         if (this.state.students.length === 0) {
 
-            tbody.innerHTML = '<tr><td colspan="3" class="text-center text-secondary">No students found in this section</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="4" class="text-center text-secondary">No students found in this section</td></tr>';
 
             return;
 
@@ -1165,6 +1203,8 @@ const MarkAttendance = {
         tbody.innerHTML = sortedStudents.map(student => {
 
             const status = this.state.records[student.id] || 'present';
+
+            const remark = this.state.recordRemarks[student.id] || '';
 
             return `
 
@@ -1205,6 +1245,12 @@ const MarkAttendance = {
                             <button class="status-btn ${status === 'medical_leave' ? 'active-medical_leave' : ''}" data-status="medical_leave">ML</button>
 
                         </div>
+
+                    </td>
+
+                    <td>
+
+                        <input type="text" class="remarks-input form-control" data-student-id="${student.id}" value="${Utils.escapeHtml(remark)}" placeholder="Optional remark" style="width: 100%; font-size: 13px; padding: 6px 10px;">
 
                     </td>
 
@@ -1370,6 +1416,13 @@ const MarkAttendance = {
 
         this.state.records = {};
 
+        this.state.recordRemarks = {};
+
+        this.state.sessionRemarks = '';
+
+        const sessionRemarksInput = document.getElementById('sessionRemarks');
+        if (sessionRemarksInput) sessionRemarksInput.value = '';
+
         this.state.editingId = null;
 
         document.getElementById('attTable').style.display = 'none';
@@ -1430,7 +1483,9 @@ const MarkAttendance = {
 
             student: studentId,
 
-            status: this.state.records[studentId]
+            status: this.state.records[studentId],
+
+            remarks: this.state.recordRemarks[studentId] || ''
 
         }));
 
@@ -1459,6 +1514,12 @@ const MarkAttendance = {
 
             course_subject: courseSubjectId,
 
+            // Save the session as submitted so it is finalised immediately -
+            // matching the mobile app - while remaining editable afterwards.
+            status: 'submitted',
+
+            remarks: this.state.sessionRemarks || '',
+
             records: records
 
         };
@@ -1481,7 +1542,10 @@ const MarkAttendance = {
 
             if (this.state.editingId) {
 
-                response = await Api.patch(`/attendance/${this.state.editingId}/`, { records: payload.records });
+                response = await Api.patch(`/attendance/${this.state.editingId}/`, {
+                    records: payload.records,
+                    remarks: payload.remarks
+                });
 
             } else {
 

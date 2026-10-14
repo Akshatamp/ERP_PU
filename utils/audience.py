@@ -19,7 +19,19 @@ def institution_for_user(user):
     try:
         return user.employee_profile.institution
     except (AttributeError, ObjectDoesNotExist):
-        return None
+        pass
+    try:
+        alumni = user.alumni_profile
+    except (AttributeError, ObjectDoesNotExist):
+        alumni = None
+    if alumni is not None:
+        institution = getattr(alumni, 'institution', None)
+        if institution:
+            return institution
+        student = getattr(alumni, 'student', None)
+        if student is not None:
+            return getattr(student, 'institution', None)
+    return None
 
 
 def active_users_for_institution(institution=None):

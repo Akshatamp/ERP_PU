@@ -196,6 +196,24 @@ class EventApiTests(TestCase):
         self.assertEqual(event.status, 'published')
         self.assertIsNotNone(event.published_at)
 
+    def test_publish_without_audience_is_rejected(self):
+        event = self.create_event(title='No Audience Event')
+        response = auth_client(self.hod).post(f'/api/events/{event.id}/publish/', {}, format='json')
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertIn('Select at least one audience', str(response.data))
+        event.refresh_from_db()
+        self.assertEqual(event.status, 'draft')
+
+    def test_publish_global_event_without_targets_succeeds(self):
+        event = self.create_event(title='Wide Event', is_global=True)
+        with mock.patch('event.services.send_whatsapp_auto'), mock.patch(
+            'event.services.send_email_auto'
+        ), mock.patch('utils.fcm.send_notification_via_fcm', return_value={'success': True}), self.captureOnCommitCallbacks(execute=True):
+            response = auth_client(self.hod).post(f'/api/events/{event.id}/publish/', {}, format='json')
+        self.assertEqual(response.status_code, 200, response.data)
+        event.refresh_from_db()
+        self.assertEqual(event.status, 'published')
+
     def test_delete_published_event_deactivates_its_notification(self):
         event = self.create_event(title='Delete Event')
         event.target_roles.add(self.faculty_role)

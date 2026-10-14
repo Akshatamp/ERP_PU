@@ -12,6 +12,29 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  group('DailySummaryRow.fromJson', () {
+    test('reads daily status and overall attendance totals', () {
+      final row = DailySummaryRow.fromJson({
+        'student_id': 'STU100',
+        'roll_number': '100',
+        'first_name': 'Test',
+        'last_name': 'Student',
+        'section_name': 'Year 1-A',
+        'program_name': 'Science',
+        'daily_status': 'present',
+        'overall_total_classes': 10,
+        'overall_present': 8,
+        'overall_percentage': 80,
+      });
+
+      expect(row.name, 'Test Student');
+      expect(row.dailyStatus, 'present');
+      expect(row.overallTotalClasses, 10);
+      expect(row.overallPresent, 8);
+      expect(row.overallPercentage, 80);
+    });
+  });
+
   group('HallTicketItem.fromJson', () {
     test('reads start_time/end_time as emitted by HallTicketSerializer', () {
       final t = HallTicketItem.fromJson({
@@ -111,19 +134,18 @@ void main() {
 
   group('sortPayslipsNewestFirst', () {
     test('orders by generated_at descending', () {
-      PayslipItem p(String at) => PayslipItem.fromJson({
-        'id': 1,
-        'generated_at': at,
-      });
+      PayslipItem p(String at) =>
+          PayslipItem.fromJson({'id': 1, 'generated_at': at});
       final sorted = sortPayslipsNewestFirst([
         p('2026-07-01T10:00:00Z'),
         p('2026-09-15T08:00:00Z'),
         p('2026-08-20T18:30:00Z'),
       ]);
-      expect(
-        sorted.map((s) => s.generatedAt).toList(),
-        ['2026-09-15T08:00:00Z', '2026-08-20T18:30:00Z', '2026-07-01T10:00:00Z'],
-      );
+      expect(sorted.map((s) => s.generatedAt).toList(), [
+        '2026-09-15T08:00:00Z',
+        '2026-08-20T18:30:00Z',
+        '2026-07-01T10:00:00Z',
+      ]);
     });
   });
 
@@ -222,6 +244,7 @@ void main() {
         'days_in_month': [1, 2, 3],
         'results': [
           {
+            'id': 7,
             'student_id': 'STU01',
             'roll_number': '1',
             'first_name': 'Ada',
@@ -263,6 +286,7 @@ void main() {
         'days_in_month': [1],
         'results': [
           {
+            'id': 8,
             'student_id': 'S2',
             'daily_attendance': {'2026-02-01': 'present'},
           },
@@ -274,6 +298,44 @@ void main() {
       expect(r.rows.single.totalClasses, 0);
       expect(r.rows.single.percentage, 0.0);
     });
+  });
+
+  group('AttendanceRepository.monthWise', () {
+    test(
+      'uses the website month-wise endpoint for the requested student/month',
+      () async {
+        final dio = Dio(BaseOptions(baseUrl: 'https://example.test/api'));
+        late RequestOptions requested;
+        dio.httpClientAdapter = _PagedAdapter((options) {
+          requested = options;
+          return {
+            '2026-10-01': 'present',
+            '2026-10-02': 'absent',
+            '2026-09-30': 'leave',
+          };
+        });
+
+        final attendance = await AttendanceRepository(
+          dio,
+        ).monthWise(studentIdPk: 7, month: 10, year: 2026);
+
+        expect(requested.path, '/attendance/month-wise/');
+        expect(requested.queryParameters, {
+          'student_id': 7,
+          'month': 10,
+          'year': 2026,
+        });
+        expect(attendance, {
+          DateTime(2026, 10, 1): 'present',
+          DateTime(2026, 10, 2): 'absent',
+        });
+        expect(
+          attendance.keys.every((d) => d.year == 2026 && d.month == 10),
+          isTrue,
+        );
+        dio.close();
+      },
+    );
   });
 
   group('AllocatedSection.fromJson', () {
@@ -325,16 +387,21 @@ void main() {
       expect(s.name, 'Ada Lovelace');
     });
 
-    test('falls back to full_name/username/email when no name parts exist',
-        () {
+    test('falls back to full_name/username/email when no name parts exist', () {
       expect(
-        RosterStudent.fromJson({'id': 1, 'student_id': 'S1', 'full_name': 'A B'})
-            .name,
+        RosterStudent.fromJson({
+          'id': 1,
+          'student_id': 'S1',
+          'full_name': 'A B',
+        }).name,
         'A B',
       );
       expect(
-        RosterStudent.fromJson({'id': 1, 'student_id': 'S1', 'username': 'user1'})
-            .name,
+        RosterStudent.fromJson({
+          'id': 1,
+          'student_id': 'S1',
+          'username': 'user1',
+        }).name,
         'user1',
       );
     });
