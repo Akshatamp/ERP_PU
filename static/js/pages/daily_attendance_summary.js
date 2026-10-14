@@ -735,19 +735,45 @@ const DailyAttendanceSummary = {
             return;
         }
 
-        const headers = ['Student ID', 'Roll Number', 'Name', 'Section', 'Program', 'Daily Status', 'Overall %', 'Present', 'Absent', 'Leave'];
-        const rows = this.state.studentsData.map(s => [
-            s.student_id,
-            s.roll_number,
-            `${s.first_name} ${s.last_name}`,
-            s.section_name || '',
-            s.program_name || '',
-            s.daily_status,
-            s.overall_percentage.toFixed(1) + '%',
-            s.overall_present,
-            s.overall_absent,
-            s.overall_leave
-        ]);
+        // One status column per subject (falls back to the legacy single
+        // "Daily Status" when no subjects are present).
+        const subjects = this.state.subjects || [];
+        const subjectHeaders = subjects.length > 0
+            ? subjects.map(s => s.subject_code || s.subject_name || 'General')
+            : ['Daily Status'];
+
+        const headers = ['Student ID', 'Roll Number', 'Name', 'Section', 'Program', ...subjectHeaders, 'Overall %', 'Present', 'Absent', 'Leave'];
+        const rows = this.state.studentsData.map(s => {
+            const statusBySubject = {};
+            (s.subject_statuses || []).forEach(item => {
+                const key = item.course_subject === null || item.course_subject === undefined
+                    ? 'general'
+                    : String(item.course_subject);
+                statusBySubject[key] = item.status;
+            });
+
+            const statusCells = subjects.length > 0
+                ? subjects.map(subject => {
+                    const key = subject.course_subject === null || subject.course_subject === undefined
+                        ? 'general'
+                        : String(subject.course_subject);
+                    return statusBySubject[key] || 'not_marked';
+                })
+                : [s.daily_status];
+
+            return [
+                s.student_id,
+                s.roll_number,
+                `${s.first_name} ${s.last_name}`,
+                s.section_name || '',
+                s.program_name || '',
+                ...statusCells,
+                s.overall_percentage.toFixed(1) + '%',
+                s.overall_present,
+                s.overall_absent,
+                s.overall_leave
+            ];
+        });
 
         let csvContent = headers.join(',') + '\n';
         rows.forEach(row => {
@@ -984,10 +1010,17 @@ const DailyAttendanceSummary = {
                 params.academic_year_id = academicYearId;
             }
 
+            const courseSubjectId = document.getElementById('subjectFilterMonth')?.value;
+            if (courseSubjectId) {
+                params.course_subject_id = courseSubjectId;
+            }
+
             console.log('Loading monthly report with params:', params);
 
             const response = await Api.get('/attendance/monthly-report/', params);
             console.log('Monthly report response:', response);
+
+            this.populateSubjectFilterMonth(response.subjects || []);
 
             this.state.monthlyData = response;
             this.renderMonthlyView(response);
