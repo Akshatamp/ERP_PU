@@ -677,7 +677,7 @@ const DailyAttendanceSummary = {
                             </div>
                             <div class="col-md-6">
                                 <p><strong>Program:</strong> ${Utils.escapeHtml(student.program_name || '-')}</p>
-                                <p><strong>Daily Status (${this.state.selectedDate}):</strong> ${this.getDailyStatusBadge(student.daily_status)}</p>
+                                ${subjectBlock}
                                 <p><strong>Overall Attendance:</strong> ${student.overall_percentage.toFixed(1)}%</p>
                             </div>
                         </div>
