@@ -32,6 +32,15 @@ class _AttendanceMarkScreenState extends ConsumerState<AttendanceMarkScreen> {
   bool _filtersOpen = true;
   String? _error;
 
+  // Session-level remark.
+  final TextEditingController _sessionRemarks = TextEditingController();
+
+  @override
+  void dispose() {
+    _sessionRemarks.dispose();
+    super.dispose();
+  }
+
   Future<void> _loadSubjects(AllocatedSection section) async {
     setState(() {
       _section = section;
@@ -42,8 +51,11 @@ class _AttendanceMarkScreenState extends ConsumerState<AttendanceMarkScreen> {
     try {
       final all = await ref.read(academicRepositoryProvider).myAllocations();
       if (!mounted) return;
+      final forSection = all.where((a) => a.sectionId == section.id).toList();
       setState(() {
-        _subjects = all.where((a) => a.sectionId == section.id).toList();
+        _subjects = forSection;
+        // Auto-select when there is exactly one subject (mirrors the website).
+        _subject = forSection.length == 1 ? forSection.first : null;
       });
     } on ApiException {
       if (!mounted) return;
@@ -58,20 +70,31 @@ class _AttendanceMarkScreenState extends ConsumerState<AttendanceMarkScreen> {
       setState(() => _error = 'Pick a section first.');
       return;
     }
+    if (subject == null) {
+      setState(() => _error = 'Pick a subject first.');
+      return;
+    }
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
       final repo = ref.read(attendanceRepositoryProvider);
-      final roster = await repo.roster(section.id);
+      final roster = await repo.roster(
+        section.id,
+        electiveSubjectId: subject.isElective ? subject.courseSubjectId : null,
+      );
+      // Look the session up by section+date+subject — the same key the server
+      // enforces — so edits made on either platform resolve to the exact same
+      // session (independent of the stored academic year).
       final session = await repo.findSession(
         sectionId: section.id,
         date: _date,
-        courseSubjectId: subject?.courseSubjectId,
+        courseSubjectId: subject.courseSubjectId,
       );
       if (!mounted) return;
       final saved = session?.records ?? const {};
+      _sessionRemarks.text = session?.remarks ?? '';
       setState(() {
         _sessionId = session?.id;
         _rows = [
@@ -79,6 +102,7 @@ class _AttendanceMarkScreenState extends ConsumerState<AttendanceMarkScreen> {
             _RosterRow(
               student: s,
               status: saved[s.id]?.status ?? 'present',
+              remarks: saved[s.id]?.remarks ?? '',
             ),
         ];
         _loading = false;
@@ -96,7 +120,7 @@ class _AttendanceMarkScreenState extends ConsumerState<AttendanceMarkScreen> {
   Future<void> _save() async {
     final section = _section;
     final subject = _subject;
-    if (section == null || _rows.isEmpty) return;
+    if (section == null || subject == null || _rows.isEmpty) return;
     setState(() {
       _saving = true;
       _error = null;
@@ -115,21 +139,31 @@ class _AttendanceMarkScreenState extends ConsumerState<AttendanceMarkScreen> {
       if (ayId == null) {
         throw ApiException('No academic year configured.');
       }
+      final sessionRemark = _sessionRemarks.text.trim();
       final records = [
         for (final r in _rows)
-          AttendanceRecordRow(studentId: r.student.id, status: r.status),
+          AttendanceRecordRow(
+            studentId: r.student.id,
+            status: r.status,
+            remarks: r.remarks.trim(),
+          ),
       ];
       if (_sessionId == null) {
         await repo.createSession(
           sectionId: section.id,
           date: _date,
           academicYearId: ayId,
-          courseSubjectId: subject?.courseSubjectId,
+          courseSubjectId: subject.courseSubjectId,
           records: records,
           status: 'submitted',
+          remarks: sessionRemark,
         );
       } else {
-        await repo.updateSession(sessionId: _sessionId!, records: records);
+        await repo.updateSession(
+          sessionId: _sessionId!,
+          records: records,
+          remarks: sessionRemark,
+        );
       }
       if (!mounted) return;
       ScaffoldMessenger.of(
@@ -142,10 +176,10 @@ class _AttendanceMarkScreenState extends ConsumerState<AttendanceMarkScreen> {
         _error = e.message;
         _saving = false;
       });
-    } catch (_) {
+    } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = 'Already saved.';
+        _error = ApiException.from(e).message;
         _saving = false;
       });
     }
@@ -157,6 +191,43 @@ class _AttendanceMarkScreenState extends ConsumerState<AttendanceMarkScreen> {
         r.status = status;
       }
     });
+  }
+
+  Future<void> _editRemark(_RosterRow row) async {
+    final controller = TextEditingController(text: row.remarks);
+    final label = row.student.name.isNotEmpty
+        ? row.student.name
+        : row.student.studentId;
+    final saved = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Remark for $label'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          maxLines: 3,
+          minLines: 1,
+          decoration: const InputDecoration(
+            hintText: 'Optional remark',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(controller.text),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (saved != null && mounted) {
+      setState(() => row.remarks = saved);
+    }
   }
 
   @override
@@ -214,7 +285,7 @@ class _AttendanceMarkScreenState extends ConsumerState<AttendanceMarkScreen> {
                           _PickerRow(
                             icon: Icons.menu_book_outlined,
                             label: _subject == null
-                                ? 'Subject (optional — daily attendance if empty)'
+                                ? 'Subject'
                                 : '${_subject!.subjectCode} · ${_subject!.subjectName}',
                             onTap: _pickSubject,
                           ),
@@ -240,7 +311,9 @@ class _AttendanceMarkScreenState extends ConsumerState<AttendanceMarkScreen> {
                           },
                         ),
                         FilledButton.icon(
-                          onPressed: _loading ? null : _loadRoster,
+                          onPressed: _loading || _subject == null
+                              ? null
+                              : _loadRoster,
                           icon: const Icon(Icons.people_outline),
                           label: Text(
                             _loading
@@ -261,6 +334,20 @@ class _AttendanceMarkScreenState extends ConsumerState<AttendanceMarkScreen> {
                   child: InlineError(message: _error!),
                 ),
               if (_loading) const LinearProgressIndicator(),
+              if (_rows.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                  child: TextField(
+                    controller: _sessionRemarks,
+                    maxLines: 2,
+                    minLines: 1,
+                    decoration: const InputDecoration(
+                      labelText: 'Session remarks (optional)',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                ),
               Expanded(
                 child: _rows.isEmpty
                     ? const EmptyView(
@@ -272,6 +359,7 @@ class _AttendanceMarkScreenState extends ConsumerState<AttendanceMarkScreen> {
                         rows: _rows,
                         onToggle: (row, status) =>
                             setState(() => row.status = status),
+                        onEditRemark: _editRemark,
                       ),
               ),
               if (_rows.isNotEmpty)
@@ -318,13 +406,12 @@ class _AttendanceMarkScreenState extends ConsumerState<AttendanceMarkScreen> {
         child: ListView(
           shrinkWrap: true,
           children: [
-            ListTile(
-              title: const Text('Daily attendance (no subject)'),
-              onTap: () => Navigator.of(context).pop(null),
-            ),
             for (final s in _subjects)
               ListTile(
                 title: Text('${s.subjectCode} · ${s.subjectName}'),
+                trailing: s.courseSubjectId == _subject?.courseSubjectId
+                    ? const Icon(Icons.check)
+                    : null,
                 onTap: () => Navigator.of(context).pop(s),
               ),
           ],
@@ -343,12 +430,19 @@ class _AttendanceMarkScreenState extends ConsumerState<AttendanceMarkScreen> {
 
 /// Internal roster row with mutable toggle state.
 class _RosterRow {
-  _RosterRow({required this.student, required this.status});
+  _RosterRow({
+    required this.student,
+    required this.status,
+    this.remarks = '',
+  });
 
   final RosterStudent student;
 
   /// Live status being edited.
   String status;
+
+  /// Live per-student remark being edited.
+  String remarks;
 }
 
 /// Section/subject/date picker row.
@@ -374,10 +468,15 @@ class _PickerRow extends StatelessWidget {
 
 /// Roster with per-student single-line status selector (name — id + P/A/L/LV/ML).
 class _RosterList extends StatelessWidget {
-  const _RosterList({required this.rows, required this.onToggle});
+  const _RosterList({
+    required this.rows,
+    required this.onToggle,
+    required this.onEditRemark,
+  });
 
   final List<_RosterRow> rows;
   final void Function(_RosterRow, String) onToggle;
+  final void Function(_RosterRow) onEditRemark;
 
   @override
   Widget build(BuildContext context) {
@@ -421,6 +520,24 @@ class _RosterList extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
+                      if (row.remarks.trim().isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Text(
+                            row.remarks,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context)
+                                .textTheme
+                                .bodySmall
+                                ?.copyWith(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant,
+                                  fontStyle: FontStyle.italic,
+                                ),
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -443,6 +560,19 @@ class _RosterList extends StatelessWidget {
                         ),
                     ],
                   ),
+                ),
+                IconButton(
+                  icon: Icon(
+                    row.remarks.trim().isEmpty
+                        ? Icons.note_alt_outlined
+                        : Icons.note_alt,
+                    size: 20,
+                    color: row.remarks.trim().isEmpty
+                        ? Theme.of(context).colorScheme.outline
+                        : Theme.of(context).colorScheme.primary,
+                  ),
+                  tooltip: 'Edit remark',
+                  onPressed: () => onEditRemark(row),
                 ),
               ],
             ),

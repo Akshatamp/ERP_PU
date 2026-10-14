@@ -3,6 +3,7 @@ from django.utils import timezone
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test.utils import override_settings
 from rest_framework.test import APIClient
+from rest_framework_simplejwt.tokens import RefreshToken
 from datetime import date
 import tempfile
 from io import BytesIO
@@ -682,3 +683,77 @@ class AlumniAdminPortalAccessTests(TestCase):
         admin_response = client.get('/api/alumni/admin/announcements/')
         self.assertEqual(admin_response.status_code, 200, admin_response.data)
         self.assertEqual(len(admin_response.data), 2)
+
+
+class AlumniEventContextTests(TestCase):
+    def setUp(self):
+        from institution.models import set_allow_all
+
+        set_allow_all(True)
+        self.addCleanup(set_allow_all, True)
+        self.institution = Institution.objects.create(
+            name='Alumni Context College', short_name='ACC'
+        )
+        self.other_institution = Institution.objects.create(
+            name='Other Context College', short_name='OCC'
+        )
+        self.alumni_role = Role.objects.create(
+            name='alumni', display_name='Alumni', hierarchy_level=2
+        )
+        self.alumni_user = CustomUser.objects.create_user(
+            email='alum@acc.example',
+            username='alum_acc',
+            first_name='Alumni',
+            last_name='Person',
+            role=self.alumni_role,
+            password='PortalPass@123',
+        )
+        self.alumni_profile = AlumniProfile.objects.create(
+            institution=self.institution,
+            user=self.alumni_user,
+            status='approved',
+        )
+        self.own_event = Event.objects.create(
+            institution=self.institution,
+            title='Alumni Global Event',
+            start_at=timezone.now(),
+            status='published',
+            is_global=True,
+            is_active=True,
+        )
+        self.other_event = Event.objects.create(
+            institution=self.other_institution,
+            title='Other Global Event',
+            start_at=timezone.now(),
+            status='published',
+            is_global=True,
+            is_active=True,
+        )
+        Event.objects.create(
+            institution=self.institution,
+            title='Unpublished Draft',
+            start_at=timezone.now(),
+            status='draft',
+            is_global=True,
+            is_active=True,
+        )
+
+    def test_institution_for_user_resolves_alumni_profile_institution(self):
+        from utils.audience import institution_for_user
+
+        self.assertEqual(
+            institution_for_user(self.alumni_user).pk, self.institution.pk
+        )
+
+    def test_alumni_without_student_link_authenticates_and_lists_own_events(self):
+        # Regression: JWT auth previously raised AttributeError because
+        # alumni_profile.student is a nullable FK, making every request 500.
+        client = APIClient()
+        client.credentials(
+            HTTP_AUTHORIZATION='Bearer '
+            + str(RefreshToken.for_user(self.alumni_user).access_token)
+        )
+        response = client.get('/api/alumni/events/')
+        self.assertEqual(response.status_code, 200, response.data)
+        titles = {item['title'] for item in response.data}
+        self.assertEqual(titles, {'Alumni Global Event'})

@@ -28,7 +28,7 @@ from drf_yasg import openapi
 from academic.models import FacultySubjectAllocation, CourseSubject, AcademicYear
 from timetable.models import TimetableEntry
 from enrollment.models import ElectiveSelection
-from .services import get_registered_subjects
+from .services import filter_students_for_course_subject, get_registered_subjects
 import os
 import logging
 
@@ -85,13 +85,25 @@ class StudentListCreateView(generics.ListCreateAPIView):
 
         # Elective roster filter by course_subject id: when marking
         # attendance for an elective subject, only students registered
-        # for that elective should be listed
+        # for that elective should be listed. Delegates to the canonical
+        # service so the legacy approved-ElectiveSelection path (no
+        # registration row) is honored too, exactly like exam seating.
         elective_subject = self.request.query_params.get('elective_subject')
         if elective_subject:
-            queryset = queryset.filter(
-                subject_registrations__course_subject_id=elective_subject,
-                subject_registrations__course_subject__is_elective=True,
-            ).distinct()
+            try:
+                cs = CourseSubject.objects.filter(
+                    id=elective_subject, is_elective=True
+                ).first()
+            except (ValueError, TypeError):
+                cs = None
+            if cs:
+                queryset = filter_students_for_course_subject(queryset, cs)
+            else:
+                # An explicit elective roster was requested but the id is
+                # not an elective subject - return nobody rather than
+                # leaking the whole section. The caller asked for a
+                # subject-specific roster, not everyone.
+                queryset = queryset.none()
 
         if user.role.name == 'super_admin' or user.role.name == 'admin_staff' or user.role.name == 'platform_admin':
             return queryset

@@ -24,6 +24,7 @@ MonthlyReport _report() {
     days: List.generate(31, (i) => i + 1),
     rows: List.generate(7, (i) {
       return MonthlyReportRow(
+        id: i + 1,
         studentId: 'DB1000$i',
         rollNumber: 'DB1000$i',
         name: 'Student $i Name Here',
@@ -62,8 +63,9 @@ class _FakeRepo extends AttendanceRepository {
 }
 
 void main() {
-  testWidgets('monthly view renders a full 31-day grid without exceptions',
-      (tester) async {
+  testWidgets('monthly view renders a full 31-day grid without exceptions', (
+    tester,
+  ) async {
     final sections = [
       const AllocatedSection(
         id: 82,
@@ -74,7 +76,9 @@ void main() {
         academicYearId: 20,
       ),
     ];
-    final years = [const AcademicYear(id: 20, year: '2026-2027', isCurrent: true)];
+    final years = [
+      const AcademicYear(id: 20, year: '2026-2027', isCurrent: true),
+    ];
 
     await tester.pumpWidget(
       ProviderScope(

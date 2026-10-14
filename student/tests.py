@@ -652,6 +652,155 @@ class StudentListLanguageFilterTests(TestCase):
         self.assertNotIn(self.kannada_student.id, ids)
 
 
+class StudentListElectiveRosterFilterTests(TestCase):
+    """The mark-attendance roster for an elective class must narrow to the
+    students actually registered for that elective. Without the
+    `elective_subject` param a faculty allocated to (say) Kannada would see
+    the whole section - including students who chose Sanskrit - because the
+    faculty branch widens to every allocated-section student."""
+
+    def setUp(self):
+        set_allow_all(True)
+        self.institution = Institution.objects.create(name='Roster College', short_name='RC')
+        set_current_institution(self.institution)
+
+        self.super_admin_role = Role.objects.create(name='super_admin', hierarchy_level=1)
+        self.faculty_role = Role.objects.create(name='faculty', hierarchy_level=4)
+        self.student_role = Role.objects.create(name='student', hierarchy_level=8)
+
+        self.super_admin = CustomUser.objects.create(
+            username='roster_admin', email='roster_admin@test.com', role=self.super_admin_role,
+            institution=self.institution, first_name='Roster', last_name='Admin'
+        )
+        self.faculty = CustomUser.objects.create(
+            username='roster_fac', email='roster_fac@test.com', role=self.faculty_role,
+            institution=self.institution, first_name='Lang', last_name='Faculty'
+        )
+
+        self.academic_year = AcademicYear.objects.create(
+            year='2026-27', start_date='2026-06-01', end_date='2027-03-31', is_current=True
+        )
+        self.department = Department.objects.create(code='LANG', name='Languages', short_name='LAN')
+        self.program = Program.objects.create(
+            department=self.department, code='PUC', name='PUC', short_name='PUC'
+        )
+        self.course_year = CourseYear.objects.create(
+            program=self.program, year_number=1, name='Year I',
+            academic_year=self.academic_year, is_current=True
+        )
+        self.section = Section.objects.create(course_year=self.course_year, name='A')
+
+        english_master = SubjectMaster.objects.create(code='ENG', name='English')
+        kannada_master = SubjectMaster.objects.create(code='KAN', name='Kannada')
+        sanskrit_master = SubjectMaster.objects.create(code='SAN', name='Sanskrit')
+        self.english = CourseSubject.objects.create(
+            course_year=self.course_year, subject=english_master, is_elective=False
+        )
+        self.kannada = CourseSubject.objects.create(
+            course_year=self.course_year, subject=kannada_master, is_elective=True
+        )
+        self.sanskrit = CourseSubject.objects.create(
+            course_year=self.course_year, subject=sanskrit_master, is_elective=True
+        )
+
+        # Faculty teaches ONLY Kannada in this section - never Sanskrit.
+        FacultySubjectAllocation.objects.create(
+            course_subject=self.kannada, faculty=self.faculty, section=self.section,
+            academic_year=self.academic_year, allocated_by=self.super_admin,
+            institution=self.institution
+        )
+
+        def make_student(username, sid):
+            user = CustomUser.objects.create(
+                username=username, email=f'{username}@test.com', role=self.student_role,
+                institution=self.institution, first_name='Stu', last_name='Dent'
+            )
+            return Student.objects.create(
+                user=user, student_id=sid, department=self.department,
+                program=self.program, current_year=self.course_year,
+                current_section=self.section, academic_year=self.academic_year,
+                admission_type='regular', date_of_birth='2008-01-01',
+                gender='female', institution=self.institution
+            )
+
+        self.kan_student = make_student('kan_roster', 'RC9001')
+        StudentSubjectRegistration.objects.create(
+            student=self.kan_student, course_subject=self.kannada,
+            institution=self.institution
+        )
+        self.san_student = make_student('san_roster', 'RC9002')
+        StudentSubjectRegistration.objects.create(
+            student=self.san_student, course_subject=self.sanskrit,
+            institution=self.institution
+        )
+        self.no_elective_student = make_student('no_roster', 'RC9003')
+
+        # Legacy path: an elective with NO registration rows — its enroller is
+        # recorded only through an approved ElectiveSelection.
+        hindi_master = SubjectMaster.objects.create(code='HIN', name='Hindi')
+        self.hindi = CourseSubject.objects.create(
+            course_year=self.course_year, subject=hindi_master, is_elective=True
+        )
+        self.legacy_student = make_student('legacy_roster', 'RC9004')
+        ElectiveSelection.objects.create(
+            student=self.legacy_student, course_year=self.course_year,
+            chosen_elective_subject=self.hindi, is_approved=True,
+            institution=self.institution
+        )
+
+    def _roster_ids(self, client, **params):
+        q = {'current_section': self.section.id, 'is_active': 'true'}
+        q.update(params)
+        response = client.get('/api/student/students/', q)
+        self.assertEqual(response.status_code, 200, response.data)
+        return [item['id'] for item in response.data['results']]
+
+    def test_faculty_default_roster_lists_whole_section(self):
+        """Without the elective filter the roster widens to every student in
+        the allocated section - the behaviour that surfaced the bug."""
+        ids = self._roster_ids(auth_client(self.faculty))
+        self.assertIn(self.kan_student.id, ids)
+        self.assertIn(self.san_student.id, ids)
+        self.assertIn(self.no_elective_student.id, ids)
+
+    def test_faculty_elective_roster_narrows_to_registered(self):
+        """Marking attendance for the allotted elective lists only the
+        students registered for it - not the other electives' students."""
+        ids = self._roster_ids(
+            auth_client(self.faculty), elective_subject=self.kannada.id
+        )
+        self.assertIn(self.kan_student.id, ids)
+        self.assertNotIn(self.san_student.id, ids)
+        self.assertNotIn(self.no_elective_student.id, ids)
+
+    def test_elective_roster_is_subject_specific(self):
+        ids = self._roster_ids(
+            auth_client(self.faculty), elective_subject=self.sanskrit.id
+        )
+        self.assertNotIn(self.kan_student.id, ids)
+        self.assertIn(self.san_student.id, ids)
+
+    def test_admin_elective_roster_narrows_too(self):
+        ids = self._roster_ids(
+            auth_client(self.super_admin), elective_subject=self.kannada.id
+        )
+        self.assertIn(self.kan_student.id, ids)
+        self.assertNotIn(self.san_student.id, ids)
+        self.assertNotIn(self.no_elective_student.id, ids)
+
+    def test_elective_roster_honors_legacy_elective_selection(self):
+        """An elective with no registration rows still lists students whose
+        approved ElectiveSelection records the choice — same fallback the
+        exam seating uses."""
+        ids = self._roster_ids(
+            auth_client(self.faculty), elective_subject=self.hindi.id
+        )
+        self.assertIn(self.legacy_student.id, ids)
+        self.assertNotIn(self.kan_student.id, ids)
+        self.assertNotIn(self.san_student.id, ids)
+        self.assertNotIn(self.no_elective_student.id, ids)
+
+
 class EnrollmentServiceStudentIdTests(TestCase):
     """Converting an application must generate a proper student_id
     ({PROGRAM}{YY}{seq}) instead of reusing the application number."""

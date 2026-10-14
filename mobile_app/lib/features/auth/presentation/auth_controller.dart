@@ -53,6 +53,11 @@ class AuthController extends AsyncNotifier<AppUser?> {
   /// On success the state change makes the router navigate to the
   /// role home automatically.
   Future<void> login(String identifier, String password) async {
+    // Any stored tokens belong to an older session/server. Clear them before
+    // POSTing — a stale Bearer header would otherwise make the backend's JWT
+    // authenticator 401 the whole login with "Given token not valid for any
+    // token type" before the credentials are even checked.
+    await ref.read(tokenStoreProvider).clear();
     final user = await ref
         .read(authRepositoryProvider)
         .login(identifier, password);

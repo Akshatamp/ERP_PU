@@ -24,6 +24,13 @@ class InstitutionMiddleware:
                             user_institution = request.user.student_profile.institution
                         elif hasattr(request.user, 'employee_profile') and request.user.employee_profile and hasattr(request.user.employee_profile, 'institution') and request.user.employee_profile.institution:
                             user_institution = request.user.employee_profile.institution
+                        elif hasattr(request.user, 'alumni_profile') and request.user.alumni_profile:
+                            alumni = request.user.alumni_profile
+                            user_institution = getattr(alumni, 'institution', None)
+                            if not user_institution:
+                                alumni_student = getattr(alumni, 'student', None)
+                                if alumni_student is not None:
+                                    user_institution = getattr(alumni_student, 'institution', None)
 
                         if user_institution:
                             set_current_institution(user_institution)

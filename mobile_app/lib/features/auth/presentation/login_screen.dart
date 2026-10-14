@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/config.dart';
 import '../../../core/network/api_exception.dart';
 import 'auth_controller.dart';
 
@@ -38,7 +39,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           .login(_identifier.text.trim(), _password.text);
       // Router redirect fires on auth state change.
     } on ApiException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (mounted) {
+        final msg = e.statusCode == 401 &&
+                e.message.contains('Given token not valid')
+            ? 'Your previous session has expired. Please login again.'
+            : e.message;
+        setState(() => _error = msg);
+      }
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -162,6 +169,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           : const Text('Login'),
                     ),
                     const SizedBox(height: 16),
+                    Text(
+                      'Server: ${AppConfig.apiBaseUrl}',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
                   ],
                 ),
               ),
