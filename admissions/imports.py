@@ -66,6 +66,8 @@ class AdmissionApplicationImportView(BaseExcelImportView):
                 report.add_error(row_no, '; '.join(errors))
                 continue
 
+            # Mark request as import to skip duplicate validation
+            request.is_import = True
             serializer = AdmissionApplicationCreateSerializer(
                 data=payload,
                 context={'request': request},

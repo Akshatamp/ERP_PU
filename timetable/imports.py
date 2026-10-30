@@ -131,9 +131,35 @@ class TimetableEntryImportView(BaseExcelImportView):
         A batch is only recorded when an attachment was actually supplied, so
         plain Excel imports leave no extra rows and the View Timetable
         attachment card only lists imports that carry a source document.
+
+        When nothing was imported there are no created rows to take a section
+        and year from, so the request may name them explicitly (the same
+        ``section_id``/``academic_year_id`` fields a document-only upload
+        uses) and the document is stored against that target. Without either
+        the file cannot be shown anywhere: the base view reports
+        ``attachment_stored: false`` so the client can say so instead of
+        dropping the upload silently.
         """
-        if not attachments or not report.created:
+        if not attachments:
             return None
+
+        if not report.created:
+            try:
+                section, academic_year = self.resolve_document_target(request)
+            except serializers.ValidationError:
+                return None
+
+            return self.store_batch(
+                request=request,
+                attachments=attachments,
+                academic_year=academic_year,
+                sections=[section],
+                source_filename=self.attachment_label(attachments),
+                total_rows=report.total,
+                created_count=0,
+                skipped_count=report.skipped,
+                error_count=len(report.errors),
+            )
 
         academic_year = AcademicYear.objects.filter(
             pk__in=self.created_academic_year_ids

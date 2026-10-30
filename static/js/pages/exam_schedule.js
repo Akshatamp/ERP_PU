@@ -264,6 +264,11 @@ const ExamSchedule = {
             console.log('[bindEvents] Added click event listener to updateStatusBtn');
         }
 
+        const resendWhatsAppBtn = document.getElementById('resendWhatsAppBtn');
+        if (resendWhatsAppBtn) {
+            resendWhatsAppBtn.addEventListener('click', () => this.resendExamWhatsApp());
+        }
+
         // Pre-fill status dropdown when changed
         const statusChangeSelect = document.getElementById('statusChangeSelect');
         console.log('[bindEvents] statusChangeSelect element:', statusChangeSelect);
@@ -1312,10 +1317,14 @@ const ExamSchedule = {
                 updateStatusBtn.style.display = 'inline-flex';
                 updateStatusBtn.disabled = true;
                 statusChangeSelect.value = ''; // Reset selection
+                const resendBtn = document.getElementById('resendWhatsAppBtn');
+                if (resendBtn) resendBtn.style.display = 'inline-flex';
             } else if (statusChangeSection && updateStatusBtn) {
                 console.log('[viewSchedule] Hiding status change section - canChangeStatus:', canChangeStatus);
                 statusChangeSection.style.display = 'none';
                 updateStatusBtn.style.display = 'none';
+                const resendBtn = document.getElementById('resendWhatsAppBtn');
+                if (resendBtn) resendBtn.style.display = 'none';
             }
 
             this.openViewModal();
@@ -1323,6 +1332,26 @@ const ExamSchedule = {
         } catch (error) {
             console.error('Failed to load schedule details:', error);
             Utils.showToast('Failed to load schedule details', 'danger');
+        }
+    },
+
+
+
+    async resendExamWhatsApp() {
+        const id = this.state.currentScheduleId;
+        if (!id) return;
+        const btn = document.getElementById('resendWhatsAppBtn');
+        const original = btn ? btn.innerHTML : '';
+        if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Sending...'; }
+        try {
+            const res = await Api.post(`/examination/exam-schedules/${id}/notify/`);
+            const sent = res?.whatsapp?.sent || 0;
+            const students = res?.students || 0;
+            Utils.showToast(`Exam schedule WhatsApp sent to ${sent} of ${students} student(s).`, sent ? 'success' : 'warning');
+        } catch (error) {
+            Utils.showToast('Failed to send exam schedule WhatsApp. ' + (error.data?.error || error.data?.detail || ''), 'danger');
+        } finally {
+            if (btn) { btn.disabled = false; btn.innerHTML = original; }
         }
     },
 

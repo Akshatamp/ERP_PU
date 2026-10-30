@@ -1217,6 +1217,67 @@ class DailyAttendanceSummaryView(APIView):
         })
 
 
+def collapse_students_by_phone(students):
+    """Drop students whose WhatsApp inbox already appeared earlier in ``students``.
+
+    A student without their own mobile falls back to a parent's number, so
+    several accounts can share one inbox. Sending each of them a personalized
+    report would deliver the same phone N near-identical messages in one run,
+    so only the first student per phone is kept. The order of ``students`` is
+    preserved.
+    """
+    from utils.whatsapp import get_user_phone, normalize_phone
+
+    seen = set()
+    unique = []
+    for student in students:
+        user = getattr(student, 'user', None)
+        phone = get_user_phone(user) if user is not None else None
+        if phone:
+            key = normalize_phone(phone) or str(phone).strip()
+            if key in seen:
+                continue
+            seen.add(key)
+        unique.append(student)
+    return unique
+
+
+def _month_stats_for_student(student, year, month, academic_year_id):
+    """Return the attendance stats for one student over a calendar month.
+
+    Shared by the monthly report and the attendance WhatsApp notify flow so the
+    numbers always agree. ``percentage`` is rounded to 2 dp. Returns a dict with
+    total_classes / present / absent / leave / percentage.
+    """
+    import calendar
+
+    num_days = calendar.monthrange(year, month)[1]
+    month_start = f"{year}-{month:02d}-01"
+    month_end = f"{year}-{month:02d}-{num_days:02d}"
+
+    records = AttendanceRecord.objects.filter(
+        student=student,
+        attendance__date__gte=month_start,
+        attendance__date__lte=month_end,
+    )
+    if academic_year_id:
+        records = records.filter(attendance__academic_year_id=academic_year_id)
+
+    total_classes = records.count()
+    present_count = records.filter(status='present').count()
+    absent_count = records.filter(status='absent').count()
+    leave_count = records.filter(status__in=['leave', 'medical_leave']).count()
+    percentage = (present_count / total_classes * 100) if total_classes > 0 else 0
+
+    return {
+        'total_classes': total_classes,
+        'present': present_count,
+        'absent': absent_count,
+        'leave': leave_count,
+        'percentage': round(percentage, 2),
+    }
+
+
 class MonthlyAttendanceReportView(APIView):
     """
     Returns monthly attendance data for all students for PDF export.
@@ -1326,22 +1387,13 @@ class MonthlyAttendanceReportView(APIView):
                     daily_attendance[date_str] = 'not_marked'
 
             # Get overall stats for the month
-            month_start = f"{year}-{month:02d}-01"
-            month_end = f"{year}-{month:02d}-{num_days:02d}"
+            month_stats = _month_stats_for_student(student, year, month, academic_year_id)
 
-            overall_records = AttendanceRecord.objects.filter(
-                student=student,
-                attendance__date__gte=month_start,
-                attendance__date__lte=month_end,
-                attendance__academic_year_id=academic_year_id
-            )
-
-            total_classes = overall_records.count()
-            present_count = overall_records.filter(status='present').count()
-            absent_count = overall_records.filter(status='absent').count()
-            leave_count = overall_records.filter(status__in=['leave', 'medical_leave']).count()
-
-            overall_percentage = (present_count / total_classes * 100) if total_classes > 0 else 0
+            total_classes = month_stats['total_classes']
+            present_count = month_stats['present']
+            absent_count = month_stats['absent']
+            leave_count = month_stats['leave']
+            overall_percentage = month_stats['percentage']
 
             # Format section name as Program-Year I-Section A
             section_name = None
@@ -1383,6 +1435,167 @@ class MonthlyAttendanceReportView(APIView):
             'results': results,
             'total_students': len(results),
             'academic_year_id': academic_year_id
+        })
+
+
+class MonthlyAttendanceNotifyView(APIView):
+    """Send each student their monthly attendance percentage over WhatsApp.
+
+    One personalized Notification is created per student (in-app + WhatsApp) so
+    the message carries the student's own percentage. Supports a single
+    ``student_id`` (per-student button) or the same section/program/department
+    filters as the monthly report (bulk). Work is parallelized and each request
+    is capped at ``MAX_BATCH`` students to stay within request timeouts; bulk
+    callers page through results with ``limit`` / ``offset``.
+
+    Idempotent per month: a student who already received this month's report is
+    skipped unless ``force`` is set, so a retry after a timed-out request (or a
+    double click) never double-sends. The per-student button passes ``force``.
+    """
+    permission_classes = [IsSuperAdmin | IsHOD | IsAdminStaff | IsPrincipal]
+    # Keep each request short: WhatsApp/FCM calls are parallelized below, but a
+    # small batch bounds the worst case so the reverse proxy never times out.
+    MAX_BATCH = 10
+
+    def post(self, request):
+        import calendar
+        from utils.messages import attendance_month_message
+        from utils.notify import (
+            create_student_notification,
+            notification_recipient_ids,
+            run_parallel,
+        )
+
+        params = request.data
+        try:
+            year = int(params.get('year'))
+            month = int(params.get('month'))
+        except (TypeError, ValueError):
+            return Response(
+                {'error': 'year and month are required'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if not (1 <= month <= 12):
+            return Response({'error': 'month must be between 1 and 12'}, status=status.HTTP_400_BAD_REQUEST)
+
+        academic_year_id = params.get('academic_year_id')
+        section_id = params.get('section_id')
+        department_id = params.get('department_id')
+        program_id = params.get('program_id')
+        student_id = params.get('student_id')
+
+        try:
+            limit = int(params.get('limit', 20))
+        except (TypeError, ValueError):
+            limit = 20
+        try:
+            offset = int(params.get('offset', 0))
+        except (TypeError, ValueError):
+            offset = 0
+        limit = max(1, min(limit, self.MAX_BATCH))
+        offset = max(0, offset)
+
+        students_query = Student.objects.filter(is_active=True).select_related(
+            'user', 'current_section', 'current_section__course_year__program'
+        )
+        if student_id:
+            students_query = students_query.filter(id=student_id)
+        if section_id:
+            students_query = students_query.filter(current_section_id=section_id)
+        if academic_year_id:
+            students_query = students_query.filter(
+                current_section__course_year__academic_year_id=academic_year_id
+            )
+        if department_id:
+            students_query = students_query.filter(
+                current_section__course_year__program__department_id=department_id
+            )
+        if program_id:
+            students_query = students_query.filter(
+                current_section__course_year__program_id=program_id
+            )
+
+        if not academic_year_id:
+            current_year = AcademicYear.objects.filter(is_current=True).first()
+            if current_year:
+                academic_year_id = current_year.id
+
+        total = students_query.distinct().count()
+        page = list(
+            students_query.distinct().order_by('student_id')[offset:offset + limit]
+        )
+        # Several students can share one phone (a student without a personal
+        # mobile falls back to a parent's number). Collapse them so one inbox
+        # gets a single report per operation instead of one message per account.
+        kept = collapse_students_by_phone(page)
+        kept_user_ids = {s.user_id for s in kept if s.user_id}
+
+        month_name = calendar.month_name[month]
+        report_title = f"Attendance Report: {month_name} {year}"
+        force = str(params.get('force', '')).lower() in ('1', 'true', 'yes', 'on')
+
+        # Idempotency: a retry after a timed-out request (or a double-click)
+        # would otherwise re-send every report. Skip students who already got
+        # this exact month's report unless the caller explicitly forces.
+        already_sent = set()
+        if not force:
+            already_sent = notification_recipient_ids('attendance', report_title)
+
+        institution = get_current_institution()
+        sent_by = request.user
+
+        def make_job(student):
+            def job():
+                # Collapsed duplicate (shares a phone with an earlier student).
+                if not student.user_id or student.user_id not in kept_user_ids:
+                    return {'skipped': True}
+                if student.user_id in already_sent:
+                    return {'skipped': True}
+                stats = _month_stats_for_student(student, year, month, academic_year_id)
+                if not stats['total_classes']:
+                    return {'skipped': True}
+                student_name = (
+                    f"{student.user.first_name or ''} {student.user.last_name or ''}".strip()
+                    or student.student_id
+                )
+                message = attendance_month_message(student_name, month_name, year, stats)
+                notification = create_student_notification(
+                    student,
+                    title=report_title,
+                    message=message,
+                    notification_type='attendance',
+                    sent_by=sent_by,
+                    priority='medium',
+                    whatsapp=True,
+                    email=False,
+                )
+                if not notification:
+                    return {'skipped': True}
+                return {'notification_id': notification.pk}
+            return job
+
+        notification_ids = []
+        skipped = 0
+        for result in run_parallel(institution, [make_job(s) for s in page]):
+            if not result or result.get('skipped'):
+                skipped += 1
+            else:
+                notification_ids.append(result['notification_id'])
+
+        next_offset = offset + len(page)
+        return Response({
+            'success': True,
+            'year': year,
+            'month': month,
+            'month_name': month_name,
+            'count': len(notification_ids),
+            'skipped': skipped,
+            'notification_ids': notification_ids,
+            'total': total,
+            'next_offset': next_offset,
+            'done': next_offset >= total,
+            'forced': force,
         })
 
 

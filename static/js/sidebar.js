@@ -97,7 +97,7 @@ const MENU_CONFIG = {
         { group: 'System', items: [
             { label: 'User Management', icon: 'fas fa-users-cog', url: '/users/' },
             { label: 'Roles', icon: 'fas fa-user-shield', url: '/roles/' },
-            { label: 'Permissions', icon: 'fas fa-lock', url: '/permissions/' },
+            // { label: 'Permissions', icon: 'fas fa-lock', url: '/permissions/' },
             { label: 'Audit Logs', icon: 'fas fa-history', url: '/audit-logs/' },
             { label: 'Reports', icon: 'fas fa-chart-bar', url: '/reports/' },
         ]},
@@ -116,7 +116,7 @@ const MENU_CONFIG = {
         { group: 'Access Control', items: [
             { label: 'User Management', icon: 'fas fa-users-cog', url: '/users/' },
             { label: 'Roles', icon: 'fas fa-user-shield', url: '/roles/' },
-            { label: 'Permissions', icon: 'fas fa-lock', url: '/permissions/' },
+            // { label: 'Permissions', icon: 'fas fa-lock', url: '/permissions/' },
         ]},
         { group: 'System', items: [
             { label: 'Audit Logs', icon: 'fas fa-history', url: '/audit-logs/' },

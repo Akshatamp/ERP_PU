@@ -2,6 +2,7 @@ from django.db.models import Q
 from django.db.models.functions import Length
 from django.utils.text import slugify
 from django.http import FileResponse
+import logging
 from rest_framework import generics, permissions, status, filters
 from rest_framework.views import APIView
 from rest_framework.response import Response
@@ -19,6 +20,10 @@ from accounts.permissions import IsSuperAdmin, IsAdminStaff, IsHOD, IsFaculty, I
 from config.authentication import InstitutionAwareJWTAuthentication, QueryParamsJWTAuthentication
 from audit.utils import create_audit_log
 from enrollment.models import ElectiveSelection
+from academic.models import Section
+
+logger = logging.getLogger(__name__)
+
 
 class ClassroomListCreateView(generics.ListCreateAPIView):
     serializer_class = ClassroomSerializer
@@ -382,7 +387,7 @@ class TimetablePublishView(APIView):
 
     @transaction.atomic
     def post(self, request):
-        entry_ids = request.data.get('entry_ids', [])
+        entry_ids = request.data.get('entry_ids', request.data.get('ids', []))
         if not entry_ids:
             return Response({"error": "entry_ids list is required"}, status=status.HTTP_400_BAD_REQUEST)
         
@@ -400,17 +405,247 @@ class TimetablePublishView(APIView):
             if entries.filter(~Q(course_year__program__department=dept)).exists():
                 return Response({"error": "You can only publish entries for your department"}, status=status.HTTP_403_FORBIDDEN)
         
+        # Only sections that actually transitioned from draft to published are
+        # notified. Re-publishing entries that are already published is a no-op
+        # for messaging; otherwise clicking publish again would resend the
+        # timetable to every student in the section.
+        newly_published_qs = entries.filter(is_published=False)
+        newly_published_count = newly_published_qs.count()
+        affected_section_ids = list(
+            newly_published_qs.values_list('section_id', flat=True).distinct()
+        )
         entries.update(is_published=True)
         
         create_audit_log(
             user=user,
             action='UPDATE',
             module='timetable',
-            description=f"Published {entries.count()} timetable entries",
+            description=f"Published {newly_published_count} timetable entries",
             request=request
         )
+
+        # Resolve the portal link now (not inside the callback) so the
+        # on-commit hook never touches a request object that may already be
+        # closed by the time the transaction commits.
+        link = _timetable_link(request)
+
+        # Auto-send the published timetable to each affected section's students
+        # once the transaction has committed (side effects must not fire for a
+        # rolled-back publish).
+        def _send_published():
+            for section_id in affected_section_ids:
+                section = Section.objects.filter(id=section_id).first()
+                if section is None:
+                    continue
+                try:
+                    _notify_section_students(section, user, link=link)
+                except Exception:
+                    logger.exception("Timetable notify failed for section %s", section_id)
+
+        transaction.on_commit(_send_published)
         
-        return Response({"message": f"Successfully published {entries.count()} entries"}, status=status.HTTP_200_OK)
+        return Response({"message": f"Successfully published {newly_published_count} entries"}, status=status.HTTP_200_OK)
+
+
+def _section_label(section):
+    """Human label for a section, e.g. 'CSE-Year 2-Section A'."""
+    try:
+        program = section.course_year.program
+        program_name = program.short_name or program.name
+        year_number = section.course_year.year_number
+        if year_number:
+            return f"{program_name}-Year {year_number}-Section {section.name}"
+        return f"{program_name}-Section {section.name}"
+    except Exception:
+        return f"Section {getattr(section, 'name', '')}"
+
+
+def _section_published_entries(section_id):
+    return TimetableEntry.objects.filter(
+        section_id=section_id, is_published=True
+    ).select_related(
+        'course_subject__subject', 'faculty', 'classroom', 'laboratory', 'time_slot'
+    ).order_by('time_slot__slot_number')
+
+
+def _timetable_link(request=None):
+    """Absolute URL of the student-facing timetable page.
+
+    Prefers the configured SITE_URL (works for cron-driven sends too) and falls
+    back to the current request host. Returns "" when neither is available so
+    the message simply omits the link line.
+    """
+    from utils.email import _absolute_url
+
+    link = _absolute_url('/timetable/view/')
+    if link:
+        return link
+    if request is not None:
+        try:
+            return request.build_absolute_uri('/timetable/view/')
+        except Exception:
+            return ''
+    return ''
+
+
+def _section_timetable_text(section, url=None):
+    day_names = dict(TimetableEntry.DAY_CHOICES)
+    rows = []
+    for entry in _section_published_entries(section.id):
+        if not entry.time_slot:
+            continue
+        room = None
+        if entry.classroom:
+            room = entry.classroom.room_number
+        elif entry.laboratory:
+            room = entry.laboratory.lab_code
+        rows.append({
+            'day': day_names.get(entry.day, entry.day),
+            'start_time': entry.time_slot.start_time.strftime('%H:%M') if entry.time_slot.start_time else '',
+            'end_time': entry.time_slot.end_time.strftime('%H:%M') if entry.time_slot.end_time else '',
+            'subject': entry.course_subject.subject.name if entry.course_subject and entry.course_subject.subject else '',
+            'faculty': entry.faculty.get_full_name() if entry.faculty else '',
+            'room': room,
+        })
+    from utils.messages import timetable_text
+    return timetable_text(_section_label(section), rows, url=url)
+
+
+def _section_source_document(section_id):
+    """Return (file_bytes, filename) for a section's newest import source file,
+    preferring an image over a PDF, or None."""
+    try:
+        batches = list(
+            _batches_with_attachments(_section_import_attachments(section_id)).order_by('-id')
+        )
+    except Exception:
+        return None
+    for field_name in ('image', 'pdf'):
+        for batch in batches:
+            field = getattr(batch, field_name, None)
+            if not field:
+                continue
+            try:
+                with field.open('rb') as fh:
+                    data = fh.read()
+                return data, field.name.rsplit('/', 1)[-1]
+            except Exception:
+                continue
+    return None
+
+
+def _notify_section_students(section, sent_by, link=None):
+    """Create one timetable notification for a section's students and fan it out.
+
+    The message carries the day-wise timetable as text plus the section's
+    imported source image/PDF (when one exists) attached to the Notification so
+    a later force re-send (button) carries the same file. When ``link`` is
+    given it is appended to the body and used as the email CTA button.
+    Returns a result dict; never raises.
+    """
+    from notification.models import Notification
+    from utils.notify import send_whatsapp_auto, send_email_auto
+    from django.core.files.base import ContentFile
+    from django.utils import timezone
+
+    students = section.students.filter(user__role__name='student', is_active=True).exclude(user_id=None)
+    target_user_ids = list(students.values_list('user_id', flat=True).distinct())
+    if not target_user_ids:
+        return {"success": False, "error": "No students to notify for this section."}
+
+    label = _section_label(section)
+    message = _section_timetable_text(section, url=link)
+    notification = Notification.objects.create(
+        title=f"Timetable: {label}",
+        message=message,
+        notification_type='timetable',
+        priority='medium',
+        sent_by=sent_by,
+        target_users=target_user_ids,
+        whatsapp_audience='target_users_only',
+        sent_at=timezone.now(),
+    )
+
+    attachment_sent = False
+    document = _section_source_document(section.id)
+    if document:
+        try:
+            data, filename = document
+            notification.attachment.save(filename, ContentFile(data), save=True)
+            attachment_sent = True
+        except Exception:
+            logger.exception("Failed to attach timetable document for notification %s", notification.pk)
+
+    whatsapp_result = {}
+    try:
+        whatsapp_result = send_whatsapp_auto(notification)
+    except Exception:
+        logger.exception("Timetable WhatsApp failed for notification %s", notification.pk)
+
+    try:
+        email_context = {"cta_url": link, "cta_label": "View Timetable"} if link else {}
+        send_email_auto(notification, context=email_context)
+    except Exception:
+        logger.exception("Timetable email failed for notification %s", notification.pk)
+
+    return {
+        "success": True,
+        "notification_id": notification.pk,
+        "students": len(target_user_ids),
+        "attachment": attachment_sent,
+        "whatsapp": {
+            "sent": whatsapp_result.get("sent", 0),
+            "success": whatsapp_result.get("success", False),
+        },
+    }
+
+
+class TimetableSectionNotifyView(APIView):
+    """POST: send a section's published timetable over WhatsApp (+ email).
+
+    Body: ``{section_id}``. Used by the "Send Timetable WhatsApp" button and
+    covers sections with no phone-reachable students gracefully.
+    """
+    permission_classes = [IsSuperAdmin | IsHOD]
+
+    def post(self, request):
+        section_id = request.data.get('section_id')
+        if not section_id:
+            return Response({"error": "section_id is required"}, status=status.HTTP_400_BAD_REQUEST)
+
+        section = get_object_or_404(Section, id=section_id)
+        user = request.user
+
+        if user.role.name == 'hod':
+            dept = None
+            if hasattr(user, 'employee_profile') and user.employee_profile:
+                dept = user.employee_profile.department
+            if not dept and hasattr(user, 'headed_department'):
+                dept = user.headed_department
+            if section.course_year.program.department != dept:
+                return Response(
+                    {"error": "You can only notify sections in your department"},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
+        if not _section_published_entries(section.id).exists():
+            return Response(
+                {"error": "This section has no published timetable entries to send."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        result = _notify_section_students(section, user, link=_timetable_link(request))
+        create_audit_log(
+            user=user,
+            action='CREATE',
+            module='timetable',
+            description=f"Sent timetable WhatsApp for {_section_label(section)}",
+            request=request,
+        )
+        if not result.get("success"):
+            return Response(result, status=status.HTTP_400_BAD_REQUEST)
+        return Response(result, status=status.HTTP_200_OK)
+
 
 class TimetableViewBySection(APIView):
     """
@@ -495,7 +730,7 @@ class TimetableViewBySection(APIView):
             if acting is None or str(acting.current_section_id) != str(section_id):
                 attachments_for = None
         data['attachments'] = TimetableImportAttachmentSerializer(
-            _section_import_attachments(attachments_for, academic_year_id), many=True
+            _section_import_attachments(attachments_for), many=True
         ).data
 
         return Response(data)
@@ -560,7 +795,7 @@ class TimetableViewByFaculty(APIView):
         # right to show.
         if section_id:
             data['attachments'] = TimetableImportAttachmentSerializer(
-                _section_import_attachments(section_id, academic_year_id), many=True
+                _section_import_attachments(section_id), many=True
             ).data
         else:
             data['attachments'] = []
@@ -591,13 +826,21 @@ def _batches_with_attachments(queryset):
     ).filter(Q(image_len__gt=0) | Q(pdf_len__gt=0)).distinct()
 
 
-def _section_import_attachments(section_id, academic_year_id):
-    """Source documents attached to imports that populated a given section."""
-    if not section_id or not academic_year_id:
+def _section_import_attachments(section_id):
+    """Source documents attached to imports that populated a given section.
+
+    Matched on the section alone. A section belongs to exactly one academic
+    year (Section -> CourseYear -> AcademicYear), so the section is already a
+    year-precise key, while the caller's academic year is whatever the viewer
+    has selected or carries on their profile - which can disagree with the
+    section's own year (e.g. a student profile rolled forward to the current
+    year). Requiring both made the attachment list silently empty.
+    """
+    if not section_id:
         return TimetableImportBatch.objects.none()
 
     return _batches_with_attachments(_scoped_import_batches().filter(
-        sections__id=section_id, academic_year_id=academic_year_id,
+        sections__id=section_id,
     ))
 
 
@@ -612,8 +855,13 @@ class TimetableImportBatchListView(APIView):
         academic_year_id = request.query_params.get('academic_year_id')
 
         batches = _scoped_import_batches()
-        if section_id and academic_year_id:
-            batches = batches.filter(sections__id=section_id, academic_year_id=academic_year_id)
+        if section_id:
+            # The section is year-precise on its own, so it is not combined
+            # with the requested year: a mismatched year must not hide the
+            # section's documents (see _section_import_attachments).
+            batches = batches.filter(sections__id=section_id)
+        elif academic_year_id:
+            batches = batches.filter(academic_year_id=academic_year_id)
 
         if not is_staff:
             student = getattr(request.user, 'student_profile', None)

@@ -129,6 +129,56 @@ class ExactlyOnceNotificationSendTests(TestCase):
         self.assertEqual(upload.call_args[0][0:2], (b'%PDF-1.4-fake', 'receipt.pdf'))
         self.assertEqual(send_doc.call_count, 1)
         self.assertEqual(send_doc.call_args[0][1:3], ('media-1', 'receipt.pdf'))
+        # A message with an attachment must reach the recipient exactly once:
+        # never the text *and* the document.
+        self.assertEqual(send_text.call_count, 0)
+        self.assertEqual(WhatsAppMessage.objects.filter(notification=notification).count(), 1)
+
+    @mock.patch('utils.whatsapp._upload_media',
+                return_value={'success': True, 'media_id': 'media-1'})
+    @mock.patch('utils.whatsapp.send_document_message',
+                return_value={'success': False, 'error': 'media rejected'})
+    @mock.patch('utils.whatsapp.send_text_message',
+                return_value={'success': True, 'status': 'sent',
+                              'message_id': 'wamid-t', 'recipient': '+919876543210'})
+    def test_whatsapp_falls_back_to_text_when_media_fails(self, send_text, send_doc, upload):
+        """When the media send fails the body still goes out as text, but only
+        once - the failed document is not followed by a duplicate text on its
+        own success path."""
+        notification = self._notification()
+        result = notification_whatsapp_send(
+            notification, attachment=(b'%PDF-1.4-fake', 'receipt.pdf')
+        )
+
+        self.assertTrue(result['success'])
+        self.assertEqual(send_doc.call_count, 1)
+        self.assertEqual(send_text.call_count, 1)
+        self.assertEqual(WhatsAppMessage.objects.filter(notification=notification).count(), 1)
+        self.assertEqual(
+            WhatsAppMessage.objects.get(notification=notification).message_type, 'text'
+        )
+
+    @mock.patch('utils.whatsapp.send_text_message',
+                return_value={'success': True, 'status': 'sent',
+                              'message_id': 'wamid1', 'recipient': '+919876543210'})
+    def test_whatsapp_collapses_recipients_sharing_one_phone(self, send_text):
+        """Students without their own mobile fall back to a parent's number, so
+        several accounts can share one inbox. A fan-out must deliver a single
+        message per phone, not one per account."""
+        sibling_role = self.student_role
+        sibling = CustomUser.objects.create(
+            username='stu2', email='stu2@test.com', phone='9876543210',
+            role=sibling_role, institution=self.institution,
+            first_name='Sib', last_name='Ling',
+        )
+        notification = self._notification(target_users=[self.student.id, sibling.id])
+
+        result = notification_whatsapp_send(notification)
+
+        self.assertTrue(result['success'])
+        self.assertEqual(result['sent'], 1)
+        self.assertEqual(send_text.call_count, 1)
+        self.assertEqual(WhatsAppMessage.objects.filter(notification=notification).count(), 1)
 
     @mock.patch('utils.email.send_email_message',
                 return_value={'success': True, 'status': 'sent'})

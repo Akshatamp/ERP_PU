@@ -20,7 +20,9 @@ const FeeSummary = {
 
         selectedFeeYear: 1,
 
-        sendingReminder: false
+        sendingReminder: false,
+
+        bulkSending: false
 
     },
 
@@ -379,9 +381,80 @@ const FeeSummary = {
         if (!financeRoles.includes(role)) return;
 
         const wowBtn = document.getElementById('sendWhatsAppReminderBtn');
-        if (!wowBtn) return;
+        if (wowBtn) {
+            wowBtn.addEventListener('click', () => this.sendWhatsAppReminder());
+        }
 
-        wowBtn.addEventListener('click', () => this.sendWhatsAppReminder());
+        const bulkBtn = document.getElementById('bulkRemindBtn');
+        if (bulkBtn) {
+            bulkBtn.style.display = 'inline-flex';
+            bulkBtn.addEventListener('click', () => this.sendBulkReminders());
+        }
+    },
+
+    async sendBulkReminders() {
+        if (this.state.bulkSending) return;
+        this.state.bulkSending = true;
+        const btn = document.getElementById('bulkRemindBtn');
+        const originalLabel = btn ? btn.innerHTML : '';
+
+        let processed = 0, total = 0, sent = 0, failed = 0, withoutPhone = 0;
+        try {
+            if (btn) btn.disabled = true;
+
+            let offset = 0;
+            let done = false;
+            let completed = true;
+            let skipped = 0;
+            let guard = 0;
+            while (!done) {
+                if (btn) btn.innerHTML = `<i class="fas fa-spinner fa-spin"></i> Sending ${total ? processed + '/' + total : '...'}…`;
+                // Small batches stay under the proxy timeout; the endpoint
+                // skips students reminded within the cooldown, so a retry (or a
+                // re-run) does not spam families.
+                let res = null;
+                for (let attempt = 0; attempt < 2; attempt++) {
+                    try {
+                        res = await Api.post('/fees/fee-payments/remind-bulk/', { offset, limit: 5 });
+                        break;
+                    } catch (err) {
+                        if (attempt === 1) {
+                            completed = false;
+                            Utils.showToast(
+                                `Stopped after ${processed} student(s); a batch failed. Re-run to continue (recent reminders are skipped).`,
+                                'warning'
+                            );
+                        }
+                    }
+                }
+                if (!res) break;
+                done = !!res.done;
+                offset = res.next_offset ?? offset + (res.processed || 0);
+                total = res.total_students ?? total;
+                processed += res.processed || 0;
+                sent += res.sent || 0;
+                failed += res.failed || 0;
+                withoutPhone += res.without_phone || 0;
+                skipped += res.skipped || 0;
+                if (!done && ++guard > 1000) break;
+            }
+
+            if (completed) {
+                const parts = [`Sent ${sent} WhatsApp reminder(s).`];
+                if (skipped) parts.push(`${skipped} recently reminded student(s) skipped.`);
+                if (withoutPhone) parts.push(`${withoutPhone} student(s) had no phone number.`);
+                if (failed) parts.push(`${failed} send(s) failed.`);
+                Utils.showToast(parts.join(' '), failed ? 'warning' : 'success');
+            }
+        } catch (error) {
+            Utils.showToast('Bulk reminder failed. ' + (error.data?.error || error.data?.detail || ''), 'danger');
+        } finally {
+            this.state.bulkSending = false;
+            if (btn) {
+                btn.disabled = false;
+                btn.innerHTML = originalLabel;
+            }
+        }
     },
 
     async sendWhatsAppReminder() {
@@ -397,8 +470,9 @@ const FeeSummary = {
         btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Sending...';
 
         try {
-            // Creates the reminder notification (in-app + email), then sends
-            // WhatsApp against the returned notification id in one click.
+            // Creates the reminder notification and auto-sends WhatsApp +
+            // email server-side. Only if the auto-send failed do we retry with
+            // an explicit force re-send against the returned notification id.
             const remindRes = await Api.post('/fees/fee-payments/remind/', {
                 student_id: parseInt(studentId)
             });
@@ -409,9 +483,17 @@ const FeeSummary = {
                 return;
             }
 
-            const res = await Api.post(`/notifications/${notificationId}/send-whatsapp/`);
-            const sent = res?.sent || 1;
-            Utils.showToast(`WhatsApp reminder sent to ${sent} recipient(s).`, 'success');
+            const total = remindRes?.total_remaining;
+            const autoWhatsapp = remindRes?.whatsapp || {};
+            let sent = autoWhatsapp.sent || 0;
+
+            if (!autoWhatsapp.success) {
+                const res = await Api.post(`/notifications/${notificationId}/send-whatsapp/`);
+                sent = res?.sent || sent || 1;
+            }
+
+            const amountSuffix = (typeof total === 'number') ? ` (outstanding ₹${total.toLocaleString('en-IN')})` : '';
+            Utils.showToast(`WhatsApp reminder sent to ${sent} recipient(s).${amountSuffix}`, 'success');
         } catch (error) {
             Utils.showToast('Failed to send WhatsApp reminder. ' + (error.data?.error || error.data?.detail || ''), 'danger');
         } finally {

@@ -4,7 +4,8 @@ from .views import (
     AttendanceApproveView, AttendanceByDateView, StudentAttendanceSummaryView,
     AttendanceDefaulterListView, MonthWiseAttendanceView, AllStudentsAttendanceSummaryView,
     FacultyAttendanceSummaryView, FacultyMarkDailyAttendanceView, FacultyDailyAttendanceListView,
-    DailyAttendanceSummaryView, MonthlyAttendanceReportView, FacultyDailyAttendanceSummaryView,
+    DailyAttendanceSummaryView, MonthlyAttendanceReportView, MonthlyAttendanceNotifyView,
+    FacultyDailyAttendanceSummaryView,
     FacultyMonthlyAttendanceReportView
 )
 
@@ -25,4 +26,5 @@ urlpatterns = [
     path('faculty-monthly-report/', FacultyMonthlyAttendanceReportView.as_view(), name='faculty-monthly-attendance-report'),
     path('daily-summary/', DailyAttendanceSummaryView.as_view(), name='daily-attendance-summary'),
     path('monthly-report/', MonthlyAttendanceReportView.as_view(), name='monthly-attendance-report'),
+    path('monthly-report/notify/', MonthlyAttendanceNotifyView.as_view(), name='monthly-attendance-notify'),
 ]

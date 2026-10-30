@@ -217,6 +217,9 @@
         </div>
         <div class="modal-footer">
             <button class="btn btn-secondary" id="viewModalCancel">Close</button>
+            <button class="btn btn-whatsapp" id="resendWhatsAppBtn" style="display: none;">
+                <i class="fab fa-whatsapp"></i> Send on WhatsApp
+            </button>
             <button class="btn btn-primary" id="updateStatusBtn" style="display: none;">Update Status</button>
         </div>
     </div>
@@ -284,7 +287,7 @@
     </div>
 </div>
 
-<script src="{% static 'js/pages/exam_schedule.js' %}?v=7"></script>
+<script src="{% static 'js/pages/exam_schedule.js' %}?v=8"></script>
 <script>
     document.addEventListener('DOMContentLoaded', () => {
         console.log('DOM loaded, initializing ExamSchedule...');

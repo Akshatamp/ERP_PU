@@ -246,6 +246,12 @@ const DailyAttendanceSummary = {
         if (exportPdfBtn) {
             exportPdfBtn.addEventListener('click', () => this.exportMonthlyPDF());
         }
+
+        // Bulk monthly attendance WhatsApp button
+        const sendMonthlyWhatsAppBtn = document.getElementById('sendMonthlyWhatsAppBtn');
+        if (sendMonthlyWhatsAppBtn) {
+            sendMonthlyWhatsAppBtn.addEventListener('click', () => this.sendMonthlyWhatsApp());
+        }
     },
 
     async loadAcademicYears() {
@@ -783,6 +789,8 @@ const DailyAttendanceSummary = {
         document.getElementById('monthlyControls').style.display = 'none';
         document.getElementById('exportBtn').style.display = 'inline-block';
         document.getElementById('exportPdfBtn').style.display = 'none';
+        const waBtnDaily = document.getElementById('sendMonthlyWhatsAppBtn');
+        if (waBtnDaily) waBtnDaily.style.display = 'none';
 
         // Toggle table containers
         const dailyTableContainer = document.getElementById('dailyTableContainer');
@@ -799,6 +807,8 @@ const DailyAttendanceSummary = {
         document.getElementById('monthlyControls').style.display = 'block';
         document.getElementById('exportBtn').style.display = 'inline-block';
         document.getElementById('exportPdfBtn').style.display = 'none';
+        const waBtn = document.getElementById('sendMonthlyWhatsAppBtn');
+        if (waBtn) waBtn.style.display = this.state.isStudent ? 'none' : 'inline-flex';
 
         // Toggle table containers
         const dailyTableContainer = document.getElementById('dailyTableContainer');
@@ -927,6 +937,93 @@ const DailyAttendanceSummary = {
         }
     },
 
+    sendStudentMonthlyWhatsApp(studentId) {
+        return this.sendMonthlyWhatsApp(false, studentId);
+    },
+
+    buildMonthlyNotifyParams() {
+        const month = document.getElementById('monthSelect')?.value;
+        const year = document.getElementById('yearSelect')?.value;
+        if (!month || !year) {
+            Utils.showToast('Select month and year first', 'warning');
+            return null;
+        }
+        const params = { year: parseInt(year), month: parseInt(month) };
+
+        const sectionFilter = document.getElementById('sectionFilterMonth')?.value;
+        if (sectionFilter) params.section_id = sectionFilter;
+        const departmentFilter = document.getElementById('departmentFilterMonth')?.value;
+        if (departmentFilter) params.department_id = departmentFilter;
+        const programFilter = document.getElementById('programFilterMonth')?.value;
+        if (programFilter) params.program_id = programFilter;
+        const academicYearId = document.getElementById('academicYearFilterMonth')?.value;
+        if (academicYearId) params.academic_year_id = academicYearId;
+
+        return params;
+    },
+
+    async sendMonthlyWhatsApp(bulk = true, studentId = null) {
+        const baseParams = this.buildMonthlyNotifyParams();
+        if (!baseParams) return;
+
+        const btn = bulk ? document.getElementById('sendMonthlyWhatsAppBtn') : null;
+        const original = btn ? btn.innerHTML : '';
+        if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Sending...'; }
+
+        try {
+            if (studentId) {
+                const res = await Api.post('/attendance/monthly-report/notify/', { ...baseParams, student_id: studentId, force: true });
+                const count = res?.count || 0;
+                Utils.showToast(
+                    count ? 'Attendance WhatsApp sent successfully.' : 'No attendance data for this student this month.',
+                    count ? 'success' : 'warning'
+                );
+            } else {
+                // Small batches keep each request well under the proxy timeout;
+                // the endpoint is idempotent per month, so re-running (or a
+                // retry) never double-sends a report.
+                const batchSize = 5;
+                let offset = 0;
+                let totalSent = 0;
+                let guard = 0;
+                let completed = true;
+                while (true) {
+                    let res = null;
+                    for (let attempt = 0; attempt < 2; attempt++) {
+                        try {
+                            res = await Api.post('/attendance/monthly-report/notify/', { ...baseParams, limit: batchSize, offset });
+                            break;
+                        } catch (err) {
+                            if (attempt === 1) {
+                                completed = false;
+                                Utils.showToast(
+                                    `Stopped after ${totalSent} student(s); a batch failed. Re-run to continue (reports already sent are skipped).`,
+                                    'warning'
+                                );
+                            }
+                        }
+                    }
+                    if (!res) break;
+                    totalSent += res.count || 0;
+                    if (btn) btn.innerHTML = `<i class="fas fa-spinner fa-spin"></i> Sending... (${totalSent})`;
+                    if (res.done || res.next_offset == null) break;
+                    offset = res.next_offset;
+                    if (++guard > 1000) break;
+                }
+                if (completed) {
+                    Utils.showToast(
+                        totalSent ? `Attendance WhatsApp sent to ${totalSent} student(s).` : 'No attendance data for the selected month.',
+                        totalSent ? 'success' : 'warning'
+                    );
+                }
+            }
+        } catch (error) {
+            Utils.showToast('Failed to send attendance WhatsApp. ' + (error.data?.error || error.data?.detail || ''), 'danger');
+        } finally {
+            if (btn) { btn.disabled = false; btn.innerHTML = original || '<i class="fab fa-whatsapp"></i> Send WhatsApp (All)'; }
+        }
+    },
+
     renderMonthlyView(data) {
         console.log('renderMonthlyView called with data:', data);
 
@@ -938,7 +1035,7 @@ const DailyAttendanceSummary = {
         console.log('Students:', students.length, 'Days:', daysInMonth.length);
 
         if (students.length === 0) {
-            const totalCols = 2 + daysInMonth.length + 1; // Name + Section + Days + Total
+            const totalCols = 2 + daysInMonth.length + 1 + (this.state.isStudent ? 0 : 1); // Name + Section + Days + Total (+ WhatsApp)
             if (thead) thead.innerHTML = '<tr><th>No Data</th></tr>';
             if (tbody) tbody.innerHTML = `<tr><td colspan="${totalCols}" class="text-center text-secondary">No students found for the selected month</td></tr>`;
             return;
@@ -958,8 +1055,13 @@ const DailyAttendanceSummary = {
 
         headerHtml += `
                 <th rowspan="2" style="min-width: 80px;">Total</th>
-            </tr>
         `;
+
+        if (!this.state.isStudent) {
+            headerHtml += `<th rowspan="2" style="min-width: 90px;">WhatsApp</th>`;
+        }
+
+        headerHtml += `</tr>`;
 
         // Update thead
         thead.innerHTML = headerHtml;
@@ -1010,8 +1112,20 @@ const DailyAttendanceSummary = {
 
             rowsHtml += `
                     <td style="text-align: center; font-weight: 600;">${totalPresent}/${totalDays}</td>
-                </tr>
             `;
+
+            if (!this.state.isStudent) {
+                rowsHtml += `
+                    <td style="text-align: center;">
+                        <button class="btn btn-sm btn-whatsapp" title="Send attendance on WhatsApp"
+                            onclick="DailyAttendanceSummary.sendStudentMonthlyWhatsApp(${student.id})">
+                            <i class="fab fa-whatsapp"></i>
+                        </button>
+                    </td>
+                `;
+            }
+
+            rowsHtml += `</tr>`;
         });
 
         console.log('Setting tbody HTML with', rowsHtml.length, 'characters');

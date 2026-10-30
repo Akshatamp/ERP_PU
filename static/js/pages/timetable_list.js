@@ -52,6 +52,9 @@ const TimetableList = {
 
             document.getElementById('publishAllBtn').style.display = 'inline-flex';
 
+            const notifyBtn = document.getElementById('sendTimetableWhatsAppBtn');
+            if (notifyBtn) notifyBtn.style.display = 'inline-flex';
+
         }
 
         // Excel bulk import
@@ -95,6 +98,11 @@ const TimetableList = {
         document.getElementById('addBtn').addEventListener('click', () => this.openModal());
 
         document.getElementById('publishAllBtn').addEventListener('click', () => this.publishAllForSection());
+
+        const notifyBtn = document.getElementById('sendTimetableWhatsAppBtn');
+        if (notifyBtn) {
+            notifyBtn.addEventListener('click', () => this.sendTimetableWhatsApp());
+        }
 
         document.getElementById('resetFilters').addEventListener('click', () => this.resetFilters());
 
@@ -1726,6 +1734,46 @@ const TimetableList = {
         } catch (error) {
 
             Utils.showToast('Failed to publish entries. ' + (error.data?.detail || ''), 'danger');
+
+        }
+
+    },
+
+
+
+    async sendTimetableWhatsApp() {
+
+        if (!this.state.sectionFilter) {
+
+            Utils.showToast('Please select a section first', 'warning');
+
+            return;
+
+        }
+
+        const btn = document.getElementById('sendTimetableWhatsAppBtn');
+        const original = btn ? btn.innerHTML : '';
+        if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Sending...'; }
+
+        try {
+
+            const res = await Api.post('/timetable/timetable/notify-section/', {
+                section_id: parseInt(this.state.sectionFilter)
+            });
+
+            const sent = res?.whatsapp?.sent || 0;
+            const students = res?.students || 0;
+            let msg = `Timetable WhatsApp sent to ${sent} of ${students} student(s).`;
+            if (res?.attachment) msg += ' Source image/PDF attached.';
+            Utils.showToast(msg, sent ? 'success' : 'warning');
+
+        } catch (error) {
+
+            Utils.showToast('Failed to send timetable WhatsApp. ' + (error.data?.error || error.data?.detail || ''), 'danger');
+
+        } finally {
+
+            if (btn) { btn.disabled = false; btn.innerHTML = original; }
 
         }
 

@@ -83,6 +83,25 @@ def send_text_message(phone, message):
         return {"success": False, "error": str(exc)}
 
 
+IMAGE_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.webp'}
+
+
+def _media_kind(filename):
+    """Return (kind, mime) for a filename: ('image', 'image/png') or
+    ('document', 'application/pdf')."""
+    name = (filename or "").rsplit('/', 1)[-1].rsplit('\\', 1)[-1]
+    extension = f".{name.rsplit('.', 1)[-1].lower()}" if '.' in name else ""
+    if extension in IMAGE_EXTENSIONS:
+        mime = {
+            '.jpg': 'image/jpeg',
+            '.jpeg': 'image/jpeg',
+            '.png': 'image/png',
+            '.webp': 'image/webp',
+        }[extension]
+        return "image", mime
+    return "document", "application/pdf"
+
+
 def _upload_media(file_bytes, filename, mime="application/pdf"):
     """Upload a media file to the WhatsApp Cloud API and return its media id."""
     if not _is_configured():
@@ -149,6 +168,39 @@ def send_document_message(phone, media_id, filename, caption):
         return {"success": False, "error": data.get("error", {}).get("message", "Unknown error"), "response": data}
     except requests.RequestException as exc:
         logger.error("WhatsApp document message request failed for %s: %s", recipient, exc)
+        return {"success": False, "error": str(exc)}
+
+
+def send_image_message(phone, media_id, caption=""):
+    """Send a WhatsApp image message via the Cloud API (renders inline)."""
+    if not _is_configured():
+        return {"success": False, "error": "WhatsApp is not configured"}
+
+    recipient = normalize_phone(phone)
+    if not recipient:
+        return {"success": False, "error": f"Invalid phone number: {phone}"}
+
+    payload = {
+        "messaging_product": "whatsapp",
+        "recipient_type": "individual",
+        "to": recipient,
+        "type": "image",
+        "image": {"id": media_id, "caption": caption},
+    }
+
+    try:
+        response = requests.post(_api_url("messages"), headers=_headers(), json=payload, timeout=30)
+        data = response.json()
+        if response.status_code >= 200 and response.status_code < 300 and data.get("messages"):
+            return {
+                "success": True,
+                "message_id": data["messages"][0]["id"],
+                "status": data["messages"][0].get("message_status") or data["messages"][0].get("status") or "sent",
+                "recipient": recipient,
+            }
+        return {"success": False, "error": data.get("error", {}).get("message", "Unknown error"), "response": data}
+    except requests.RequestException as exc:
+        logger.error("WhatsApp image message request failed for %s: %s", recipient, exc)
         return {"success": False, "error": str(exc)}
 
 
@@ -222,6 +274,30 @@ def get_user_phone(user):
                     return value.strip()
 
     return None
+
+
+def _dedupe_by_phone(users):
+    """Keep only one recipient per phone number (first match wins).
+
+    Students without a mobile fall back to a parent's number in
+    ``get_user_phone``, so several accounts can share one inbox. Without this
+    the fan-out would deliver the same notification once per account to the
+    same phone. Recipients without any phone are kept so the caller still logs
+    them as failed (rather than silently dropping them).
+    """
+    seen = set()
+    unique = []
+    for user in users:
+        phone = get_user_phone(user)
+        if not phone:
+            unique.append(user)
+            continue
+        key = normalize_phone(phone) or str(phone).strip()
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(user)
+    return unique
 
 
 def resolve_notification_users(notification):
@@ -301,6 +377,19 @@ def send_notification_via_whatsapp(notification, force=False, attachment=None):
                     "details": [], "error": "", "message": "already-sent"}
 
     recipients = resolve_notification_users(notification)
+    # Student-addressed notifications also target admin roles for in-app
+    # visibility; when whatsapp_audience is 'target_users_only' those extra
+    # roles must not receive the personalized WhatsApp text.
+    if getattr(notification, "whatsapp_audience", "all_targets") == "target_users_only":
+        allowed = set(notification.target_users or [])
+        recipients = [u for u in recipients if u.id in allowed]
+
+    # Several recipients can resolve to the same phone (students without a
+    # mobile fall back to a parent's number, so siblings share one inbox).
+    # Collapse them so one send never delivers the same message twice to a
+    # single number.
+    recipients = _dedupe_by_phone(recipients)
+
     body = f"{notification.title}\n\n{notification.message}"
 
     if not recipients:
@@ -349,8 +438,10 @@ def send_notification_via_whatsapp(notification, force=False, attachment=None):
         attachment_filename = stored[1] if stored else ""
     media_id = None
     upload_error = ""
+    media_kind = "document"
     if attachment_data:
-        upload = _upload_media(attachment_data, attachment_filename)
+        media_kind, media_mime = _media_kind(attachment_filename)
+        upload = _upload_media(attachment_data, attachment_filename, media_mime)
         if upload.get("success"):
             media_id = upload["media_id"]
         else:
@@ -360,48 +451,69 @@ def send_notification_via_whatsapp(notification, force=False, attachment=None):
                 notification.id, upload_error,
             )
 
-    results = []
+    from utils.notify import run_parallel
 
-    for user in recipients:
-        phone = get_user_phone(user)
-        if not phone:
-            results.append(
-                {"user_id": user.id, "phone": "", "success": False, "error": "No phone number on user profile"}
-            )
-            continue
-        used_type = "text"
-        result = send_text_message(phone, body)
-        if media_id:
-            doc_result = send_document_message(phone, media_id, attachment_filename, body)
-            if doc_result.get("success"):
-                result = doc_result
-                used_type = "document"
-            else:
-                logger.warning(
-                    "WhatsApp document send failed for notification %s to %s (%s); fell back to text",
-                    notification.id, phone, doc_result.get("error"),
-                )
-        error_detail = result.get("error") or ""
-        if upload_error:
-            error_detail = f"attachment upload failed: {upload_error}" + (f"; {error_detail}" if error_detail else "")
+    def _send_one(user):
         try:
-            WhatsAppMessage.objects.create(
-                notification=notification,
-                recipient=user,
-                phone=result.get("recipient") or normalize_phone(phone) or "",
-                message_type=used_type,
-                direction="outbound",
-                message_body=body,
-                status=result.get("status") or ("sent" if result["success"] else "failed"),
-                message_id=result.get("message_id") or "",
-                error_detail=error_detail,
-            )
+            phone = get_user_phone(user)
+            if not phone:
+                return {"user_id": user.id, "phone": "", "success": False,
+                        "error": "No phone number on user profile"}
+            used_type = "text"
+            # Exactly one message per recipient: when an attachment is available
+            # send it with the body as its caption, otherwise send plain text.
+            # Text is only used as a fallback if the media send fails, so a
+            # notification carrying an attachment never reaches a recipient twice.
+            if media_id:
+                if media_kind == "image":
+                    result = send_image_message(phone, media_id, body)
+                else:
+                    result = send_document_message(phone, media_id, attachment_filename, body)
+                if result.get("success"):
+                    used_type = media_kind
+                else:
+                    logger.warning(
+                        "WhatsApp %s send failed for notification %s to %s (%s); falling back to text",
+                        media_kind, notification.id, phone, result.get("error"),
+                    )
+                    result = send_text_message(phone, body)
+                    used_type = "text"
+            else:
+                result = send_text_message(phone, body)
+            error_detail = result.get("error") or ""
+            if upload_error:
+                error_detail = f"attachment upload failed: {upload_error}" + (f"; {error_detail}" if error_detail else "")
+            try:
+                WhatsAppMessage.objects.create(
+                    notification=notification,
+                    recipient=user,
+                    phone=result.get("recipient") or normalize_phone(phone) or "",
+                    message_type=used_type,
+                    direction="outbound",
+                    message_body=body,
+                    status=result.get("status") or ("sent" if result["success"] else "failed"),
+                    message_id=result.get("message_id") or "",
+                    error_detail=error_detail,
+                )
+            except Exception as exc:
+                logger.error(
+                    "Failed to log WhatsApp message for notification %s, user %s: %s",
+                    notification.id, user.id, exc,
+                )
+            return {"user_id": user.id, "phone": phone, **result}
         except Exception as exc:
-            logger.error(
-                "Failed to log WhatsApp message for notification %s, user %s: %s",
-                notification.id, user.id, exc,
-            )
-        results.append({"user_id": user.id, "phone": phone, **result})
+            logger.exception("WhatsApp send failed for user %s", getattr(user, "id", None))
+            return {"user_id": getattr(user, "id", None), "phone": "",
+                    "success": False, "error": str(exc)}
+
+    # Fan out concurrently so a notification addressed to a whole section (e.g.
+    # the timetable message) does not serialize one Meta Graph call per student.
+    institution = getattr(notification, "institution", None)
+    raw_results = run_parallel(institution, [lambda u=u: _send_one(u) for u in recipients])
+    results = [
+        r if r is not None else {"user_id": None, "phone": "", "success": False, "error": "send failed"}
+        for r in raw_results
+    ]
 
     successes = sum(1 for r in results if r.get("success"))
     return {"success": True, "total": len(results), "sent": successes, "details": results}

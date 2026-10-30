@@ -6,6 +6,7 @@ from .views import (
     TimetableColumnListCreateView, TimetableColumnDetailView,
     TimetableEntryListCreateView, TimetableEntryDetailView,
     TimetablePublishView, TimetableViewBySection, TimetableViewByFaculty,
+    TimetableSectionNotifyView,
     TimetableImportBatchListView, TimetableImportBatchDestroyView,
     TimetableImportBatchFileView
 )
@@ -28,6 +29,7 @@ urlpatterns = [
     path('timetable-entries/', TimetableEntryListCreateView.as_view(), name='timetable-entry-list-create'),
     path('timetable-entries/<int:pk>/', TimetableEntryDetailView.as_view(), name='timetable-entry-detail'),
     path('timetable-entries/publish/', TimetablePublishView.as_view(), name='timetable-publish'),
+    path('timetable/notify-section/', TimetableSectionNotifyView.as_view(), name='timetable-notify-section'),
     path('timetable/by-section/', TimetableViewBySection.as_view(), name='timetable-by-section'),
     path('timetable/by-faculty/', TimetableViewByFaculty.as_view(), name='timetable-by-faculty'),
 ]

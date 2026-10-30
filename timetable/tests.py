@@ -1,8 +1,9 @@
-from django.test import TestCase, override_settings
+from django.test import TestCase, TransactionTestCase, override_settings
 import io
 import os
 import shutil
 import tempfile
+from unittest import mock
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from openpyxl import Workbook
@@ -341,6 +342,7 @@ class TimetableImportAttachmentTests(TestCase):
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data['created'], 1, response.data)
         self.assertIsNotNone(response.data.get('batch_id'))
+        self.assertIs(response.data.get('attachment_stored'), True)
 
         batch = TimetableImportBatch.objects.get()
         self.assertEqual(batch.academic_year, self.academic_year)
@@ -400,6 +402,7 @@ class TimetableImportAttachmentTests(TestCase):
         response = self.commit()
         self.assertEqual(response.status_code, 200, response.data)
         self.assertNotIn('batch_id', response.data)
+        self.assertNotIn('attachment_stored', response.data)
         self.assertEqual(TimetableImportBatch.objects.count(), 0)
         self.assertEqual(TimetableEntry.objects.count(), 1)
 
@@ -409,6 +412,9 @@ class TimetableImportAttachmentTests(TestCase):
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data['created'], 0, response.data)
         self.assertEqual(TimetableImportBatch.objects.count(), 0)
+        # The image cannot be shown anywhere without a section, so the
+        # response must say it was not stored instead of passing silently.
+        self.assertIs(response.data.get('attachment_stored'), False)
 
     def test_hod_outside_department_creates_no_batch(self):
         self.allocation.delete()
@@ -489,6 +495,48 @@ class TimetableImportAttachmentTests(TestCase):
         })
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data['attachments'], [])
+
+    def test_by_section_returns_attachments_when_the_viewer_year_differs(self):
+        # The requested year is whatever the viewer's dropdown or profile
+        # says, and it can disagree with the section's own year (a profile
+        # rolled forward to the current year while the section was not).
+        # The section is the year-precise key, so the documents must still
+        # come back rather than the card silently hiding.
+        self.commit(image=image_file())
+        other_year = AcademicYear.objects.create(
+            year='2026-27', start_date='2026-06-01', end_date='2027-03-31', is_current=True
+        )
+        response = self.api('get', BY_SECTION_URL, self.super_admin, data={
+            'section_id': self.section.id,
+            'academic_year_id': other_year.id,
+        })
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(len(response.data['attachments']), 1)
+        self.assertTrue(response.data['attachments'][0]['has_image'])
+
+    def test_student_still_receives_attachments_when_their_profile_year_differs(self):
+        self.commit(image=image_file())
+        other_year = AcademicYear.objects.create(
+            year='2026-27', start_date='2026-06-01', end_date='2027-03-31', is_current=True
+        )
+        response = self.api('get', BY_SECTION_URL, self.student_user, data={
+            'section_id': self.section.id,
+            'academic_year_id': other_year.id,
+        })
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(len(response.data['attachments']), 1)
+
+    def test_batch_list_filters_by_section_alone(self):
+        self.commit(image=image_file())
+        response = self.api('get', BATCHES_URL, self.super_admin,
+                            data={'section_id': self.section.id})
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(len(response.data), 1)
+
+        missing = self.api('get', BATCHES_URL, self.super_admin,
+                           data={'section_id': self.other_section.id})
+        self.assertEqual(missing.status_code, 200, missing.data)
+        self.assertEqual(missing.data, [])
 
     def test_faculty_view_carries_attachments_for_the_chosen_section(self):
         self.commit(image=image_file())
@@ -970,6 +1018,39 @@ class TimetableImportDocumentOnlyTests(TestCase):
         self.assertEqual(list(batch.sections.all()), [self.section])
         self.assertEqual(batch.created_count, 1)
 
+    def test_failed_workbook_import_stores_the_document_against_the_named_section(self):
+        # With no created rows there is nothing to take a section from, so
+        # the request's own section/year fields (the picker) back the batch
+        # and the image is kept instead of vanishing with the row errors.
+        FacultySubjectAllocation.objects.filter(faculty=self.faculty).update(is_active=False)
+        response = self.api('post', IMPORT_URL, self.super_admin, data={
+            'file': _make_timetable_xlsx([_tt_row(faculty_email=self.faculty.email)]),
+            'image': image_file(),
+            'section_id': self.section.id,
+            'academic_year_id': self.academic_year.id,
+        }, format='multipart')
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['created'], 0, response.data)
+        self.assertTrue(response.data['errors'])
+        self.assertIs(response.data.get('attachment_stored'), True)
+        self.assertIsNotNone(response.data.get('batch_id'))
+
+        batch = TimetableImportBatch.objects.get()
+        self.assertTrue(batch.has_image)
+        self.assertEqual(list(batch.sections.all()), [self.section])
+        self.assertEqual(batch.created_count, 0)
+
+    def test_failed_workbook_import_without_a_target_is_flagged_not_stored(self):
+        FacultySubjectAllocation.objects.filter(faculty=self.faculty).update(is_active=False)
+        response = self.api('post', IMPORT_URL, self.super_admin, data={
+            'file': _make_timetable_xlsx([_tt_row(faculty_email=self.faculty.email)]),
+            'image': image_file(),
+        }, format='multipart')
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['created'], 0, response.data)
+        self.assertIs(response.data.get('attachment_stored'), False)
+        self.assertEqual(TimetableImportBatch.objects.count(), 0)
+
     def test_document_only_batch_reaches_view_timetable(self):
         self.store(image=image_file(), pdf=pdf_file(), **self.target())
         response = self.api('get', BY_SECTION_URL, self.super_admin, data=self.target())
@@ -1007,3 +1088,154 @@ class TimetableImportDocumentOnlyTests(TestCase):
                             format='multipart')
         self.assertEqual(response.status_code, 400, response.data)
         self.assertEqual(response.data['detail'], 'No file was uploaded.')
+
+
+class TimetableSectionNotifyFlowTests(TransactionTestCase):
+    """The publish endpoint auto-sends a section's timetable, and the
+    notify-section endpoint re-sends it on demand to all section students.
+
+    Uses TransactionTestCase so the publish view's ``transaction.on_commit``
+    callback actually fires (with the institution context still active) instead
+    of being deferred and discarded like in a wrapping ``TestCase``.
+    """
+
+    def setUp(self):
+        from notification.models import Notification
+        self.Notification = Notification
+
+        set_allow_all(True)
+        self.institution = Institution.objects.create(name='Notify College', short_name='NC')
+        set_current_institution(self.institution)
+
+        self.super_admin_role = Role.objects.create(name='super_admin', hierarchy_level=1)
+        self.student_role = Role.objects.create(name='student', hierarchy_level=8)
+        self.super_admin = CustomUser.objects.create(
+            username='nsuper', email='nsuper@notify.com', role=self.super_admin_role,
+            institution=self.institution, first_name='Not', last_name='Admin'
+        )
+
+        self.academic_year = AcademicYear.objects.create(
+            year='2025-26', start_date='2025-06-01', end_date='2026-03-31', is_current=True
+        )
+        self.department = Department.objects.create(code='SCI', name='Science', short_name='SCI')
+        self.program = Program.objects.create(
+            department=self.department, code='PCMB', name='PCMB', short_name='PCMB'
+        )
+        self.course_year = CourseYear.objects.create(
+            program=self.program, year_number=1, name='Year I', academic_year=self.academic_year
+        )
+        self.section = Section.objects.create(course_year=self.course_year, name='A')
+
+        self.subject_master = SubjectMaster.objects.create(code='ENG', name='English')
+        self.course_subject = CourseSubject.objects.create(
+            course_year=self.course_year, subject=self.subject_master
+        )
+        self.time_slot = TimeSlot.objects.create(
+            slot_number=1, start_time='09:00:00', end_time='10:00:00'
+        )
+        self.classroom = Classroom.objects.create(room_number='R101', building='Main', capacity=60)
+
+        def make_student(username, email, sid):
+            user = CustomUser.objects.create(
+                username=username, email=email, phone='9876543210', role=self.student_role,
+                institution=self.institution, first_name='Tim', last_name='Student'
+            )
+            return Student.objects.create(
+                user=user, student_id=sid, department=self.department,
+                program=self.program, current_year=self.course_year,
+                current_section=self.section, academic_year=self.academic_year,
+                admission_type='regular', date_of_birth='2008-01-01',
+                gender='female', institution=self.institution
+            )
+
+        self.student_a = make_student('tstu_a', 'tstu_a@test.com', 'NC9001')
+        self.student_b = make_student('tstu_b', 'tstu_b@test.com', 'NC9002')
+
+    def _entry(self, published):
+        return TimetableEntry.objects.create(
+            course_year=self.course_year, section=self.section,
+            course_subject=self.course_subject, classroom=self.classroom,
+            faculty=self.super_admin,
+            day='monday', time_slot=self.time_slot, academic_year=self.academic_year,
+            is_published=published, institution=self.institution,
+        )
+
+    @mock.patch('utils.email.send_email_message',
+                return_value={'success': True, 'status': 'sent'})
+    @mock.patch('utils.whatsapp.send_text_message',
+                return_value={'success': True, 'status': 'sent',
+                              'message_id': 'wamid-tt', 'recipient': '+919876543210'})
+    def test_notify_section_creates_notification_for_all_students(self, send_text, send_email):
+        self._entry(published=True)
+
+        client = auth_client(self.super_admin)
+        response = client.post('/api/timetable/timetable/notify-section/', {
+            'section_id': self.section.id,
+        }, format='json')
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['students'], 2)
+
+        set_current_institution(self.institution)
+        notification = self.Notification.objects.get(notification_type='timetable')
+        self.assertCountEqual(
+            notification.target_users,
+            [self.student_a.user_id, self.student_b.user_id],
+        )
+        self.assertIn('English', notification.message)
+        self.assertIn('/timetable/view/', notification.message)
+        self.assertEqual(notification.whatsapp_audience, 'target_users_only')
+
+    def test_notify_section_requires_published_entries(self):
+        client = auth_client(self.super_admin)
+        response = client.post('/api/timetable/timetable/notify-section/', {
+            'section_id': self.section.id,
+        }, format='json')
+
+        self.assertEqual(response.status_code, 400, response.data)
+
+    @mock.patch('utils.email.send_email_message',
+                return_value={'success': True, 'status': 'sent'})
+    @mock.patch('utils.whatsapp.send_text_message',
+                return_value={'success': True, 'status': 'sent',
+                              'message_id': 'wamid-tt', 'recipient': '+919876543210'})
+    def test_publish_auto_notifies_section_students(self, send_text, send_email):
+        entry = self._entry(published=False)
+
+        client = auth_client(self.super_admin)
+        response = client.post('/api/timetable/timetable-entries/publish/', {
+            'ids': [entry.id],
+        }, format='json')
+        self.assertEqual(response.status_code, 200, response.data)
+
+        entry.refresh_from_db()
+        self.assertTrue(entry.is_published)
+
+        set_current_institution(self.institution)
+        self.assertTrue(
+            self.Notification.objects.filter(notification_type='timetable').exists()
+        )
+
+    @mock.patch('utils.email.send_email_message',
+                return_value={'success': True, 'status': 'sent'})
+    @mock.patch('utils.whatsapp.send_text_message',
+                return_value={'success': True, 'status': 'sent',
+                              'message_id': 'wamid-tt', 'recipient': '+919876543210'})
+    def test_republishing_already_published_entries_does_not_resend(self, send_text, send_email):
+        """Publishing the same entries twice must not spam students: only a
+        draft -> published transition sends, a no-op re-publish sends nothing."""
+        entry = self._entry(published=False)
+        client = auth_client(self.super_admin)
+
+        client.post('/api/timetable/timetable-entries/publish/', {'ids': [entry.id]}, format='json')
+        set_current_institution(self.institution)
+        self.assertEqual(
+            self.Notification.objects.filter(notification_type='timetable').count(), 1
+        )
+
+        client.post('/api/timetable/timetable-entries/publish/', {'ids': [entry.id]}, format='json')
+        set_current_institution(self.institution)
+        self.assertEqual(
+            self.Notification.objects.filter(notification_type='timetable').count(), 1
+        )
+        self.assertEqual(send_text.call_count, 1)

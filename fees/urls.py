@@ -16,6 +16,7 @@ urlpatterns = [
     path('fee-payments/<int:payment_id>/receipt-pdf/', views.FeeReceiptPDFView.as_view(), name='fee-payment-receipt-pdf'),
     path('fee-payments/student-summary/', views.StudentFeeSummaryView.as_view(), name='student-fee-summary'),
     path('fee-payments/remind/', views.FeePendingReminderView.as_view(), name='fee-pending-reminder'),
+    path('fee-payments/remind-bulk/', views.FeePendingReminderBulkView.as_view(), name='fee-pending-reminder-bulk'),
     path('fee-payments/due-report/', views.FeeDueReportView.as_view(), name='fee-due-report'),
     path('fee-payments/daily-collection/', views.DailyCollectionReportView.as_view(), name='daily-collection-report'),
     path('fee-payments/revenue-report/', views.RevenueReportView.as_view(), name='revenue-report'),

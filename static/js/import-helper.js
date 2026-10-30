@@ -413,6 +413,12 @@ const ImportHelper = {
                 <strong>Source document stored.</strong> It is now shown on the View Timetable
                 page for the section(s) this import populated.
             </div>`;
+        } else if (!preview && result.attachment_stored === false) {
+            html += `<div class="alert alert-warning" style="display: block; margin-top: 12px; padding: 12px; border-radius: 6px;">
+                <strong>Source document was not stored.</strong> No timetable rows were imported,
+                so there was no section to attach it to. The file is still selected below: fix the
+                errors and import again, or add it on its own with the Upload button.
+            </div>`;
         }
 
         container.innerHTML = html;

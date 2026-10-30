@@ -1,6 +1,7 @@
 from django.test import TestCase
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
+from unittest import mock
 
 from institution.models import Institution, set_current_institution, set_allow_all
 from accounts.models import CustomUser, Role
@@ -442,3 +443,84 @@ class ElectiveTargetingTests(TestCase):
             student_ids,
             {self.kannada_student.student_id, self.hindi_student.student_id}
         )
+
+    @mock.patch('utils.whatsapp.send_text_message',
+                return_value={'success': True, 'status': 'sent',
+                              'message_id': 'wamid-x', 'recipient': '+919000000000'})
+    def test_create_response_includes_notification_id(self, send_text):
+        response = self._create_schedule(self.kannada)
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertIn('notification_id', response.data)
+        self.assertIsNotNone(response.data['notification_id'])
+
+    @mock.patch('utils.whatsapp.send_text_message',
+                return_value={'success': True, 'status': 'sent',
+                              'message_id': 'wamid-x', 'recipient': '+919000000000'})
+    def test_message_includes_venue_and_section(self, send_text):
+        from notification.models import Notification
+
+        classroom = Classroom.objects.create(room_number='R9', building='Block B', capacity=40)
+        client = auth_client(self.super_admin)
+        response = client.post(
+            '/api/examination/exam-schedules/',
+            {
+                'exam_type': self.exam_type.id,
+                'course_year': self.course_year.id,
+                'course_subject': self.english.id,
+                'section': self.section.id,
+                'academic_year': self.academic_year.id,
+                'exam_date': '2026-11-20',
+                'start_time': '09:00:00',
+                'end_time': '12:00:00',
+                'classroom': classroom.id,
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+
+        set_current_institution(self.institution)
+        notification = Notification.objects.filter(notification_type='exam').order_by('-id').first()
+        self.assertIn('Venue: R9, Block B', notification.message)
+        self.assertIn('Section:', notification.message)
+
+    @mock.patch('utils.whatsapp.send_text_message',
+                return_value={'success': True, 'status': 'sent',
+                              'message_id': 'wamid-x', 'recipient': '+919000000000'})
+    def test_reschedule_notifies_students_again(self, send_text):
+        from notification.models import Notification
+
+        response = self._create_schedule(self.english)
+        self.assertEqual(response.status_code, 201, response.data)
+        set_current_institution(self.institution)
+        schedule = ExamSchedule.objects.order_by('-id').first()
+
+        set_current_institution(self.institution)
+        before = Notification.objects.filter(notification_type='exam').count()
+
+        client = auth_client(self.super_admin)
+        resp = client.patch(
+            f'/api/examination/exam-schedules/{schedule.id}/',
+            {'exam_date': '2026-12-01'},
+            format='json',
+        )
+        self.assertEqual(resp.status_code, 200, resp.data)
+
+        set_current_institution(self.institution)
+        after = Notification.objects.filter(notification_type='exam').count()
+        self.assertEqual(after, before + 1)
+
+    @mock.patch('utils.whatsapp.send_text_message',
+                return_value={'success': True, 'status': 'sent',
+                              'message_id': 'wamid-x', 'recipient': '+919000000000'})
+    def test_notify_endpoint_resends_to_students(self, send_text):
+        response = self._create_schedule(self.kannada)
+        self.assertEqual(response.status_code, 201, response.data)
+        set_current_institution(self.institution)
+        schedule = ExamSchedule.objects.order_by('-id').first()
+
+        client = auth_client(self.super_admin)
+        resp = client.post(f'/api/examination/exam-schedules/{schedule.id}/notify/')
+        self.assertEqual(resp.status_code, 200, resp.data)
+        self.assertTrue(resp.data['success'])
+        self.assertEqual(resp.data['students'], 1)
+        self.assertIn('notification_id', resp.data)
