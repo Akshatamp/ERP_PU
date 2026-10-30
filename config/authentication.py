@@ -1,4 +1,5 @@
 from rest_framework_simplejwt.authentication import JWTAuthentication
+from django.core.exceptions import ObjectDoesNotExist
 from institution.models import clear_institution, set_current_institution, set_allow_all
 
 
@@ -26,9 +27,27 @@ class InstitutionAwareJWTAuthentication(JWTAuthentication):
             elif hasattr(user, 'employee_profile') and user.employee_profile and hasattr(user.employee_profile, 'institution') and user.employee_profile.institution:
                 # Employee users have institution on their employee_profile
                 set_current_institution(user.employee_profile.institution)
-            elif hasattr(user, 'alumni_profile') and user.alumni_profile and user.alumni_profile.student.institution:
-                # Alumni users have institution on their alumni_profile.student.institution
-                set_current_institution(user.alumni_profile.student.institution)
+            elif hasattr(user, 'alumni_profile') and user.alumni_profile:
+                # Alumni users carry institution on their profile, or (when the
+                # profile has no linked Student) fall back to the Student's
+                # institution. The Student link is nullable, so guard it.
+                alumni = user.alumni_profile
+                alumni_institution = None
+                try:
+                    alumni_institution = alumni.institution
+                except (AttributeError, ObjectDoesNotExist):
+                    pass
+                if not alumni_institution:
+                    alumni_student = getattr(alumni, 'student', None)
+                    if alumni_student is not None:
+                        try:
+                            alumni_institution = alumni_student.institution
+                        except (AttributeError, ObjectDoesNotExist):
+                            pass
+                if alumni_institution:
+                    set_current_institution(alumni_institution)
+                else:
+                    clear_institution()
             else:
                 role_name = getattr(getattr(user, 'role', None), 'name', None)
                 if role_name in {'platform_admin', 'super_admin'}:

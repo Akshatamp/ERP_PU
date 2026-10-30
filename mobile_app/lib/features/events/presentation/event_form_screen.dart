@@ -31,7 +31,7 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
 
   DateTime _start = DateTime.now().add(const Duration(hours: 1));
   DateTime? _end;
-  bool _isGlobal = false;
+  bool _isGlobal = true;
 
   late final Set<int> _roleIds;
   late final Set<int> _deptIds;
@@ -53,7 +53,7 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
     final start = Fmt.tryParse(e?.startAt);
     if (start != null) _start = start;
     _end = Fmt.tryParse(e?.endAt);
-    _isGlobal = e?.isGlobal ?? false;
+    _isGlobal = e?.isGlobal ?? true;
     _roleIds = {...?e?.targetRoles};
     _deptIds = {...?e?.targetDepartments};
     _sectionIds = {...?e?.targetSections};
@@ -122,16 +122,23 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
       _toast('Enter a title for the event.');
       return;
     }
+    final noAudience =
+        _roleIds.isEmpty && _deptIds.isEmpty && _sectionIds.isEmpty;
+    final publishWide = publishAfter && noAudience && !_isGlobal;
     final draft = EventDraft(
       title: title,
       description: _description.text.trim(),
       venue: _venue.text.trim(),
       startAt: _start,
       endAt: _end,
-      isGlobal: _isGlobal,
-      targetRoles: _isGlobal ? const [] : _roleIds.toList(),
-      targetDepartments: _isGlobal ? const [] : _deptIds.toList(),
-      targetSections: _isGlobal ? const [] : _sectionIds.toList(),
+      isGlobal: _isGlobal || publishWide,
+      targetRoles: (_isGlobal || publishWide) ? const [] : _roleIds.toList(),
+      targetDepartments: (_isGlobal || publishWide)
+          ? const []
+          : _deptIds.toList(),
+      targetSections: (_isGlobal || publishWide)
+          ? const []
+          : _sectionIds.toList(),
       newImagePaths: _newImages,
       removeImageIds: _removals.toList(),
     );
@@ -145,7 +152,13 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
         saved = (await repo.publish(saved.id)).event;
       }
       if (!mounted) return;
-      _toast(publishAfter ? 'Event published.' : 'Event saved.');
+      _toast(
+        publishAfter
+            ? (publishWide
+                  ? 'Event published to the whole institution.'
+                  : 'Event published.')
+            : 'Event saved.',
+      );
       Navigator.of(context).pop(true);
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -369,6 +382,20 @@ class _EventFormScreenState extends ConsumerState<EventFormScreen> {
                     ),
                   ],
                 ),
+                if (!_isGlobal &&
+                    _roleIds.isEmpty &&
+                    _deptIds.isEmpty &&
+                    _sectionIds.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      'No audience selected — "Save & publish" will publish '
+                      'to the whole institution.',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
                 const SizedBox(height: 24),
               ],
             ),

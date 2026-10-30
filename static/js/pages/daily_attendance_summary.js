@@ -490,8 +490,9 @@ const DailyAttendanceSummary = {
         const thead = table.querySelector('thead');
         const tbody = document.getElementById('dailyAttendanceBody');
 
-        // Restore daily view header
-        const dailyHeader = `
+        // A single status per student: the record most recently updated that
+        // day (a later edit to `absent` therefore wins over an older session).
+        thead.innerHTML = `
             <tr>
                 <th style="width: 120px;">Student ID</th>
                 <th style="width: 120px;">Roll Number</th>
@@ -502,7 +503,6 @@ const DailyAttendanceSummary = {
                 <th style="width: 160px;">Overall Attendance</th>
             </tr>
         `;
-        thead.innerHTML = dailyHeader;
 
         let students = this.state.studentsData;
 
@@ -522,7 +522,6 @@ const DailyAttendanceSummary = {
         }
 
         tbody.innerHTML = students.map(student => {
-            const dailyStatus = this.getDailyStatusBadge(student.daily_status);
             const overallPercentage = student.overall_percentage || 0;
             const overallColor = this.getPercentageColorClass(overallPercentage);
 
@@ -533,7 +532,7 @@ const DailyAttendanceSummary = {
                     <td>${Utils.escapeHtml(`${student.first_name} ${student.last_name}`.trim())}</td>
                     <td>${Utils.escapeHtml(student.section_name || '-')}</td>
                     <td>${Utils.escapeHtml(student.program_name || '-')}</td>
-                    <td>${dailyStatus}</td>
+                    <td>${this.getDailyStatusBadge(student.daily_status)}</td>
                     <td>
                         <span style="font-weight: 600; color: ${overallColor};">${overallPercentage.toFixed(1)}%</span>
                         <small class="text-muted">(${student.overall_present}/${student.overall_total_classes})</small>
@@ -565,12 +564,24 @@ const DailyAttendanceSummary = {
 
     updateStats(response) {
         const total = response.total_students || 0;
-        const students = response.results || [];
+        const stats = response.stats;
 
-        const present = students.filter(s => s.daily_status === 'present').length;
-        const absent = students.filter(s => s.daily_status === 'absent').length;
-        const leave = students.filter(s => ['leave', 'medical_leave'].includes(s.daily_status)).length;
-        const notMarked = students.filter(s => s.daily_status === 'not_marked').length;
+        // The backend counts each subject-session record (a student with two
+        // subjects that day contributes two entries), so the cards reflect
+        // every session rather than one collapsed status per student.
+        let present, absent, leave, notMarked;
+        if (stats) {
+            present = stats.present || 0;
+            absent = stats.absent || 0;
+            leave = stats.leave || 0;
+            notMarked = stats.not_marked || 0;
+        } else {
+            const students = response.results || [];
+            present = students.filter(s => s.daily_status === 'present').length;
+            absent = students.filter(s => s.daily_status === 'absent').length;
+            leave = students.filter(s => ['leave', 'medical_leave'].includes(s.daily_status)).length;
+            notMarked = students.filter(s => s.daily_status === 'not_marked').length;
+        }
 
         document.getElementById('statTotal').textContent = total;
         document.getElementById('statPresent').textContent = present;
@@ -594,6 +605,9 @@ const DailyAttendanceSummary = {
             existingModal.remove();
         }
 
+        // Single status for the selected date (most recently updated record).
+        const statusBlock = `<p><strong>Daily Status (${this.state.selectedDate}):</strong> ${this.getDailyStatusBadge(student.daily_status)}</p>`;
+
         const modalHtml = `
             <div class="modal" id="studentDetailModal" style="display: none;">
                 <div class="modal-content modal-content-lg">
@@ -611,7 +625,7 @@ const DailyAttendanceSummary = {
                             </div>
                             <div class="col-md-6">
                                 <p><strong>Program:</strong> ${Utils.escapeHtml(student.program_name || '-')}</p>
-                                <p><strong>Daily Status (${this.state.selectedDate}):</strong> ${this.getDailyStatusBadge(student.daily_status)}</p>
+                                ${statusBlock}
                                 <p><strong>Overall Attendance:</strong> ${student.overall_percentage.toFixed(1)}%</p>
                             </div>
                         </div>
@@ -669,19 +683,22 @@ const DailyAttendanceSummary = {
             return;
         }
 
+        // Single "Daily Status" column - the most recently updated record.
         const headers = ['Student ID', 'Roll Number', 'Name', 'Section', 'Program', 'Daily Status', 'Overall %', 'Present', 'Absent', 'Leave'];
-        const rows = this.state.studentsData.map(s => [
-            s.student_id,
-            s.roll_number,
-            `${s.first_name} ${s.last_name}`,
-            s.section_name || '',
-            s.program_name || '',
-            s.daily_status,
-            s.overall_percentage.toFixed(1) + '%',
-            s.overall_present,
-            s.overall_absent,
-            s.overall_leave
-        ]);
+        const rows = this.state.studentsData.map(s => {
+            return [
+                s.student_id,
+                s.roll_number,
+                `${s.first_name} ${s.last_name}`,
+                s.section_name || '',
+                s.program_name || '',
+                s.daily_status,
+                s.overall_percentage.toFixed(1) + '%',
+                s.overall_present,
+                s.overall_absent,
+                s.overall_leave
+            ];
+        });
 
         let csvContent = headers.join(',') + '\n';
         rows.forEach(row => {
@@ -922,10 +939,7 @@ const DailyAttendanceSummary = {
                 params.academic_year_id = academicYearId;
             }
 
-            console.log('Loading monthly report with params:', params);
-
             const response = await Api.get('/attendance/monthly-report/', params);
-            console.log('Monthly report response:', response);
 
             this.state.monthlyData = response;
             this.renderMonthlyView(response);

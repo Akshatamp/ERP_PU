@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/common.dart';
+import '../../academic/data/academic_repository.dart';
 import '../../assignments/data/assignment_repository.dart';
 import '../../attendance/data/attendance_repository.dart';
 import '../data/exam_repository.dart';
@@ -45,14 +46,35 @@ class _MarksEntryScreenState extends ConsumerState<MarksEntryScreen> {
       _saveError = null;
     });
     try {
-      // Roster via the schedule's section; existing entries merged in.
+      // Roster via the schedule's section; existing entries merged in. An
+      // elective exam (e.g. a language) must only list students registered
+      // for that subject — resolve the elective's course-subject from the
+      // faculty's own allocations (section + subject code) and pass it so
+      // the server narrows the roster (mirrors `marks_entry.js`).
       final sectionId = widget.schedule.sectionId;
       final entries = await ref
           .read(examRepositoryProvider)
           .marks(examScheduleId: widget.schedule.id);
       List<RosterStudent> roster = const [];
       if (sectionId != null) {
-        roster = await ref.read(attendanceRepositoryProvider).roster(sectionId);
+        int? electiveSubjectId;
+        try {
+          final allocations = await ref.read(myAllocationsProvider.future);
+          for (final a in allocations) {
+            if (a.isElective &&
+                a.sectionId == sectionId &&
+                a.subjectCode == widget.schedule.subjectCode) {
+              electiveSubjectId = a.courseSubjectId;
+              break;
+            }
+          }
+        } catch (_) {
+          // Offline or allocation fetch failed — fall back to the whole
+          // section rather than blocking the marks grid.
+        }
+        roster = await ref
+            .read(attendanceRepositoryProvider)
+            .roster(sectionId, electiveSubjectId: electiveSubjectId);
       }
       final byStudent = {for (final e in entries) e.studentPk: e};
       final rows = <MarksGridRow>[];

@@ -5,7 +5,6 @@ from django.db.models import Q
 from django.utils import timezone
 from .models import Attendance, AttendanceRecord, FacultyDailyAttendance
 from academic.models import FacultySubjectAllocation, CourseSubject
-from student.models import Student, StudentLeave
 from timetable.models import TimeSlot
 
 class AttendanceRecordSerializer(serializers.ModelSerializer):
@@ -29,8 +28,8 @@ class AttendanceListSerializer(serializers.ModelSerializer):
         model = Attendance
         fields = [
             'id', 'faculty', 'faculty_name', 'course_subject', 'subject_code', 'subject_name',
-            'section', 'section_name', 'date', 'time_slot', 'status', 'academic_year', 'total_present',
-            'total_students', 'created_at', 'records'
+            'section', 'section_name', 'date', 'time_slot', 'status', 'academic_year', 'remarks',
+            'total_present', 'total_students', 'created_at', 'records'
         ]
 
 class AttendanceDetailSerializer(serializers.ModelSerializer):
@@ -46,7 +45,7 @@ class AttendanceDetailSerializer(serializers.ModelSerializer):
         model = Attendance
         fields = [
             'id', 'faculty', 'faculty_name', 'course_subject', 'subject_code', 'subject_name',
-            'section', 'section_name', 'date', 'time_slot', 'status', 'academic_year',
+            'section', 'section_name', 'date', 'time_slot', 'status', 'academic_year', 'remarks',
             'total_present', 'total_students', 'created_at', 'records'
         ]
 
@@ -141,18 +140,6 @@ class AttendanceCreateSerializer(serializers.ModelSerializer):
         for record_data in records_data:
             AttendanceRecord.objects.create(attendance=attendance, **record_data)
 
-        # Override status for students with approved leave on this date
-        for record_data in records_data:
-            student = record_data['student']
-            if StudentLeave.objects.filter(
-                student=student, status='approved',
-                from_date__lte=attendance.date,
-                to_date__gte=attendance.date
-            ).exists():
-                AttendanceRecord.objects.filter(
-                    attendance=attendance, student=student
-                ).update(status='leave')
-
         return attendance
 
 class AttendanceUpdateSerializer(serializers.ModelSerializer):
@@ -176,16 +163,17 @@ class AttendanceUpdateSerializer(serializers.ModelSerializer):
         }
 
     def validate_status(self, value):
-        if value != 'submitted':
+        if value not in ('draft', 'submitted', 'approved'):
             raise serializers.ValidationError(
-                "Only 'submitted' can be set via this endpoint (use the approve endpoint for approval)."
+                "Status must be one of: draft, submitted, approved."
             )
         return value
 
     @transaction.atomic
     def update(self, instance, validated_data):
-        if instance.status != 'draft':
-            raise serializers.ValidationError("Only draft attendance can be updated.")
+        # Attendance in any status (draft, submitted or approved) is editable;
+        # this lets an edit made on the website reflect in the mobile app and
+        # vice versa, even after approval.
 
         # Attendance is markable for today and the previous day only
         today = timezone.localdate()
@@ -197,9 +185,10 @@ class AttendanceUpdateSerializer(serializers.ModelSerializer):
         new_status = validated_data.pop('status', None)
         records_data = validated_data.pop('records', None)
         instance.remarks = validated_data.get('remarks', instance.remarks)
-        if new_status == 'submitted':
-            instance.status = 'submitted'
-            instance.submitted_at = timezone.now()
+        if new_status:
+            instance.status = new_status
+            if new_status == 'submitted':
+                instance.submitted_at = timezone.now()
         instance.save()
 
         if records_data:
@@ -211,15 +200,6 @@ class AttendanceUpdateSerializer(serializers.ModelSerializer):
                 )
                 record.status = record_data.get('status', record.status)
                 record.remarks = record_data.get('remarks', record.remarks)
-
-                # Override to 'leave' if student has an approved leave on this date
-                if StudentLeave.objects.filter(
-                    student=student, status='approved',
-                    from_date__lte=instance.date,
-                    to_date__gte=instance.date
-                ).exists():
-                    record.status = 'leave'
-
                 record.save()
         
         return instance

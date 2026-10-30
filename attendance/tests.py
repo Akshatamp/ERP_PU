@@ -1,4 +1,5 @@
 from django.test import TestCase
+from datetime import date
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
 from django.utils import timezone
@@ -10,7 +11,7 @@ from academic.models import (
     AcademicYear, Department, Program, CourseYear,
     SubjectMaster, CourseSubject, Section, FacultySubjectAllocation
 )
-from student.models import Student, StudentSubjectRegistration
+from student.models import Student, StudentLeave, StudentSubjectRegistration
 from attendance.models import Attendance, AttendanceRecord
 from notification.models import Notification
 
@@ -292,6 +293,33 @@ class PerStudentAcademicYearResolutionTests(HindiFacultyScenarioTestMixin, TestC
         self.assertEqual(response.status_code, 200, response.data)
         self.assertGreater(response.data['overall_percentage'], 0)
 
+    def test_student_summary_includes_records_tagged_to_another_academic_year(self):
+        other_year_date = date(2026, 10, 7)
+        session = Attendance.objects.create(
+            section=self.section,
+            date=other_year_date,
+            academic_year=self.current_ay,
+            faculty=self.hindi_faculty,
+            course_subject=self.hindi_cs,
+        )
+        AttendanceRecord.objects.create(
+            attendance=session,
+            student=self.hindi_student,
+            status='present',
+            institution=self.institution,
+        )
+
+        response = auth_client(self.hindi_student.user).get(
+            '/api/attendance/student-summary/'
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        hindi_row = next(
+            row for row in response.data['subjects'] if row['subject_code'] == '01'
+        )
+        self.assertEqual(hindi_row['total_classes'], 2)
+        self.assertEqual(hindi_row['present_count'], 2)
+
     def test_month_wise_defaults_to_section_year(self):
         client = auth_client(self.super_admin)
         response = client.get('/api/attendance/month-wise/', {
@@ -301,6 +329,127 @@ class PerStudentAcademicYearResolutionTests(HindiFacultyScenarioTestMixin, TestC
         })
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data.get(self.today.isoformat()), 'present')
+
+    def test_student_month_wise_includes_dates_with_different_session_year(self):
+        october_date = date(2026, 10, 5)
+        session = Attendance.objects.create(
+            section=self.section, date=october_date,
+            academic_year=self.current_ay, faculty=self.hindi_faculty,
+            course_subject=self.hindi_cs
+        )
+        AttendanceRecord.objects.create(
+            attendance=session, student=self.hindi_student,
+            status='present', institution=self.institution
+        )
+
+        response = auth_client(self.hindi_student.user).get(
+            '/api/attendance/month-wise/',
+            {
+                'student_id': self.hindi_student.id,
+                'month': 10,
+                'year': 2026,
+            },
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data.get(october_date.isoformat()), 'present')
+
+    def test_student_monthly_report_returns_the_same_october_marks_as_website(self):
+        october_dates = {
+            date(2026, 10, 1): 'present',
+            date(2026, 10, 6): 'medical_leave',
+            date(2026, 10, 7): 'absent',
+            date(2026, 10, 8): 'present',
+        }
+        for attendance_date, attendance_status in october_dates.items():
+            session, _ = Attendance.objects.get_or_create(
+                section=self.section,
+                date=attendance_date,
+                course_subject=self.hindi_cs,
+                defaults={
+                    'academic_year': self.section_ay,
+                    'faculty': self.hindi_faculty,
+                },
+            )
+            if session.academic_year_id != self.section_ay.id:
+                session.academic_year = self.section_ay
+                session.save(update_fields=['academic_year'])
+            AttendanceRecord.objects.update_or_create(
+                attendance=session,
+                student=self.hindi_student,
+                defaults={
+                    'status': attendance_status,
+                    'institution': self.institution,
+                },
+            )
+
+        response = auth_client(self.hindi_student.user).get(
+            '/api/attendance/monthly-report/',
+            {'month': 10, 'year': 2026},
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['month'], 10)
+        self.assertEqual(response.data['year'], 2026)
+        self.assertEqual(len(response.data['results']), 1)
+        row = response.data['results'][0]
+        self.assertEqual(row['id'], self.hindi_student.id)
+        for attendance_date, attendance_status in october_dates.items():
+            self.assertEqual(
+                row['daily_attendance'][attendance_date.isoformat()],
+                attendance_status,
+            )
+
+    def test_student_daily_summary_counts_records_tagged_to_another_academic_year(self):
+        attendance_date = date(2026, 10, 7)
+        session = Attendance.objects.create(
+            section=self.section,
+            date=attendance_date,
+            academic_year=self.current_ay,
+            faculty=self.hindi_faculty,
+            course_subject=self.hindi_cs,
+        )
+        AttendanceRecord.objects.create(
+            attendance=session,
+            student=self.hindi_student,
+            status='absent',
+            institution=self.institution,
+        )
+
+        response = auth_client(self.hindi_student.user).get(
+            '/api/attendance/daily-summary/',
+            {'date': attendance_date.isoformat()},
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        row = response.data['results'][0]
+        self.assertEqual(row['daily_status'], 'absent')
+        self.assertEqual(row['overall_total_classes'], 2)
+        self.assertEqual(row['overall_percentage'], 50)
+
+    def test_month_wise_returns_only_the_requested_month(self):
+        # A record in the month BEFORE the requested month must never leak
+        # into the response — guards against any previous-month off-by-one.
+        prev = self.today.replace(day=1) - timezone.timedelta(days=1)
+        prev_session = Attendance.objects.create(
+            section=self.section, date=prev, academic_year=self.section_ay,
+            faculty=self.hindi_faculty, course_subject=self.hindi_cs
+        )
+        AttendanceRecord.objects.create(
+            attendance=prev_session, student=self.hindi_student,
+            status='present', institution=self.institution
+        )
+
+        client = auth_client(self.super_admin)
+        response = client.get('/api/attendance/month-wise/', {
+            'student_id': self.hindi_student.id,
+            'month': self.today.month,
+            'year': self.today.year,
+        })
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertIn(self.today.isoformat(), response.data)
+        self.assertNotIn(prev.isoformat(), response.data)
+        for date_str in response.data:
+            self.assertEqual(int(date_str.split('-')[1]), self.today.month)
+        self.assertEqual(len(response.data), 1)
 
     def test_all_students_summary_counts_use_section_year(self):
         client = auth_client(self.super_admin)
@@ -794,6 +943,7 @@ class MonthlyAttendanceNotifyFlowTests(TestCase):
         self.assertEqual(response.status_code, 400, response.data)
         self.assertEqual(Notification.objects.filter(notification_type='attendance').count(), 0)
 
+<<<<<<< HEAD
     def test_students_sharing_a_phone_get_one_report(self):
         """Two accounts on one phone (e.g. siblings using a parent's number)
         must receive a single report per run, not one per account."""
@@ -880,3 +1030,569 @@ class MonthlyAttendanceNotifyFlowTests(TestCase):
             4,
         )
 
+=======
+
+class AttendanceEditPermissionTests(HindiFacultyScenarioTestMixin, TestCase):
+    """Editing attendance must work for the creator faculty on both draft and
+    submitted sessions, remain editable once approved for faculty (their own or
+    an allocated session) and super admin, and never be allowed for students."""
+
+    def _session(self, status='submitted'):
+        session = Attendance.objects.create(
+            section=self.section, date=self.today, academic_year=self.section_ay,
+            faculty=self.class_teacher, course_subject=self.core_cs, status=status,
+            submitted_at=timezone.now() if status == 'submitted' else None,
+        )
+        AttendanceRecord.objects.create(
+            attendance=session, student=self.hindi_student,
+            status='present', remarks='', institution=self.institution
+        )
+        AttendanceRecord.objects.create(
+            attendance=session, student=self.other_student,
+            status='absent', remarks='', institution=self.institution
+        )
+        return session
+
+    def test_creator_edits_submitted_records_and_remarks(self):
+        set_current_institution(self.institution)
+        session = self._session(status='submitted')
+
+        client = auth_client(self.class_teacher)
+        response = client.patch(
+            f'/api/attendance/{session.id}/',
+            {
+                'remarks': 'Corrected after parent confirmation',
+                'records': [
+                    {'student': self.hindi_student.id, 'status': 'absent',
+                     'remarks': 'Left early'},
+                    {'student': self.other_student.id, 'status': 'late',
+                     'remarks': ''},
+                ],
+            },
+            format='json',
+        )
+        set_current_institution(self.institution)
+        session.refresh_from_db()
+
+        self.assertEqual(response.status_code, 200, response.data)
+        # Status must stay submitted - changing records must not regress to draft.
+        self.assertEqual(session.status, 'submitted')
+        self.assertEqual(session.remarks, 'Corrected after parent confirmation')
+        self.assertEqual(
+            session.records.get(student=self.hindi_student).status, 'absent'
+        )
+        self.assertEqual(
+            session.records.get(student=self.hindi_student).remarks, 'Left early'
+        )
+        self.assertEqual(
+            session.records.get(student=self.other_student).status, 'late'
+        )
+
+    def test_patch_submitted_without_status_does_not_resubmit(self):
+        set_current_institution(self.institution)
+        session = self._session(status='submitted')
+        self.assertIsNotNone(session.submitted_at)
+
+        client = auth_client(self.class_teacher)
+        response = client.patch(
+            f'/api/attendance/{session.id}/',
+            {'records': [
+                {'student': self.hindi_student.id, 'status': 'present'},
+                {'student': self.other_student.id, 'status': 'absent'},
+            ]},
+            format='json',
+        )
+        set_current_institution(self.institution)
+        session.refresh_from_db()
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(session.status, 'submitted')
+        # Only the original submission may have produced notifications.
+        self.assertLessEqual(
+            Notification.objects.filter(notification_type='attendance').count(), 2
+        )
+
+    def test_student_edit_denied(self):
+        set_current_institution(self.institution)
+        session = self._session(status='submitted')
+
+        client = auth_client(self.hindi_student.user)
+        response = client.patch(
+            f'/api/attendance/{session.id}/',
+            {'records': [
+                {'student': self.hindi_student.id, 'status': 'absent'},
+            ]},
+            format='json',
+        )
+        set_current_institution(self.institution)
+        session.refresh_from_db()
+
+        self.assertEqual(response.status_code, 403, response.data)
+        self.assertEqual(
+            session.records.get(student=self.hindi_student).status, 'present'
+        )
+
+    def test_student_delete_denied(self):
+        set_current_institution(self.institution)
+        session = self._session(status='submitted')
+
+        response = auth_client(self.hindi_student.user).delete(
+            f'/api/attendance/{session.id}/'
+        )
+        set_current_institution(self.institution)
+
+        self.assertEqual(response.status_code, 403, response.data)
+        self.assertTrue(Attendance.objects.filter(pk=session.pk).exists())
+
+    def test_approved_session_editable_by_creator_faculty(self):
+        set_current_institution(self.institution)
+        session = self._session(status='submitted')
+
+        approve = auth_client(self.super_admin).post(
+            f'/api/attendance/{session.id}/approve/'
+        )
+        self.assertEqual(approve.status_code, 200, approve.data)
+
+        set_current_institution(self.institution)
+        client = auth_client(self.class_teacher)
+        response = client.patch(
+            f'/api/attendance/{session.id}/',
+            {'records': [
+                {'student': self.hindi_student.id, 'status': 'absent'},
+                {'student': self.other_student.id, 'status': 'present'},
+            ]},
+            format='json',
+        )
+        set_current_institution(self.institution)
+        session.refresh_from_db()
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(session.status, 'approved')
+        self.assertEqual(
+            session.records.get(student=self.hindi_student).status, 'absent'
+        )
+
+    def test_approved_session_editable_by_super_admin(self):
+        set_current_institution(self.institution)
+        session = self._session(status='submitted')
+
+        approve = auth_client(self.super_admin).post(
+            f'/api/attendance/{session.id}/approve/'
+        )
+        self.assertEqual(approve.status_code, 200, approve.data)
+
+        set_current_institution(self.institution)
+        client = auth_client(self.super_admin)
+        response = client.patch(
+            f'/api/attendance/{session.id}/',
+            {'records': [
+                {'student': self.hindi_student.id, 'status': 'absent'},
+                {'student': self.other_student.id, 'status': 'present'},
+            ]},
+            format='json',
+        )
+        set_current_institution(self.institution)
+        session.refresh_from_db()
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(session.status, 'approved')
+        self.assertEqual(
+            session.records.get(student=self.hindi_student).status, 'absent'
+        )
+
+    def test_submitted_delete_denied_by_other_faculty(self):
+        set_current_institution(self.institution)
+        session = self._session(status='submitted')
+
+        response = auth_client(self.hindi_faculty).delete(
+            f'/api/attendance/{session.id}/'
+        )
+        set_current_institution(self.institution)
+
+        # hindi_faculty cannot even resolve the session (not the creator).
+        self.assertEqual(response.status_code, 403, response.data)
+        self.assertTrue(Attendance.objects.filter(pk=session.pk).exists())
+
+    def test_session_remarks_round_trip_on_list_and_detail(self):
+        set_current_institution(self.institution)
+        session = self._session(status='submitted')
+        session.remarks = 'Special conduct noted'
+        session.save(update_fields=['remarks'])
+
+        detail = auth_client(self.super_admin).get(
+            f'/api/attendance/{session.id}/'
+        )
+        self.assertEqual(detail.status_code, 200, detail.data)
+        self.assertEqual(detail.data['remarks'], 'Special conduct noted')
+
+        listing = auth_client(self.super_admin).get('/api/attendance/', {
+            'section': self.section.id,
+            'date': self.today.isoformat(),
+            'course_subject': self.core_cs.id,
+        })
+        self.assertEqual(listing.status_code, 200, listing.data)
+        result = next(
+            r for r in listing.data['results'] if r['id'] == session.id
+        )
+        self.assertEqual(result['remarks'], 'Special conduct noted')
+
+    def test_app_shaped_create_then_web_lookup_and_edit(self):
+        """A session created the way the mobile app does (subject + submitted
+        status) is found by the exact key the website uses
+        (section+date+course_subject+academic_year) and can then be edited from
+        the website, with records and remarks round-tripping."""
+        set_current_institution(self.institution)
+        mark_date = (self.today - timezone.timedelta(days=1)).isoformat()
+
+        created = auth_client(self.class_teacher).post(
+            '/api/attendance/',
+            {
+                'section': self.section.id,
+                'date': mark_date,
+                'academic_year': self.section_ay.id,
+                'course_subject': self.core_cs.id,
+                'status': 'submitted',
+                'remarks': 'Marked on mobile',
+                'records': [
+                    {'student': self.hindi_student.id, 'status': 'absent',
+                     'remarks': 'No show'},
+                    {'student': self.other_student.id, 'status': 'present',
+                     'remarks': ''},
+                ],
+            },
+            format='json',
+        )
+        set_current_institution(self.institution)
+        self.assertEqual(created.status_code, 201, created.data)
+        session_id = Attendance.objects.get(
+            section=self.section, date=mark_date, course_subject=self.core_cs
+        ).id
+
+        listing = auth_client(self.class_teacher).get('/api/attendance/', {
+            'section': self.section.id,
+            'date': mark_date,
+            'course_subject': self.core_cs.id,
+            'academic_year': self.section_ay.id,
+        })
+        self.assertEqual(listing.status_code, 200, listing.data)
+        match = next(
+            (r for r in listing.data['results'] if r['id'] == session_id), None
+        )
+        self.assertIsNotNone(match)
+        self.assertEqual(match['remarks'], 'Marked on mobile')
+
+        edited = auth_client(self.class_teacher).patch(
+            f'/api/attendance/{session_id}/',
+            {
+                'remarks': 'Corrected on website',
+                'records': [
+                    {'student': self.hindi_student.id, 'status': 'present',
+                     'remarks': 'Was actually present'},
+                    {'student': self.other_student.id, 'status': 'absent',
+                     'remarks': ''},
+                ],
+            },
+            format='json',
+        )
+        set_current_institution(self.institution)
+        self.assertEqual(edited.status_code, 200, edited.data)
+
+        session = Attendance.objects.get(pk=session_id)
+        self.assertEqual(session.remarks, 'Corrected on website')
+        self.assertEqual(
+            session.records.get(student=self.hindi_student).status, 'present'
+        )
+        self.assertEqual(
+            session.records.get(student=self.hindi_student).remarks,
+            'Was actually present',
+        )
+        self.assertEqual(
+            session.records.get(student=self.other_student).status, 'absent'
+        )
+
+    def test_web_shaped_create_then_app_shaped_edit(self):
+        """A session created the way the website does can be edited with the
+        mobile app's PATCH shape (`remarks` + `records` only, no status), which
+        must not regress the session to draft."""
+        set_current_institution(self.institution)
+        session = self._session(status='submitted')
+
+        response = auth_client(self.class_teacher).patch(
+            f'/api/attendance/{session.id}/',
+            {
+                'remarks': 'Updated from app',
+                'records': [
+                    {'student': self.hindi_student.id, 'status': 'absent',
+                     'remarks': 'App remark'},
+                    {'student': self.other_student.id, 'status': 'present',
+                     'remarks': ''},
+                ],
+            },
+            format='json',
+        )
+        set_current_institution(self.institution)
+        session.refresh_from_db()
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(session.status, 'submitted')
+        self.assertEqual(session.remarks, 'Updated from app')
+        self.assertEqual(
+            session.records.get(student=self.hindi_student).status, 'absent'
+        )
+        self.assertEqual(
+            session.records.get(student=self.hindi_student).remarks, 'App remark'
+        )
+
+    def test_faculty_edit_overrides_approved_leave(self):
+        """An explicit faculty edit wins over a student's approved leave — the
+        record must not be silently forced back to 'leave'."""
+        set_current_institution(self.institution)
+        session = self._session(status='submitted')
+        StudentLeave.objects.create(
+            student=self.hindi_student, leave_type='sick',
+            from_date=self.today, to_date=self.today, reason='Fever',
+            status='approved', institution=self.institution,
+        )
+
+        response = auth_client(self.class_teacher).patch(
+            f'/api/attendance/{session.id}/',
+            {
+                'records': [
+                    {'student': self.hindi_student.id, 'status': 'present',
+                     'remarks': ''},
+                    {'student': self.other_student.id, 'status': 'absent',
+                     'remarks': ''},
+                ],
+            },
+            format='json',
+        )
+        set_current_institution(self.institution)
+        session.refresh_from_db()
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(
+            session.records.get(student=self.hindi_student).status, 'present'
+        )
+
+    def test_lookup_is_academic_year_agnostic(self):
+        """The session list is found without an academic_year filter, and a
+        duplicate create for the same (section, date, subject) is rejected —
+        the reason clients must look up and edit rather than re-create."""
+        set_current_institution(self.institution)
+        # A legacy/mismatched-AY session: tagged with the *current* year, not
+        # the section's own year.
+        session = Attendance.objects.create(
+            section=self.section, date=self.today, academic_year=self.current_ay,
+            faculty=self.class_teacher, course_subject=self.core_cs,
+            status='submitted', submitted_at=timezone.now(),
+        )
+        AttendanceRecord.objects.create(
+            attendance=session, student=self.hindi_student, status='present',
+            remarks='', institution=self.institution,
+        )
+
+        listing = auth_client(self.class_teacher).get('/api/attendance/', {
+            'section': self.section.id,
+            'date': self.today.isoformat(),
+            'course_subject': self.core_cs.id,
+            # academic_year deliberately omitted.
+        })
+        self.assertEqual(listing.status_code, 200, listing.data)
+        ids = [r['id'] for r in listing.data['results']]
+        self.assertIn(session.id, ids)
+
+        duplicate = auth_client(self.class_teacher).post(
+            '/api/attendance/',
+            {
+                'section': self.section.id,
+                'date': self.today.isoformat(),
+                'academic_year': self.section_ay.id,
+                'course_subject': self.core_cs.id,
+                'status': 'submitted',
+                'records': [
+                    {'student': self.hindi_student.id, 'status': 'absent',
+                     'remarks': ''},
+                ],
+            },
+            format='json',
+        )
+        set_current_institution(self.institution)
+        self.assertEqual(duplicate.status_code, 400, duplicate.data)
+
+    def test_faculty_can_view_and_edit_super_admin_created_session(self):
+        """A session recorded by the super admin on the web (faculty=super
+        admin) for the faculty's allocated section+subject must be visible and
+        editable by that faculty — the web change reflects in the app."""
+        set_current_institution(self.institution)
+        mark_date = self.today.isoformat()
+
+        created = auth_client(self.super_admin).post(
+            '/api/attendance/',
+            {
+                'section': self.section.id,
+                'date': mark_date,
+                'academic_year': self.section_ay.id,
+                'course_subject': self.core_cs.id,
+                'status': 'submitted',
+                'remarks': 'Marked by super admin on web',
+                'records': [
+                    {'student': self.hindi_student.id, 'status': 'absent',
+                     'remarks': ''},
+                    {'student': self.other_student.id, 'status': 'present',
+                     'remarks': ''},
+                ],
+            },
+            format='json',
+        )
+        set_current_institution(self.institution)
+        self.assertEqual(created.status_code, 201, created.data)
+        session_id = Attendance.objects.get(
+            section=self.section, date=mark_date, course_subject=self.core_cs
+        ).id
+
+        listing = auth_client(self.class_teacher).get('/api/attendance/', {
+            'section': self.section.id,
+            'date': mark_date,
+            'course_subject': self.core_cs.id,
+        })
+        self.assertEqual(listing.status_code, 200, listing.data)
+        ids = [r['id'] for r in listing.data['results']]
+        self.assertIn(session_id, ids)
+
+        edited = auth_client(self.class_teacher).patch(
+            f'/api/attendance/{session_id}/',
+            {
+                'remarks': 'Corrected by faculty in app',
+                'records': [
+                    {'student': self.hindi_student.id, 'status': 'present',
+                     'remarks': ''},
+                ],
+            },
+            format='json',
+        )
+        set_current_institution(self.institution)
+        self.assertEqual(edited.status_code, 200, edited.data)
+        self.assertEqual(
+            AttendanceRecord.objects.get(
+                attendance_id=session_id, student=self.hindi_student
+            ).status,
+            'present',
+        )
+
+    def test_faculty_cannot_access_foreign_section_session(self):
+        """A session in a section the faculty is not allocated to stays hidden
+        and is not editable."""
+        set_current_institution(self.institution)
+        foreign_section = Section.objects.create(
+            course_year=self.course_year, name='B'
+        )
+        session = Attendance.objects.create(
+            section=foreign_section, date=self.today,
+            academic_year=self.section_ay, faculty=self.super_admin,
+            course_subject=self.core_cs, status='submitted',
+            submitted_at=timezone.now(),
+        )
+        AttendanceRecord.objects.create(
+            attendance=session, student=self.hindi_student, status='present',
+            remarks='', institution=self.institution,
+        )
+
+        listing = auth_client(self.class_teacher).get('/api/attendance/', {
+            'section': foreign_section.id,
+            'date': self.today.isoformat(),
+            'course_subject': self.core_cs.id,
+        })
+        self.assertEqual(listing.status_code, 200, listing.data)
+        ids = [r['id'] for r in listing.data['results']]
+        self.assertNotIn(session.id, ids)
+
+        detail = auth_client(self.class_teacher).get(
+            f'/api/attendance/{session.id}/'
+        )
+        self.assertEqual(detail.status_code, 403, detail.data)
+
+    def test_daily_summary_shows_latest_updated_status(self):
+        """When a student has two subject sessions the same day, the daily
+        summary shows a SINGLE status - the record most recently updated -
+        so a later edit (here, the core session marked absent) wins over the
+        older Hindi session (present)."""
+        set_current_institution(self.institution)
+        core_session = Attendance.objects.create(
+            section=self.section, date=self.today, academic_year=self.section_ay,
+            faculty=self.class_teacher, course_subject=self.core_cs,
+            status='submitted',
+        )
+        AttendanceRecord.objects.create(
+            attendance=core_session, student=self.hindi_student,
+            status='absent', institution=self.institution,
+        )
+        AttendanceRecord.objects.create(
+            attendance=core_session, student=self.other_student,
+            status='present', institution=self.institution,
+        )
+
+        response = auth_client(self.super_admin).get(
+            '/api/attendance/daily-summary/',
+            {'date': self.today.isoformat(), 'academic_year_id': self.section_ay.id},
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+
+        # No subject-wise payload is emitted anymore.
+        self.assertNotIn('subjects', response.data)
+
+        hindi_row = next(
+            r for r in response.data['results']
+            if r['student_id'] == self.hindi_student.student_id
+        )
+        # Core session was written after the Hindi session, so its record is
+        # the most recently updated one.
+        self.assertEqual(hindi_row['daily_status'], 'absent')
+        self.assertNotIn('subject_statuses', hindi_row)
+
+        other_row = next(
+            r for r in response.data['results']
+            if r['student_id'] == self.other_student.student_id
+        )
+        self.assertEqual(other_row['daily_status'], 'present')
+
+        # Stats count each student's single displayed status.
+        self.assertEqual(response.data['stats']['present'], 1)
+        self.assertEqual(response.data['stats']['absent'], 1)
+        self.assertEqual(response.data['stats']['not_marked'], 0)
+
+    def test_monthly_report_shows_latest_updated_status(self):
+        """With several subjects on one day the monthly report shows the most
+        recently updated record's status (no 'mixed' sentinel, no per-subject
+        map)."""
+        set_current_institution(self.institution)
+        core_session = Attendance.objects.create(
+            section=self.section, date=self.today, academic_year=self.section_ay,
+            faculty=self.class_teacher, course_subject=self.core_cs,
+            status='submitted',
+        )
+        AttendanceRecord.objects.create(
+            attendance=core_session, student=self.hindi_student,
+            status='absent', institution=self.institution,
+        )
+        # setUp already created a Hindi session for this date (present), but the
+        # core session above is newer, so it wins.
+
+        params = {
+            'month': self.today.month,
+            'year': self.today.year,
+            'academic_year_id': self.section_ay.id,
+        }
+
+        response = auth_client(self.super_admin).get(
+            '/api/attendance/monthly-report/', params
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertNotIn('subjects', response.data)
+
+        row = next(
+            r for r in response.data['results']
+            if r['student_id'] == self.hindi_student.student_id
+        )
+        self.assertEqual(row['daily_attendance'][self.today.isoformat()], 'absent')
+        self.assertNotIn('daily_subject_attendance', row)
+>>>>>>> b3cd2c942d7182ffacf9f045061aba90ac1f1fd5
