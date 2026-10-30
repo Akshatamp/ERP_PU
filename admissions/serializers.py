@@ -222,12 +222,106 @@ class AdmissionApplicationCreateSerializer(serializers.ModelSerializer):
 
     def validate_previous_percentage(self, value):
         """Validate that previous percentage meets the 35% eligibility minimum"""
-        # NOTE: no duplicate-email check - emails may be shared across
-        # applications (e.g. siblings using a parent's email address)
         if value is not None:
             if value < 35 or value > 100:
                 raise serializers.ValidationError("Previous percentage must be between 35 and 100 (minimum 35% required).")
         return value
+
+    def validate(self, data):
+        """Check for duplicate applications and include warning if found."""
+        from .models import AdmissionApplication
+
+        # Skip duplicate validation for bulk imports (admin-controlled operation)
+        request = self.context.get('request')
+        is_import = getattr(request, 'is_import', False) if request else False
+        if is_import:
+            # Initialize empty duplicate list for imports
+            self._duplicate_applications = []
+            return data
+
+        # Get admission_cycle from data or instance
+        admission_cycle = data.get('admission_cycle')
+        if not admission_cycle and self.instance:
+            admission_cycle = self.instance.admission_cycle
+
+        # Only check duplicates if we have admission_cycle and the required fields
+        if admission_cycle and all(field in data for field in ['email', 'phone', 'date_of_birth', 'first_name', 'last_name']):
+            email = data.get('email', '').lower().strip()
+            phone = data.get('phone', '').strip()
+            date_of_birth = data.get('date_of_birth')
+            first_name = data.get('first_name', '').strip().lower()
+            last_name = data.get('last_name', '').strip().lower()
+
+            # Check for duplicates in the same admission cycle
+            # Match on email + phone + DOB (primary identifiers)
+            # Or name + DOB + phone (in case email is shared among siblings)
+            duplicates = AdmissionApplication.objects.filter(
+                admission_cycle=admission_cycle,
+                email__iexact=email,
+                phone=phone,
+                date_of_birth=date_of_birth
+            ).exclude(
+                status__in=['rejected', 'cancelled']
+            )
+
+            # Exclude current instance if updating
+            if self.instance:
+                duplicates = duplicates.exclude(id=self.instance.id)
+
+            if duplicates.exists():
+                # Store duplicate information as a warning (don't raise error)
+                self._duplicate_applications = list(duplicates)
+            else:
+                # Check for name + DOB + phone match (for shared email scenarios)
+                name_duplicates = AdmissionApplication.objects.filter(
+                    admission_cycle=admission_cycle,
+                    first_name__iexact=first_name,
+                    last_name__iexact=last_name,
+                    date_of_birth=date_of_birth,
+                    phone=phone
+                ).exclude(
+                    status__in=['rejected', 'cancelled']
+                )
+
+                if self.instance:
+                    name_duplicates = name_duplicates.exclude(id=self.instance.id)
+
+                if name_duplicates.exists():
+                    self._duplicate_applications = list(name_duplicates)
+                else:
+                    self._duplicate_applications = []
+        else:
+            self._duplicate_applications = []
+
+        # Additional check: if status is being set to 'enrolled', check for enrolled duplicates
+        if 'status' in data and data['status'] == 'enrolled':
+            # Get values from data or instance
+            check_email = data.get('email', self.instance.email if self.instance else None)
+            check_phone = data.get('phone', self.instance.phone if self.instance else None)
+            check_dob = data.get('date_of_birth', self.instance.date_of_birth if self.instance else None)
+            check_cycle = data.get('admission_cycle', self.instance.admission_cycle if self.instance else None)
+
+            if all([check_email, check_phone, check_dob, check_cycle]):
+                enrolled_duplicates = AdmissionApplication.objects.filter(
+                    admission_cycle=check_cycle,
+                    email__iexact=check_email,
+                    phone=check_phone,
+                    date_of_birth=check_dob,
+                    status='enrolled'
+                )
+
+                if self.instance:
+                    enrolled_duplicates = enrolled_duplicates.exclude(id=self.instance.id)
+
+                if enrolled_duplicates.exists():
+                    duplicate_apps = enrolled_duplicates.values_list('application_number', flat=True)
+                    raise serializers.ValidationError(
+                        f"Cannot enroll - the same person already has enrolled application(s) "
+                        f"in this cycle: {', '.join(duplicate_apps)}. "
+                        f"Please cancel the existing enrollment first."
+                    )
+
+        return data
 
     def create(self, validated_data):
         from django.core.exceptions import ValidationError as DjangoValidationError

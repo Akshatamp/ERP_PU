@@ -930,3 +930,157 @@ class PaymentReceiptNotificationTests(TestCase):
             template_name='emails/payment_receipt_email.html',
             context=mock.ANY,
         )
+
+
+class FeeReminderFlowTests(TestCase):
+    """Per-student and bulk pending-fee reminders must carry the total
+    outstanding and create one notification per student."""
+
+    def setUp(self):
+        from fees.models import FeeComponent, FeeStructure, FeeAssignment
+
+        set_allow_all(True)
+        self.institution = Institution.objects.create(name='Remind College', short_name='RC')
+        set_current_institution(self.institution)
+
+        self.admin_role = Role.objects.create(name='super_admin', hierarchy_level=1)
+        self.student_role = Role.objects.create(name='student', hierarchy_level=8)
+        self.admin = CustomUser.objects.create(
+            username='radmin', email='radmin@test.com', role=self.admin_role,
+            institution=self.institution, first_name='Rem', last_name='Admin'
+        )
+
+        self.academic_year = AcademicYear.objects.create(
+            year='2026-27', start_date='2026-06-01', end_date='2027-03-31', is_current=True
+        )
+        self.department = Department.objects.create(code='SCI', name='Science', short_name='SCI')
+        self.program = Program.objects.create(
+            department=self.department, code='PCMB', name='PCMB', short_name='PCMB'
+        )
+        self.course_year = CourseYear.objects.create(
+            program=self.program, year_number=1, name='Year I', academic_year=self.academic_year
+        )
+        self.tuition = FeeComponent.objects.create(name='Tuition Fee', code='TUT')
+        self.structure = FeeStructure.objects.create(
+            academic_year=self.academic_year, program=self.program, year_number=1,
+            fee_component=self.tuition, amount=50000
+        )
+
+        def make_student(username, email, sid):
+            user = CustomUser.objects.create(
+                username=username, email=email, phone='9876543210', role=self.student_role,
+                institution=self.institution, first_name='Rem', last_name='Student'
+            )
+            return Student.objects.create(
+                user=user, student_id=sid, department=self.department,
+                program=self.program, current_year=self.course_year,
+                current_section=None, academic_year=self.academic_year,
+                admission_type='regular', date_of_birth='2008-01-01',
+                gender='female', institution=self.institution
+            )
+
+        self.owing_student = make_student('owing', 'owing@test.com', 'RC9001')
+        FeeAssignment.objects.create(
+            student=self.owing_student, fee_structure=self.structure,
+            amount=50000, original_amount=50000, status='pending',
+            institution=self.institution
+        )
+        self.clear_student = make_student('clear', 'clear@test.com', 'RC9002')
+
+    @mock.patch('utils.email.send_email_message',
+                return_value={'success': True, 'status': 'sent'})
+    @mock.patch('utils.whatsapp.send_text_message',
+                return_value={'success': True, 'status': 'sent',
+                              'message_id': 'wamid-fee', 'recipient': '+919876543210'})
+    def test_remind_includes_total_outstanding(self, send_text, send_email):
+        client = auth_client(self.admin)
+        response = client.post('/api/fees/fee-payments/remind/', {
+            'student_id': self.owing_student.id,
+        }, format='json')
+
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertIsNotNone(response.data['notification_id'])
+        self.assertEqual(response.data['total_remaining'], 50000.0)
+
+        set_current_institution(self.institution)
+        notification = Notification.objects.get(id=response.data['notification_id'])
+        self.assertIn('Total outstanding: ₹50,000', notification.message)
+        self.assertEqual(notification.target_users, [self.owing_student.user_id])
+        self.assertEqual(notification.whatsapp_audience, 'target_users_only')
+
+    def test_remind_student_without_dues_returns_no_notification(self):
+        client = auth_client(self.admin)
+        response = client.post('/api/fees/fee-payments/remind/', {
+            'student_id': self.clear_student.id,
+        }, format='json')
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertIsNone(response.data['notification_id'])
+
+    @mock.patch('utils.whatsapp.send_text_message',
+                return_value={'success': True, 'status': 'sent',
+                              'message_id': 'wamid-fee', 'recipient': '+919876543210'})
+    def test_bulk_reminds_students_with_dues(self, send_text):
+        client = auth_client(self.admin)
+        response = client.post('/api/fees/fee-payments/remind-bulk/', {
+            'limit': 20,
+        }, format='json')
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertTrue(response.data['done'])
+        self.assertEqual(len(response.data['notification_ids']), 1)
+
+        set_current_institution(self.institution)
+        notification = Notification.objects.get(id=response.data['notification_ids'][0])
+        self.assertIn('Total outstanding: ₹50,000', notification.message)
+
+    @mock.patch('utils.whatsapp.send_text_message',
+                return_value={'success': True, 'status': 'sent',
+                              'message_id': 'wamid-cmd', 'recipient': '+919876543210'})
+    def test_command_skips_recently_reminded_unless_forced(self, send_text):
+        """The cron command must be idempotent within its cooldown window so a
+        double-run cannot spam students, while --force still re-sends."""
+        from django.core.management import call_command
+
+        def reminder_count():
+            set_current_institution(self.institution)
+            return Notification.objects.filter(title='Pending Fees Reminder').count()
+
+        call_command('send_fee_reminders')
+        self.assertEqual(reminder_count(), 1)
+
+        # A second run inside the 7-day cooldown reminds nobody new.
+        call_command('send_fee_reminders')
+        self.assertEqual(reminder_count(), 1)
+
+        # --force ignores the cooldown and reminds again.
+        call_command('send_fee_reminders', force=True)
+        self.assertEqual(reminder_count(), 2)
+
+    @mock.patch('utils.whatsapp.send_text_message',
+                return_value={'success': True, 'status': 'sent',
+                              'message_id': 'wamid-bulk2', 'recipient': '+919876543210'})
+    def test_bulk_skips_within_cooldown_unless_forced(self, send_text):
+        """The bulk endpoint is idempotent within its cooldown so a retry after
+        a timed-out request cannot spam families; ``force`` bypasses it."""
+        client = auth_client(self.admin)
+        first = client.post('/api/fees/fee-payments/remind-bulk/', {'limit': 5}, format='json')
+        self.assertEqual(first.status_code, 200, first.data)
+        self.assertEqual(len(first.data['notification_ids']), 1)
+
+        # Same request again inside the 7-day cooldown: nobody new.
+        second = client.post('/api/fees/fee-payments/remind-bulk/', {'limit': 5}, format='json')
+        self.assertEqual(second.status_code, 200, second.data)
+        self.assertEqual(len(second.data['notification_ids']), 0)
+        self.assertEqual(second.data['skipped'], 1)
+
+        # force=True re-sends.
+        forced = client.post(
+            '/api/fees/fee-payments/remind-bulk/', {'limit': 5, 'force': True}, format='json'
+        )
+        self.assertEqual(len(forced.data['notification_ids']), 1)
+
+        set_current_institution(self.institution)
+        self.assertEqual(
+            Notification.objects.filter(title='Pending Fees Reminder').count(), 2
+        )

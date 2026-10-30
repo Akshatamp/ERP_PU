@@ -37,6 +37,103 @@ def _send_email_for_notification(notification):
     from utils.notify import send_email_auto
     return send_email_auto(notification)
 
+
+def _exam_schedule_target_user_ids(schedule):
+    """Student user ids who should learn about this exam schedule.
+
+    Elective subjects are only taken by registered students, so the cohort is
+    filtered by registration (with approved ElectiveSelection as fallback).
+    """
+    if schedule.section:
+        students_qs = schedule.section.students.filter(user__role__name='student', is_active=True)
+    elif schedule.course_year:
+        students_qs = schedule.course_year.program.student_set.filter(
+            user__role__name='student', is_active=True, current_year=schedule.course_year
+        )
+    else:
+        students_qs = Student.objects.none()
+    return list(
+        filter_students_for_course_subject(
+            students_qs, schedule.course_subject, schedule.academic_year
+        ).values_list('user_id', flat=True)
+    )
+
+
+def _exam_schedule_venue(schedule):
+    classroom = getattr(schedule, 'classroom', None)
+    if not classroom:
+        return None
+    venue = classroom.room_number
+    if getattr(classroom, 'building', None):
+        venue = f"{venue}, {classroom.building}"
+    return venue
+
+
+def _exam_schedule_section_label(schedule):
+    section = getattr(schedule, 'section', None)
+    if not section:
+        return None
+    try:
+        program = section.course_year.program
+        program_name = program.short_name or program.name
+        year_number = section.course_year.year_number
+        if year_number:
+            return f"{program_name}-Year {year_number}-Section {section.name}"
+        return f"{program_name}-Section {section.name}"
+    except Exception:
+        return section.name
+
+
+def _notify_exam_schedule(schedule, user, kind='scheduled', auto_send=True):
+    """Notify students about a scheduled/rescheduled/cancelled exam.
+
+    Auto-sends WhatsApp + email (unless ``auto_send`` is False). Returns the
+    created Notification, or None when there are no target students. Never
+    raises on send failures.
+    """
+    from notification.models import Notification
+    from utils.messages import exam_schedule_message
+
+    target_students = _exam_schedule_target_user_ids(schedule)
+    if not target_students:
+        return None
+
+    subject_name = schedule.course_subject.subject.name
+    exam_type_name = schedule.exam_type.name if schedule.exam_type else None
+
+    if kind == 'cancelled':
+        title = f"Exam Cancelled: {subject_name}"
+        type_suffix = f" ({exam_type_name})" if exam_type_name else ""
+        message = (
+            f"The exam for {subject_name}{type_suffix} on {schedule.exam_date} "
+            "has been cancelled. Please check the portal for the revised schedule."
+        )
+    else:
+        title = f"Exam {'Rescheduled' if kind == 'rescheduled' else 'Schedule'}: {subject_name}"
+        message = exam_schedule_message(
+            subject_name,
+            exam_type_name,
+            schedule.exam_date,
+            schedule.start_time,
+            end_time=schedule.end_time,
+            venue=_exam_schedule_venue(schedule),
+            section_label=_exam_schedule_section_label(schedule),
+        )
+
+    notification = Notification.objects.create(
+        title=title,
+        message=message,
+        notification_type='exam',
+        priority='high',
+        sent_by=user,
+        target_users=target_students,
+        sent_at=timezone.now(),
+    )
+    if auto_send:
+        _send_whatsapp_for_notification(notification)
+        _send_email_for_notification(notification)
+    return notification
+
 def auto_update_exam_statuses():
     """Automatically transition exam schedule statuses based on the
     current date/time:
@@ -244,45 +341,18 @@ class ExamScheduleListCreateView(generics.ListCreateAPIView):
         schedule = serializer.save(created_by=user)
         create_audit_log(user=user, action='CREATE', module='exam_schedule', description=f"Scheduled exam {schedule}", request=self.request)
 
-        # Send notification to students
-        from notification.models import Notification
-        from django.utils import timezone
+        # Notify the affected students (in-app + WhatsApp + email).
+        notification = _notify_exam_schedule(schedule, user, 'scheduled')
+        self._exam_notification_id = notification.pk if notification else None
 
-        # Determine target students. Elective subjects are only taken by the
-        # students who registered for them, so the cohort is filtered by
-        # registration (with approved ElectiveSelection as legacy fallback).
-        if schedule.section:
-            students_qs = schedule.section.students.filter(
-                user__role__name='student',
-                is_active=True
-            )
-        elif schedule.course_year:
-            students_qs = schedule.course_year.program.student_set.filter(
-                user__role__name='student',
-                is_active=True,
-                current_year=schedule.course_year
-            )
-        else:
-            students_qs = Student.objects.none()
+    def create(self, request, *args, **kwargs):
+        """Expose the exam notification id so the UI can offer a re-send."""
+        self._exam_notification_id = None
+        response = super().create(request, *args, **kwargs)
+        if self._exam_notification_id and hasattr(response, 'data'):
+            response.data['notification_id'] = self._exam_notification_id
+        return response
 
-        target_students = list(filter_students_for_course_subject(
-            students_qs,
-            schedule.course_subject,
-            schedule.academic_year,
-        ).values_list('user_id', flat=True))
-
-        if target_students:
-            notification = Notification.objects.create(
-                title=f"Exam Schedule: {schedule.course_subject.subject.name}",
-                message=f"Exam for {schedule.course_subject.subject.name} has been scheduled on {schedule.exam_date} at {schedule.start_time}.",
-                notification_type='exam',
-                priority='high',
-                sent_by=user,
-                target_users=target_students,
-                sent_at=timezone.now()
-            )
-            _send_whatsapp_for_notification(notification)
-            _send_email_for_notification(notification)
 
 class ExamScheduleDetailView(generics.RetrieveUpdateDestroyAPIView):
     queryset = ExamSchedule.objects.all().select_related(
@@ -363,7 +433,34 @@ class ExamScheduleDetailView(generics.RetrieveUpdateDestroyAPIView):
                     )
 
         # Super Admin, Admin Staff, and Principal can update any exam schedule
-        return super().update(request, *args, **kwargs)
+        before = (
+            instance.exam_date, instance.start_time, instance.end_time,
+            instance.classroom_id, instance.status,
+        )
+        response = super().update(request, *args, **kwargs)
+
+        # Notify students when an exam is rescheduled or cancelled (not for the
+        # automatic in_progress/completed transitions handled on reads).
+        try:
+            updated = ExamSchedule.objects.get(pk=instance.pk)
+            after = (
+                updated.exam_date, updated.start_time, updated.end_time,
+                updated.classroom_id, updated.status,
+            )
+            if after != before and updated.status not in ('completed', 'in_progress'):
+                kind = None
+                if updated.status == 'cancelled' and before[4] != 'cancelled':
+                    kind = 'cancelled'
+                elif after[:4] != before[:4]:
+                    kind = 'rescheduled'
+                if kind:
+                    notification = _notify_exam_schedule(updated, user, kind)
+                    if notification and hasattr(response, 'data'):
+                        response.data['notification_id'] = notification.pk
+        except ExamSchedule.DoesNotExist:
+            pass
+
+        return response
 
     def destroy(self, request, *args, **kwargs):
         """Handle deletion with proper error messages for protected related records"""
@@ -471,6 +568,40 @@ class ExamScheduleStudentsView(APIView):
             for s in students.select_related('user').order_by('student_id')
         ]
         return Response(data)
+
+
+class ExamScheduleNotifyView(APIView):
+    """Re-send the exam schedule notification (in-app + WhatsApp + email).
+
+    Creates a fresh Notification for the eligible students and auto-sends it.
+    Used by the "Send on WhatsApp" button on the exam schedule details modal.
+    """
+    permission_classes = [IsSuperAdminOrHODOrAdminStaffOrPrincipal]
+
+    def post(self, request, pk):
+        schedule = get_object_or_404(
+            ExamSchedule.objects.select_related(
+                'exam_type', 'course_subject__subject', 'section',
+                'course_year', 'classroom', 'academic_year',
+            ),
+            pk=pk,
+        )
+
+        notification = _notify_exam_schedule(schedule, request.user, 'scheduled', auto_send=False)
+        if not notification:
+            return Response(
+                {'error': 'No students found for this exam schedule.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        from utils.notify import resend_whatsapp_forced
+        result = resend_whatsapp_forced(notification)
+        return Response({
+            'success': True,
+            'notification_id': notification.pk,
+            'students': len(notification.target_users or []),
+            'whatsapp': result,
+        })
 
 
 class HallTicketGenerateView(APIView):
@@ -858,47 +989,56 @@ class MarksEntryBulkUpdateView(APIView):
             return Response({"detail": "Could not save marks. If a mark exceeds the exam's maximum or a student is absent with a score, correct it and retry."}, status=500)
         return Response({"message": f"Successfully updated {len(entries)} marks entries."})
 def notify_marks_verified(request, entries_qs):
-    """Send ONE generic notification per exam schedule when marks are
-    verified/approved - targeted at all affected students (instead of one
-    notification per student, which flooded admins' notification lists).
-    WhatsApp is deliberately NOT auto-sent here: the marks WhatsApp is
-    button-driven (see the "Send Marks WhatsApp" action in the verification
-    UI). Failures never bubble up to the API response. Returns the list of
-    created notification ids so callers can expose them for the button.
+    """Notify each affected student about their own verified/approved marks.
+
+    One notification per student is created with that student's actual marks
+    (marks_obtained / max_marks, or "Absent"), because the content differs per
+    recipient. WhatsApp + email are auto-sent (best-effort, exactly-once);
+    failures never bubble up to the API response. Returns the list of created
+    notification ids so the "Send Marks WhatsApp" button can force a re-send.
     """
     notification_ids = []
     try:
-        from notification.models import Notification
+        from utils.messages import exam_marks_message
+        from utils.notify import create_student_notification
 
-        schedules = ExamSchedule.objects.filter(
-            marks_entries__in=entries_qs
-        ).select_related('course_subject__subject', 'exam_type').distinct()
+        entries = entries_qs.select_related(
+            'student__user',
+            'exam_schedule__exam_type',
+            'exam_schedule__course_subject__subject',
+        ).exclude(student__user_id=None)
 
-        for schedule in schedules:
-            student_user_ids = list(
-                entries_qs.filter(exam_schedule=schedule)
-                .exclude(student__user_id=None)
-                .values_list('student__user_id', flat=True)
-                .distinct()
-            )
-            if not student_user_ids:
+        for entry in entries:
+            student = entry.student
+            schedule = entry.exam_schedule
+            if not schedule or not student:
                 continue
-
             subject_name = schedule.course_subject.subject.name
-            exam_type_name = schedule.exam_type.name
-            notification = Notification.objects.create(
-                title=f'Marks Verified: {subject_name}',
-                message=f'Your marks for {subject_name} ({exam_type_name}) have been verified. Check "My Marks" for details.',
-                notification_type='exam',
-                priority='medium',
-                sent_by=request.user,
-                target_users=student_user_ids,
-                sent_at=timezone.now()
+            exam_type = schedule.exam_type
+            student_name = student.user.get_full_name() or student.student_id
+            message = exam_marks_message(
+                student_name,
+                subject_name,
+                exam_type.name if exam_type else None,
+                entry.marks_obtained,
+                max_marks=exam_type.max_marks if exam_type else None,
+                status=entry.get_status_display(),
+                is_absent=entry.is_absent,
             )
-            _send_email_for_notification(notification)
-            notification_ids.append(notification.pk)
+            notification = create_student_notification(
+                student,
+                title=f'Marks Published: {subject_name}',
+                message=message,
+                notification_type='exam',
+                sent_by=request.user,
+                priority='medium',
+                whatsapp=True,
+                email=True,
+            )
+            if notification:
+                notification_ids.append(notification.pk)
     except Exception:
-        pass
+        logger.exception("Failed to notify verified marks")
     return notification_ids
 
 

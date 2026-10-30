@@ -816,8 +816,221 @@ class AttendanceSubmissionNotificationTests(HindiFacultyScenarioTestMixin, TestC
             section=self.section, date=self.today, course_subject__isnull=True
         )
         self.assertEqual(session.status, 'draft')
+
+
+class MonthlyAttendanceNotifyFlowTests(TestCase):
+    """POST /api/attendance/monthly-report/notify/ must create one personalized
+    notification per student with their own monthly percentage, support a single
+    student and chunked bulk, and skip students with no attendance."""
+
+    def setUp(self):
+        set_allow_all(True)
+        self.institution = Institution.objects.create(name='Monthly College', short_name='MC')
+        set_current_institution(self.institution)
+
+        self.admin_role = Role.objects.create(name='super_admin', hierarchy_level=1)
+        self.student_role = Role.objects.create(name='student', hierarchy_level=8)
+        self.admin = CustomUser.objects.create(
+            username='madmin', email='madmin@test.com', role=self.admin_role,
+            institution=self.institution, first_name='Mon', last_name='Admin'
+        )
+
+        self.academic_year = AcademicYear.objects.create(
+            year='2025-26', start_date='2025-06-01', end_date='2026-03-31', is_current=True
+        )
+        self.department = Department.objects.create(code='SCI', name='Science', short_name='SCI')
+        self.program = Program.objects.create(
+            department=self.department, code='PCMB', name='PCMB', short_name='PCMB'
+        )
+        self.course_year = CourseYear.objects.create(
+            program=self.program, year_number=1, name='Year I',
+            academic_year=self.academic_year, is_current=True
+        )
+        self.section = Section.objects.create(course_year=self.course_year, name='A')
+
+        def make_student(username, email, sid, phone=None):
+            user = CustomUser.objects.create(
+                username=username, email=email, phone=phone, role=self.student_role,
+                institution=self.institution, first_name='Mon', last_name='Student'
+            )
+            return Student.objects.create(
+                user=user, student_id=sid, department=self.department,
+                program=self.program, current_year=self.course_year,
+                current_section=self.section, academic_year=self.academic_year,
+                admission_type='regular', date_of_birth='2008-01-01',
+                gender='female', institution=self.institution
+            )
+
+        self.student_a = make_student('mstu_a', 'mstu_a@test.com', 'MC9001', phone='9876543210')
+        self.student_b = make_student('mstu_b', 'mstu_b@test.com', 'MC9002', phone='9876543211')
+
+        # September 2025: student A attends 1 of 2 (50%), student B has no records.
+        for day, status in ((1, 'present'), (2, 'absent')):
+            session = Attendance.objects.create(
+                section=self.section, date=f'2025-09-0{day}',
+                academic_year=self.academic_year
+            )
+            AttendanceRecord.objects.create(
+                attendance=session, student=self.student_a, status=status,
+                institution=self.institution
+            )
+
+        self.url = '/api/attendance/monthly-report/notify/'
+
+    def test_single_student_gets_personalized_percentage(self):
+        client = auth_client(self.admin)
+        with mock.patch(
+            'utils.whatsapp.send_text_message',
+            return_value={'success': True, 'status': 'sent',
+                          'message_id': 'wamid-a', 'recipient': '+919876543210'},
+        ):
+            response = client.post(self.url, {
+                'year': 2025, 'month': 9, 'student_id': self.student_a.id,
+            }, format='json')
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['count'], 1)
+
+        set_current_institution(self.institution)
+        notification = Notification.objects.filter(
+            notification_type='attendance'
+        ).order_by('-id').first()
+        self.assertEqual(notification.target_users, [self.student_a.user_id])
+        self.assertIn('50.0%', notification.message)
+
+    def test_student_without_records_is_skipped(self):
+        client = auth_client(self.admin)
+        response = client.post(self.url, {
+            'year': 2025, 'month': 9, 'student_id': self.student_b.id,
+        }, format='json')
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['count'], 0)
+        self.assertEqual(response.data['skipped'], 1)
+
+    def test_bulk_is_chunked_across_requests(self):
+        # Add a record for student B so both are eligible.
+        session = Attendance.objects.create(
+            section=self.section, date='2025-09-03', academic_year=self.academic_year
+        )
+        AttendanceRecord.objects.create(
+            attendance=session, student=self.student_b, status='present',
+            institution=self.institution
+        )
+
+        client = auth_client(self.admin)
+        with mock.patch(
+            'utils.whatsapp.send_text_message',
+            return_value={'success': True, 'status': 'sent',
+                          'message_id': 'wamid-b', 'recipient': '+919876543211'},
+        ):
+            first = client.post(self.url, {'year': 2025, 'month': 9, 'limit': 1}, format='json')
+            self.assertEqual(first.status_code, 200, first.data)
+            self.assertEqual(first.data['count'], 1)
+            self.assertFalse(first.data['done'])
+
+            second = client.post(self.url, {
+                'year': 2025, 'month': 9, 'limit': 1,
+                'offset': first.data['next_offset'],
+            }, format='json')
+            self.assertEqual(second.status_code, 200, second.data)
+            self.assertEqual(second.data['count'], 1)
+            self.assertTrue(second.data['done'])
+
+    def test_rejects_bad_month(self):
+        client = auth_client(self.admin)
+        response = client.post(self.url, {'year': 2025, 'month': 13}, format='json')
+        self.assertEqual(response.status_code, 400, response.data)
         self.assertEqual(Notification.objects.filter(notification_type='attendance').count(), 0)
 
+<<<<<<< HEAD
+    def test_students_sharing_a_phone_get_one_report(self):
+        """Two accounts on one phone (e.g. siblings using a parent's number)
+        must receive a single report per run, not one per account."""
+        # Give student B records so both A and B are eligible...
+        session = Attendance.objects.create(
+            section=self.section, date='2025-09-03', academic_year=self.academic_year
+        )
+        AttendanceRecord.objects.create(
+            attendance=session, student=self.student_b, status='present',
+            institution=self.institution
+        )
+        # ...and add a third student who shares student A's phone.
+        shared_user = CustomUser.objects.create(
+            username='mstu_c', email='mstu_c@test.com', phone='9876543210',
+            role=self.student_role, institution=self.institution,
+            first_name='Mon', last_name='Student'
+        )
+        student_c = Student.objects.create(
+            user=shared_user, student_id='MC9003', department=self.department,
+            program=self.program, current_year=self.course_year,
+            current_section=self.section, academic_year=self.academic_year,
+            admission_type='regular', date_of_birth='2008-01-01',
+            gender='female', institution=self.institution
+        )
+        AttendanceRecord.objects.create(
+            attendance=session, student=student_c, status='present',
+            institution=self.institution
+        )
+
+        client = auth_client(self.admin)
+        with mock.patch(
+            'utils.whatsapp.send_text_message',
+            return_value={'success': True, 'status': 'sent',
+                          'message_id': 'wamid-c', 'recipient': '+919876543210'},
+        ) as send_text:
+            response = client.post(self.url, {'year': 2025, 'month': 9}, format='json')
+
+        self.assertEqual(response.status_code, 200, response.data)
+        # Only two inboxes (A and B); C is collapsed into A's phone.
+        self.assertEqual(response.data['count'], 2)
+        self.assertEqual(response.data['skipped'], 1)
+        self.assertEqual(send_text.call_count, 2)
+
+    def test_rerun_skips_already_sent_month_unless_forced(self):
+        """A retry after a timed-out request must not re-send the same month's
+        report; ``force`` still allows a deliberate re-send."""
+        session = Attendance.objects.create(
+            section=self.section, date='2025-09-03', academic_year=self.academic_year
+        )
+        AttendanceRecord.objects.create(
+            attendance=session, student=self.student_b, status='present',
+            institution=self.institution
+        )
+
+        client = auth_client(self.admin)
+        with mock.patch(
+            'utils.whatsapp.send_text_message',
+            return_value={'success': True, 'status': 'sent',
+                          'message_id': 'wamid-r', 'recipient': '+919876543210'},
+        ) as send_text:
+            first = client.post(self.url, {'year': 2025, 'month': 9}, format='json')
+            self.assertEqual(first.data['count'], 2, first.data)
+            self.assertEqual(send_text.call_count, 2)
+
+            # Same month again: everyone was already sent this month -> 0.
+            second = client.post(self.url, {'year': 2025, 'month': 9}, format='json')
+            self.assertEqual(second.data['count'], 0, second.data)
+            self.assertEqual(second.data['skipped'], 2)
+            self.assertEqual(send_text.call_count, 2)
+
+            # force=True bypasses the idempotency guard.
+            forced = client.post(
+                self.url, {'year': 2025, 'month': 9, 'force': True}, format='json'
+            )
+            self.assertEqual(forced.data['count'], 2, forced.data)
+            self.assertTrue(forced.data['forced'])
+            self.assertEqual(send_text.call_count, 4)
+
+        set_current_institution(self.institution)
+        self.assertEqual(
+            Notification.objects.filter(
+                title='Attendance Report: September 2025'
+            ).count(),
+            4,
+        )
+
+=======
 
 class AttendanceEditPermissionTests(HindiFacultyScenarioTestMixin, TestCase):
     """Editing attendance must work for the creator faculty on both draft and
@@ -1382,3 +1595,4 @@ class AttendanceEditPermissionTests(HindiFacultyScenarioTestMixin, TestCase):
         )
         self.assertEqual(row['daily_attendance'][self.today.isoformat()], 'absent')
         self.assertNotIn('daily_subject_attendance', row)
+>>>>>>> b3cd2c942d7182ffacf9f045061aba90ac1f1fd5

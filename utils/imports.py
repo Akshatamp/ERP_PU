@@ -81,6 +81,11 @@ class BaseExcelImportView(APIView):
             batch = self.after_commit(rows, report, request, attachments, file)
             if batch is not None:
                 payload['batch_id'] = batch.pk
+            if attachments:
+                # Say explicitly whether the source documents were written;
+                # an upload that could not be stored must never pass for a
+                # saved one just because the row report came back 200.
+                payload['attachment_stored'] = batch is not None
         return Response(payload, status=status.HTTP_200_OK)
 
     def post_document_only(self, request, attachments, preview):

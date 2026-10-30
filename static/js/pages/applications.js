@@ -338,14 +338,30 @@ const Applications = {
         }
 
         try {
+            console.log('Sending bulk status update request:', {
+                application_ids: this.selectedIds,
+                new_status: newStatus
+            });
+
             const response = await Api.post('/admissions/applications/update-status/', {
                 application_ids: this.selectedIds,
                 new_status: newStatus
             });
 
-            this.selectedIds = [];
-            this.updateBulkActions();
-            this.loadData();
+            console.log('Bulk status update response:', response);
+
+            // Check if the update was successful
+            if (!response.success && response.updated_count === 0) {
+                alert('Failed to update application status. Please try again.');
+                return;
+            }
+
+            // Only clear selection and reload if we actually updated something
+            if (response.updated_count > 0) {
+                this.selectedIds = [];
+                this.updateBulkActions();
+                this.loadData();
+            }
 
             // 207 multi-status: some applications succeeded, some failed
             if (response.errors && response.errors.length > 0) {

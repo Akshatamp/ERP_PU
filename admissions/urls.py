@@ -28,6 +28,7 @@ api_urlpatterns = [
     # Duplicate check endpoints (no authentication required for public form)
     path('check-email/', views.check_email_exists, name='check_email_exists'),
     path('check-phone/', views.check_phone_exists, name='check_phone_exists'),
+    path('check-duplicate/', views.check_duplicate_application, name='check_duplicate_application'),
     # Excel bulk import
     path('applications/import/template/', AdmissionApplicationImportView.as_view(), name='admission-application-import-template'),
     path('applications/import/', AdmissionApplicationImportView.as_view(), name='admission-application-import'),

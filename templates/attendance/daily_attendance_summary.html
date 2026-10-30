@@ -357,6 +357,9 @@
             <button class="btn btn-outline-danger" id="exportPdfBtn" style="display: none;" title="Export Month to PDF">
                 <i class="fas fa-file-pdf"></i> Export PDF
             </button>
+            <button class="btn btn-whatsapp" id="sendMonthlyWhatsAppBtn" style="display: none;" title="Send monthly attendance on WhatsApp">
+                <i class="fab fa-whatsapp"></i> Send WhatsApp (All)
+            </button>
             <button class="btn btn-outline-primary" id="refreshBtn" title="Refresh Data">
                 <i class="fas fa-sync-alt"></i> Refresh
             </button>
@@ -587,5 +590,9 @@
 {% endblock %}
 
 {% block extra_js %}
+<<<<<<< HEAD
+<script src="{% static 'js/pages/daily_attendance_summary.js' %}?v=14"></script>
+=======
 <script src="{% static 'js/pages/daily_attendance_summary.js' %}?v=15"></script>
+>>>>>>> b3cd2c942d7182ffacf9f045061aba90ac1f1fd5
 {% endblock %}

@@ -424,6 +424,33 @@ class AdmissionApplicationViewSet(viewsets.ModelViewSet):
             permission_classes = [IsAuthenticated]
         return [perm() for perm in permission_classes]
 
+    def create(self, request, *args, **kwargs):
+        """Override create to include duplicate warning in response."""
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        result = self.perform_create(serializer)
+
+        # Check if there were duplicate warnings
+        duplicate_info = getattr(serializer, '_duplicate_applications', [])
+
+        # Serialize the created application
+        application = result['application'] if isinstance(result, dict) else result
+        headers = self.get_success_headers(serializer.data)
+
+        # Prepare response with duplicate warning if applicable
+        response_data = AdmissionApplicationDetailSerializer(application).data
+
+        if duplicate_info:
+            # Serialize duplicate applications
+            duplicate_serialized = AdmissionApplicationListSerializer(duplicate_info, many=True).data
+            response_data['duplicate_warning'] = {
+                'message': f'Warning: {len(duplicate_info)} similar application(s) already exist for this person in the same admission cycle.',
+                'duplicates': duplicate_serialized
+            }
+
+        return Response(response_data, status=status.HTTP_201_CREATED, headers=headers)
+
     @action(detail=False, methods=['post'], url_path='update-status')
     def update_status(self, request):
         """Bulk update application status with state machine validation."""
@@ -478,87 +505,131 @@ class AdmissionApplicationViewSet(viewsets.ModelViewSet):
         for status_value in terminal_statuses:
             valid_transitions[status_value] = []
 
-        applications = AdmissionApplication.objects.filter(id__in=application_ids)
+        # Wrap in transaction to ensure all changes are committed together
+        with transaction.atomic():
+            applications = AdmissionApplication.objects.filter(id__in=application_ids)
+            logger.info(f"Found {applications.count()} applications out of {len(application_ids)} requested IDs")
 
-        updated_count = 0
-        enrolled_count = 0
-        errors = []
-        notification_ids = []
+            updated_count = 0
+            enrolled_count = 0
+            errors = []
+            notification_ids = []
 
-        for app in applications:
-            current_status = app.status
-            if new_status not in valid_transitions.get(current_status, []):
-                errors.append(
-                    f"Application {app.application_number}: Cannot transition from {current_status} to {new_status}"
-                )
-                continue
-
-            # Special handling for enrollment - create student record
-            if new_status == 'enrolled':
-                try:
-                    from student.services import find_student_for_application
-                    # Emails may be shared (parent email for siblings) - resolve
-                    # via link/name, not email alone
-                    existing_student = find_student_for_application(app)
-
-                    if not existing_student:
-                        enrollment_service = EnrollmentService()
-                        student = enrollment_service.convert_application_to_student(app)
-                        # Link the admission application to the created student
-                        app.student = student
-                        enrolled_count += 1
-                    else:
-                        # Link the existing student to this application and
-                        # make sure its status reflects the enrollment
-                        app.student = existing_student
-                        if existing_student.status != 'enrolled':
-                            existing_student.status = 'enrolled'
-                            existing_student.save()
-                        enrolled_count += 1
-                except Exception as e:
-                    import traceback
-                    error_msg = f"Application {app.application_number}: Failed to create student record - {str(e)}"
-                    errors.append(error_msg)
-                    # Log the full traceback for debugging
-                    logger.error(f"Enrollment error for application {app.application_number}:")
-                    logger.error(traceback.format_exc())
-                    # Skip the status flip below so a failed conversion does not
-                    # leave the application half-updated (previously it was
-                    # pre-flipped to 'accepted' even when enrollment failed)
+            for app in applications:
+                current_status = app.status
+                if new_status not in valid_transitions.get(current_status, []):
+                    errors.append(
+                        f"Application {app.application_number}: Cannot transition from {current_status} to {new_status}"
+                    )
                     continue
 
-            app.status = new_status
-            if remarks:
-                app.remarks = f"{app.remarks}\n" if app.remarks else ""
-                app.remarks += f"[{timezone.now().strftime('%Y-%m-%d %H:%M')}] {remarks}"
-            app.save()
-            if new_status == 'enrolled' and app.student:
-                notification = notify_enrollment(app)
-                if notification:
-                    notification_ids.append(notification.pk)
-            updated_count += 1
+                # Special check for enrollment: prevent duplicate enrollments in same cycle
+                if new_status == 'enrolled':
+                    # Check if the same person already has an enrolled application in this cycle
+                    enrolled_duplicates = AdmissionApplication.objects.filter(
+                        admission_cycle=app.admission_cycle,
+                        email__iexact=app.email,
+                        phone=app.phone,
+                        date_of_birth=app.date_of_birth,
+                        status='enrolled'
+                    ).exclude(id=app.id)
 
-        if errors:
-            from rest_framework import status as rf_status
+                    if enrolled_duplicates.exists():
+                        duplicate_apps = enrolled_duplicates.values_list('application_number', flat=True)
+                        error_msg = (
+                            f"Application {app.application_number}: Cannot enroll - the same person already has "
+                            f"enrolled application(s) in this cycle: {', '.join(duplicate_apps)}. "
+                            f"Please cancel the existing enrollment first or use a different application."
+                        )
+                        errors.append(error_msg)
+                        logger.warning(error_msg)
+                        continue
+
+                # Special handling for enrollment - create student record
+                if new_status == 'enrolled':
+                    try:
+                        from student.services import find_student_for_application
+                        # Emails may be shared (parent email for siblings) - resolve
+                        # via link/name, not email alone
+                        existing_student = find_student_for_application(app)
+
+                        # Additional check: look for any student with same email + phone + DOB in same cycle
+                        if not existing_student:
+                            from student.models import Student
+                            # Check for students with matching email + phone + DOB in the same admission cycle
+                            matching_students = Student.objects.filter(
+                                user__email__iexact=app.email,
+                                phone=app.phone,
+                                date_of_birth=app.date_of_birth,
+                                admission_cycle=app.admission_cycle,
+                                institution=app.institution
+                            ).exclude(status__in=['withdrawn', 'transferred'])
+
+                            if matching_students.exists():
+                                existing_student = matching_students.first()
+                                logger.info(f"Found matching student {existing_student.student_id} for application {app.application_number} via email+phone+DOB match")
+
+                        if not existing_student:
+                            enrollment_service = EnrollmentService()
+                            student = enrollment_service.convert_application_to_student(app)
+                            # Link the admission application to the created student
+                            app.student = student
+                            enrolled_count += 1
+                        else:
+                            # Link the existing student to this application and
+                            # make sure its status reflects the enrollment
+                            app.student = existing_student
+                            if existing_student.status != 'enrolled':
+                                existing_student.status = 'enrolled'
+                                existing_student.save()
+                            enrolled_count += 1
+                    except Exception as e:
+                        import traceback
+                        error_msg = f"Application {app.application_number}: Failed to create student record - {str(e)}"
+                        errors.append(error_msg)
+                        # Log the full traceback for debugging
+                        logger.error(f"Enrollment error for application {app.application_number}:")
+                        logger.error(traceback.format_exc())
+                        # Skip the status flip below so a failed conversion does not
+                        # leave the application half-updated (previously it was
+                        # pre-flipped to 'accepted' even when enrollment failed)
+                        continue
+
+                app.status = new_status
+                if remarks:
+                    app.remarks = f"{app.remarks}\n" if app.remarks else ""
+                    app.remarks += f"[{timezone.now().strftime('%Y-%m-%d %H:%M')}] {remarks}"
+                app.save()
+                logger.info(f"Updated application {app.application_number} to status {new_status}")
+                if new_status == 'enrolled' and app.student:
+                    notification = notify_enrollment(app)
+                    if notification:
+                        notification_ids.append(notification.pk)
+                updated_count += 1
+
+            logger.info(f"Transaction complete: {updated_count} applications updated, {len(errors)} errors")
+
+            if errors:
+                from rest_framework import status as rf_status
+                return Response({
+                    'success': updated_count > 0,
+                    'updated_count': updated_count,
+                    'enrolled_count': enrolled_count,
+                    'notification_ids': notification_ids,
+                    'errors': errors
+                }, status=rf_status.HTTP_207_MULTI_STATUS if updated_count > 0 else rf_status.HTTP_400_BAD_REQUEST)
+
+            message = f'{updated_count} applications updated successfully'
+            if enrolled_count > 0:
+                message += f'. {enrolled_count} student records created.'
+
             return Response({
-                'success': updated_count > 0,
+                'success': True,
                 'updated_count': updated_count,
                 'enrolled_count': enrolled_count,
                 'notification_ids': notification_ids,
-                'errors': errors
-            }, status=rf_status.HTTP_207_MULTI_STATUS if updated_count > 0 else rf_status.HTTP_400_BAD_REQUEST)
-
-        message = f'{updated_count} applications updated successfully'
-        if enrolled_count > 0:
-            message += f'. {enrolled_count} student records created.'
-
-        return Response({
-            'success': True,
-            'updated_count': updated_count,
-            'enrolled_count': enrolled_count,
-            'notification_ids': notification_ids,
-            'message': message
-        })
+                'message': message
+            })
 
     @action(detail=True, methods=['post'], url_path='enroll')
     def enroll(self, request, pk=None):
@@ -1034,6 +1105,75 @@ def check_phone_exists(request):
     return Response({
         'exists': exists or student_exists,
         'message': 'This phone number is already registered' if (exists or student_exists) else 'Phone number is available'
+    })
+
+
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def check_duplicate_application(request):
+    """Check if a duplicate application exists for the same person in the same admission cycle."""
+    email = request.GET.get('email', '').strip().lower()
+    phone = request.GET.get('phone', '').strip()
+    date_of_birth = request.GET.get('date_of_birth', '')
+    first_name = request.GET.get('first_name', '').strip().lower()
+    last_name = request.GET.get('last_name', '').strip().lower()
+    admission_cycle_id = request.GET.get('admission_cycle', '')
+
+    if not all([email, phone, date_of_birth, first_name, last_name, admission_cycle_id]):
+        return Response({
+            'has_duplicates': False,
+            'message': 'All fields (email, phone, date_of_birth, first_name, last_name, admission_cycle) are required'
+        }, status=status.HTTP_400_BAD_REQUEST)
+
+    try:
+        admission_cycle = AdmissionCycle.objects.get(id=admission_cycle_id)
+    except AdmissionCycle.DoesNotExist:
+        return Response({
+            'has_duplicates': False,
+            'message': 'Admission cycle not found'
+        }, status=status.HTTP_404_NOT_FOUND)
+
+    # Check for duplicates in the same admission cycle
+    # Match on email + phone + DOB (primary identifiers)
+    duplicates = AdmissionApplication.objects.filter(
+        admission_cycle=admission_cycle,
+        email__iexact=email,
+        phone=phone,
+        date_of_birth=date_of_birth
+    ).exclude(
+        status__in=['rejected', 'cancelled']
+    )
+
+    if duplicates.exists():
+        duplicate_data = AdmissionApplicationListSerializer(duplicates, many=True).data
+        return Response({
+            'has_duplicates': True,
+            'message': f'{duplicates.count()} similar application(s) already exist for this person in the same admission cycle.',
+            'duplicates': duplicate_data
+        })
+
+    # Check for name + DOB + phone match (for shared email scenarios)
+    name_duplicates = AdmissionApplication.objects.filter(
+        admission_cycle=admission_cycle,
+        first_name__iexact=first_name,
+        last_name__iexact=last_name,
+        date_of_birth=date_of_birth,
+        phone=phone
+    ).exclude(
+        status__in=['rejected', 'cancelled']
+    )
+
+    if name_duplicates.exists():
+        duplicate_data = AdmissionApplicationListSerializer(name_duplicates, many=True).data
+        return Response({
+            'has_duplicates': True,
+            'message': f'{name_duplicates.count()} similar application(s) already exist for this person in the same admission cycle.',
+            'duplicates': duplicate_data
+        })
+
+    return Response({
+        'has_duplicates': False,
+        'message': 'No duplicate applications found'
     })
 
 

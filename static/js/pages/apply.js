@@ -160,6 +160,28 @@ const Apply = {
         }
     },
 
+    /**
+     * Check for duplicate applications
+     */
+    async checkDuplicateApplication(email, phone, dateOfBirth, firstName, lastName, admissionCycle) {
+        try {
+            const params = new URLSearchParams({
+                email: email,
+                phone: phone,
+                date_of_birth: dateOfBirth,
+                first_name: firstName,
+                last_name: lastName,
+                admission_cycle: admissionCycle
+            });
+            const response = await fetch(`/admissions/check-duplicate/?${params}`);
+            const data = await response.json();
+            return data;
+        } catch (error) {
+            console.error('Error checking duplicate application:', error);
+            return { has_duplicates: false };
+        }
+    },
+
     async handleSubmit() {
         const form = document.getElementById('applicationForm');
         const submitBtn = document.getElementById('submitBtn');
@@ -273,6 +295,48 @@ const Apply = {
                 errorDiv.style.display = 'block';
                 document.getElementById('phone').focus();
                 return;
+            }
+
+            // Check for duplicate applications in the same cycle
+            const duplicateCheck = await this.checkDuplicateApplication(
+                email, phone, dateOfBirth, firstName, lastName, admissionCycle
+            );
+
+            if (duplicateCheck.has_duplicates) {
+                // Check if any of the duplicates are already enrolled
+                const enrolledDuplicates = duplicateCheck.duplicates.filter(dup => dup.status === 'enrolled');
+
+                if (enrolledDuplicates.length > 0) {
+                    // Show error for enrolled duplicates - don't allow proceeding
+                    const enrolledList = enrolledDuplicates.map(dup =>
+                        `• Application #${dup.application_number} - ${dup.full_name} (Enrolled)`
+                    ).join('\n');
+
+                    errorDiv.textContent =
+                        `This person already has an enrolled application in this cycle.\n\n` +
+                        `Enrolled applications:\n${enrolledList}\n\n` +
+                        `Please contact the college administration to resolve this.`;
+                    errorDiv.style.display = 'block';
+                    submitBtn.disabled = false;
+                    submitBtn.innerHTML = '<i class="fas fa-paper-plane"></i> Submit Application';
+                    return;
+                }
+
+                // Show duplicate warning with option to proceed for non-enrolled duplicates
+                const duplicateList = duplicateCheck.duplicates.map(dup =>
+                    `• Application #${dup.application_number} - ${dup.full_name} (${dup.status_display})`
+                ).join('\n');
+
+                const proceed = confirm(
+                    `${duplicateCheck.message}\n\nExisting applications:\n${duplicateList}\n\n` +
+                    `Do you want to proceed with creating a new application anyway?`
+                );
+
+                if (!proceed) {
+                    submitBtn.disabled = false;
+                    submitBtn.innerHTML = '<i class="fas fa-paper-plane"></i> Submit Application';
+                    return;
+                }
             }
 
             // Update loading state

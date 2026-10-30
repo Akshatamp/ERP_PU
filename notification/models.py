@@ -22,6 +22,14 @@ class Notification(InstitutionAwareModel):
         ('high', 'High'),
         ('urgent', 'Urgent')
     ]
+    # Who receives the WhatsApp fan-out. Student-addressed messages (pending
+    # fees, attendance %, marks) also target admin roles for in-app visibility,
+    # but those roles must NOT get the personalized WhatsApp text, so they set
+    # 'target_users_only'.
+    WHATSAPP_AUDIENCE_CHOICES = [
+        ('all_targets', 'All resolved targets'),
+        ('target_users_only', 'Only explicitly targeted users'),
+    ]
 
     title = models.CharField(max_length=300)
     message = models.TextField()
@@ -35,6 +43,9 @@ class Notification(InstitutionAwareModel):
     target_users = models.JSONField(default=list)
     
     is_global = models.BooleanField(default=False)
+    whatsapp_audience = models.CharField(
+        max_length=20, choices=WHATSAPP_AUDIENCE_CHOICES, default='all_targets'
+    )
     attachment = models.FileField(upload_to='notifications/%Y/%m/', blank=True, null=True)
     # Reason an attachment failed to be generated/saved to media, when the
     # notification itself still went out (see fees/signals.py). Lets admins see

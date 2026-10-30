@@ -327,12 +327,39 @@ class StudentFeeAssignmentListView(APIView):
         return Response(data)
 
 
+def _pending_fee_summary(student, limit=5):
+    """Summarize a student's open fee assignments.
+
+    Returns ``(line_items, total_remaining, truncated, open_count)`` where
+    ``line_items`` is a list of ``(label, remaining_balance)`` pairs capped at
+    ``limit`` and ``total_remaining`` is the full outstanding across all open
+    assignments.
+    """
+    open_assignments = FeeAssignment.objects.filter(student=student).exclude(
+        status__in=['paid', 'waived', 'refunded']
+    ).select_related('fee_structure', 'fee_structure__fee_component').order_by('id')
+
+    total = Decimal('0')
+    items = []
+    count = 0
+    for assignment in open_assignments:
+        count += 1
+        balance = assignment.remaining_balance
+        total += balance
+        if assignment.fee_structure and len(items) < limit:
+            items.append((_fee_component_label(assignment.fee_structure), balance))
+    return items, total, count > limit, count
+
+
 class FeePendingReminderView(APIView):
     """
-    Send a per-student pending-fee reminder (in-app + email). WhatsApp is
-    deliberately NOT auto-sent here: the reminder is button-driven (the fee
-    summary UI calls this endpoint, then offers a "Send WhatsApp" action with
-    the returned notification id). Only finance roles may trigger reminders.
+    Send a per-student pending-fee reminder (in-app + WhatsApp + email).
+
+    The message lists the open fee items and the total outstanding amount, so
+    the student/parent sees the exact remaining balance (e.g. Rs 30,000). The
+    fee summary UI calls this endpoint, which auto-sends WhatsApp, then offers
+    a "Send WhatsApp" re-send action with the returned notification id. Only
+    finance roles may trigger reminders.
     """
     permission_classes = [permissions.IsAuthenticated]
 
@@ -356,41 +383,36 @@ class FeePendingReminderView(APIView):
             )
 
         from notification.models import Notification
-        from .models import FeeAssignment as _FA
+        from utils.messages import fee_pending_message
+        from utils.notify import send_whatsapp_auto
 
-        open_assignments = FeeAssignment.objects.filter(
-            student=student,
-        ).exclude(status__in=['paid', 'waived', 'refunded']).select_related('fee_structure', 'fee_structure__fee_component')
+        line_items, total_remaining, truncated, open_count = _pending_fee_summary(student)
 
-        if not open_assignments.exists():
+        if open_count == 0:
             return Response(
                 {"message": "No pending fees to remind about.", "notification_id": None},
                 status=status.HTTP_200_OK,
             )
 
-        line_items = ", ".join(
-            f"{_fee_component_label(a.fee_structure)} ({_inr(a.remaining_balance)})"
-            for a in open_assignments.order_by('id')[:5]
-            if a.fee_structure
-        )
-        if not line_items:
-            line_items = "pending fees"
-        extra = f" (and more)" if open_assignments.count() > 5 else ""
-
         student_name = student.user.get_full_name() or student.student_id
         notification = Notification.objects.create(
             title="Pending Fees Reminder",
-            message=(
-                f"{student_name}, you have pending fees: {line_items}{extra}. "
-                "Please clear your dues at the earliest."
-            ),
+            message=fee_pending_message(student_name, line_items, total_remaining, truncated=truncated),
             notification_type='fee',
             priority='high',
             sent_by=user,
             target_users=[student.user_id],
             target_roles=['super_admin', 'admin_staff', 'accountant'],
+            whatsapp_audience='target_users_only',
             sent_at=timezone.now(),
         )
+
+        # Auto-send WhatsApp; the button re-send is a fallback for failures.
+        whatsapp_result = {}
+        try:
+            whatsapp_result = send_whatsapp_auto(notification)
+        except Exception:
+            logger.exception("Fee reminder WhatsApp failed for notification %s", notification.pk)
 
         try:
             from utils.email import send_email_notification, context_rows
@@ -399,7 +421,10 @@ class FeePendingReminderView(APIView):
                 context={
                     "context_rows": context_rows({
                         "Student": student_name,
-                        "Pending Items": f"{line_items}{extra}",
+                        "Pending Items": ", ".join(
+                            f"{label} ({_inr(amount)})" for label, amount in line_items
+                        ) or "pending fees",
+                        "Total Outstanding": _inr(total_remaining),
                     }),
                     "cta_label": "Pay Online",
                 },
@@ -424,7 +449,180 @@ class FeePendingReminderView(APIView):
             "message": "Fee reminder sent.",
             "notification_id": notification.pk,
             "student_id": student.id,
+            "total_remaining": float(total_remaining),
+            "whatsapp": {
+                "sent": whatsapp_result.get("sent", 0),
+                "success": whatsapp_result.get("success", False),
+            },
         }, status=status.HTTP_201_CREATED)
+
+
+class FeePendingReminderBulkView(APIView):
+    """Send pending-fee reminders (with total outstanding) to many students.
+
+    Processes a chunk of students per request (``limit``, default 20) so a
+    large cohort cannot time out a single HTTP call; the client loops with
+    ``offset`` until ``done`` is true. One notification per student is created
+    and WhatsApp auto-sent, in parallel. Students reminded within the cooldown
+    window are skipped unless ``force`` is set, so a retry after a timed-out
+    request (or a double click) never spams families. Set ``send_email`` to also
+    email each reminder.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+    DEFAULT_LIMIT = 20
+    MAX_LIMIT = 50
+    # Re-sending the same pending-fee reminder within this window is skipped by
+    # default so a retry after a timed-out request (or a double click) does not
+    # spam every family. ``force`` bypasses it.
+    COOLDOWN_DAYS = 7
+
+    def post(self, request):
+        user = self.request.user
+        if user.role.name not in ['super_admin', 'admin_staff', 'accountant'] and not user.is_superuser:
+            raise permissions.exceptions.PermissionDenied(
+                "Only accountants and admins can send fee reminders."
+            )
+
+        from notification.models import Notification
+        from utils.messages import fee_pending_message
+        from utils.notify import (
+            notification_recipient_ids,
+            run_parallel,
+            send_whatsapp_auto,
+        )
+        from institution.models import get_current_institution
+
+        try:
+            offset = max(int(request.data.get('offset', 0) or 0), 0)
+        except (TypeError, ValueError):
+            offset = 0
+        try:
+            limit = int(request.data.get('limit', self.DEFAULT_LIMIT) or self.DEFAULT_LIMIT)
+        except (TypeError, ValueError):
+            limit = self.DEFAULT_LIMIT
+        limit = max(1, min(limit, self.MAX_LIMIT))
+        send_email = bool(request.data.get('send_email', False))
+
+        section_id = request.data.get('section_id')
+        program_id = request.data.get('program_id')
+        academic_year_id = request.data.get('academic_year_id')
+
+        students_qs = Student.objects.filter(is_active=True).exclude(user_id=None)
+        if section_id:
+            students_qs = students_qs.filter(current_section_id=section_id)
+        if program_id:
+            students_qs = students_qs.filter(program_id=program_id)
+        if academic_year_id:
+            students_qs = students_qs.filter(academic_year_id=academic_year_id)
+        students_qs = students_qs.filter(
+            fee_assignments__status__in=['pending', 'partially_paid']
+        ).distinct().order_by('id')
+
+        total_students = students_qs.count()
+        batch = list(students_qs[offset:offset + limit])
+
+        force = str(request.data.get('force', '')).lower() in ('1', 'true', 'yes', 'on')
+        recent_user_ids = set()
+        if not force:
+            cutoff = timezone.now() - datetime.timedelta(days=self.COOLDOWN_DAYS)
+            recent_user_ids = notification_recipient_ids(
+                'fee', 'Pending Fees Reminder', since=cutoff
+            )
+
+        institution = get_current_institution()
+
+        def make_job(student):
+            def job():
+                if student.user_id in recent_user_ids:
+                    return {'skipped': True}
+                line_items, total_remaining, truncated, open_count = _pending_fee_summary(student)
+                if open_count == 0:
+                    return {'no_pending': True}
+                student_name = student.user.get_full_name() or student.student_id
+                notification = Notification.objects.create(
+                    title="Pending Fees Reminder",
+                    message=fee_pending_message(student_name, line_items, total_remaining, truncated=truncated),
+                    notification_type='fee',
+                    priority='high',
+                    sent_by=user,
+                    target_users=[student.user_id],
+                    target_roles=['super_admin', 'admin_staff', 'accountant'],
+                    whatsapp_audience='target_users_only',
+                    sent_at=timezone.now(),
+                )
+                result = send_whatsapp_auto(notification)
+
+                if send_email:
+                    try:
+                        from utils.email import send_email_notification, context_rows
+                        send_email_notification(
+                            notification,
+                            context={
+                                "context_rows": context_rows({
+                                    "Student": student_name,
+                                    "Total Outstanding": _inr(total_remaining),
+                                }),
+                                "cta_label": "Pay Online",
+                            },
+                        )
+                    except Exception:
+                        logger.exception("Bulk reminder email failed for notification %s", notification.pk)
+
+                return {'notification_id': notification.pk, 'whatsapp': result}
+            return job
+
+        notification_ids = []
+        sent = 0
+        failed = 0
+        without_phone = 0
+        no_pending = 0
+        skipped = 0
+
+        for result in run_parallel(institution, [make_job(s) for s in batch]):
+            if not result:
+                failed += 1
+                continue
+            if result.get('skipped'):
+                skipped += 1
+                continue
+            if result.get('no_pending'):
+                no_pending += 1
+                continue
+            notification_ids.append(result['notification_id'])
+            whatsapp = result.get('whatsapp') or {}
+            sent += whatsapp.get('sent', 0)
+            if not whatsapp.get('success'):
+                failed += 1
+            else:
+                for detail in whatsapp.get('details', []):
+                    if not detail.get('success') and 'phone' in (detail.get('error') or '').lower():
+                        without_phone += 1
+
+        processed = len(batch)
+        next_offset = offset + processed
+        done = next_offset >= total_students
+
+        create_audit_log(
+            user=user,
+            action='CREATE',
+            module='fee_reminder',
+            description=f"Bulk pending fee reminders: processed {processed} students (offset {offset})",
+            request=request,
+        )
+
+        return Response({
+            "done": done,
+            "total_students": total_students,
+            "offset": offset,
+            "next_offset": next_offset,
+            "processed": processed,
+            "sent": sent,
+            "failed": failed,
+            "without_phone": without_phone,
+            "no_pending": no_pending,
+            "skipped": skipped,
+            "notification_ids": notification_ids,
+        }, status=status.HTTP_200_OK)
 
 
 class FeeAssignmentBulkCreateView(APIView):
