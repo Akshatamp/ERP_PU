@@ -591,7 +591,13 @@ class AttendanceRepository {
       },
     );
     final items = Paginated.parse(res.data, AttendanceSession.fromJson).items;
-    return items.isEmpty ? null : items.first;
+    if (items.isEmpty) return null;
+    // Fetch the detail endpoint to get full records (like the web app does)
+    final sessionId = items.first.id;
+    final detailRes = await _dio.get('/attendance/$sessionId/');
+    return AttendanceSession.fromJson(
+      Map<String, dynamic>.from(detailRes.data as Map),
+    );
   });
 
   /// Creates a session with records (status draft or submitted).

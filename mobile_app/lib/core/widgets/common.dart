@@ -327,9 +327,28 @@ class StatusChip extends StatelessWidget {
     }
   }
 
-  String get label => status
-      .replaceAll('_', ' ')
-      .replaceFirstMapped(RegExp('^[a-z]'), (m) => m.group(0)!.toUpperCase());
+  String get label {
+    // Special handling for attendance statuses to show single-letter codes
+    switch (status) {
+      case 'present':
+        return 'P';
+      case 'absent':
+        return 'A';
+      case 'late':
+        return 'L';
+      case 'leave':
+        return 'LV';
+      case 'medical_leave':
+        return 'ML';
+      case 'not_marked':
+        return '-';
+      default:
+        // For other statuses, use the default formatting
+        return status
+            .replaceAll('_', ' ')
+            .replaceFirstMapped(RegExp('^[a-z]'), (m) => m.group(0)!.toUpperCase());
+    }
+  }
 
   @override
   Widget build(BuildContext context) {

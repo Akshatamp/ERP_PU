@@ -80,9 +80,10 @@ class MonthlyAttendanceView extends StatelessWidget {
                   color: ac.success,
                 ),
                 MonthlyLegendItem(symbol: 'A', label: 'Absent', color: ac.danger),
-                MonthlyLegendItem(symbol: 'L', label: 'Leave', color: ac.warning),
+                MonthlyLegendItem(symbol: 'L', label: 'Late', color: ac.warning),
+                MonthlyLegendItem(symbol: 'LV', label: 'Leave', color: ac.warning),
                 MonthlyLegendItem(
-                  symbol: 'M',
+                  symbol: 'ML',
                   label: 'Medical',
                   color: ac.info,
                 ),
@@ -113,12 +114,12 @@ class MonthlyAttendanceGrid extends StatelessWidget {
         return 'P';
       case 'absent':
         return 'A';
-      case 'leave':
-        return 'L';
-      case 'medical_leave':
-        return 'M';
       case 'late':
-        return 'T';
+        return 'L';
+      case 'leave':
+        return 'LV';
+      case 'medical_leave':
+        return 'ML';
       default:
         return '-';
     }
