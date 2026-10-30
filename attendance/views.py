@@ -1517,7 +1517,6 @@ class MonthlyAttendanceReportView(APIView):
                 )
 
             # Get overall stats for the month
-<<<<<<< HEAD
             month_stats = _month_stats_for_student(student, year, month, academic_year_id)
 
             total_classes = month_stats['total_classes']
@@ -1525,24 +1524,6 @@ class MonthlyAttendanceReportView(APIView):
             absent_count = month_stats['absent']
             leave_count = month_stats['leave']
             overall_percentage = month_stats['percentage']
-=======
-            overall_records = AttendanceRecord.objects.filter(
-                student=student,
-                attendance__date__gte=month_start,
-                attendance__date__lte=month_end,
-            )
-            if academic_year_id:
-                overall_records = overall_records.filter(
-                    attendance__academic_year_id=academic_year_id
-                )
-
-            total_classes = overall_records.count()
-            present_count = overall_records.filter(status='present').count()
-            absent_count = overall_records.filter(status='absent').count()
-            leave_count = overall_records.filter(status__in=['leave', 'medical_leave']).count()
-
-            overall_percentage = (present_count / total_classes * 100) if total_classes > 0 else 0
->>>>>>> b3cd2c942d7182ffacf9f045061aba90ac1f1fd5
 
             # Format section name as Program-Year I-Section A
             section_name = None
