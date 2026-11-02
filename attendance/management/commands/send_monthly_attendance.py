@@ -112,6 +112,8 @@ class Command(BaseCommand):
                             priority="medium",
                             whatsapp=True,
                             email=False,
+                            whatsapp_template="attendance_monthly_report",
+                            whatsapp_template_params=[name, month_name, str(year), str(stats.get("percentage", ""))],
                         )
                         if notification:
                             return {"sent": True, "id": notification.pk}

@@ -90,7 +90,16 @@ def notify_application_submitted(application):
         if program_label:
             body += f" Program: {program_label}."
         body += " Track status on the admissions portal."
-        _send_whatsapp_text(application.phone, body)
+        try:
+            from utils.whatsapp import send_whatsapp_template_or_text
+            send_whatsapp_template_or_text(
+                application.phone,
+                template_name='admission_application_submitted',
+                params=[application.first_name or '', application.application_number or '', _program_label(application)],
+                fallback_text=body,
+            )
+        except Exception:
+            _send_whatsapp_text(application.phone, body)
         from utils.email import context_rows
         _send_email_text(
             application.email,
@@ -172,6 +181,26 @@ def notify_enrollment(application, student=None):
             target_roles=['super_admin', 'admin_staff'],
             sent_at=timezone.now(),
         )
+
+        # Auto-send welcome_student WhatsApp template (no DB setup required)
+        try:
+            from utils.whatsapp import send_whatsapp_template
+            if student is not None and getattr(student, 'user', None) and getattr(student.user, 'phone', None):
+                result = send_whatsapp_template(
+                    phone=student.user.phone,
+                    template_name="welcome_student",
+                    params=[
+                        "CampusOS",
+                        student.user.first_name or application.first_name or "Student",
+                        program_label or "N/A",
+                    ],
+                )
+                import logging
+                logging.getLogger(__name__).info("WhatsApp welcome send result: %s", result)
+        except Exception as e:
+            import logging
+            logging.getLogger(__name__).warning("WhatsApp welcome send failed: %s", e)
+
         _send_whatsapp_for_notification(notification)
         _send_email_for_notification(notification)
     except Exception:

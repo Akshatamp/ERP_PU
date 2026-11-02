@@ -410,7 +410,22 @@ class FeePendingReminderView(APIView):
         # Auto-send WhatsApp; the button re-send is a fallback for failures.
         whatsapp_result = {}
         try:
-            whatsapp_result = send_whatsapp_auto(notification)
+            from utils.whatsapp import send_whatsapp_template, get_user_phone
+            phone = get_user_phone(student.user)
+            if phone:
+                fee_type = line_items[0][0] if line_items else 'Pending Fees'
+                whatsapp_result = send_whatsapp_template(
+                    phone=phone,
+                    template_name='fee_due_reminder',
+                    params=[
+                        student_name,
+                        fee_type,
+                        _inr(total_remaining),
+                        'CampusOS',
+                    ],
+                )
+            else:
+                whatsapp_result = {'success': False, 'error': 'No phone number'}
         except Exception:
             logger.exception("Fee reminder WhatsApp failed for notification %s", notification.pk)
 
@@ -550,7 +565,22 @@ class FeePendingReminderBulkView(APIView):
                     whatsapp_audience='target_users_only',
                     sent_at=timezone.now(),
                 )
-                result = send_whatsapp_auto(notification)
+                from utils.whatsapp import send_whatsapp_template, get_user_phone
+                phone = get_user_phone(student.user)
+                if phone:
+                    fee_type = line_items[0][0] if line_items else 'Pending Fees'
+                    result = send_whatsapp_template(
+                        phone=phone,
+                        template_name='fee_due_reminder',
+                        params=[
+                            student_name,
+                            fee_type,
+                            _inr(total_remaining),
+                            'CampusOS',
+                        ],
+                    )
+                else:
+                    result = {'success': False, 'error': 'No phone number'}
 
                 if send_email:
                     try:

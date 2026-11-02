@@ -103,6 +103,10 @@ def publish_event(event, user, request=None):
             ).values_list('id', flat=True)
         )
         now = timezone.now()
+        from utils.whatsapp import get_whatsapp_template
+        tmpl = get_whatsapp_template('event_announcement')
+        event_date = locked_event.start_at.strftime('%d %b %Y') if locked_event.start_at else ''
+        event_time = locked_event.start_at.strftime('%I:%M %p') if locked_event.start_at else ''
         notification = Notification.objects.create(
             title=f'New Event: {locked_event.title}',
             message=event_message(locked_event),
@@ -116,6 +120,8 @@ def publish_event(event, user, request=None):
             target_departments=list(locked_event.target_departments.values_list('id', flat=True)),
             target_sections=list(locked_event.target_sections.values_list('id', flat=True)),
             institution=locked_event.institution,
+            whatsapp_template=tmpl,
+            whatsapp_template_params=[locked_event.title, event_date, event_time, locked_event.venue or ''] if tmpl else [],
         )
         locked_event.published_notification = notification
         locked_event.status = 'published'

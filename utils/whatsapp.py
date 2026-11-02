@@ -204,7 +204,67 @@ def send_image_message(phone, media_id, caption=""):
         return {"success": False, "error": str(exc)}
 
 
-def send_template_message(phone, template_name, language_code="en_US", components=None):
+def send_whatsapp_template(phone, template_name, params=None, language_code="en",
+                          header_image_url=None, header_document_url=None,
+                          header_text=None, header_media_id=None):
+    """Send a WhatsApp template message - simple, no DB setup required.
+
+    Supports optional header media for templates with IMAGE/DOCUMENT/TEXT headers.
+    """
+    components = []
+
+    # Header component (for templates with media/text headers)
+    if header_image_url or (header_media_id and not header_document_url):
+        media_obj = {"link": header_image_url} if header_image_url else {"id": header_media_id}
+        components.append({
+            "type": "header",
+            "parameters": [{"type": "image", "image": media_obj}],
+        })
+    elif header_document_url or (header_media_id and header_document_url):
+        media_obj = {"link": header_document_url} if header_document_url else {"id": header_media_id}
+        components.append({
+            "type": "header",
+            "parameters": [{"type": "document", "document": media_obj}],
+        })
+    elif header_text:
+        components.append({
+            "type": "header",
+            "parameters": [{"type": "text", "text": str(header_text)}],
+        })
+
+    # Body component
+    if params:
+        components.append({
+            "type": "body",
+            "parameters": [{"type": "text", "text": str(p)} for p in params],
+        })
+
+    return send_template_message(phone, template_name, language_code, components if components else None)
+
+
+def get_whatsapp_template(name):
+    """Resolve an active WhatsAppTemplate by name (institution-aware). Falls back gracefully."""
+    try:
+        from notification.models import WhatsAppTemplate
+        return WhatsAppTemplate.objects.filter(name=name, is_active=True).first()
+    except Exception:
+        return None
+
+
+def send_whatsapp_template_or_text(phone, template_name=None, params=None, fallback_text=None,
+                                  language_code="en", components=None):
+    """Send a template message if configured, else fall back to free-form text."""
+    if template_name:
+        result = send_template_message(phone, template_name, language_code, components)
+        if components is None and (params or []):
+            comps = [{"type": "body", "parameters": [{"type": "text", "text": str(p)} for p in (params or [])]}]
+            result = send_template_message(phone, template_name, language_code, comps)
+        if result.get("success"):
+            return result
+    if fallback_text:
+        return send_text_message(phone, fallback_text)
+    return {"success": False, "error": "No template or fallback text"}
+def send_template_message(phone, template_name, language_code="en", components=None):
     """Send an approved template message via the WhatsApp Cloud API."""
     if not _is_configured():
         return {"success": False, "error": "WhatsApp is not configured"}

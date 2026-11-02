@@ -151,6 +151,26 @@ class StudentListCreateView(generics.ListCreateAPIView):
             serializer.validated_data['student_id'] = self.generate_student_id(program, academic_year)
             student = serializer.save(created_by=self.request.user)
 
+        # Auto-send welcome_student WhatsApp template (no DB setup required)
+        try:
+            from utils.whatsapp import send_whatsapp_template
+            phone = getattr(student.user, 'phone', None)
+            if phone:
+                result = send_whatsapp_template(
+                    phone=phone,
+                    template_name="welcome_student",
+                    params=[
+                        "CampusOS",
+                        student.user.first_name or student.student_id,
+                        student.program.short_name if getattr(student, 'program', None) else "N/A",
+                    ],
+                )
+                import logging
+                logging.getLogger(__name__).info("WhatsApp welcome send result: %s", result)
+        except Exception as e:
+            import logging
+            logging.getLogger(__name__).warning("WhatsApp welcome send failed: %s", e)
+
         create_audit_log(
             user=self.request.user,
             action='CREATE',

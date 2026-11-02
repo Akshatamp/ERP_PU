@@ -1,6 +1,9 @@
 import json
+import logging
 from audit.models import AuditLog
 from institution.models import get_current_institution
+
+logger = logging.getLogger(__name__)
 
 
 def get_client_ip(request):
@@ -48,15 +51,23 @@ def create_audit_log(user, action, module, description='', request=None, old_val
     if not institution and user:
         institution = getattr(user, 'institution', None)
 
-    audit_log = AuditLog.objects.create(
-        user=user,
-        institution=institution,
-        action=action,
-        module=module,
-        description=description,
-        ip_address=ip_address,
-        old_value=old_value,
-        new_value=new_value
-    )
-
-    return audit_log
+    try:
+        audit_log = AuditLog.objects.create(
+            user=user,
+            institution=institution,
+            action=action,
+            module=module,
+            description=description,
+            ip_address=ip_address,
+            old_value=old_value,
+            new_value=new_value
+        )
+        return audit_log
+    except Exception as e:
+        # Log the error but don't raise - the calling operation should succeed
+        # even if audit logging fails (e.g., during login when institution is not set)
+        logger.warning(
+            f"Failed to create audit log for {action} in {module}: {str(e)}. "
+            f"User: {user.email if user else 'None'}, Institution: {institution}"
+        )
+        return None

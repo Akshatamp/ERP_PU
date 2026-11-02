@@ -130,7 +130,39 @@ def _notify_exam_schedule(schedule, user, kind='scheduled', auto_send=True):
         sent_at=timezone.now(),
     )
     if auto_send:
-        _send_whatsapp_for_notification(notification)
+        # Send exam_schedule template via WhatsApp
+        try:
+            from utils.whatsapp import send_whatsapp_template, get_user_phone
+            venue = _exam_schedule_venue(schedule)
+            date_str = str(schedule.exam_date) if schedule.exam_date else ''
+            time_str = schedule.start_time.strftime('%I:%M %p') if schedule.start_time else ''
+            from accounts.models import CustomUser
+            for user_id in target_students:
+                try:
+                    user = CustomUser.objects.get(id=user_id)
+                    phone = get_user_phone(user)
+                except Exception:
+                    continue
+                if not phone:
+                    continue
+                if not phone:
+                    continue
+                try:
+                    send_whatsapp_template(
+                        phone=phone,
+                        template_name='exam_schedule',
+                        params=[
+                            exam_type_name or 'Exam',
+                            subject_name,
+                            date_str,
+                            time_str,
+                            venue or 'TBA',
+                        ],
+                    )
+                except Exception:
+                    logger.exception('Exam schedule WhatsApp template send failed')
+        except Exception:
+            logger.exception('Exam schedule WhatsApp failed for schedule %s', schedule.pk)
         _send_email_for_notification(notification)
     return notification
 

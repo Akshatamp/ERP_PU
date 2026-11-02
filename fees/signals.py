@@ -142,7 +142,23 @@ def notify_fee_assignment_assigned(sender, instance, created, **kwargs):
             target_roles=['super_admin', 'admin_staff', 'accountant'],
             sent_at=timezone.now(),
         )
-        _send_whatsapp_for_notification(notification)
+        # Send fee_assigned template via WhatsApp
+        try:
+            from utils.whatsapp import send_whatsapp_template, get_user_phone
+            phone = get_user_phone(student.user)
+            if phone:
+                send_whatsapp_template(
+                    phone=phone,
+                    template_name='fee_assigned',
+                    params=[
+                        student_name or student.student_id,
+                        _inr(instance.amount),
+                        label,
+                        due_text,
+                    ],
+                )
+        except Exception:
+            logger.exception('Fee assignment WhatsApp template send failed for %s', instance.pk)
         from utils.email import context_rows
         _send_email_for_notification(
             notification,
@@ -225,10 +241,32 @@ def update_fee_assignment_status_on_payment(sender, instance, created, **kwargs)
             # utils/whatsapp.py prevents duplicate sends; the fee collection UI
             # "Send WhatsApp Receipt" button force re-sends via
             # NotificationWhatsAppSendView if needed.
-            _send_whatsapp_for_notification(
-                notification,
-                attachment=(pdf_bytes, pdf_filename) if pdf_bytes else None,
-            )
+            # Send fee_payment_receipt template via WhatsApp
+            try:
+                from utils.whatsapp import send_whatsapp_template, get_user_phone, _upload_media, _media_kind
+                phone = get_user_phone(student.user)
+                if phone:
+                    header_media_id = None
+                    if pdf_bytes and pdf_filename:
+                        try:
+                            media_kind, media_mime = _media_kind(pdf_filename)
+                            upload = _upload_media(pdf_bytes, pdf_filename, media_mime)
+                            if upload.get('success'):
+                                header_media_id = upload['media_id']
+                        except Exception:
+                            logger.exception('Failed to upload receipt PDF for WhatsApp')
+                    send_whatsapp_template(
+                        phone=phone,
+                        template_name='fee_payment_receipt',
+                        params=[
+                            _inr(instance.amount_paid),
+                            instance.receipt_number,
+                            _inr(assignment.remaining_balance),
+                        ],
+                        header_media_id=header_media_id,
+                    )
+            except Exception:
+                logger.exception('Fee payment receipt WhatsApp template send failed for %s', instance.pk)
             _send_email_for_notification(
                 notification,
                 attachment=(pdf_filename, pdf_bytes) if pdf_bytes else None,
@@ -274,6 +312,9 @@ def update_fee_assignment_status_on_payment(sender, instance, created, **kwargs)
             year_label = ""
             if assignment.fee_structure and assignment.fee_structure.academic_year:
                 year_label = str(assignment.fee_structure.academic_year.year)
+            from utils.whatsapp import get_whatsapp_template
+            tmpl = get_whatsapp_template('fee_settled')
+            student_name = student.user.get_full_name() if student and student.user else ''
             notification = Notification.objects.create(
                 title=f"Fee Settled{f' {year_label}' if year_label else ''}",
                 message=(
@@ -287,7 +328,21 @@ def update_fee_assignment_status_on_payment(sender, instance, created, **kwargs)
                 target_roles=['super_admin', 'admin_staff'],
                 sent_at=timezone.now(),
             )
-            _send_whatsapp_for_notification(notification)
+            # Send fee_settled template via WhatsApp
+            try:
+                from utils.whatsapp import send_whatsapp_template, get_user_phone
+                phone = get_user_phone(student.user)
+                if phone:
+                    send_whatsapp_template(
+                        phone=phone,
+                        template_name='fee_settled',
+                        params=[
+                            student_name or student.student_id,
+                            year_label or 'Academic Year 2026-27',
+                        ],
+                    )
+            except Exception:
+                logger.exception('Fee settled WhatsApp template send failed for %s', assignment.pk)
             _send_email_for_notification(notification)
         except Exception:
             logger.exception("Fee settled notification failed for assignment %s", assignment.pk)

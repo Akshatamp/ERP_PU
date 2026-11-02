@@ -154,28 +154,34 @@ class UserListSerializer(serializers.ModelSerializer):
             return None
 
     def get_student_profile(self, obj):
-        if hasattr(obj, 'student_profile') and obj.student_profile:
-            return {
-                'id': obj.student_profile.id,
-                'student_id': obj.student_profile.student_id,
-                'roll_number': obj.student_profile.roll_number,
-                'academic_year': obj.student_profile.academic_year.id if obj.student_profile.academic_year else None,
-                'program': obj.student_profile.program.id if obj.student_profile.program else None,
-                'current_year': obj.student_profile.current_year.id if obj.student_profile.current_year else None,
-                'current_section': obj.student_profile.current_section.id if obj.student_profile.current_section else None,
-            }
+        try:
+            if hasattr(obj, 'student_profile') and obj.student_profile:
+                return {
+                    'id': obj.student_profile.id,
+                    'student_id': obj.student_profile.student_id,
+                    'roll_number': obj.student_profile.roll_number,
+                    'academic_year': obj.student_profile.academic_year.id if obj.student_profile.academic_year else None,
+                    'program': obj.student_profile.program.id if obj.student_profile.program else None,
+                    'current_year': obj.student_profile.current_year.id if obj.student_profile.current_year else None,
+                    'current_section': obj.student_profile.current_section.id if obj.student_profile.current_section else None,
+                }
+        except Exception:
+            pass
         return None
 
     def get_employee_profile(self, obj):
         # Consumed by pages like Mark Attendance, which resolve the user's
         # department through employee_profile.department (as {id, name})
-        if hasattr(obj, 'employee_profile') and obj.employee_profile:
-            dept = getattr(obj.employee_profile, 'department', None)
-            return {
-                'id': obj.employee_profile.id,
-                'employee_id': obj.employee_profile.employee_id,
-                'department': {'id': dept.id, 'name': dept.name} if dept else None,
-            }
+        try:
+            if hasattr(obj, 'employee_profile') and obj.employee_profile:
+                dept = getattr(obj.employee_profile, 'department', None)
+                return {
+                    'id': obj.employee_profile.id,
+                    'employee_id': obj.employee_profile.employee_id,
+                    'department': {'id': dept.id, 'name': dept.name} if dept else None,
+                }
+        except Exception:
+            pass
         return None
 
 
@@ -194,16 +200,19 @@ class UserDetailSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'created_at', 'updated_at']
 
     def get_student_profile(self, obj):
-        if hasattr(obj, 'student_profile') and obj.student_profile:
-            return {
-                'id': obj.student_profile.id,
-                'student_id': obj.student_profile.student_id,
-                'roll_number': obj.student_profile.roll_number,
-                'academic_year': obj.student_profile.academic_year.id if obj.student_profile.academic_year else None,
-                'program': obj.student_profile.program.id if obj.student_profile.program else None,
-                'current_year': obj.student_profile.current_year.id if obj.student_profile.current_year else None,
-                'current_section': obj.student_profile.current_section.id if obj.student_profile.current_section else None,
-            }
+        try:
+            if hasattr(obj, 'student_profile') and obj.student_profile:
+                return {
+                    'id': obj.student_profile.id,
+                    'student_id': obj.student_profile.student_id,
+                    'roll_number': obj.student_profile.roll_number,
+                    'academic_year': obj.student_profile.academic_year.id if obj.student_profile.academic_year else None,
+                    'program': obj.student_profile.program.id if obj.student_profile.program else None,
+                    'current_year': obj.student_profile.current_year.id if obj.student_profile.current_year else None,
+                    'current_section': obj.student_profile.current_section.id if obj.student_profile.current_section else None,
+                }
+        except Exception:
+            pass
         return None
 
 

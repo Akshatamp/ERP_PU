@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}WhatsApp Templates - Haegl CampusOS{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1>WhatsApp Templates</h1>
+        <p class="text-secondary">Manage Meta-approved WhatsApp message templates</p>
+    </div>
+    <div class="header-actions">
+        <button class="btn btn-primary" id="createTemplateBtn">
+            <i class="fas fa-plus"></i> Add Template
+        </button>
+    </div>
+</div>
+
+<div class="card">
+    <div id="templatesList"></div>
+</div>
+
+<!-- Create/Edit Modal -->
+<div id="templateModal" class="modal">
+    <div class="modal-content modal-lg">
+        <div class="modal-header">
+            <h3 class="modal-title">WhatsApp Template</h3>
+            <button class="modal-close" onclick="WhatsAppTemplatesPage.closeModal()">
+                <i class="fas fa-times"></i>
+            </button>
+        </div>
+        <form id="templateForm" onsubmit="WhatsAppTemplatesPage.handleSave(event)">
+            <div class="modal-body">
+                <div class="form-group">
+                    <label for="tmplName">Template Name * (exact Meta name)</label>
+                    <input type="text" class="form-control" id="tmplName" required>
+                </div>
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label for="tmplLang">Language Code *</label>
+                        <input type="text" class="form-control" id="tmplLang" value="en_US" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="tmplCategory">Category *</label>
+                        <select class="form-control" id="tmplCategory" required>
+                            <option value="UTILITY">Utility</option>
+                            <option value="MARKETING">Marketing</option>
+                            <option value="AUTHENTICATION">Authentication</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label for="tmplParams">Body Param Count *</label>
+                        <input type="number" class="form-control" id="tmplParams" value="0" min="0" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="tmplHeader">Header Type</label>
+                        <select class="form-control" id="tmplHeader">
+                            <option value="none">None</option>
+                            <option value="text">Text</option>
+                            <option value="image">Image</option>
+                            <option value="document">Document</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label for="tmplDesc">Description</label>
+                    <textarea class="form-control" id="tmplDesc" rows="2"></textarea>
+                </div>
+                <div class="form-group">
+                    <label>
+                        <input type="checkbox" id="tmplActive" checked> Active
+                    </label>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" onclick="WhatsAppTemplatesPage.closeModal()">Cancel</button>
+                <button type="submit" class="btn btn-primary">
+                    <span class="btn-text" id="tmplSubmitText">Save</span>
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script src="{% static 'js/pages/whatsapp_templates.js' %}"></script>
+<script>
+document.addEventListener('DOMContentLoaded', () => WhatsAppTemplatesPage.init());
+</script>
+{% endblock %}
