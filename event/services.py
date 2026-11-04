@@ -11,7 +11,7 @@ from institution.models import (
     set_current_institution,
 )
 from notification.models import Notification
-from utils.notify import send_email_auto, send_whatsapp_auto
+from utils.notify import send_email_auto
 from utils.audience import event_has_audience, event_recipient_users
 
 from .models import Event
@@ -35,7 +35,8 @@ def _deliver_event_notification(notification_id):
     previous_allow_all = get_current_allow_all()
     set_current_institution(notification.institution)
     try:
-        send_whatsapp_auto(notification)
+        # Event announcements are in-app + push + email only; WhatsApp is
+        # reserved for the approved system messages.
         event = getattr(notification, 'event', None)
         context_rows = []
         if event:
@@ -103,8 +104,6 @@ def publish_event(event, user, request=None):
             ).values_list('id', flat=True)
         )
         now = timezone.now()
-        from utils.whatsapp import get_whatsapp_template
-        tmpl = get_whatsapp_template('event_announcement')
         event_date = locked_event.start_at.strftime('%d %b %Y') if locked_event.start_at else ''
         event_time = locked_event.start_at.strftime('%I:%M %p') if locked_event.start_at else ''
         notification = Notification.objects.create(
@@ -120,8 +119,6 @@ def publish_event(event, user, request=None):
             target_departments=list(locked_event.target_departments.values_list('id', flat=True)),
             target_sections=list(locked_event.target_sections.values_list('id', flat=True)),
             institution=locked_event.institution,
-            whatsapp_template=tmpl,
-            whatsapp_template_params=[locked_event.title, event_date, event_time, locked_event.venue or ''] if tmpl else [],
         )
         locked_event.published_notification = notification
         locked_event.status = 'published'

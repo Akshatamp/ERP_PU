@@ -34,6 +34,40 @@ def _is_configured():
     return True
 
 
+def _interpret_send_response(data, recipient, status_code):
+    """Interpret a Graph API ``messages`` POST response.
+
+    Meta can accept a request (HTTP 200 + message id) but reject the message
+    downstream — the payload then carries ``message_status: "failed"`` with
+    the error nested inside the message objects. Those are returned as
+    failures so callers do not log a failed delivery as ``sent``.
+    """
+    error_message = "Unknown error"
+    if isinstance(data, dict) and isinstance(data.get("error"), dict):
+        error_message = data["error"].get("message") or error_message
+
+    if 200 <= status_code < 300 and isinstance(data, dict) and data.get("messages"):
+        first = data["messages"][0]
+        message_status = first.get("message_status") or first.get("status") or "sent"
+        result = {
+            "success": True,
+            "message_id": first.get("id", ""),
+            "status": message_status,
+            "recipient": recipient,
+        }
+        if message_status == "failed":
+            nested = {}
+            for meta_error in first.get("errors", []):
+                nested = meta_error
+                break
+            result["success"] = False
+            result["status"] = "failed"
+            result["error"] = nested.get("message") or error_message
+            result["response"] = data
+        return result
+    return {"success": False, "error": error_message, "response": data}
+
+
 def normalize_phone(phone):
     """Normalize an Indian mobile number to E.164 format for the WhatsApp API."""
     if not phone:
@@ -70,14 +104,7 @@ def send_text_message(phone, message):
     try:
         response = requests.post(_api_url("messages"), headers=_headers(), json=payload, timeout=30)
         data = response.json()
-        if response.status_code >= 200 and response.status_code < 300 and data.get("messages"):
-            return {
-                "success": True,
-                "message_id": data["messages"][0]["id"],
-                "status": data["messages"][0].get("message_status") or data["messages"][0].get("status") or "sent",
-                "recipient": recipient,
-            }
-        return {"success": False, "error": data.get("error", {}).get("message", "Unknown error"), "response": data}
+        return _interpret_send_response(data, recipient, response.status_code)
     except requests.RequestException as exc:
         logger.error("WhatsApp text message request failed for %s: %s", recipient, exc)
         return {"success": False, "error": str(exc)}
@@ -158,14 +185,7 @@ def send_document_message(phone, media_id, filename, caption):
     try:
         response = requests.post(_api_url("messages"), headers=_headers(), json=payload, timeout=30)
         data = response.json()
-        if response.status_code >= 200 and response.status_code < 300 and data.get("messages"):
-            return {
-                "success": True,
-                "message_id": data["messages"][0]["id"],
-                "status": data["messages"][0].get("message_status") or data["messages"][0].get("status") or "sent",
-                "recipient": recipient,
-            }
-        return {"success": False, "error": data.get("error", {}).get("message", "Unknown error"), "response": data}
+        return _interpret_send_response(data, recipient, response.status_code)
     except requests.RequestException as exc:
         logger.error("WhatsApp document message request failed for %s: %s", recipient, exc)
         return {"success": False, "error": str(exc)}
@@ -191,14 +211,7 @@ def send_image_message(phone, media_id, caption=""):
     try:
         response = requests.post(_api_url("messages"), headers=_headers(), json=payload, timeout=30)
         data = response.json()
-        if response.status_code >= 200 and response.status_code < 300 and data.get("messages"):
-            return {
-                "success": True,
-                "message_id": data["messages"][0]["id"],
-                "status": data["messages"][0].get("message_status") or data["messages"][0].get("status") or "sent",
-                "recipient": recipient,
-            }
-        return {"success": False, "error": data.get("error", {}).get("message", "Unknown error"), "response": data}
+        return _interpret_send_response(data, recipient, response.status_code)
     except requests.RequestException as exc:
         logger.error("WhatsApp image message request failed for %s: %s", recipient, exc)
         return {"success": False, "error": str(exc)}
@@ -242,15 +255,6 @@ def send_whatsapp_template(phone, template_name, params=None, language_code="en"
     return send_template_message(phone, template_name, language_code, components if components else None)
 
 
-def get_whatsapp_template(name):
-    """Resolve an active WhatsAppTemplate by name (institution-aware). Falls back gracefully."""
-    try:
-        from notification.models import WhatsAppTemplate
-        return WhatsAppTemplate.objects.filter(name=name, is_active=True).first()
-    except Exception:
-        return None
-
-
 def send_whatsapp_template_or_text(phone, template_name=None, params=None, fallback_text=None,
                                   language_code="en", components=None):
     """Send a template message if configured, else fall back to free-form text."""
@@ -289,14 +293,7 @@ def send_template_message(phone, template_name, language_code="en", components=N
     try:
         response = requests.post(_api_url("messages"), headers=_headers(), json=payload, timeout=30)
         data = response.json()
-        if response.status_code >= 200 and response.status_code < 300 and data.get("messages"):
-            return {
-                "success": True,
-                "message_id": data["messages"][0]["id"],
-                "status": data["messages"][0].get("message_status") or data["messages"][0].get("status") or "sent",
-                "recipient": recipient,
-            }
-        return {"success": False, "error": data.get("error", {}).get("message", "Unknown error"), "response": data}
+        return _interpret_send_response(data, recipient, response.status_code)
     except requests.RequestException as exc:
         logger.error("WhatsApp template message request failed for %s: %s", recipient, exc)
         return {"success": False, "error": str(exc)}
@@ -384,31 +381,18 @@ def resolve_notification_users(notification):
     )
 
 
-def send_notification_via_whatsapp(notification, force=False, attachment=None):
+def send_notification_via_whatsapp(notification, force=False, attachment=None, template_name=None, template_params=None, template_kwargs=None):
     """
-    Send a notification to all resolved recipients over WhatsApp as free-form text.
+    Send a notification to all resolved recipients over WhatsApp.
+
+    When ``template_name`` is provided, sends a Meta-approved template message
+    instead of free-form text. ``template_params`` can be a static list of
+    body parameter strings, or a callable ``(user) -> [params]`` for
+    per-recipient personalization.
 
     Auto-sends are exactly-once: the notification's ``whatsapp_sent_at`` is
     claimed before any fan-out, and recipients who already have a successful
-    WhatsAppMessage row for this notification are skipped, so repeated calls
-    from different code paths (create + publish, list auto-send + resend,
-    duplicate requests) can never double-deliver to the same user.
-
-    Pass ``force=True`` for explicit button-driven re-sends
-    (e.g. ``/notifications/<pk>/send-whatsapp/``), which intentionally bypass
-    both guards and re-send to every recipient.
-
-    ``attachment`` is an optional ``(file_bytes, filename)`` pair to attach
-    as a WhatsApp document, bypassing the notification's FileField. This lets
-    callers that generate a file in-memory (e.g. the fee receipt PDF) carry it
-    on the message even when the media disk write failed on the host, so a
-    media-dir permission/disk failure can no longer silently strip the receipt.
-    When ``None``, the notification's ``attachment`` FileField is used.
-
-    Note: Meta requires an approved template message for the first contact with a
-    recipient outside the 24-hour customer-service window. Use the template helpers
-    (send_template_message) for that scenario; this helper is best used for
-    notifications within the 24-hour window.
+    WhatsAppMessage row for this notification are skipped.
     """
     if not getattr(settings, "WHATSAPP_AUTO_SEND", True):
         return {"success": False, "error": "WhatsApp auto-send is disabled"}
@@ -427,8 +411,6 @@ def send_notification_via_whatsapp(notification, force=False, attachment=None):
         return {"success": False, "error": "Notification no longer exists"}
 
     if not force:
-        # Exactly-once claim: try to stamp the notification as WhatsApp-sent.
-        # Only one concurrent fan-out wins; losers skip cleanly.
         claimed = NotificationModel._base_manager.filter(
             pk=notification.pk, whatsapp_sent_at__isnull=True
         ).update(whatsapp_sent_at=timezone.now())
@@ -436,43 +418,51 @@ def send_notification_via_whatsapp(notification, force=False, attachment=None):
             return {"success": True, "skipped": True, "total": 0, "sent": 0,
                     "details": [], "error": "", "message": "already-sent"}
 
+    # Persist the approved template so a later re-send through the generic
+    # button (/notifications/<pk>/send-whatsapp/) reuses it instead of
+    # dropping to free-form text, which Meta rejects outside the 24h window.
+    # Per-recipient param callables can't be stored statically, so only
+    # resolved lists are persisted.
+    if template_name and not notification.whatsapp_template_name:
+        stable_params = template_params if not callable(template_params) else None
+        NotificationModel._base_manager.filter(pk=notification.pk).update(
+            whatsapp_template_name=template_name,
+            whatsapp_template_params=list(stable_params or []),
+        )
+
     recipients = resolve_notification_users(notification)
-    # Student-addressed notifications also target admin roles for in-app
-    # visibility; when whatsapp_audience is 'target_users_only' those extra
-    # roles must not receive the personalized WhatsApp text.
+    resolved_count = len(recipients)
     if getattr(notification, "whatsapp_audience", "all_targets") == "target_users_only":
         allowed = set(notification.target_users or [])
         recipients = [u for u in recipients if u.id in allowed]
 
-    # Several recipients can resolve to the same phone (students without a
-    # mobile fall back to a parent's number, so siblings share one inbox).
-    # Collapse them so one send never delivers the same message twice to a
-    # single number.
     recipients = _dedupe_by_phone(recipients)
 
     body = f"{notification.title}\n\n{notification.message}"
 
     if not recipients:
-        # Persist a failed log row so silent drops are visible to admins.
+        error_detail = (
+            "No recipients with phone numbers found "
+            f"(resolved {resolved_count} users, audience={getattr(notification, 'whatsapp_audience', 'all_targets')})"
+        )
+        logger.warning("WhatsApp send for notification %s: %s", notification.id, error_detail)
         try:
             WhatsAppMessage.objects.create(
                 notification=notification,
                 recipient=None,
                 phone="",
                 direction="outbound",
-                message_type="text",
+                message_type="template" if template_name else "text",
                 message_body=body,
                 status="failed",
                 message_id="",
-                error_detail="No recipients with phone numbers found",
+                error_detail=error_detail,
             )
         except Exception as exc:
             logger.error("Failed to log WhatsApp failure for notification %s: %s", notification.id, exc)
-        return {"success": False, "error": "No recipients with phone numbers found"}
+        return {"success": False, "error": error_detail}
 
     if not force:
-        # Per-recipient dedupe: drop users who already have a successful
-        # outbound message for this notification (e.g. a re-send racing us).
         already_sent = set(
             WhatsAppMessage.objects.filter(
                 notification_id=notification.pk,
@@ -486,32 +476,31 @@ def send_notification_via_whatsapp(notification, force=False, attachment=None):
             return {"success": True, "skipped": True, "total": 0, "sent": 0,
                     "details": [], "error": "", "message": "already-sent"}
 
-    # When the notification carries a file (e.g. a receipt PDF), attach it as
-    # a WhatsApp document. The media upload happens once per send.
-    # An in-memory ``attachment`` overrides the stored FileField so generated
-    # files ride along even if the media disk write failed on the host.
-    if attachment:
-        attachment_data, attachment_filename = attachment
-    else:
-        stored = _load_attachment(notification)
-        attachment_data = stored[0] if stored else None
-        attachment_filename = stored[1] if stored else ""
-    media_id = None
-    upload_error = ""
-    media_kind = "document"
-    if attachment_data:
-        media_kind, media_mime = _media_kind(attachment_filename)
-        upload = _upload_media(attachment_data, attachment_filename, media_mime)
-        if upload.get("success"):
-            media_id = upload["media_id"]
-        else:
-            upload_error = upload.get("error") or "media upload failed"
-            logger.error(
-                "WhatsApp media upload failed for notification %s (%s); falling back to text",
-                notification.id, upload_error,
-            )
-
     from utils.notify import run_parallel
+
+    # Upload the attachment once (free-form path only; these text-only
+    # templates cannot carry a document header).
+    attachment_data = attachment_filename = None
+    media_id = None
+    media_kind = "document"
+    if not template_name:
+        if attachment:
+            attachment_data, attachment_filename = attachment
+        else:
+            stored = _load_attachment(notification)
+            if stored:
+                attachment_data, attachment_filename = stored
+        if attachment_data:
+            media_mime = _media_kind(attachment_filename)[1]
+            media_kind = _media_kind(attachment_filename)[0]
+            upload = _upload_media(attachment_data, attachment_filename, media_mime)
+            if upload.get("success"):
+                media_id = upload["media_id"]
+            else:
+                logger.error(
+                    "WhatsApp media upload failed for notification %s (%s); falling back to text",
+                    notification.id, upload.get("error"),
+                )
 
     def _send_one(user):
         try:
@@ -519,19 +508,27 @@ def send_notification_via_whatsapp(notification, force=False, attachment=None):
             if not phone:
                 return {"user_id": user.id, "phone": "", "success": False,
                         "error": "No phone number on user profile"}
-            used_type = "text"
-            # Exactly one message per recipient: when an attachment is available
-            # send it with the body as its caption, otherwise send plain text.
-            # Text is only used as a fallback if the media send fails, so a
-            # notification carrying an attachment never reaches a recipient twice.
-            if media_id:
+            used_type = "template" if template_name else "text"
+            # Per-recipient template params (static list or callable(user)).
+            if callable(template_params):
+                params = template_params(user)
+            elif template_params is not None:
+                params = list(template_params)
+            else:
+                params = None
+            if template_name:
+                result = send_whatsapp_template(
+                    phone=phone,
+                    template_name=template_name,
+                    params=params,
+                    **(template_kwargs or {}),
+                )
+            elif media_id:
                 if media_kind == "image":
                     result = send_image_message(phone, media_id, body)
                 else:
                     result = send_document_message(phone, media_id, attachment_filename, body)
-                if result.get("success"):
-                    used_type = media_kind
-                else:
+                if not result.get("success"):
                     logger.warning(
                         "WhatsApp %s send failed for notification %s to %s (%s); falling back to text",
                         media_kind, notification.id, phone, result.get("error"),
@@ -541,8 +538,6 @@ def send_notification_via_whatsapp(notification, force=False, attachment=None):
             else:
                 result = send_text_message(phone, body)
             error_detail = result.get("error") or ""
-            if upload_error:
-                error_detail = f"attachment upload failed: {upload_error}" + (f"; {error_detail}" if error_detail else "")
             try:
                 WhatsAppMessage.objects.create(
                     notification=notification,
@@ -566,8 +561,6 @@ def send_notification_via_whatsapp(notification, force=False, attachment=None):
             return {"user_id": getattr(user, "id", None), "phone": "",
                     "success": False, "error": str(exc)}
 
-    # Fan out concurrently so a notification addressed to a whole section (e.g.
-    # the timetable message) does not serialize one Meta Graph call per student.
     institution = getattr(notification, "institution", None)
     raw_results = run_parallel(institution, [lambda u=u: _send_one(u) for u in recipients])
     results = [

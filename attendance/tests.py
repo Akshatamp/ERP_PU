@@ -818,6 +818,129 @@ class AttendanceSubmissionNotificationTests(HindiFacultyScenarioTestMixin, TestC
         self.assertEqual(session.status, 'draft')
 
 
+class AttendanceNotifyAbsentViewTests(HindiFacultyScenarioTestMixin, TestCase):
+    """The teacher-driven "Notify Absentees" button only messages the selected
+    students who actually have an absent-ish record on the session."""
+
+    def _absent_session(self, status='absent'):
+        session = Attendance.objects.create(
+            section=self.section, date=self.today, academic_year=self.section_ay,
+            faculty=self.class_teacher, course_subject=self.core_cs,
+        )
+        AttendanceRecord.objects.create(
+            attendance=session, student=self.hindi_student, status=status,
+            institution=self.institution,
+        )
+        AttendanceRecord.objects.create(
+            attendance=session, student=self.other_student, status='present',
+            institution=self.institution,
+        )
+        return session
+
+    def test_notifies_only_selected_absent_student(self):
+        session = self._absent_session()
+        client = auth_client(self.class_teacher)
+        with mock.patch(
+            'utils.whatsapp.send_notification_via_whatsapp',
+            return_value={'success': True, 'sent': 1, 'details': []},
+        ) as send_mock:
+            response = client.post(
+                f'/api/attendance/{session.id}/notify-absent/',
+                {'student_ids': [self.hindi_student.id]},
+                format='json',
+            )
+        set_current_institution(self.institution)
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['count'], 1)
+        send_mock.assert_called_once()
+
+        notice = Notification.objects.get(title__startswith='Attendance Alert')
+        self.assertEqual(notice.target_users, [self.hindi_student.user_id])
+        self.assertIn('absent', notice.message)
+
+        session.refresh_from_db()
+        self.assertIsNotNone(session.notified_at)
+
+    def test_rejects_selected_student_who_is_present(self):
+        session = self._absent_session()
+        response = auth_client(self.class_teacher).post(
+            f'/api/attendance/{session.id}/notify-absent/',
+            {'student_ids': [self.other_student.id]},
+            format='json',
+        )
+        set_current_institution(self.institution)
+
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertFalse(Notification.objects.filter(title__startswith='Attendance Alert').exists())
+
+    def test_requires_a_selection(self):
+        session = self._absent_session()
+        response = auth_client(self.class_teacher).post(
+            f'/api/attendance/{session.id}/notify-absent/',
+            {'student_ids': []},
+            format='json',
+        )
+        set_current_institution(self.institution)
+        self.assertEqual(response.status_code, 400, response.data)
+
+
+class AttendanceDefaulterNotifyViewTests(HindiFacultyScenarioTestMixin, TestCase):
+    """POST /api/attendance/defaulter-notify/ must recompute the percentage on
+    the server and only message the selected students who are below threshold."""
+
+    def _defaulter_session(self):
+        session = Attendance.objects.create(
+            section=self.section, date=self.today, academic_year=self.section_ay,
+            faculty=self.class_teacher, course_subject=self.core_cs,
+        )
+        # Hindi student ends at 1 present / 2 sessions = 50%, the other
+        # student at 1 present / 1 session = 100%.
+        AttendanceRecord.objects.create(
+            attendance=session, student=self.hindi_student, status='absent',
+            institution=self.institution,
+        )
+        AttendanceRecord.objects.create(
+            attendance=session, student=self.other_student, status='present',
+            institution=self.institution,
+        )
+        return session
+
+    def test_notifies_selected_defaulter_with_personalized_percentage(self):
+        self._defaulter_session()
+        with mock.patch(
+            'utils.whatsapp.send_notification_via_whatsapp',
+            return_value={'success': True, 'sent': 1, 'details': []},
+        ) as send_mock:
+            response = auth_client(self.class_teacher).post(
+                '/api/attendance/defaulter-notify/',
+                {'student_ids': [self.hindi_student.id], 'threshold': 75},
+                format='json',
+            )
+        set_current_institution(self.institution)
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['count'], 1)
+        send_mock.assert_called_once()
+
+        notice = Notification.objects.get(title='Attendance Defaulter Alert')
+        self.assertEqual(notice.target_users, [self.hindi_student.user_id])
+        self.assertIn('50.0%', notice.message)
+        self.assertIn('75', notice.message)
+
+    def test_rejects_student_above_threshold(self):
+        self._defaulter_session()
+        response = auth_client(self.class_teacher).post(
+            '/api/attendance/defaulter-notify/',
+            {'student_ids': [self.other_student.id], 'threshold': 75},
+            format='json',
+        )
+        set_current_institution(self.institution)
+
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertFalse(Notification.objects.filter(title='Attendance Defaulter Alert').exists())
+
+
 class MonthlyAttendanceNotifyFlowTests(TestCase):
     """POST /api/attendance/monthly-report/notify/ must create one personalized
     notification per student with their own monthly percentage, support a single
@@ -880,7 +1003,7 @@ class MonthlyAttendanceNotifyFlowTests(TestCase):
     def test_single_student_gets_personalized_percentage(self):
         client = auth_client(self.admin)
         with mock.patch(
-            'utils.whatsapp.send_text_message',
+            'utils.whatsapp.send_whatsapp_template',
             return_value={'success': True, 'status': 'sent',
                           'message_id': 'wamid-a', 'recipient': '+919876543210'},
         ):
@@ -920,7 +1043,7 @@ class MonthlyAttendanceNotifyFlowTests(TestCase):
 
         client = auth_client(self.admin)
         with mock.patch(
-            'utils.whatsapp.send_text_message',
+            'utils.whatsapp.send_whatsapp_template',
             return_value={'success': True, 'status': 'sent',
                           'message_id': 'wamid-b', 'recipient': '+919876543211'},
         ):
@@ -943,7 +1066,7 @@ class MonthlyAttendanceNotifyFlowTests(TestCase):
         self.assertEqual(response.status_code, 400, response.data)
         self.assertEqual(Notification.objects.filter(notification_type='attendance').count(), 0)
 
-def test_students_sharing_a_phone_get_one_report(self):
+    def test_students_sharing_a_phone_get_one_report(self):
         """Two accounts on one phone (e.g. siblings using a parent's number)
         must receive a single report per run, not one per account."""
         # Give student B records so both A and B are eligible...
@@ -974,7 +1097,7 @@ def test_students_sharing_a_phone_get_one_report(self):
 
         client = auth_client(self.admin)
         with mock.patch(
-            'utils.whatsapp.send_text_message',
+            'utils.whatsapp.send_whatsapp_template',
             return_value={'success': True, 'status': 'sent',
                           'message_id': 'wamid-c', 'recipient': '+919876543210'},
         ) as send_text:
@@ -987,8 +1110,8 @@ def test_students_sharing_a_phone_get_one_report(self):
         self.assertEqual(send_text.call_count, 2)
 
     def test_rerun_skips_already_sent_month_unless_forced(self):
-        """A retry after a timed-out request must not re-send the same month
-        s report; ``force`` still allows a deliberate re-send."""
+        """A retry after a timed-out request must not re-send the same month's
+        report; ``force`` still allows a deliberate re-send."""
         session = Attendance.objects.create(
             section=self.section, date='2025-09-03', academic_year=self.academic_year
         )
@@ -999,13 +1122,27 @@ def test_students_sharing_a_phone_get_one_report(self):
 
         client = auth_client(self.admin)
         with mock.patch(
-            'utils.whatsapp.send_text_message',
+            'utils.whatsapp.send_whatsapp_template',
             return_value={'success': True, 'status': 'sent',
                           'message_id': 'wamid-r', 'recipient': '+919876543210'},
         ) as send_text:
             first = client.post(self.url, {'year': 2025, 'month': 9}, format='json')
-            self.assertEqual(first.data['count'], 2, first.data)
+            self.assertEqual(first.status_code, 200, first.data)
+            self.assertEqual(first.data['count'], 2)
             self.assertEqual(send_text.call_count, 2)
-            self.assertTrue(second.data['done'])
 
-    def test_rejects_bad_month(self):
+            # Same month again (e.g. a retry/double click): nothing re-sent.
+            second = client.post(self.url, {'year': 2025, 'month': 9}, format='json')
+            self.assertEqual(second.status_code, 200, second.data)
+            self.assertEqual(second.data['count'], 0)
+            self.assertEqual(second.data['skipped'], 2)
+            self.assertEqual(send_text.call_count, 2)
+
+            # An explicit force re-send is still allowed.
+            forced = client.post(
+                self.url, {'year': 2025, 'month': 9, 'force': True}, format='json'
+            )
+            self.assertEqual(forced.status_code, 200, forced.data)
+            self.assertEqual(forced.data['count'], 2)
+            self.assertTrue(forced.data['forced'])
+            self.assertEqual(send_text.call_count, 4)

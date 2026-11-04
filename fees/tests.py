@@ -880,12 +880,10 @@ class PaymentReceiptNotificationTests(TestCase):
                 return_value=(b'%PDF-RECEIPT', 'fee_receipt_RCP-RC-001.pdf'))
     @mock.patch('fees.signals._send_email_for_notification',
                 return_value={'success': True})
-    @mock.patch('fees.signals._send_whatsapp_for_notification',
-                return_value={'success': True})
     def test_pdf_rides_along_in_memory_even_if_media_save_fails(
-            self, send_wa, send_em, gen_pdf):
+            self, send_em, gen_pdf):
         """A media disk write failure must not strip the receipt: the in-memory
-        bytes are still handed to both senders and the failure is recorded."""
+        bytes are still handed to the email sender and the failure is recorded."""
         from django.db.models.fields.files import FieldFile
 
         with mock.patch.object(FieldFile, 'save',
@@ -897,11 +895,8 @@ class PaymentReceiptNotificationTests(TestCase):
         self.assertIn('PDF saved to media failed', notification.attachment_error)
 
         # A "Fee Settled" alert also fires for the fully-paid head, so the
-        # receipt notification is just one of the WhatsApp/email sends.
+        # receipt notification is just one of the email sends.
         self.assertTrue(Notification.objects.filter(title__startswith='Fee Settled').exists())
-        send_wa.assert_any_call(
-            notification, attachment=(b'%PDF-RECEIPT', 'fee_receipt_RCP-RC-001.pdf')
-        )
         send_em.assert_any_call(
             notification, attachment=('fee_receipt_RCP-RC-001.pdf', b'%PDF-RECEIPT'),
             template_name='emails/payment_receipt_email.html',
@@ -912,11 +907,9 @@ class PaymentReceiptNotificationTests(TestCase):
                 side_effect=RuntimeError('boom'))
     @mock.patch('fees.signals._send_email_for_notification',
                 return_value={'success': True})
-    @mock.patch('fees.signals._send_whatsapp_for_notification',
-                return_value={'success': True})
     def test_pdf_generation_failure_recorded_and_sends_still_attempted(
-            self, send_wa, send_em, gen_pdf):
-        """Even if PDF generation itself fails, WhatsApp/email still fire
+            self, send_em, gen_pdf):
+        """Even if PDF generation itself fails, the email still fires
         (without an attachment) and the error is recorded."""
         self._make_payment()
 
@@ -924,7 +917,6 @@ class PaymentReceiptNotificationTests(TestCase):
         notification.refresh_from_db()
         self.assertIn('PDF generation failed', notification.attachment_error)
         self.assertTrue(Notification.objects.filter(title__startswith='Fee Settled').exists())
-        send_wa.assert_any_call(notification, attachment=None)
         send_em.assert_any_call(
             notification, attachment=None,
             template_name='emails/payment_receipt_email.html',

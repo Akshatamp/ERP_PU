@@ -22,6 +22,7 @@ from audit.utils import create_audit_log
 from institution.models import get_current_institution
 from student.models import Student
 from academic.models import AcademicYear, CourseSubject, Section, Department, FacultySubjectAllocation, SubjectMaster
+from utils import whatsapp_templates
 
 
 def scope_students_for_faculty(user, students_query):
@@ -92,16 +93,23 @@ def faculty_allocation_session_filter(user):
     return criteria
 
 
-def _send_whatsapp_for_notification(notification):
-    """Best-effort auto-send of a notification over WhatsApp. Never raises."""
-    from utils.notify import send_whatsapp_auto
-    return send_whatsapp_auto(notification)
-
-
 def _send_email_for_notification(notification):
     """Best-effort auto-send of a notification over email. Never raises."""
     from utils.notify import send_email_auto
     return send_email_auto(notification)
+
+
+def guardian_name(student):
+    """Best-effort guardian display name for the parent-facing attendance_alert
+    template ({{1}})."""
+
+    info = getattr(student, "parent_info", None)
+    if info is not None:
+        for field in ("guardian_name", "father_name", "mother_name"):
+            value = (getattr(info, field, "") or "").strip()
+            if value:
+                return value
+    return "Parent"
 
 
 def notify_attendance_submitted(attendance, request_user):
@@ -393,6 +401,164 @@ class AttendanceSubmitView(APIView):
             "notification_id": notification.pk if notification else None,
         })
 
+class AttendanceNotifyAbsentView(APIView):
+    """Teacher-triggered WhatsApp absence alerts for the selected students.
+
+    The mark-attendance UI pre-checks every student recorded as absent/late/
+    leave; the teacher can adjust the selection and then press "Notify
+    Absentees". Only users that actually have an absent-ish record on this
+    session can be notified. One personalized notification per selected student
+    (in-app + WhatsApp) is created, and the session is stamped ``notified_at``.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+    NOTIFIABLE_STATUSES = ('absent', 'late', 'medical_leave', 'leave')
+
+    def post(self, request, pk):
+        attendance = get_object_or_404(Attendance, pk=pk)
+        role_name = getattr(request.user.role, 'name', None)
+        allowed = (
+            attendance.faculty_id == request.user.id
+            or role_name in ('super_admin', 'admin_staff', 'principal', 'hod')
+        )
+        if not allowed and role_name == 'faculty':
+            allowed = Attendance.objects.filter(pk=attendance.pk).filter(
+                faculty_allocation_session_filter(request.user)
+            ).exists()
+        if not allowed:
+            return Response(
+                {"error": "You cannot notify students for this attendance session."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        raw_ids = request.data.get('student_ids')
+        if raw_ids is None:
+            raw_ids = request.data.get('user_ids')
+        if not isinstance(raw_ids, list):
+            return Response(
+                {"error": "student_ids must be a list of student ids"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            requested_ids = {int(value) for value in raw_ids}
+        except (TypeError, ValueError):
+            return Response(
+                {"error": "student_ids must contain numeric ids"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if not requested_ids:
+            return Response(
+                {"error": "Select at least one student to notify."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        records = (
+            attendance.records.filter(status__in=self.NOTIFIABLE_STATUSES)
+            .exclude(student__user_id=None)
+            .select_related('student__user')
+        )
+        by_user = {}
+        for record in records:
+            if record.student_id in requested_ids:
+                by_user.setdefault(record.student_id, record)
+
+        if not by_user:
+            return Response(
+                {"error": "None of the selected students are marked absent, late "
+                          "or on leave for this session."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        from utils.messages import attendance_absent_message
+        from utils.notify import create_student_notification, run_parallel
+
+        subject_label = "Daily Attendance"
+        if attendance.course_subject and attendance.course_subject.subject_id:
+            subject_label = attendance.course_subject.subject.name
+        date_label = attendance.date.strftime('%d %b %Y')
+        status_labels = {
+            'absent': 'absent',
+            'late': 'late',
+            'medical_leave': 'on medical leave',
+            'leave': 'on leave',
+        }
+
+        institution = get_current_institution()
+        sent_by = request.user
+
+        def make_job(record):
+            def job():
+                student = record.student
+                if not student.user_id:
+                    return {'skipped': True}
+                student_name = (
+                    f"{student.user.first_name or ''} {student.user.last_name or ''}".strip()
+                    or student.student_id
+                )
+                message = attendance_absent_message(
+                    student_name,
+                    subject_label,
+                    date_label,
+                    status_labels.get(record.status, record.status),
+                )
+                notification = create_student_notification(
+                    student,
+                    title=f"Attendance Alert: {subject_label}",
+                    message=message,
+                    notification_type='attendance',
+                    sent_by=sent_by,
+                    priority='high',
+                    whatsapp=True,
+                    email=False,
+                    force=True,
+                    whatsapp_template_name=whatsapp_templates.ATTENDANCE_ALERT,
+                    # attendance_alert body: "Dear {{1}}, your ward {{2}} was
+                    # marked {{3}} for {{4}} on {{5}}."
+                    whatsapp_template_params=[
+                        guardian_name(student),
+                        student_name,
+                        status_labels.get(record.status, record.status),
+                        subject_label,
+                        date_label,
+                    ],
+                )
+                if not notification:
+                    return {'skipped': True}
+                return {'notification_id': notification.pk}
+            return job
+
+        notification_ids = []
+        failed = 0
+        for result in run_parallel(
+            institution, [make_job(record) for record in by_user.values()]
+        ):
+            if not result or result.get('skipped'):
+                failed += 1
+            else:
+                notification_ids.append(result['notification_id'])
+
+        if notification_ids:
+            attendance.notified_at = timezone.now()
+            attendance.save(update_fields=['notified_at'])
+
+        create_audit_log(
+            user=request.user,
+            action='UPDATE',
+            module='attendance',
+            description=(
+                f"Sent absence WhatsApp alerts for session {pk} to "
+                f"{len(notification_ids)} student(s)."
+            ),
+            request=request,
+        )
+
+        return Response({
+            "success": True,
+            "count": len(notification_ids),
+            "skipped": failed + max(0, len(requested_ids) - len(by_user)),
+            "notification_ids": notification_ids,
+        })
+
+
 class AttendanceApproveView(APIView):
     permission_classes = [IsHOD | IsSuperAdmin | IsPrincipal]  # Principal can approve attendance
 
@@ -616,126 +782,145 @@ class StudentAttendanceSummaryView(APIView):
             "overall_percentage": round(overall_percentage, 2)
         })
 
+def build_defaulter_entries(user, params):
+    """Return ``(entries, threshold)`` for students below the attendance threshold.
+
+    Shared by the defaulter list and the teacher-triggered defaulter WhatsApp
+    alerts so both use exactly the same filters and percentage maths. ``params``
+    can be ``request.query_params`` or ``request.data``.
+    """
+    # Get parameters with flexible naming
+    academic_year_id = params.get('academic_year_id') or params.get('academic_year')
+    academic_year_explicit = bool(academic_year_id)
+    program_id = params.get('program')
+    semester_id = params.get('course_year')
+    section_id = params.get('section_id') or params.get('section')
+    subject_id = params.get('course_subject_id') or params.get('subject')
+    try:
+        threshold = float(params.get('threshold', 75))
+    except (TypeError, ValueError):
+        threshold = 75.0
+
+    # Default to current academic year if not provided
+    if not academic_year_id:
+        # Multiple institutions may each flag their own current year -
+        # prefer one in the requester's institution, else any current year
+        current_year = None
+        if user.institution_id:
+            current_year = AcademicYear.objects.filter(
+                is_current=True, institution_id=user.institution_id
+            ).first()
+        if not current_year:
+            current_year = AcademicYear.objects.filter(is_current=True).first()
+        if current_year:
+            academic_year_id = current_year.id
+        else:
+            # If no current year exists, use the latest academic year
+            latest_year = AcademicYear.objects.order_by('-year').first()
+            if latest_year:
+                academic_year_id = latest_year.id
+
+    # Build base query for students
+    students_query = Student.objects.filter(is_active=True)
+
+    # Apply filters
+    if program_id:
+        students_query = students_query.filter(current_section__course_year__program_id=program_id)
+    if semester_id:
+        students_query = students_query.filter(current_section__course_year_id=semester_id)
+    if section_id:
+        students_query = students_query.filter(current_section_id=section_id)
+
+    # Apply language (elective) filter by subject code, e.g. HIN/KAN/SAN
+    language = params.get('language')
+    if language:
+        students_query = students_query.filter(
+            subject_registrations__course_subject__is_elective=True,
+            subject_registrations__course_subject__subject__code=language,
+        )
+
+    # Faculty only see defaulters from their allocated sections/subjects
+    if user.role and user.role.name == 'faculty':
+        students_query = scope_students_for_faculty(user, students_query)
+
+    students = students_query.select_related('user', 'current_section', 'current_section__course_year').distinct()
+
+    defaulters = []
+    for student in students:
+        # When no year was explicitly requested, default to the student's
+        # own section year (that is where their attendance is recorded)
+        student_ay_id = academic_year_id if academic_year_explicit else resolve_student_academic_year_id(
+            student, academic_year_id
+        )
+
+        # Get attendance records for this student in the academic year
+        queryset = AttendanceRecord.objects.filter(
+            student=student,
+            attendance__academic_year_id=student_ay_id
+        ) if student_ay_id else AttendanceRecord.objects.filter(student=student)
+
+        # Apply subject filter if provided
+        if subject_id:
+            queryset = queryset.filter(attendance__course_subject__subject_id=subject_id)
+
+        # Calculate attendance stats
+        total = queryset.count()
+        present = queryset.filter(status='present').count()
+        absent = queryset.filter(status='absent').count()
+
+        percentage = (present / total * 100) if total > 0 else 0
+
+        # Only include if below threshold
+        if percentage < threshold:
+            # Format section name as Program-Year I-Section A
+            section_name = None
+            if student.current_section:
+                section = student.current_section
+                if hasattr(section, 'course_year') and section.course_year and section.course_year.program:
+                    program = section.course_year.program.short_name or section.course_year.program.name
+                    year_label = f"Year {section.course_year.year_number}" if section.course_year.year_number else ""
+                    section_name = f"{program}-{year_label}-Section {section.name}" if year_label else f"{program}-Section {section.name}"
+                else:
+                    section_name = section.name
+
+            defaulter_entry = {
+                "id": student.id,
+                "user_id": student.user_id,
+                "student_id": student.student_id,
+                "first_name": student.user.first_name,
+                "last_name": student.user.last_name,
+                "section_name": section_name,
+                "total_classes": total,
+                "present": present,
+                "absent": absent,
+                "percentage": round(percentage, 2),
+            }
+
+            # Add subject info if filtering by subject
+            if subject_id:
+                subject_name = queryset.values('attendance__course_subject__subject__name').first()
+                if subject_name:
+                    defaulter_entry["subject_name"] = subject_name.get('attendance__course_subject__subject__name', '')
+
+            defaulters.append(defaulter_entry)
+
+    return defaulters, threshold
+
+
 class AttendanceDefaulterListView(APIView):
     def get(self, request):
-        # Get parameters with flexible naming
-        academic_year_id = request.query_params.get('academic_year_id') or request.query_params.get('academic_year')
-        academic_year_explicit = bool(academic_year_id)
-        program_id = request.query_params.get('program')
-        semester_id = request.query_params.get('course_year')
-        section_id = request.query_params.get('section_id') or request.query_params.get('section')
-        subject_id = request.query_params.get('course_subject_id') or request.query_params.get('subject')
-        threshold = float(request.query_params.get('threshold', 75))
-
-        # Default to current academic year if not provided
-        if not academic_year_id:
-            # Multiple institutions may each flag their own current year -
-            # prefer one in the requester's institution, else any current year
-            current_year = None
-            if request.user.institution_id:
-                current_year = AcademicYear.objects.filter(
-                    is_current=True, institution_id=request.user.institution_id
-                ).first()
-            if not current_year:
-                current_year = AcademicYear.objects.filter(is_current=True).first()
-            if current_year:
-                academic_year_id = current_year.id
-            else:
-                # If no current year exists, use the latest academic year
-                latest_year = AcademicYear.objects.order_by('-year').first()
-                if latest_year:
-                    academic_year_id = latest_year.id
-                else:
-                    return Response({"error": "No academic year found in the system"}, status=status.HTTP_400_BAD_REQUEST)
-
-        # Build base query for students
-        students_query = Student.objects.filter(is_active=True)
-
-        # Apply filters
-        if program_id:
-            students_query = students_query.filter(current_section__course_year__program_id=program_id)
-        if semester_id:
-            students_query = students_query.filter(current_section__course_year_id=semester_id)
-        if section_id:
-            students_query = students_query.filter(current_section_id=section_id)
-
-        # Apply language (elective) filter by subject code, e.g. HIN/KAN/SAN
-        language = request.query_params.get('language')
-        if language:
-            students_query = students_query.filter(
-                subject_registrations__course_subject__is_elective=True,
-                subject_registrations__course_subject__subject__code=language,
-            )
-
-        # Faculty only see defaulters from their allocated sections/subjects
-        if request.user.role and request.user.role.name == 'faculty':
-            students_query = scope_students_for_faculty(request.user, students_query)
-
-        students = students_query.select_related('user', 'current_section', 'current_section__course_year').distinct()
-
-        defaulters = []
-        for student in students:
-            # When no year was explicitly requested, default to the student's
-            # own section year (that is where their attendance is recorded)
-            student_ay_id = academic_year_id if academic_year_explicit else resolve_student_academic_year_id(
-                student, academic_year_id
-            )
-
-            # Get attendance records for this student in the academic year
-            queryset = AttendanceRecord.objects.filter(
-                student=student,
-                attendance__academic_year_id=student_ay_id
-            ) if student_ay_id else AttendanceRecord.objects.filter(student=student)
-
-            # Apply subject filter if provided
-            if subject_id:
-                queryset = queryset.filter(attendance__course_subject__subject_id=subject_id)
-
-            # Calculate attendance stats
-            total = queryset.count()
-            present = queryset.filter(status='present').count()
-            absent = queryset.filter(status='absent').count()
-            leave = queryset.filter(status__in=['leave', 'medical_leave']).count()
-
-            percentage = (present / total * 100) if total > 0 else 0
-
-            # Only include if below threshold
-            if percentage < threshold:
-                # Format section name as Program-Year I-Section A
-                section_name = None
-                if student.current_section:
-                    section = student.current_section
-                    if hasattr(section, 'course_year') and section.course_year and section.course_year.program:
-                        program = section.course_year.program.short_name or section.course_year.program.name
-                        year_label = f"Year {section.course_year.year_number}" if section.course_year.year_number else ""
-                        section_name = f"{program}-{year_label}-Section {section.name}" if year_label else f"{program}-Section {section.name}"
-                    else:
-                        section_name = section.name
-
-                defaulter_entry = {
-                    "id": student.id,
-                    "student_id": student.student_id,
-                    "first_name": student.user.first_name,
-                    "last_name": student.user.last_name,
-                    "section_name": section_name,
-                    "total_classes": total,
-                    "present": present,
-                    "absent": absent,
-                    "percentage": round(percentage, 2)
-                }
-
-                # Add subject info if filtering by subject
-                if subject_id:
-                    subject_name = queryset.values('attendance__course_subject__subject__name').first()
-                    if subject_name:
-                        defaulter_entry["subject_name"] = subject_name.get('attendance__course_subject__subject__name', '')
-
-                defaulters.append(defaulter_entry)
+        defaulters, _threshold = build_defaulter_entries(request.user, request.query_params)
 
         # Return paginated response format
         from django.core.paginator import Paginator
-        page = int(request.query_params.get('page', 1))
-        page_size = int(request.query_params.get('page_size', 25))
+        try:
+            page = int(request.query_params.get('page', 1))
+        except (TypeError, ValueError):
+            page = 1
+        try:
+            page_size = int(request.query_params.get('page_size', 25))
+        except (TypeError, ValueError):
+            page_size = 25
 
         paginator = Paginator(defaulters, page_size)
         page_data = paginator.get_page(page)
@@ -747,6 +932,136 @@ class AttendanceDefaulterListView(APIView):
             "page": page,
             "total_pages": paginator.num_pages,
             "count": len(defaulters)
+        })
+
+
+class AttendanceDefaulterNotifyView(APIView):
+    """Send WhatsApp defaulter alerts to the students a teacher selects.
+
+    The POST body carries the same filters as the defaulter list plus an
+    explicit ``student_ids`` list (the checkboxes in the UI). Percentages and
+    scope are recomputed server-side with :func:`build_defaulter_entries`, so a
+    crafted request can never message a student who is above the threshold or
+    outside the caller's faculty scope. One personalized notification is created
+    per selected student (in-app + WhatsApp), matching the approved message set.
+    """
+    permission_classes = [IsSuperAdmin | IsHOD | IsAdminStaff | IsPrincipal | IsFaculty]
+
+    def post(self, request):
+        from utils.messages import attendance_defaulter_message
+        from utils.notify import create_student_notification, run_parallel
+
+        raw_ids = request.data.get('student_ids')
+        if not isinstance(raw_ids, list):
+            return Response(
+                {'error': 'student_ids must be a list of student ids'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            selected_ids = {int(value) for value in raw_ids}
+        except (TypeError, ValueError):
+            return Response(
+                {'error': 'student_ids must contain numeric ids'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if not selected_ids:
+            return Response(
+                {'error': 'Select at least one student to notify.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        entries, threshold = build_defaulter_entries(request.user, request.data)
+        selected_entries = [e for e in entries if e['id'] in selected_ids]
+        if not selected_entries:
+            return Response(
+                {'error': 'None of the selected students are below the threshold '
+                          'or within your scope.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        students = Student.objects.filter(
+            id__in=[e['id'] for e in selected_entries]
+        ).select_related('user')
+        students_by_id = {student.id: student for student in students}
+
+        subject_id = request.data.get('course_subject_id') or request.data.get('subject')
+        subject_label = None
+        if subject_id:
+            subject_label = (
+                SubjectMaster.objects.filter(id=subject_id)
+                .values_list('name', flat=True)
+                .first()
+            )
+
+        institution = get_current_institution()
+        sent_by = request.user
+
+        def make_job(entry):
+            def job():
+                student = students_by_id.get(entry['id'])
+                if not student or not student.user_id:
+                    return {'skipped': True}
+                student_name = (
+                    f"{student.user.first_name or ''} {student.user.last_name or ''}".strip()
+                    or student.student_id
+                )
+                message = attendance_defaulter_message(
+                    student_name,
+                    entry['percentage'],
+                    threshold,
+                    subject_label=subject_label,
+                    section_label=entry.get('section_name'),
+                )
+                notification = create_student_notification(
+                    student,
+                    title='Attendance Defaulter Alert',
+                    message=message,
+                    notification_type='attendance',
+                    sent_by=sent_by,
+                    priority='high',
+                    whatsapp=True,
+                    email=False,
+                    whatsapp_template_name=whatsapp_templates.ATTENDANCE_DEFAULTER,
+                    # attendance_defaulter body: "Dear {{1}}, your attendance
+                    # is {{2}} as of {{3}}, which is below the minimum
+                    # requirement of {{4}}."
+                    whatsapp_template_params=[
+                        student_name,
+                        f"{entry.get('percentage', 0)}%",
+                        str(timezone.now().date()),
+                        f"{threshold}%",
+                    ],
+                )
+                if not notification:
+                    return {'skipped': True}
+                return {'notification_id': notification.pk}
+            return job
+
+        notification_ids = []
+        skipped = 0
+        for result in run_parallel(institution, [make_job(e) for e in selected_entries]):
+            if not result or result.get('skipped'):
+                skipped += 1
+            else:
+                notification_ids.append(result['notification_id'])
+
+        create_audit_log(
+            user=request.user,
+            action='UPDATE',
+            module='attendance',
+            description=(
+                f"Sent defaulter WhatsApp alerts to {len(notification_ids)} student(s) "
+                f"below {threshold}% attendance."
+            ),
+            request=request,
+        )
+
+        return Response({
+            'success': True,
+            'count': len(notification_ids),
+            'skipped': skipped,
+            'threshold': threshold,
+            'notification_ids': notification_ids,
         })
 
 class AllStudentsAttendanceSummaryView(APIView):
@@ -1571,12 +1886,13 @@ class MonthlyAttendanceReportView(APIView):
 class MonthlyAttendanceNotifyView(APIView):
     """Send each student their monthly attendance percentage over WhatsApp.
 
-    One personalized Notification is created per student (in-app + WhatsApp) so
-    the message carries the student's own percentage. Supports a single
-    ``student_id`` (per-student button) or the same section/program/department
-    filters as the monthly report (bulk). Work is parallelized and each request
-    is capped at ``MAX_BATCH`` students to stay within request timeouts; bulk
-    callers page through results with ``limit`` / ``offset``.
+    Button-driven endpoint: called explicitly by the UI (per-student button or
+    bulk). One personalized Notification is created per student (in-app +
+    WhatsApp) so the message carries the student's own percentage. Supports a
+    single ``student_id`` or the same section/program/department filters as the
+    monthly report (bulk). Work is parallelized and each request is capped at
+    ``MAX_BATCH`` students to stay within request timeouts; bulk callers page
+    through results with ``limit`` / ``offset``.
 
     Idempotent per month: a student who already received this month's report is
     skipped unless ``force`` is set, so a retry after a timed-out request (or a
@@ -1699,6 +2015,17 @@ class MonthlyAttendanceNotifyView(APIView):
                     priority='medium',
                     whatsapp=True,
                     email=False,
+                    force=True,
+                    whatsapp_template_name=whatsapp_templates.ATTENDANCE_MONTHLY_REPORT,
+                    # attendance_monthly_report body: "Monthly attendance for
+                    # {{1}} ({{2}} {{3}}): {{4}}% attendance." The template
+                    # renders the % sign itself; {{4}} stays numeric.
+                    whatsapp_template_params=[
+                        student_name,
+                        month_name,
+                        str(year),
+                        str(round(stats.get('percentage', 0), 2)),
+                    ],
                 )
                 if not notification:
                     return {'skipped': True}

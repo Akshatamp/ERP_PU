@@ -23,12 +23,6 @@ import os
 logger = logging.getLogger(__name__)
 
 
-def _send_whatsapp_for_notification(notification):
-    """Best-effort auto-send of a notification over WhatsApp. Never raises."""
-    from utils.notify import send_whatsapp_auto
-    return send_whatsapp_auto(notification)
-
-
 def _send_email_for_notification(notification):
     """Best-effort auto-send of a notification over email. Never raises."""
     from utils.notify import send_email_auto
@@ -38,8 +32,8 @@ def _send_email_for_notification(notification):
 def _notify_assignment_published(assignment, request_user):
     """Notify all enrolled students that an assignment has been published.
 
-    Fires a single in-app + WhatsApp + email notification to the affected
-    students. Failures never bubble up to the API response.
+    Fires a single in-app + email notification to the affected students.
+    Failures never bubble up to the API response.
     """
     try:
         from notification.models import Notification
@@ -77,7 +71,6 @@ def _notify_assignment_published(assignment, request_user):
             target_users=target_students,
             sent_at=timezone.now(),
         )
-        _send_whatsapp_for_notification(notification)
         _send_email_for_notification(notification)
     except Exception:
         logger.exception("Assignment publish notification failed for %s", assignment.pk)
@@ -107,7 +100,6 @@ def _notify_submission_evaluated(submission, request_user):
             target_users=[student.user_id],
             sent_at=timezone.now(),
         )
-        _send_whatsapp_for_notification(notification)
         _send_email_for_notification(notification)
     except Exception:
         logger.exception("Assignment evaluation notification failed for submission %s", submission.pk)
@@ -658,7 +650,6 @@ class AssignmentSubmissionApproveView(APIView):
                     target_users=[student.user_id],
                     sent_at=timezone.now(),
                 )
-                _send_whatsapp_for_notification(notification)
                 _send_email_for_notification(notification)
         except Exception:
             logger.exception("Assignment approval notification failed for submission %s", submission.pk)

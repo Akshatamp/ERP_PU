@@ -1239,3 +1239,76 @@ class TimetableSectionNotifyFlowTests(TransactionTestCase):
             self.Notification.objects.filter(notification_type='timetable').count(), 1
         )
         self.assertEqual(send_text.call_count, 1)
+
+    def _add_source_image(self):
+        """Attach a PNG import-source image to the section so the
+        timetable_published template's IMAGE header can be exercised."""
+        batch = TimetableImportBatch.objects.create(
+            academic_year=self.academic_year,
+            image=image_file(),
+            source_filename='circular.png',
+            created_by=self.super_admin,
+            institution=self.institution,
+        )
+        batch.sections.add(self.section)
+        return batch
+
+    @mock.patch('utils.email.send_email_message',
+                return_value={'success': True, 'status': 'sent'})
+    @mock.patch('utils.whatsapp.send_whatsapp_template',
+                return_value={'success': True, 'status': 'sent',
+                              'message_id': 'wamid-tpl', 'recipient': '+919876543210'})
+    @mock.patch('utils.whatsapp._upload_media',
+                return_value={'success': True, 'media_id': 'media-tt-1'})
+    def test_section_with_source_image_sends_template_with_header(self, upload_media,
+                                                                  send_template, send_email):
+        self._entry(published=True)
+        self._add_source_image()
+
+        client = auth_client(self.super_admin)
+        response = client.post('/api/timetable/timetable/notify-section/', {
+            'section_id': self.section.id,
+        }, format='json')
+        self.assertEqual(response.status_code, 200, response.data)
+
+        upload_media.assert_called_once()
+        self.assertEqual(send_template.call_count, 1)
+        _, kwargs = send_template.call_args
+        self.assertEqual(kwargs.get('template_name'), 'timetable_published')
+        self.assertEqual(kwargs.get('params'), [
+            'PCMB-Year 1-Section A', 'Today',
+        ])
+        self.assertEqual(kwargs.get('header_media_id'), 'media-tt-1')
+
+    @mock.patch('utils.email.send_email_message',
+                return_value={'success': True, 'status': 'sent'})
+    @mock.patch('utils.whatsapp.send_whatsapp_template',
+                return_value={'success': True, 'status': 'sent',
+                              'message_id': 'wamid-tpl', 'recipient': '+919876543210'})
+    @mock.patch('utils.whatsapp.send_text_message',
+                return_value={'success': True, 'status': 'sent',
+                              'message_id': 'wamid-txt', 'recipient': '+919876543210'})
+    @mock.patch('utils.whatsapp._upload_media',
+                return_value={'success': True, 'media_id': 'media-tt-2'})
+    def test_section_with_pdf_source_sends_free_form_document(self, upload_media,
+                                                              send_text, send_template, send_email):
+        batch = TimetableImportBatch.objects.create(
+            academic_year=self.academic_year,
+            pdf=pdf_file(),
+            source_filename='circular.pdf',
+            created_by=self.super_admin,
+            institution=self.institution,
+        )
+        batch.sections.add(self.section)
+        self._entry(published=True)
+
+        client = auth_client(self.super_admin)
+        response = client.post('/api/timetable/timetable/notify-section/', {
+            'section_id': self.section.id,
+        }, format='json')
+        self.assertEqual(response.status_code, 200, response.data)
+
+        # A PDF source cannot fill the template's IMAGE header, so the send
+        # must fall back to free-form (document attachment), not the template.
+        send_template.assert_not_called()
+        self.assertEqual(send_text.call_count, 1)

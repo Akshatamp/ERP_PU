@@ -15,7 +15,18 @@
     </div>
 </div>
 
-{% include "print_export_buttons.html" %}
+        {% include "print_export_buttons.html" %}
+
+        <!-- Bulk WhatsApp Button (hidden until checkboxes selected) -->
+        <div id="bulkWhatsAppBar" style="display: none; margin-bottom: 12px;">
+            <button class="btn btn-whatsapp" id="bulkSendWelcomeWhatsAppBtn">
+                <i class="fab fa-whatsapp"></i>
+                <span>Send Welcome WhatsApp to <strong id="bulkWhatsAppCount">0</strong> selected student(s)</span>
+            </button>
+            <button class="btn btn-secondary" id="bulkWhatsAppCancelBtn" onclick="Students.clearSelection()">
+                <i class="fas fa-times"></i> Clear Selection
+            </button>
+        </div>
 
 <!-- Filter Bar -->
 <div class="filter-bar">
@@ -63,6 +74,9 @@
         <table class="table">
             <thead>
                 <tr>
+                    <th style="width: 40px;">
+                        <input type="checkbox" id="selectAllStudents" onclick="Students.toggleSelectAll()">
+                    </th>
                     <th>Student ID</th>
                     <th>Name</th>
                     <th>Department</th>

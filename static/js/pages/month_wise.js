@@ -123,9 +123,10 @@ const MonthWiseAttendance = {
 
 
         // Reset button
-
         document.getElementById('resetBtn').addEventListener('click', () => this.reset());
 
+
+        document.getElementById('sendMonthlyWhatsAppBtn').addEventListener('click', () => this.sendMonthlyWhatsApp());
 
 
         // Navigation buttons
@@ -275,6 +276,12 @@ const MonthWiseAttendance = {
         this.showCalendar();
 
         this.loadAttendance();
+
+        // Show Send Monthly Attendance WhatsApp button for faculty/admin
+
+        const btn = document.getElementById('sendMonthlyWhatsAppBtn');
+
+        if (btn) btn.style.display = 'inline-flex';
 
     },
 
@@ -666,6 +673,10 @@ const MonthWiseAttendance = {
 
         this.state.studentName = null;
 
+        const whatsappBtn = document.getElementById('sendMonthlyWhatsAppBtn');
+
+        if (whatsappBtn) whatsappBtn.style.display = 'none';
+
         this.state.attendanceData = {};
 
 
@@ -704,7 +715,79 @@ const MonthWiseAttendance = {
 
         }
 
-    }
+    },
+
+    async sendMonthlyWhatsApp() {
+
+        if (!this.state.studentId) {
+
+            Utils.showToast('Please select a student first', 'warning');
+
+            return;
+
+        }
+
+        const month = parseInt(document.getElementById('monthSelect').value);
+
+        const year = parseInt(document.getElementById('yearSelect').value);
+
+        try {
+
+            const btn = document.getElementById('sendMonthlyWhatsAppBtn');
+
+            const original = btn.innerHTML;
+
+            btn.disabled = true;
+
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Sending...';
+
+            const result = await Api.post('/api/attendance/monthly-report/notify/', {
+
+                student_id: this.state.studentId,
+
+                month: month,
+
+                year: year
+
+            });
+
+            Utils.showToast(result.message || 'Monthly attendance WhatsApp sent successfully', 'success');
+
+            btn.innerHTML = original;
+
+            btn.disabled = false;
+
+        } catch (error) {
+
+            console.error('Monthly attendance WhatsApp failed:', error);
+
+            let errorMsg = 'Failed to send WhatsApp';
+
+            if (error.data) {
+
+                if (typeof error.data === 'string') errorMsg = error.data;
+
+                else if (error.data.detail) errorMsg = error.data.detail;
+
+                else if (error.data.message) errorMsg = error.data.message;
+
+            }
+
+            Utils.showToast(errorMsg, 'danger');
+
+            const btn = document.getElementById('sendMonthlyWhatsAppBtn');
+
+            if (btn) {
+
+                btn.disabled = false;
+
+                btn.innerHTML = '<i class="fab fa-whatsapp"></i><span>Send Monthly Attendance WhatsApp</span>';
+
+            }
+
+        }
+
+    },
 
 };
 

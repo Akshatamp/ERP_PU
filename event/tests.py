@@ -181,7 +181,7 @@ class EventApiTests(TestCase):
         event = self.create_event(title='Published Event')
         event.target_roles.add(self.faculty_role.id if hasattr(self.faculty_role, 'id') else self.faculty_role)
 
-        with mock.patch('event.services.send_whatsapp_auto') as whatsapp, mock.patch('event.services.send_email_auto') as email, mock.patch('utils.fcm.send_notification_via_fcm', return_value={'success': True}), self.captureOnCommitCallbacks(execute=True):
+        with mock.patch('event.services.send_email_auto') as email, mock.patch('utils.fcm.send_notification_via_fcm', return_value={'success': True}), self.captureOnCommitCallbacks(execute=True):
             first = auth_client(self.hod).post(f'/api/events/{event.id}/publish/', {}, format='json')
             second = auth_client(self.hod).post(f'/api/events/{event.id}/publish/', {}, format='json')
 
@@ -190,7 +190,6 @@ class EventApiTests(TestCase):
         self.assertTrue(first.data['created'])
         self.assertFalse(second.data['created'])
         self.assertEqual(Notification._base_manager.filter(event=event).count(), 1)
-        self.assertEqual(whatsapp.call_count, 1)
         self.assertEqual(email.call_count, 1)
         event.refresh_from_db()
         self.assertEqual(event.status, 'published')
@@ -206,7 +205,7 @@ class EventApiTests(TestCase):
 
     def test_publish_global_event_without_targets_succeeds(self):
         event = self.create_event(title='Wide Event', is_global=True)
-        with mock.patch('event.services.send_whatsapp_auto'), mock.patch(
+        with mock.patch(
             'event.services.send_email_auto'
         ), mock.patch('utils.fcm.send_notification_via_fcm', return_value={'success': True}), self.captureOnCommitCallbacks(execute=True):
             response = auth_client(self.hod).post(f'/api/events/{event.id}/publish/', {}, format='json')
@@ -217,7 +216,7 @@ class EventApiTests(TestCase):
     def test_delete_published_event_deactivates_its_notification(self):
         event = self.create_event(title='Delete Event')
         event.target_roles.add(self.faculty_role)
-        with mock.patch('event.services.send_whatsapp_auto'), mock.patch('event.services.send_email_auto'), mock.patch(
+        with mock.patch('event.services.send_email_auto'), mock.patch(
             'utils.fcm.send_notification_via_fcm', return_value={'success': True}
         ), self.captureOnCommitCallbacks(execute=True):
             published = auth_client(self.hod).post(f'/api/events/{event.id}/publish/', {}, format='json')
@@ -232,7 +231,7 @@ class EventApiTests(TestCase):
     def test_event_notification_keeps_published_recipient_snapshot(self):
         event = self.create_event(title='Snapshot Event')
         event.target_roles.add(self.faculty_role)
-        with mock.patch('event.services.send_whatsapp_auto'), mock.patch('event.services.send_email_auto'), mock.patch(
+        with mock.patch('event.services.send_email_auto'), mock.patch(
             'utils.fcm.send_notification_via_fcm', return_value={'success': True}
         ), self.captureOnCommitCallbacks(execute=True):
             published = auth_client(self.hod).post(f'/api/events/{event.id}/publish/', {}, format='json')
@@ -249,7 +248,7 @@ class EventApiTests(TestCase):
 
     def test_global_event_notification_uses_recipient_snapshot(self):
         event = self.create_event(title='Global Snapshot Event', is_global=True)
-        with mock.patch('event.services.send_whatsapp_auto'), mock.patch('event.services.send_email_auto'), mock.patch(
+        with mock.patch('event.services.send_email_auto'), mock.patch(
             'utils.fcm.send_notification_via_fcm', return_value={'success': True}
         ), self.captureOnCommitCallbacks(execute=True):
             published = auth_client(self.hod).post(f'/api/events/{event.id}/publish/', {}, format='json')
@@ -323,7 +322,7 @@ class EventApiTests(TestCase):
     def test_editing_published_event_syncs_notification_without_resending(self):
         event = self.create_event(title='Original Title', venue='Hall A')
         event.target_roles.add(self.faculty_role)
-        with mock.patch('event.services.send_whatsapp_auto'), mock.patch('event.services.send_email_auto'), mock.patch(
+        with mock.patch('event.services.send_email_auto'), mock.patch(
             'utils.fcm.send_notification_via_fcm', return_value={'success': True}
         ), self.captureOnCommitCallbacks(execute=True):
             published = auth_client(self.hod).post(f'/api/events/{event.id}/publish/', {}, format='json')
@@ -332,7 +331,7 @@ class EventApiTests(TestCase):
         before = Notification._base_manager.get(pk=notification_id)
         snapshot = list(before.target_users or [])
 
-        with mock.patch('event.services.send_whatsapp_auto') as whatsapp, mock.patch('event.services.send_email_auto') as email:
+        with mock.patch('event.services.send_email_auto') as email:
             response = auth_client(self.hod).patch(
                 f'/api/events/{event.id}/',
                 {'title': 'Renamed Event', 'venue': 'Hall B'},
@@ -345,13 +344,12 @@ class EventApiTests(TestCase):
         self.assertIn('Hall B', after.message)
         self.assertNotIn('Hall A', after.message)
         self.assertEqual(list(after.target_users or []), snapshot)
-        self.assertEqual(whatsapp.call_count, 0)
         self.assertEqual(email.call_count, 0)
 
     def test_updating_published_event_does_not_retrigger_fcm(self):
         event = self.create_event(title='FCM Once Event')
         event.target_roles.add(self.faculty_role)
-        with mock.patch('event.services.send_whatsapp_auto'), mock.patch('event.services.send_email_auto'), mock.patch(
+        with mock.patch('event.services.send_email_auto'), mock.patch(
             'utils.fcm.send_notification_via_fcm', return_value={'success': True}
         ) as fcm:
             with self.captureOnCommitCallbacks(execute=True):
@@ -586,7 +584,7 @@ class EventAudienceOptionsTests(TestCase):
             is_global=True, institution=self.institution, created_by=self.hod,
         )
 
-        with mock.patch('event.services.send_whatsapp_auto'), mock.patch('event.services.send_email_auto'), mock.patch(
+        with mock.patch('event.services.send_email_auto'), mock.patch(
             'utils.fcm.send_notification_via_fcm', return_value={'success': True}
         ), self.captureOnCommitCallbacks(execute=True):
             published = auth_client(self.hod).post(f'/api/events/{event.id}/publish/', {}, format='json')
@@ -606,7 +604,7 @@ class EventAudienceOptionsTests(TestCase):
         )
         event.target_roles.add(self.platform_admin_role)
 
-        with mock.patch('event.services.send_whatsapp_auto'), mock.patch('event.services.send_email_auto'), mock.patch(
+        with mock.patch('event.services.send_email_auto'), mock.patch(
             'utils.fcm.send_notification_via_fcm', return_value={'success': True}
         ), self.captureOnCommitCallbacks(execute=True):
             published = auth_client(self.hod).post(f'/api/events/{event.id}/publish/', {}, format='json')
@@ -819,7 +817,7 @@ class EventImageGalleryTests(TestCase):
         )
         self.add_image(event, 'poster.png')
 
-        with mock.patch('event.services.send_whatsapp_auto'), mock.patch('event.services.send_email_auto'), mock.patch(
+        with mock.patch('event.services.send_email_auto'), mock.patch(
             'utils.fcm.send_notification_via_fcm', return_value={'success': True}
         ), self.captureOnCommitCallbacks(execute=True):
             published = auth_client(self.hod).post(f'/api/events/{event.id}/publish/', {}, format='json')

@@ -164,18 +164,11 @@ class NotificationListCreateView(generics.ListCreateAPIView):
         notification = serializer.save(sent_by=user, sent_at=sent_at)
         create_audit_log(user=user, action='CREATE', module='notification', description=f"Created notification: {serializer.validated_data['title']}", request=self.request)
 
-        # Auto-send over WhatsApp for immediately-sent notifications
-        if notification.sent_at:
-            from utils.whatsapp import send_notification_via_whatsapp
-            try:
-                result = send_notification_via_whatsapp(notification)
-                if not result.get("success"):
-                    logger.warning(
-                        "WhatsApp auto-send for notification %s did not succeed: %s",
-                        notification.id, result.get("error"),
-                    )
-            except Exception:
-                logger.exception("WhatsApp auto-send failed for notification %s", notification.id)
+        # WhatsApp is intentionally NOT auto-sent for manual notifications.
+        # Only the approved system messages (welcome, timetable, attendance,
+        # exam schedule, verified marks, fee due reminders) use WhatsApp; see
+        # docs/whatsapp_notification_scope.md. Manual notifications are
+        # delivered in-app, by push and by email.
 
 class NotificationDetailView(generics.RetrieveUpdateDestroyAPIView):
     serializer_class = NotificationDetailSerializer
@@ -343,16 +336,9 @@ class NotificationSendView(APIView):
         notification.sent_at = timezone.now()
         notification.save()
 
-        # Auto-send over WhatsApp whenever a notification is sent out
-        from utils.whatsapp import send_notification_via_whatsapp
-        try:
-            result = send_notification_via_whatsapp(notification)
-            if not result.get("success"):
-                return Response({"message": "Notification sent.", "whatsapp": result}, status=status.HTTP_502_BAD_GATEWAY)
-            return Response({"message": "Notification sent.", "whatsapp": result})
-        except Exception as exc:
-            logger.exception("WhatsApp auto-send failed for notification %s", notification.id)
-            return Response({"message": "Notification sent.", "whatsapp": {"success": False, "error": str(exc)}})
+        # No WhatsApp fan-out here: scheduled/manual notifications are
+        # in-app + push + email only. See docs/whatsapp_notification_scope.md.
+        return Response({"message": "Notification sent."})
 
 
 class NotificationWhatsAppSendView(APIView):
@@ -376,7 +362,25 @@ class NotificationWhatsAppSendView(APIView):
         if not can_send:
             return Response({"error": "Unauthorized"}, status=status.HTTP_403_FORBIDDEN)
 
-        result = send_notification_via_whatsapp(notification, force=True)
+        # Timetable notifications use the image-header template flow
+        # (timetable_published requires the section image as its header).
+        if notification.notification_type == 'timetable':
+            try:
+                from timetable.views import send_timetable_whatsapp
+                result = send_timetable_whatsapp(notification)
+            except Exception:
+                result = {"success": False, "error": "timetable whatsapp send failed"}
+        elif notification.whatsapp_template_name:
+            # The flow that created this notification registered an approved
+            # Meta template; reuse it so the re-send works outside the 24-hour
+            # free-form window (e.g. welcome, marks verified).
+            result = send_notification_via_whatsapp(
+                notification, force=True,
+                template_name=notification.whatsapp_template_name,
+                template_params=notification.whatsapp_template_params or [],
+            )
+        else:
+            result = send_notification_via_whatsapp(notification, force=True)
         create_audit_log(
             user=request.user,
             action='SEND',

@@ -1,4 +1,4 @@
-"""Scheduled pending-fee WhatsApp reminders.
+"""Scheduled pending-fee reminders.
 
 Intended to be run from cron, e.g. weekly:
 
@@ -6,8 +6,10 @@ Intended to be run from cron, e.g. weekly:
     python manage.py send_fee_reminders --section 12
 
 Iterates every active institution, creates one notification per student with
-pending fees (listing the total outstanding) and auto-sends WhatsApp. Use
---dry-run first to see the volume.
+pending fees (listing the total outstanding), and sends the approved
+``fee_due_reminder`` WhatsApp template to each student (one of the three
+approved fee-reminder triggers, alongside the single and bulk portal
+buttons). Use --dry-run first to see the volume.
 """
 from datetime import timedelta
 
@@ -20,13 +22,13 @@ from student.models import Student
 from fees.models import FeeAssignment
 from fees.views import _pending_fee_summary, _inr
 from utils.messages import fee_pending_message
-from utils.notify import notification_recipient_ids, run_parallel, send_whatsapp_auto
+from utils.notify import notification_recipient_ids, run_parallel
 
 REMINDER_TITLE = "Pending Fees Reminder"
 
 
 class Command(BaseCommand):
-    help = "Send pending-fee WhatsApp reminders to students with open balances."
+    help = "Send pending-fee reminders to students with open balances."
 
     def add_arguments(self, parser):
         parser.add_argument("--section", type=int, default=None,
@@ -90,8 +92,35 @@ class Command(BaseCommand):
                             whatsapp_audience="target_users_only",
                             sent_at=timezone.now(),
                         )
-                        result = send_whatsapp_auto(notification)
-                        return {"success": result.get("success"), "sent": result.get("sent", 0)}
+
+                        # fee_due_reminder template: "Dear {{1}}, a reminder
+                        # that your {{2}} fee of {{3}} is due on {{4}}."
+                        fee_type = line_items[0][0] if line_items else "Pending Fees"
+                        earliest_due = FeeAssignment.objects.filter(
+                            student=student, status__in=["pending", "partially_paid"]
+                        ).order_by("due_date").first()
+                        due_label = (
+                            earliest_due.due_date.strftime("%d %b %Y")
+                            if earliest_due and earliest_due.due_date else "soon"
+                        )
+                        try:
+                            from utils.whatsapp import send_notification_via_whatsapp
+                            from utils.whatsapp_templates import FEE_DUE_REMINDER
+                            whatsapp_result = send_notification_via_whatsapp(
+                                notification, force=True,
+                                template_name=FEE_DUE_REMINDER,
+                                template_params=[name, fee_type, _inr(total_remaining), due_label],
+                            )
+                            if not whatsapp_result.get("success"):
+                                self.stderr.write(
+                                    f"Fee reminder WhatsApp for student {student.student_id} "
+                                    f"did not succeed: {whatsapp_result.get('error')}"
+                                )
+                        except Exception:
+                            self.stderr.write(
+                                f"Fee reminder WhatsApp failed for student {student.student_id}"
+                            )
+                        return {"success": True, "sent": 0}
                     return job
 
                 count = 0
@@ -120,10 +149,7 @@ class Command(BaseCommand):
                         if result.get("no_pending"):
                             continue
                         count += 1
-                        if result.get("success"):
-                            total_sent += result.get("sent", 0)
-                        else:
-                            total_failed += 1
+                        total_sent += result.get("sent", 0)
 
                 total_students += count
                 total_skipped += skipped
@@ -138,7 +164,7 @@ class Command(BaseCommand):
 
         self.stdout.write(
             self.style.SUCCESS(
-                f"Done. Students: {total_students}, WhatsApp sent: {total_sent}, "
+                f"Done. Students: {total_students}, reminders sent: {total_sent}, "
                 f"failed: {total_failed}, skipped (recent): {total_skipped}."
             )
         )

@@ -233,7 +233,7 @@ WHATSAPP_PHONE_NUMBER_ID = os.environ.get("WHATSAPP_PHONE_NUMBER_ID", "")
 WHATSAPP_BUSINESS_ACCOUNT_ID = os.environ.get("WHATSAPP_BUSINESS_ACCOUNT_ID", "")
 WHATSAPP_VERIFY_TOKEN = os.environ.get("WHATSAPP_VERIFY_TOKEN", "")
 WHATSAPP_APP_SECRET = os.environ.get("WHATSAPP_APP_SECRET", "")
-WHATSAPP_API_VERSION = os.environ.get("WHATSAPP_API_VERSION", "v17.0")
+WHATSAPP_API_VERSION = os.environ.get("WHATSAPP_API_VERSION", "v21.0")
 # Master switch for auto-sending WhatsApp on every sent notification.
 WHATSAPP_AUTO_SEND = os.environ.get("WHATSAPP_AUTO_SEND", "true").lower() == "true"
 

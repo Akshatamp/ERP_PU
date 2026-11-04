@@ -1,6 +1,6 @@
 from django.urls import path
 from .views import (
-    StudentListCreateView, StudentDetailView,
+    StudentListCreateView, StudentDetailView, StudentWelcomeWhatsAppView, StudentBulkWelcomeWhatsAppView,
     StudentAcademicRecordListCreateView, StudentAcademicRecordDetailView,
     StudentSubjectRegistrationListView, StudentSubjectRegistrationDetailView,
     MySubjectsListView, CarryForwardSubjectsView,
@@ -15,6 +15,8 @@ urlpatterns = [
     path('students/import/template/', StudentImportView.as_view(), name='student-import-template'),
     path('students/import/', StudentImportView.as_view(), name='student-import'),
     path('students/<int:pk>/', StudentDetailView.as_view(), name='student-detail'),
+    path('students/<int:pk>/send-welcome-whatsapp/', StudentWelcomeWhatsAppView.as_view(), name='student-send-welcome-whatsapp'),
+    path('students/send-bulk-welcome-whatsapp/', StudentBulkWelcomeWhatsAppView.as_view(), name='student-send-bulk-welcome-whatsapp'),
     # path('students/<int:student_id>/cancel-admission/', StudentAdmissionCancelView.as_view(), name='student-cancel-admission'),  # TODO: Implement view
     # path('students/<int:student_id>/refund-eligibility/', StudentRefundEligibilityView.as_view(), name='student-refund-eligibility'),  # TODO: Implement view
     path('student-academic-records/', StudentAcademicRecordListCreateView.as_view(), name='academic-record-list-create'),

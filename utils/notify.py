@@ -125,13 +125,16 @@ def create_student_notification(
     notification_type='general',
     sent_by=None,
     priority='medium',
-    whatsapp=True,
+    whatsapp=False,
     email=False,
     email_context=None,
     email_template_name=None,
     attachment=None,
     target_roles=None,
     send_at=None,
+    force=False,
+    whatsapp_template_name=None,
+    whatsapp_template_params=None,
 ):
     """Create a notification addressed to a single student and fan it out.
 
@@ -145,6 +148,11 @@ def create_student_notification(
     onto the Notification's FileField so a later force-resend (button) carries
     the same file. Returns the created Notification, or ``None`` if the student
     has no linked user account. Never raises on send failures.
+
+    ``whatsapp_template_name`` and ``whatsapp_template_params`` send a
+    Meta-approved WhatsApp template instead of free-form text.
+    ``whatsapp_template_params`` can be a static list of body parameter strings,
+    or a callable ``(student) -> [params]`` for per-student personalization.
     """
     user_id = getattr(student, 'user_id', None)
     if not user_id:
@@ -176,7 +184,12 @@ def create_student_notification(
             )
 
     if whatsapp:
-        send_whatsapp_auto(notification)
+        send_whatsapp_auto(
+            notification,
+            force=force,
+            template_name=whatsapp_template_name,
+            template_params=whatsapp_template_params,
+        )
     if email:
         send_email_auto(
             notification,
@@ -187,7 +200,9 @@ def create_student_notification(
     return notification
 
 
-def send_whatsapp_auto(notification, attachment=None):
+def send_whatsapp_auto(notification, attachment=None, force=False,
+                       template_name=None, template_params=None,
+                       template_kwargs=None):
     """Best-effort guarded auto-send of a notification over WhatsApp.
 
     Exactly-once: the underlying send_notification_via_whatsapp claims
@@ -201,7 +216,11 @@ def send_whatsapp_auto(notification, attachment=None):
     try:
         from utils.whatsapp import send_notification_via_whatsapp
 
-        result = send_notification_via_whatsapp(notification, force=False, attachment=attachment)
+        result = send_notification_via_whatsapp(
+            notification, force=force, attachment=attachment,
+            template_name=template_name, template_params=template_params,
+            template_kwargs=template_kwargs,
+        )
         if not result.get("success"):
             logger.warning(
                 "WhatsApp send for notification %s did not succeed: %s",
@@ -245,7 +264,9 @@ def send_email_auto(notification, attachment=None, context=None, template_name=N
         return {"success": False, "error": "email-auto-send-exception"}
 
 
-def resend_whatsapp_forced(notification, attachment=None):
+def resend_whatsapp_forced(notification, attachment=None,
+                           template_name=None, template_params=None,
+                           template_kwargs=None):
     """Force a WhatsApp re-send to every recipient (button-driven).
 
     Bypasses the exactly-once guards so an admin re-sending a failed or
@@ -254,7 +275,11 @@ def resend_whatsapp_forced(notification, attachment=None):
     try:
         from utils.whatsapp import send_notification_via_whatsapp
 
-        return send_notification_via_whatsapp(notification, force=True, attachment=attachment)
+        return send_notification_via_whatsapp(
+            notification, force=True, attachment=attachment,
+            template_name=template_name, template_params=template_params,
+            template_kwargs=template_kwargs,
+        )
     except Exception:
         logger.exception("WhatsApp forced send failed for notification %s", notification.pk)
         return {"success": False, "error": "whatsapp-forced-send-exception"}

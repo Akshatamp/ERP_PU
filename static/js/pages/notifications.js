@@ -333,6 +333,7 @@ const NotificationsPage = {
 
     openDetailModal(notif) {
         if (!notif) return;
+        this.state.currentDetailId = notif.id;
         const modal = document.getElementById('notificationDetailModal');
         document.getElementById('notifDetailTitle').textContent = notif.title || '';
         document.getElementById('notifDetailMessage').textContent = notif.message || '';
@@ -352,6 +353,39 @@ const NotificationsPage = {
             attachmentLink.style.display = 'none';
         }
         modal.classList.add('active');
+    },
+
+    async sendWhatsApp() {
+        const id = this.state.currentDetailId;
+        if (!id) {
+            Utils.showToast('No notification selected', 'danger');
+            return;
+        }
+        try {
+            const btn = document.querySelector('#notificationDetailModal .btn-success');
+            const originalText = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Sending...';
+
+            const result = await Api.post(`/notifications/${id}/send-whatsapp/`, {});
+            Utils.showToast(result.message || 'WhatsApp sent successfully', 'success');
+            this.closeDetailModal();
+        } catch (error) {
+            console.error('WhatsApp send failed:', error);
+            let errorMsg = 'Failed to send WhatsApp';
+            if (error.data) {
+                if (typeof error.data === 'string') errorMsg = error.data;
+                else if (error.data.detail) errorMsg = error.data.detail;
+                else if (error.data.message) errorMsg = error.data.message;
+            }
+            Utils.showToast(errorMsg, 'danger');
+        } finally {
+            const btn = document.querySelector('#notificationDetailModal .btn-success');
+            if (btn) {
+                btn.disabled = false;
+                btn.innerHTML = '<i class="fab fa-whatsapp"></i> Send WhatsApp';
+            }
+        }
     },
 
     closeDetailModal() {

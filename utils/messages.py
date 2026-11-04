@@ -149,6 +149,43 @@ def attendance_month_message(student_name, month_name, year, stats):
     return "\n".join(lines)
 
 
+def attendance_absent_message(student_name, subject_label, attendance_date,
+                              status_label='absent'):
+    """Occasion 3 (attendance): a teacher-triggered absent/late alert."""
+    name = student_name or "Student"
+    return (
+        f"{name}, you were marked {status_label} for {subject_label} on "
+        f"{attendance_date}.\n"
+        "If this is incorrect, please contact your faculty."
+    )
+
+
+def attendance_defaulter_message(student_name, percentage, threshold,
+                                 subject_label=None, section_label=None):
+    """Occasion 4 (attendance): low attendance / defaulter alert."""
+    name = student_name or "Student"
+    try:
+        percentage = round(float(percentage), 2)
+    except (TypeError, ValueError):
+        percentage = 0.0
+    try:
+        threshold = round(float(threshold), 2)
+    except (TypeError, ValueError):
+        threshold = 75.0
+    scope = f" in {subject_label}" if subject_label else ""
+    lines = [
+        f"{name}, your attendance{scope} is {percentage}%.",
+        f"This is below the required {threshold}% threshold.",
+    ]
+    if section_label:
+        lines.append(f"Section: {section_label}")
+    lines.append(
+        "Please meet your faculty to improve your attendance and stay "
+        "eligible for exams."
+    )
+    return "\n".join(lines)
+
+
 def exam_marks_message(student_name, subject_name, exam_type_name, marks_obtained,
                        max_marks=None, status=None, is_absent=False):
     """Occasion 5: per-student verified/approved marks."""

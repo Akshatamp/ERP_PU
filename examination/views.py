@@ -20,16 +20,11 @@ from audit.utils import create_audit_log
 from academic.models import CourseSubject, Section
 from student.models import Student
 from student.services import filter_students_for_course_subject
+from utils.whatsapp_templates import EXAM_SCHEDULE, EXAM_MARKS_VERIFIED
 import random
 import logging
 
 logger = logging.getLogger(__name__)
-
-
-def _send_whatsapp_for_notification(notification):
-    """Best-effort auto-send of a notification over WhatsApp. Never raises."""
-    from utils.notify import send_whatsapp_auto
-    return send_whatsapp_auto(notification)
 
 
 def _send_email_for_notification(notification):
@@ -84,10 +79,11 @@ def _exam_schedule_section_label(schedule):
         return section.name
 
 
-def _notify_exam_schedule(schedule, user, kind='scheduled', auto_send=True):
+def _notify_exam_schedule(schedule, user, kind='scheduled'):
     """Notify students about a scheduled/rescheduled/cancelled exam.
 
-    Auto-sends WhatsApp + email (unless ``auto_send`` is False). Returns the
+    Sends in-app + email only. WhatsApp is button-driven only via the
+    "Send on WhatsApp" button (ExamScheduleNotifyView). Returns the
     created Notification, or None when there are no target students. Never
     raises on send failures.
     """
@@ -129,41 +125,7 @@ def _notify_exam_schedule(schedule, user, kind='scheduled', auto_send=True):
         target_users=target_students,
         sent_at=timezone.now(),
     )
-    if auto_send:
-        # Send exam_schedule template via WhatsApp
-        try:
-            from utils.whatsapp import send_whatsapp_template, get_user_phone
-            venue = _exam_schedule_venue(schedule)
-            date_str = str(schedule.exam_date) if schedule.exam_date else ''
-            time_str = schedule.start_time.strftime('%I:%M %p') if schedule.start_time else ''
-            from accounts.models import CustomUser
-            for user_id in target_students:
-                try:
-                    user = CustomUser.objects.get(id=user_id)
-                    phone = get_user_phone(user)
-                except Exception:
-                    continue
-                if not phone:
-                    continue
-                if not phone:
-                    continue
-                try:
-                    send_whatsapp_template(
-                        phone=phone,
-                        template_name='exam_schedule',
-                        params=[
-                            exam_type_name or 'Exam',
-                            subject_name,
-                            date_str,
-                            time_str,
-                            venue or 'TBA',
-                        ],
-                    )
-                except Exception:
-                    logger.exception('Exam schedule WhatsApp template send failed')
-        except Exception:
-            logger.exception('Exam schedule WhatsApp failed for schedule %s', schedule.pk)
-        _send_email_for_notification(notification)
+    _send_email_for_notification(notification)
     return notification
 
 def auto_update_exam_statuses():
@@ -373,8 +335,9 @@ class ExamScheduleListCreateView(generics.ListCreateAPIView):
         schedule = serializer.save(created_by=user)
         create_audit_log(user=user, action='CREATE', module='exam_schedule', description=f"Scheduled exam {schedule}", request=self.request)
 
-        # Notify the affected students (in-app + WhatsApp + email).
-        notification = _notify_exam_schedule(schedule, user, 'scheduled')
+        # Notify the affected students (in-app + email only; WhatsApp is
+        # button-driven via ExamScheduleNotifyView).
+        notification = _notify_exam_schedule(schedule, user)
         self._exam_notification_id = notification.pk if notification else None
 
     def create(self, request, *args, **kwargs):
@@ -619,7 +582,7 @@ class ExamScheduleNotifyView(APIView):
             pk=pk,
         )
 
-        notification = _notify_exam_schedule(schedule, request.user, 'scheduled', auto_send=False)
+        notification = _notify_exam_schedule(schedule, request.user, 'scheduled')
         if not notification:
             return Response(
                 {'error': 'No students found for this exam schedule.'},
@@ -627,7 +590,16 @@ class ExamScheduleNotifyView(APIView):
             )
 
         from utils.notify import resend_whatsapp_forced
-        result = resend_whatsapp_forced(notification)
+        exam_type_name = schedule.exam_type.name if schedule.exam_type else 'Exam'
+        subject_name = schedule.course_subject.subject.name
+        date_str = str(schedule.exam_date) if schedule.exam_date else ''
+        time_str = schedule.start_time.strftime('%I:%M %p') if schedule.start_time else ''
+        venue = _exam_schedule_venue(schedule) or 'TBA'
+        result = resend_whatsapp_forced(
+            notification,
+            template_name=EXAM_SCHEDULE,
+            template_params=[exam_type_name, subject_name, date_str, time_str, venue],
+        )
         return Response({
             'success': True,
             'notification_id': notification.pk,
@@ -1066,6 +1038,24 @@ def notify_marks_verified(request, entries_qs):
                 priority='medium',
                 whatsapp=True,
                 email=True,
+                whatsapp_template_name=EXAM_MARKS_VERIFIED,
+                # exam_marks_verified body: "Hello {{1}}, your marks for
+                # {{2}} ({{3}}) have been published. Marks: {{4}}.
+                # Status: {{5}}."
+                whatsapp_template_params=[
+                    student_name,
+                    subject_name,
+                    exam_type.name if exam_type else 'Exam',
+                    (
+                        'Absent' if entry.is_absent
+                        else (
+                            f"{entry.marks_obtained}/{exam_type.max_marks}"
+                            if entry.marks_obtained is not None and exam_type and exam_type.max_marks
+                            else str(entry.marks_obtained if entry.marks_obtained is not None else 'N/A')
+                        )
+                    ),
+                    entry.get_status_display() if hasattr(entry, 'get_status_display') else 'Verified',
+                ],
             )
             if notification:
                 notification_ids.append(notification.pk)

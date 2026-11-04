@@ -65,6 +65,9 @@
                         <strong>Current Status:</strong><br>
                         <span id="statusBadge" class="badge">-</span>
                     </p>
+                    <button id="sendWelcomeWhatsAppBtn" class="btn btn-whatsapp" style="display: none; margin-top: 12px; width: 100%;">
+                        <i class="fab fa-whatsapp"></i> Send Welcome WhatsApp
+                    </button>
                     <p><strong>Application Number:</strong><br> <span id="appNumber2">-</span></p>
                     <p><strong>Submitted:</strong><br> <span id="submittedAt">-</span></p>
                     <p><strong>Last Updated:</strong><br> <span id="updatedAt">-</span></p>
@@ -138,6 +141,35 @@
             const badge = document.getElementById('statusBadge');
             badge.textContent = item.status_display || item.status;
             badge.className = 'badge ' + (statusClasses[item.status] || 'badge-secondary');
+
+            // Show Send Welcome WhatsApp button when enrolled and notification exists
+            const whatsappBtn = document.getElementById('sendWelcomeWhatsAppBtn');
+            if (whatsappBtn && item.status === 'enrolled' && item.notification_id) {
+                whatsappBtn.style.display = 'block';
+                whatsappBtn.onclick = async () => {
+                    try {
+                        const btn = whatsappBtn;
+                        const original = btn.innerHTML;
+                        btn.disabled = true;
+                        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Sending...';
+                        const result = await Api.post(`/notifications/${item.notification_id}/send-whatsapp/`);
+                        Utils.showToast(result.message || 'Welcome WhatsApp sent successfully', 'success');
+                        btn.innerHTML = original;
+                        btn.disabled = false;
+                    } catch (error) {
+                        console.error('Welcome WhatsApp failed:', error);
+                        let errorMsg = 'Failed to send WhatsApp';
+                        if (error.data) {
+                            if (typeof error.data === 'string') errorMsg = error.data;
+                            else if (error.data.detail) errorMsg = error.data.detail;
+                            else if (error.data.message) errorMsg = error.data.message;
+                        }
+                        Utils.showToast(errorMsg, 'danger');
+                        whatsappBtn.disabled = false;
+                        whatsappBtn.innerHTML = '<i class="fab fa-whatsapp"></i> Send Welcome WhatsApp';
+                    }
+                };
+            }
 
             if (item.created_at) {
                 const d = new Date(item.created_at);

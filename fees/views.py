@@ -353,11 +353,11 @@ def _pending_fee_summary(student, limit=5):
 
 class FeePendingReminderView(APIView):
     """
-    Send a per-student pending-fee reminder (in-app + WhatsApp + email).
+    Send a per-student pending-fee reminder (in-app + email).
 
     The message lists the open fee items and the total outstanding amount, so
     the student/parent sees the exact remaining balance (e.g. Rs 30,000). The
-    fee summary UI calls this endpoint, which auto-sends WhatsApp, then offers
+    fee summary UI calls this endpoint, which sends in-app + email, then offers
     a "Send WhatsApp" re-send action with the returned notification id. Only
     finance roles may trigger reminders.
     """
@@ -384,7 +384,6 @@ class FeePendingReminderView(APIView):
 
         from notification.models import Notification
         from utils.messages import fee_pending_message
-        from utils.notify import send_whatsapp_auto
 
         line_items, total_remaining, truncated, open_count = _pending_fee_summary(student)
 
@@ -395,6 +394,14 @@ class FeePendingReminderView(APIView):
             )
 
         student_name = student.user.get_full_name() or student.student_id
+
+        # Get the earliest due date from pending fee assignments for the template
+        from fees.models import FeeAssignment
+        earliest_due = FeeAssignment.objects.filter(
+            student=student, status__in=['pending', 'partially_paid']
+        ).order_by('due_date').first()
+        due_date = earliest_due.due_date.strftime('%d %b %Y') if earliest_due and earliest_due.due_date else 'soon'
+
         notification = Notification.objects.create(
             title="Pending Fees Reminder",
             message=fee_pending_message(student_name, line_items, total_remaining, truncated=truncated),
@@ -406,28 +413,6 @@ class FeePendingReminderView(APIView):
             whatsapp_audience='target_users_only',
             sent_at=timezone.now(),
         )
-
-        # Auto-send WhatsApp; the button re-send is a fallback for failures.
-        whatsapp_result = {}
-        try:
-            from utils.whatsapp import send_whatsapp_template, get_user_phone
-            phone = get_user_phone(student.user)
-            if phone:
-                fee_type = line_items[0][0] if line_items else 'Pending Fees'
-                whatsapp_result = send_whatsapp_template(
-                    phone=phone,
-                    template_name='fee_due_reminder',
-                    params=[
-                        student_name,
-                        fee_type,
-                        _inr(total_remaining),
-                        'CampusOS',
-                    ],
-                )
-            else:
-                whatsapp_result = {'success': False, 'error': 'No phone number'}
-        except Exception:
-            logger.exception("Fee reminder WhatsApp failed for notification %s", notification.pk)
 
         try:
             from utils.email import send_email_notification, context_rows
@@ -452,6 +437,24 @@ class FeePendingReminderView(APIView):
         except Exception:
             logger.exception("Fee reminder email failed for notification %s", notification.pk)
 
+        # Send WhatsApp template for fee due reminder
+        try:
+            from utils.whatsapp import send_notification_via_whatsapp
+            from utils.whatsapp_templates import FEE_DUE_REMINDER
+            fee_type = line_items[0][0] if line_items else 'Pending Fees'
+            whatsapp_result = send_notification_via_whatsapp(
+                notification, force=True,
+                template_name=FEE_DUE_REMINDER,
+                template_params=[student_name, fee_type, _inr(total_remaining), due_date],
+            )
+            if not whatsapp_result.get("success"):
+                logger.warning(
+                    "Fee reminder WhatsApp for notification %s did not succeed: %s",
+                    notification.pk, whatsapp_result.get("error"),
+                )
+        except Exception:
+            logger.exception("Fee reminder WhatsApp failed for notification %s", notification.pk)
+
         create_audit_log(
             user=user,
             action='CREATE',
@@ -465,10 +468,6 @@ class FeePendingReminderView(APIView):
             "notification_id": notification.pk,
             "student_id": student.id,
             "total_remaining": float(total_remaining),
-            "whatsapp": {
-                "sent": whatsapp_result.get("sent", 0),
-                "success": whatsapp_result.get("success", False),
-            },
         }, status=status.HTTP_201_CREATED)
 
 
@@ -478,7 +477,7 @@ class FeePendingReminderBulkView(APIView):
     Processes a chunk of students per request (``limit``, default 20) so a
     large cohort cannot time out a single HTTP call; the client loops with
     ``offset`` until ``done`` is true. One notification per student is created
-    and WhatsApp auto-sent, in parallel. Students reminded within the cooldown
+    with in-app + email delivery. Students reminded within the cooldown
     window are skipped unless ``force`` is set, so a retry after a timed-out
     request (or a double click) never spams families. Set ``send_email`` to also
     email each reminder.
@@ -503,7 +502,6 @@ class FeePendingReminderBulkView(APIView):
         from utils.notify import (
             notification_recipient_ids,
             run_parallel,
-            send_whatsapp_auto,
         )
         from institution.models import get_current_institution
 
@@ -554,6 +552,14 @@ class FeePendingReminderBulkView(APIView):
                 if open_count == 0:
                     return {'no_pending': True}
                 student_name = student.user.get_full_name() or student.student_id
+
+                # Get the earliest due date from pending fee assignments for the template
+                from fees.models import FeeAssignment
+                earliest_due = FeeAssignment.objects.filter(
+                    student=student, status__in=['pending', 'partially_paid']
+                ).order_by('due_date').first()
+                due_date = earliest_due.due_date.strftime('%d %b %Y') if earliest_due and earliest_due.due_date else 'soon'
+
                 notification = Notification.objects.create(
                     title="Pending Fees Reminder",
                     message=fee_pending_message(student_name, line_items, total_remaining, truncated=truncated),
@@ -565,22 +571,6 @@ class FeePendingReminderBulkView(APIView):
                     whatsapp_audience='target_users_only',
                     sent_at=timezone.now(),
                 )
-                from utils.whatsapp import send_whatsapp_template, get_user_phone
-                phone = get_user_phone(student.user)
-                if phone:
-                    fee_type = line_items[0][0] if line_items else 'Pending Fees'
-                    result = send_whatsapp_template(
-                        phone=phone,
-                        template_name='fee_due_reminder',
-                        params=[
-                            student_name,
-                            fee_type,
-                            _inr(total_remaining),
-                            'CampusOS',
-                        ],
-                    )
-                else:
-                    result = {'success': False, 'error': 'No phone number'}
 
                 if send_email:
                     try:
@@ -598,7 +588,25 @@ class FeePendingReminderBulkView(APIView):
                     except Exception:
                         logger.exception("Bulk reminder email failed for notification %s", notification.pk)
 
-                return {'notification_id': notification.pk, 'whatsapp': result}
+                # Send WhatsApp template for fee due reminder
+                try:
+                    from utils.whatsapp import send_notification_via_whatsapp
+                    from utils.whatsapp_templates import FEE_DUE_REMINDER
+                    fee_type = line_items[0][0] if line_items else 'Pending Fees'
+                    whatsapp_result = send_notification_via_whatsapp(
+                        notification, force=True,
+                        template_name=FEE_DUE_REMINDER,
+                        template_params=[student_name, fee_type, _inr(total_remaining), due_date],
+                    )
+                    if not whatsapp_result.get("success"):
+                        logger.warning(
+                            "Bulk fee reminder WhatsApp for notification %s did not succeed: %s",
+                            notification.pk, whatsapp_result.get("error"),
+                        )
+                except Exception:
+                    logger.exception("Bulk fee reminder WhatsApp failed for notification %s", notification.pk)
+
+                return {'notification_id': notification.pk}
             return job
 
         notification_ids = []
@@ -619,14 +627,7 @@ class FeePendingReminderBulkView(APIView):
                 no_pending += 1
                 continue
             notification_ids.append(result['notification_id'])
-            whatsapp = result.get('whatsapp') or {}
-            sent += whatsapp.get('sent', 0)
-            if not whatsapp.get('success'):
-                failed += 1
-            else:
-                for detail in whatsapp.get('details', []):
-                    if not detail.get('success') and 'phone' in (detail.get('error') or '').lower():
-                        without_phone += 1
+            sent += 1
 
         processed = len(batch)
         next_offset = offset + processed

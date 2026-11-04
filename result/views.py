@@ -23,12 +23,6 @@ import logging
 logger = logging.getLogger(__name__)
 
 
-def _send_whatsapp_for_notification(notification):
-    """Best-effort auto-send of a notification over WhatsApp. Never raises."""
-    from utils.notify import send_whatsapp_auto
-    return send_whatsapp_auto(notification)
-
-
 def _send_email_for_notification(notification):
     """Best-effort auto-send of a notification over email. Never raises."""
     from utils.notify import send_email_auto
@@ -333,7 +327,6 @@ class GradeCardPublishView(APIView):
                     target_users=student_ids,
                     sent_at=timezone.now(),
                 )
-                _send_whatsapp_for_notification(student_notification)
                 _send_email_for_notification(student_notification)
 
             admin_ids = list(
@@ -352,7 +345,6 @@ class GradeCardPublishView(APIView):
                     target_users=admin_ids,
                     sent_at=timezone.now(),
                 )
-                _send_whatsapp_for_notification(admin_notification)
                 _send_email_for_notification(admin_notification)
         except Exception:
             logger.exception("Result publish notification failed")
@@ -867,7 +859,6 @@ class StudentPromotionApproveView(APIView):
                             sent_by=request.user,
                             sent_at=timezone.now()
                         )
-                        _send_whatsapp_for_notification(notification)
 
                         # Create notification for admins
                         super_admins = CustomUser.objects.filter(role__name='super_admin', is_active=True)
@@ -883,7 +874,6 @@ class StudentPromotionApproveView(APIView):
                                 sent_by=request.user,
                                 sent_at=timezone.now()
                             )
-                            _send_whatsapp_for_notification(admin_notification)
 
             promo.status = 'approved'
             promo.approved_by = request.user

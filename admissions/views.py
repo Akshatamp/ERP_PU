@@ -36,26 +36,10 @@ from .serializers import (
 )
 
 
-def _send_whatsapp_for_notification(notification):
-    """Best-effort auto-send of a notification over WhatsApp. Never raises."""
-    from utils.notify import send_whatsapp_auto
-    return send_whatsapp_auto(notification)
-
-
 def _send_email_for_notification(notification):
     """Best-effort auto-send of a notification over email. Never raises."""
     from utils.notify import send_email_auto
     return send_email_auto(notification)
-
-
-def _send_whatsapp_text(phone, body):
-    """Best-effort direct WhatsApp text send to an applicant phone. Never raises."""
-    try:
-        if phone:
-            from utils.whatsapp import send_text_message
-            send_text_message(phone, body)
-    except Exception:
-        logger.exception("WhatsApp text send failed to %s", phone)
 
 
 def _send_email_text(to_email, subject, body, **kwargs):
@@ -80,7 +64,7 @@ def _program_label(application, student=None):
 
 
 def notify_application_submitted(application):
-    """Email + WhatsApp the applicant their application number. Public flow: no account."""
+    """Email the applicant their application number. Public flow: no account."""
     try:
         program_label = _program_label(application)
         body = (
@@ -90,16 +74,6 @@ def notify_application_submitted(application):
         if program_label:
             body += f" Program: {program_label}."
         body += " Track status on the admissions portal."
-        try:
-            from utils.whatsapp import send_whatsapp_template_or_text
-            send_whatsapp_template_or_text(
-                application.phone,
-                template_name='admission_application_submitted',
-                params=[application.first_name or '', application.application_number or '', _program_label(application)],
-                fallback_text=body,
-            )
-        except Exception:
-            _send_whatsapp_text(application.phone, body)
         from utils.email import context_rows
         _send_email_text(
             application.email,
@@ -120,11 +94,11 @@ def notify_application_submitted(application):
 
 
 def notify_enrollment(application, student=None):
-    """Notify the new student (in-app welcome + WhatsApp + email to student & admins).
+    """Notify the new student (in-app welcome + email to student & admins).
 
-    The WhatsApp fan-out is exactly-once (see utils/whatsapp.py); the frontend
-    "Send WhatsApp" action may still force a re-send if needed. Returns the
-    created notification (or None) so callers can expose it for the button.
+    WhatsApp is button-driven only; the enrollment UI "Send WhatsApp" action
+    re-sends via force=True. Returns the created notification (or None) so
+    callers can expose it for the button.
     """
     notification = None
     try:
@@ -180,28 +154,18 @@ def notify_enrollment(application, student=None):
             target_users=target_user_ids,
             target_roles=['super_admin', 'admin_staff'],
             sent_at=timezone.now(),
+            # Register the approved welcome template so the enrollment page's
+            # "Send WhatsApp" button re-sends via the template rather than
+            # free-form text (rejected outside the 24h customer window).
+            whatsapp_template_name="welcome_student",
+            whatsapp_template_params=[
+                institution_label or "CampusOS",
+                student.user.get_full_name() if student is not None and student.user_id
+                else application.get_full_name(),
+                program_label,
+            ],
         )
 
-        # Auto-send welcome_student WhatsApp template (no DB setup required)
-        try:
-            from utils.whatsapp import send_whatsapp_template
-            if student is not None and getattr(student, 'user', None) and getattr(student.user, 'phone', None):
-                result = send_whatsapp_template(
-                    phone=student.user.phone,
-                    template_name="welcome_student",
-                    params=[
-                        "CampusOS",
-                        student.user.first_name or application.first_name or "Student",
-                        program_label or "N/A",
-                    ],
-                )
-                import logging
-                logging.getLogger(__name__).info("WhatsApp welcome send result: %s", result)
-        except Exception as e:
-            import logging
-            logging.getLogger(__name__).warning("WhatsApp welcome send failed: %s", e)
-
-        _send_whatsapp_for_notification(notification)
         _send_email_for_notification(notification)
     except Exception:
         logger.exception("Admission enrollment notification failed for %s", application.pk)

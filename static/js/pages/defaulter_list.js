@@ -313,6 +313,20 @@ const DefaultersList = {
 
         document.getElementById('exportBtn').addEventListener('click', () => this.exportToCSV());
 
+
+
+        document.getElementById('selectAllDefaulters').addEventListener('change', (e) => {
+
+            document.querySelectorAll('.defaulter-checkbox').forEach(cb => { cb.checked = e.target.checked; });
+
+            this.updateDefaulterSelection();
+
+        });
+
+
+
+        document.getElementById('notifyDefaultersBtn').addEventListener('click', () => this.notifySelected());
+
     },
 
 
@@ -575,7 +589,7 @@ const DefaultersList = {
 
         const tbody = document.getElementById('tableBody');
 
-        tbody.innerHTML = '<tr><td colspan="9" class="text-center text-secondary">Loading...</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="10" class="text-center text-secondary">Loading...</td></tr>';
 
 
 
@@ -627,7 +641,7 @@ const DefaultersList = {
 
         } catch (error) {
 
-            tbody.innerHTML = '<tr><td colspan="9" class="text-center text-danger">Failed to load defaulters list</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="10" class="text-center text-danger">Failed to load defaulters list</td></tr>';
 
             console.error('Failed to load defaulters:', error);
 
@@ -645,7 +659,7 @@ const DefaultersList = {
 
         if (this.state.defaulters.length === 0) {
 
-            tbody.innerHTML = '<tr><td colspan="9" class="text-center text-secondary">No defaulters found matching the criteria</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="10" class="text-center text-secondary">No defaulters found matching the criteria</td></tr>';
 
             return;
 
@@ -676,6 +690,8 @@ const DefaultersList = {
             return `
 
                 <tr style="${rowStyles}"${rowClick} data-student-id="${defaulter.id || ''}">
+
+                    <td style="text-align: center;"><input type="checkbox" class="defaulter-checkbox" data-student-id="${defaulter.id}" onclick="event.stopPropagation(); DefaultersList.updateDefaulterSelection();"></td>
 
                     <td><span class="badge badge-info">${Utils.escapeHtml(defaulter.student_id || '-')}</span></td>
 
@@ -726,6 +742,110 @@ const DefaultersList = {
             `;
 
         }).join('');
+
+
+
+        this.updateDefaulterSelection();
+
+    },
+
+
+
+    updateDefaulterSelection() {
+
+        const boxes = [...document.querySelectorAll('.defaulter-checkbox')];
+
+        const checked = boxes.filter(cb => cb.checked).length;
+
+        const selectAll = document.getElementById('selectAllDefaulters');
+
+        if (selectAll) selectAll.checked = boxes.length > 0 && checked === boxes.length;
+
+        const btn = document.getElementById('notifyDefaultersBtn');
+
+        if (btn) btn.disabled = checked === 0;
+
+    },
+
+
+
+    notifyParams() {
+
+        const params = { threshold: this.state.threshold };
+
+        if (this.state.academicYearFilter) params.academic_year_id = this.state.academicYearFilter;
+
+        if (this.state.programFilter) params.program = this.state.programFilter;
+
+        if (this.state.yearFilter) params.course_year = this.state.yearFilter;
+
+        if (this.state.sectionFilter) params.section_id = this.state.sectionFilter;
+
+        if (this.state.subjectFilter) params.course_subject_id = this.state.subjectFilter;
+
+        if (this.state.languageFilter) params.language = this.state.languageFilter;
+
+        return params;
+
+    },
+
+
+
+    async notifySelected() {
+
+        const ids = [...document.querySelectorAll('.defaulter-checkbox:checked')]
+
+            .map(cb => Number(cb.dataset.studentId))
+
+            .filter(Boolean);
+
+        if (ids.length === 0) {
+
+            Utils.showToast('Select at least one student to notify.', 'warning');
+
+            return;
+
+        }
+
+        if (!confirm(`Send a WhatsApp defaulter alert to ${ids.length} selected student(s)?`)) {
+
+            return;
+
+        }
+
+        const btn = document.getElementById('notifyDefaultersBtn');
+
+        const label = btn.querySelector('span');
+
+        btn.disabled = true;
+
+        if (label) label.textContent = 'Sending...';
+
+        try {
+
+            const payload = { ...this.notifyParams(), student_ids: ids };
+
+            const res = await Api.post('/attendance/defaulter-notify/', payload);
+
+            Utils.showToast(`Defaulter alert sent to ${res?.count || 0} student(s).`, 'success');
+
+            document.querySelectorAll('.defaulter-checkbox').forEach(cb => { cb.checked = false; });
+
+            this.updateDefaulterSelection();
+
+        } catch (error) {
+
+            Utils.showToast('Failed to send WhatsApp. ' + (error.data?.error || error.data?.detail || ''), 'danger');
+
+        } finally {
+
+            if (label) label.textContent = 'Notify Selected on WhatsApp';
+
+            btn.disabled = false;
+
+            this.updateDefaulterSelection();
+
+        }
 
     },
 
@@ -876,7 +996,7 @@ const DefaultersList = {
 
 
 
-        document.getElementById('tableBody').innerHTML = '<tr><td colspan="9" class="text-center text-secondary">Reloading defaulters...</td></tr>';
+        document.getElementById('tableBody').innerHTML = '<tr><td colspan="10" class="text-center text-secondary">Reloading defaulters...</td></tr>';
 
         document.getElementById('statsSummary').innerHTML = '';
 

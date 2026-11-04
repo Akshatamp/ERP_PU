@@ -60,7 +60,7 @@ class AttendanceCreateSerializer(serializers.ModelSerializer):
 
     class Meta(metaclass=LiveExampleMeta):
         model = Attendance
-        fields = ['section', 'date', 'course_subject', 'academic_year', 'remarks', 'status', 'records']
+        fields = ['id', 'section', 'date', 'course_subject', 'academic_year', 'remarks', 'status', 'records']
         extra_kwargs = {
             'course_subject': {'required': False, 'allow_null': True},
             'time_slot': {'required': False, 'allow_null': True},

@@ -20,7 +20,7 @@ class Command(BaseCommand):
         parser.add_argument(
             "--resend",
             action="store_true",
-            help="Also re-send email + WhatsApp with the receipt (force). "
+            help="Also re-send email with the receipt (force). "
                  "Useful for recipients who only received the text before.",
         )
 
@@ -109,17 +109,11 @@ class Command(BaseCommand):
         # also receive the document. Bypasses the exactly-once guards by design.
         try:
             from utils.email import send_email_notification
-            from utils.whatsapp import send_notification_via_whatsapp
 
             send_email_notification(
                 notification,
                 force=True,
                 attachment=(pdf_filename, pdf_bytes),
-            )
-            send_notification_via_whatsapp(
-                notification,
-                force=True,
-                attachment=(pdf_bytes, pdf_filename),
             )
             self.stdout.write(
                 f"Forced re-send for notification {notification.pk}"

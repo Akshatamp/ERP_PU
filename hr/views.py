@@ -49,12 +49,6 @@ import logging
 logger = logging.getLogger(__name__)
 
 
-def _send_whatsapp_for_notification(notification):
-    """Best-effort auto-send of a notification over WhatsApp. Never raises."""
-    from utils.notify import send_whatsapp_auto
-    return send_whatsapp_auto(notification)
-
-
 def _send_email_for_notification(notification):
     """Best-effort auto-send of a notification over email. Never raises."""
     from utils.notify import send_email_auto
@@ -662,7 +656,6 @@ class LeaveApplicationListCreateView(generics.ListCreateAPIView):
                     target_roles=['hod', 'hr_manager'],
                     sent_at=timezone.now(),
                 )
-                _send_whatsapp_for_notification(notification)
                 _send_email_for_notification(notification)
             except Exception:
                 logger.exception("Leave application notification failed for %s", leave_application.pk)
@@ -754,7 +747,6 @@ class LeaveApproveView(APIView):
                         target_users=[application.employee.user_id],
                         sent_at=timezone.now(),
                     )
-                    _send_whatsapp_for_notification(notification)
                     _send_email_for_notification(notification)
             except Exception:
                 logger.exception("Leave approval notification failed for %s", application.pk)
@@ -836,7 +828,6 @@ class LeaveApproveView(APIView):
                             target_users=[next_level.approver_id],
                             sent_at=timezone.now(),
                         )
-                        _send_whatsapp_for_notification(notification)
                         _send_email_for_notification(notification)
                 except Exception:
                     logger.exception("Leave forward notification failed for %s", application.pk)
@@ -933,7 +924,6 @@ class LeaveRejectView(APIView):
                     target_users=[application.employee.user_id],
                     sent_at=timezone.now(),
                 )
-                _send_whatsapp_for_notification(notification)
                 _send_email_for_notification(notification)
         except Exception:
             logger.exception("Leave rejection notification failed for %s", application.pk)
@@ -1619,7 +1609,6 @@ class EmployeeDocumentListCreateView(generics.ListCreateAPIView):
                     is_global=True,
                     sent_at=timezone.now(),
                 )
-                _send_whatsapp_for_notification(notification)
                 _send_email_for_notification(notification)
                 return
 
@@ -1642,7 +1631,6 @@ class EmployeeDocumentListCreateView(generics.ListCreateAPIView):
                     target_users=staff_ids,
                     sent_at=timezone.now(),
                 )
-                _send_whatsapp_for_notification(notification)
                 _send_email_for_notification(notification)
 
             if owner_uid:
@@ -1657,7 +1645,6 @@ class EmployeeDocumentListCreateView(generics.ListCreateAPIView):
                     target_users=[owner_uid],
                     sent_at=timezone.now(),
                 )
-                _send_whatsapp_for_notification(owner_notification)
                 _send_email_for_notification(owner_notification)
         except Exception:
             logger.exception("Employee document upload notification failed for %s", doc.pk)
@@ -1714,7 +1701,6 @@ class EmployeeDocumentVerifyView(APIView):
                     target_users=[document.employee.user_id],
                     sent_at=timezone.now(),
                 )
-                _send_whatsapp_for_notification(notification)
                 _send_email_for_notification(notification)
         except Exception:
             logger.exception("Employee document review notification failed for %s", document.pk)

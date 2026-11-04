@@ -24,6 +24,8 @@ const MarkAttendance = {
 
         editingId: null,
 
+        attendanceId: null,
+
         lastAttendanceNotificationId: null,
 
         sendingAttendance: false
@@ -444,6 +446,20 @@ const MarkAttendance = {
         document.getElementById('submitBtn').addEventListener('click', (e) => this.handleSubmit(e));
 
         document.getElementById('notifyAbsenteesBtn').addEventListener('click', () => this.sendAbsenteeWhatsApp());
+
+        document.getElementById('selectAllNotify').addEventListener('change', (e) => {
+
+            document.querySelectorAll('.notify-checkbox').forEach(cb => { cb.checked = e.target.checked; });
+
+            this.updateSelectAllNotify();
+
+        });
+
+        document.getElementById('studentGrid').addEventListener('change', (e) => {
+
+            if (e.target.classList.contains('notify-checkbox')) this.updateSelectAllNotify();
+
+        });
 
         document.getElementById('resetBtn').addEventListener('click', () => this.resetGrid());
 
@@ -1079,6 +1095,8 @@ const MarkAttendance = {
 
                 this.state.editingId = existingAttendance.id;
 
+                this.state.attendanceId = existingAttendance.id;
+
                 // Fetch detail endpoint to get records
 
                 console.log('[MarkAttendance] Fetching attendance details for ID:', existingAttendance.id);
@@ -1105,6 +1123,8 @@ const MarkAttendance = {
             } else {
 
                 this.state.editingId = null;
+
+                this.state.attendanceId = null;
 
                 // Default all to present
 
@@ -1176,7 +1196,7 @@ const MarkAttendance = {
 
         if (this.state.students.length === 0) {
 
-            tbody.innerHTML = '<tr><td colspan="4" class="text-center text-secondary">No students found in this section</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="5" class="text-center text-secondary">No students found in this section</td></tr>';
 
             return;
 
@@ -1230,6 +1250,12 @@ const MarkAttendance = {
 
                     </td>
 
+                    <td style="text-align: center;">
+
+                        <input type="checkbox" class="notify-checkbox" data-student-id="${student.id}" ${status !== 'present' ? 'checked' : ''} title="Notify this student on WhatsApp">
+
+                    </td>
+
                     <td>
 
                         <div class="status-btn-group" data-student-id="${student.id}">
@@ -1265,6 +1291,16 @@ const MarkAttendance = {
         // Update select all checkboxes
 
         this.updateSelectAllCheckboxes();
+
+        this.updateSelectAllNotify();
+
+        const notifyBtn = document.getElementById('notifyAbsenteesBtn');
+
+        if (notifyBtn) {
+
+            notifyBtn.style.display = this.state.attendanceId ? 'inline-flex' : 'none';
+
+        }
 
     },
 
@@ -1302,6 +1338,18 @@ const MarkAttendance = {
 
 
 
+        const notifyBox = document.querySelector(`.notify-checkbox[data-student-id="${studentId}"]`);
+
+        if (notifyBox) {
+
+            notifyBox.checked = status !== 'present';
+
+            this.updateSelectAllNotify();
+
+        }
+
+
+
         // Update select all checkboxes
 
         this.updateSelectAllCheckboxes();
@@ -1311,6 +1359,8 @@ const MarkAttendance = {
 
 
     markAllPresent() {
+
+        document.querySelectorAll('.notify-checkbox').forEach(cb => { cb.checked = false; });
 
         document.querySelectorAll('.status-btn-group').forEach(group => {
 
@@ -1336,11 +1386,15 @@ const MarkAttendance = {
 
         this.updateSelectAllCheckboxes();
 
+        this.updateSelectAllNotify();
+
     },
 
 
 
     markAllAbsent() {
+
+        document.querySelectorAll('.notify-checkbox').forEach(cb => { cb.checked = true; });
 
         document.querySelectorAll('.status-btn-group').forEach(group => {
 
@@ -1366,6 +1420,8 @@ const MarkAttendance = {
 
         this.updateSelectAllCheckboxes();
 
+        this.updateSelectAllNotify();
+
     },
 
 
@@ -1383,6 +1439,22 @@ const MarkAttendance = {
         document.getElementById('selectAllPresent').checked = allPresent;
 
         document.getElementById('selectAllAbsent').checked = allAbsent;
+
+    },
+
+
+
+    updateSelectAllNotify() {
+
+        const boxes = [...document.querySelectorAll('.notify-checkbox')];
+
+        const selectAll = document.getElementById('selectAllNotify');
+
+        if (selectAll) {
+
+            selectAll.checked = boxes.length > 0 && boxes.every(cb => cb.checked);
+
+        }
 
     },
 
@@ -1425,6 +1497,8 @@ const MarkAttendance = {
 
         this.state.editingId = null;
 
+        this.state.attendanceId = null;
+
         document.getElementById('attTable').style.display = 'none';
 
         document.getElementById('loadingState').style.display = 'block';
@@ -1436,6 +1510,12 @@ const MarkAttendance = {
         document.getElementById('selectAllPresent').checked = false;
 
         document.getElementById('selectAllAbsent').checked = false;
+
+        document.getElementById('notifyAbsenteesBtn').style.display = 'none';
+
+        const selectAllNotify = document.getElementById('selectAllNotify');
+
+        if (selectAllNotify) selectAllNotify.checked = false;
 
     },
 
@@ -1553,10 +1633,11 @@ const MarkAttendance = {
 
             }
 
+            this.state.attendanceId = response?.id || this.state.editingId || null;
             this.state.lastAttendanceNotificationId = response?.notification_id || null;
             const notifyBtn = document.getElementById('notifyAbsenteesBtn');
             if (notifyBtn) {
-                notifyBtn.style.display = this.state.lastAttendanceNotificationId ? 'inline-flex' : 'none';
+                notifyBtn.style.display = this.state.attendanceId ? 'inline-flex' : 'none';
             }
 
 
@@ -1649,9 +1730,19 @@ const MarkAttendance = {
 
     async sendAbsenteeWhatsApp() {
         if (this.state.sendingAttendance) return;
-        const notificationId = this.state.lastAttendanceNotificationId;
-        if (!notificationId) {
-            this.showAlert('No attendance notification yet. Save attendance first.', 'warning');
+        const attendanceId = this.state.attendanceId || this.state.editingId;
+        if (!attendanceId) {
+            this.showAlert('No attendance session found. Save attendance first.', 'warning');
+            return;
+        }
+
+        const userIds = [];
+        document.querySelectorAll('.notify-checkbox:checked').forEach(cb => {
+            const sid = cb.dataset.studentId;
+            if (sid) userIds.push(Number(sid));
+        });
+        if (userIds.length === 0) {
+            this.showAlert('Select at least one student to notify.', 'warning');
             return;
         }
 
@@ -1660,15 +1751,14 @@ const MarkAttendance = {
         btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Sending...';
 
         try {
-            const res = await Api.post(`/notifications/${notificationId}/send-whatsapp/`);
-            const sent = res?.sent || 1;
-            this.showAlert(`Attendance WhatsApp sent to ${sent} recipient(s).`, 'success');
+            const res = await Api.post(`/attendance/${attendanceId}/notify-absent/`, { user_ids: userIds });
+            const sent = res?.count || userIds.length;
+            this.showAlert(`Absence WhatsApp sent to ${sent} student(s).`, 'success');
+            this.showSuccessAlert(`Absence alerts sent to ${sent} student(s).`);
         } catch (error) {
             this.showAlert('Failed to send WhatsApp. ' + (error.data?.error || error.data?.detail || ''), 'danger');
         } finally {
             this.state.sendingAttendance = false;
-            this.state.lastAttendanceNotificationId = null;
-            btn.style.display = 'none';
             btn.innerHTML = '<i class="fab fa-whatsapp"></i><span>Notify Absentees</span>';
         }
     },

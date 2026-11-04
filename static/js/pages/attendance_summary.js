@@ -308,6 +308,11 @@ const AttendanceSummary = {
         if (backToListBtn) {
             backToListBtn.addEventListener('click', () => this.showStudentList());
         }
+
+        const monthlyWhatsAppBtn = document.getElementById('sendMonthlyWhatsAppBtn');
+        if (monthlyWhatsAppBtn) {
+            monthlyWhatsAppBtn.addEventListener('click', () => this.sendMonthlyWhatsApp());
+        }
     },
 
     showStudentList() {
@@ -342,6 +347,11 @@ const AttendanceSummary = {
         document.getElementById('studentListView').style.display = 'block';
         document.getElementById('studentSearch').value = '';
         document.getElementById('selectedStudentId').value = '';
+
+        // Hide Send Monthly Attendance WhatsApp button
+        const btn = document.getElementById('sendMonthlyWhatsAppBtn');
+        if (btn) btn.style.display = 'none';
+
         this.loadAllStudentsSummary();
     },
 
@@ -349,6 +359,10 @@ const AttendanceSummary = {
         this.state.viewMode = 'detail';
         document.getElementById('studentListView').style.display = 'none';
         document.getElementById('studentView').style.display = 'block';
+
+        // Show Send Monthly Attendance WhatsApp button
+        const btn = document.getElementById('sendMonthlyWhatsAppBtn');
+        if (btn) btn.style.display = 'inline-flex';
     },
 
     setupSearch() {
@@ -371,6 +385,82 @@ const AttendanceSummary = {
         // Build the subject dropdown + scope the language dropdown to THIS
         // student's registered subjects, then load the summary
         this.loadStudentSubjects(studentId).then(() => this.loadSummary());
+    },
+
+    async sendMonthlyWhatsApp() {
+
+        if (!this.state.studentId) {
+
+            Utils.showToast('Please select a student first', 'warning');
+
+            return;
+
+        }
+
+        const now = new Date();
+
+        const month = now.getMonth() + 1;
+
+        const year = now.getFullYear();
+
+        try {
+
+            const btn = document.getElementById('sendMonthlyWhatsAppBtn');
+
+            const original = btn.innerHTML;
+
+            btn.disabled = true;
+
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Sending...';
+
+            const result = await Api.post('/api/attendance/monthly-report/notify/', {
+
+                student_id: this.state.studentId,
+
+                month: month,
+
+                year: year,
+
+                force: true
+
+            });
+
+            Utils.showToast(result.message || 'Monthly attendance WhatsApp sent successfully', 'success');
+
+            btn.innerHTML = original;
+
+            btn.disabled = false;
+
+        } catch (error) {
+
+            console.error('Monthly attendance WhatsApp failed:', error);
+
+            let errorMsg = 'Failed to send WhatsApp';
+
+            if (error.data) {
+
+                if (typeof error.data === 'string') errorMsg = error.data;
+
+                else if (error.data.detail) errorMsg = error.data.detail;
+
+                else if (error.data.message) errorMsg = error.data.message;
+
+            }
+
+            Utils.showToast(errorMsg, 'danger');
+
+            const btn = document.getElementById('sendMonthlyWhatsAppBtn');
+
+            if (btn) {
+
+                btn.disabled = false;
+
+                btn.innerHTML = '<i class="fab fa-whatsapp"></i><span>Send Monthly Attendance WhatsApp</span>';
+
+            }
+
+        }
+
     },
 
     async loadAcademicYears() {

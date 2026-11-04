@@ -78,6 +78,9 @@
         <table class="table">
             <thead>
                 <tr>
+                    <th style="width: 40px; text-align: center;">
+                        <input type="checkbox" id="selectAllDefaulters" title="Select all defaulters">
+                    </th>
                     <th>Student ID</th>
                     <th>Name</th>
                     <th>Section</th>
@@ -91,7 +94,7 @@
             </thead>
             <tbody id="tableBody">
                 <tr>
-                    <td colspan="9" class="text-center text-secondary">Loading defaulters...</td>
+                    <td colspan="10" class="text-center text-secondary">Loading defaulters...</td>
                 </tr>
             </tbody>
         </table>
@@ -101,15 +104,19 @@
 <!-- Pagination -->
 <div id="pagination-container"></div>
 
-<!-- Export Button -->
-<div style="margin-top: 20px; text-align: right;">
+<!-- Export / Notify -->
+<div style="margin-top: 20px; display: flex; gap: 12px; justify-content: flex-end;">
+    <button class="btn btn-whatsapp" id="notifyDefaultersBtn" disabled>
+        <i class="fab fa-whatsapp"></i>
+        <span>Notify Selected on WhatsApp</span>
+    </button>
     <button class="btn btn-secondary" id="exportBtn" style="display: none;">
         <i class="fas fa-file-export"></i>
         Export to CSV
     </button>
 </div>
 
-<script src="{% static 'js/pages/defaulter_list.js' %}?v=8"></script>
+<script src="{% static 'js/pages/defaulter_list.js' %}?v=9"></script>
 <script>
     document.addEventListener('DOMContentLoaded', () => DefaultersList.init());
 </script>

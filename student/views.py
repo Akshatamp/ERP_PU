@@ -21,6 +21,7 @@ from accounts.permissions import (
     IsSuperAdminOrAdminStaff, IsSuperAdminOrHODOrAdminStaff
 )
 from accounts.models import CustomUser
+from utils.whatsapp_templates import WELCOME_STUDENT
 from audit.utils import create_audit_log
 from config.authentication import QueryParamsJWTAuthentication
 from drf_yasg.utils import swagger_auto_schema
@@ -33,12 +34,6 @@ import os
 import logging
 
 logger = logging.getLogger(__name__)
-
-
-def _send_whatsapp_for_notification(notification):
-    """Best-effort auto-send of a notification over WhatsApp. Never raises."""
-    from utils.notify import send_whatsapp_auto
-    return send_whatsapp_auto(notification)
 
 
 def _send_email_for_notification(notification):
@@ -151,26 +146,6 @@ class StudentListCreateView(generics.ListCreateAPIView):
             serializer.validated_data['student_id'] = self.generate_student_id(program, academic_year)
             student = serializer.save(created_by=self.request.user)
 
-        # Auto-send welcome_student WhatsApp template (no DB setup required)
-        try:
-            from utils.whatsapp import send_whatsapp_template
-            phone = getattr(student.user, 'phone', None)
-            if phone:
-                result = send_whatsapp_template(
-                    phone=phone,
-                    template_name="welcome_student",
-                    params=[
-                        "CampusOS",
-                        student.user.first_name or student.student_id,
-                        student.program.short_name if getattr(student, 'program', None) else "N/A",
-                    ],
-                )
-                import logging
-                logging.getLogger(__name__).info("WhatsApp welcome send result: %s", result)
-        except Exception as e:
-            import logging
-            logging.getLogger(__name__).warning("WhatsApp welcome send failed: %s", e)
-
         create_audit_log(
             user=self.request.user,
             action='CREATE',
@@ -222,8 +197,146 @@ class StudentListCreateView(generics.ListCreateAPIView):
             # Safety check to prevent infinite loop
             if sequence > 10000:
                 raise ValidationError("Unable to generate unique student_id after many attempts")
-
         return f"{prefix}{sequence:04d}"
+
+
+class StudentWelcomeWhatsAppView(APIView):
+    """Send welcome WhatsApp message to a newly created student."""
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, pk):
+        student = get_object_or_404(Student, pk=pk)
+        user = request.user
+
+        if not student.user_id:
+            return Response(
+                {"error": "This student has no linked user account."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        phone = getattr(student.user, 'phone', None)
+        if not phone:
+            return Response(
+                {"error": "This student has no phone number on file."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            from utils.whatsapp import send_whatsapp_template
+
+            def _welcome_params(student):
+                # welcome_student body: "Welcome to {{1}}, {{2}}! Your
+                # admission to {{3}} is confirmed."
+                institution_label = (
+                    student.institution.name if getattr(student, 'institution', None)
+                    else "CampusOS"
+                )
+                program_label = (
+                    student.program.short_name
+                    if student.program else "N/A"
+                )
+                return [
+                    institution_label,
+                    student.user.first_name or student.student_id,
+                    program_label,
+                ]
+
+            result = send_whatsapp_template(
+                phone=phone,
+                template_name=WELCOME_STUDENT,
+                params=_welcome_params(student),
+            )
+            if result.get("success"):
+                create_audit_log(
+                    user=user,
+                    action='SEND',
+                    module='student_whatsapp',
+                    description=f"Sent welcome WhatsApp to {student.student_id}",
+                    request=request,
+                )
+                return Response({
+                    "message": "Welcome WhatsApp sent successfully.",
+                    "student_id": student.student_id,
+                    "phone": phone,
+                })
+            else:
+                return Response(
+                    {"error": result.get("error", "Failed to send WhatsApp")},
+                    status=status.HTTP_502_BAD_GATEWAY,
+                )
+        except Exception as e:
+            logger.exception("Welcome WhatsApp failed for student %s", student.student_id)
+            return Response(
+                {"error": str(e)},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+
+class StudentBulkWelcomeWhatsAppView(APIView):
+    """Send welcome WhatsApp message to multiple selected students in bulk."""
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        user = request.user
+        student_ids = request.data.get('student_ids', [])
+
+        if not student_ids or not isinstance(student_ids, list):
+            return Response(
+                {"error": "student_ids list is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        students = Student.objects.filter(id__in=student_ids)
+        sent_count = 0
+        errors = []
+
+        for student in students:
+            if not student.user_id:
+                errors.append(f"{student.student_id}: no linked user account")
+                continue
+
+            phone = getattr(student.user, 'phone', None)
+            if not phone:
+                errors.append(f"{student.student_id}: no phone number")
+                continue
+
+            try:
+                from utils.whatsapp import send_whatsapp_template
+                result = send_whatsapp_template(
+                    phone=phone,
+                    template_name=WELCOME_STUDENT,
+                    params=[
+                        student.institution.name if getattr(student, 'institution', None) else "CampusOS",
+                        student.user.first_name or student.student_id,
+                        student.program.short_name if getattr(student, 'program', None) else "N/A",
+                    ],
+                )
+                if result.get("success"):
+                    sent_count += 1
+                    create_audit_log(
+                        user=user,
+                        action='SEND',
+                        module='student_whatsapp_bulk',
+                        description=f"Sent welcome WhatsApp to {student.student_id} (bulk)",
+                        request=request,
+                    )
+                else:
+                    errors.append(f"{student.student_id}: {result.get('error', 'failed')}")
+            except Exception as e:
+                logger.exception("Bulk welcome WhatsApp failed for student %s", student.student_id)
+                errors.append(f"{student.student_id}: {str(e)}")
+
+        message = f"Welcome WhatsApp sent to {sent_count} student(s)"
+        if errors:
+            message += f". {len(errors)} failed."
+
+        return Response({
+            "message": message,
+            "sent_count": sent_count,
+            "failed_count": len(errors),
+            "errors": errors[:10]
+        })
+
 
 class StudentDetailView(generics.RetrieveUpdateDestroyAPIView):
     """
@@ -808,7 +921,6 @@ class DocumentListCreateView(generics.ListCreateAPIView):
                     is_global=True,
                     sent_at=timezone.now(),
                 )
-                _send_whatsapp_for_notification(notification)
                 _send_email_for_notification(notification)
                 return
 
@@ -832,7 +944,6 @@ class DocumentListCreateView(generics.ListCreateAPIView):
                     target_users=staff_ids,
                     sent_at=timezone.now(),
                 )
-                _send_whatsapp_for_notification(notification)
                 _send_email_for_notification(notification)
 
             # Acknowledge the upload to the uploader (owner) as well
@@ -848,7 +959,6 @@ class DocumentListCreateView(generics.ListCreateAPIView):
                 target_users=[user.id],
                 sent_at=timezone.now(),
             )
-            _send_whatsapp_for_notification(owner_notification)
             _send_email_for_notification(owner_notification)
         except Exception:
             logger.exception("Document upload notification failed for %s", doc.pk)
@@ -964,7 +1074,6 @@ class DocumentReviewView(APIView):
                     target_users=[owner_user_id],
                     sent_at=timezone.now(),
                 )
-                _send_whatsapp_for_notification(notification)
                 _send_email_for_notification(notification)
         except Exception:
             logger.exception("Document review notification failed for %s", document.pk)
@@ -1082,7 +1191,6 @@ class StudentLeaveListCreateView(generics.ListCreateAPIView):
                     target_users=[class_teacher.user_id, leave.student.user_id],
                     sent_at=timezone.now(),
                 )
-                _send_whatsapp_for_notification(notification)
                 _send_email_for_notification(notification)
         except Exception:
             logger.exception("Student leave application notification failed for %s", leave.pk)
@@ -1165,7 +1273,6 @@ class StudentLeaveApproveView(APIView):
                     target_users=[leave.student.user_id],
                     sent_at=timezone.now(),
                 )
-                _send_whatsapp_for_notification(notification)
                 _send_email_for_notification(notification)
         except Exception:
             logger.exception("Student leave approval notification failed for %s", leave.pk)
@@ -1212,7 +1319,6 @@ class StudentLeaveRejectView(APIView):
                     target_users=[leave.student.user_id],
                     sent_at=timezone.now(),
                 )
-                _send_whatsapp_for_notification(notification)
                 _send_email_for_notification(notification)
         except Exception:
             logger.exception("Student leave rejection notification failed for %s", leave.pk)

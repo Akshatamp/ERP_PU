@@ -1070,6 +1070,47 @@ def _section_source_document(section_id):
 
 
 
+def send_timetable_whatsapp(notification):
+    """Template-first WhatsApp send for a timetable notification.
+
+    The approved ``timetable_published`` template has an IMAGE header, so the
+    template only goes out when the notification's stored attachment is an
+    image (uploaded once for the header). With a PDF attachment (or no
+    attachment at all) the template cannot render, so we fall back to the
+    free-form fan-out, which attaches the PDF or sends the day-wise text body.
+    Returns the send result dict; never raises.
+    """
+    try:
+        from utils.whatsapp import (
+            send_notification_via_whatsapp, _upload_media, _media_kind,
+            _load_attachment,
+        )
+        from utils.whatsapp_templates import TIMETABLE_PUBLISHED
+
+        # Titles look like "Timetable: PCMB-Year 1-Section A".
+        label = (notification.title or "").split("Timetable:")[-1].strip() or "timetable"
+
+        header_media_id = None
+        stored = _load_attachment(notification)
+        if stored:
+            data, filename = stored
+            kind, mime = _media_kind(filename)
+            if kind == "image":
+                upload = _upload_media(data, filename, mime)
+                if upload.get("success"):
+                    header_media_id = upload["media_id"]
+
+        return send_notification_via_whatsapp(
+            notification, force=True,
+            template_name=TIMETABLE_PUBLISHED if header_media_id else None,
+            template_params=[label, 'Today'] if header_media_id else None,
+            template_kwargs={"header_media_id": header_media_id} if header_media_id else None,
+        )
+    except Exception:
+        logger.exception("Timetable WhatsApp failed for notification %s", notification.pk)
+        return {"sent": 0, "success": False}
+
+
 def _notify_section_students(section, sent_by, link=None):
 
     """Create one timetable notification for a section's students and fan it out.
@@ -1090,15 +1131,21 @@ def _notify_section_students(section, sent_by, link=None):
 
     from notification.models import Notification
 
-    from utils.notify import send_whatsapp_auto, send_email_auto
+    from utils.notify import send_email_auto
 
     from django.core.files.base import ContentFile
 
     from django.utils import timezone
 
 
-
     students = section.students.filter(user__role__name='student', is_active=True).exclude(user_id=None)
+
+    # Only notify when there are published timetable entries for this section
+    published_entries = TimetableEntry.objects.filter(
+        section=section, is_published=True
+    )
+    if not published_entries.exists():
+        return {"success": False, "error": "No published timetable entries for this section."}
 
     target_user_ids = list(students.values_list('user_id', flat=True).distinct())
 
@@ -1112,9 +1159,7 @@ def _notify_section_students(section, sent_by, link=None):
 
     message = _section_timetable_text(section, url=link)
 
-    from utils.whatsapp import get_whatsapp_template
 
-    tmpl = get_whatsapp_template('timetable_published')
 
     notification = Notification.objects.create(
         title=f'Timetable: {label}',
@@ -1150,58 +1195,6 @@ def _notify_section_students(section, sent_by, link=None):
 
 
 
-    whatsapp_result = {}
-
-    try:
-
-        # Send timetable_published template to each student
-        # (Free-form text fails outside 24-hour window; template works anytime)
-        from utils.whatsapp import send_whatsapp_template, _upload_media, _media_kind, get_user_phone
-
-        # Upload image for header if available
-        header_media_id = None
-        if document:
-            try:
-                data, filename = document
-                media_kind, media_mime = _media_kind(filename)
-                if media_kind == 'image':
-                    upload = _upload_media(data, filename, media_mime)
-                    if upload.get('success'):
-                        header_media_id = upload['media_id']
-            except Exception:
-                logger.exception('Failed to upload timetable image for WhatsApp')
-
-        sent_count = 0
-        failed_count = 0
-        for student in students:
-            phone = get_user_phone(student.user)
-            if not phone:
-                failed_count += 1
-                continue
-            try:
-                result = send_whatsapp_template(
-                    phone=phone,
-                    template_name='timetable_published',
-                    params=[label, 'Today'],
-                    header_media_id=header_media_id,
-                )
-                if result.get('success'):
-                    sent_count += 1
-                else:
-                    failed_count += 1
-                    logger.warning('Timetable WhatsApp failed for %s: %s', phone, result.get('error'))
-            except Exception:
-                failed_count += 1
-                logger.exception('Timetable WhatsApp failed for %s', phone)
-
-        whatsapp_result = {'success': sent_count > 0, 'sent': sent_count, 'failed': failed_count}
-
-    except Exception:
-
-        logger.exception("Timetable WhatsApp failed for notification %s", notification.pk)
-
-
-
     try:
 
         email_context = {"cta_url": link, "cta_label": "View Timetable"} if link else {}
@@ -1211,6 +1204,18 @@ def _notify_section_students(section, sent_by, link=None):
     except Exception:
 
         logger.exception("Timetable email failed for notification %s", notification.pk)
+
+
+
+    whatsapp_result = {"sent": 0, "success": False}
+
+    try:
+
+        whatsapp_result = send_timetable_whatsapp(notification)
+
+    except Exception:
+
+        logger.exception("Timetable WhatsApp failed for notification %s", notification.pk)
 
 
 

@@ -65,6 +65,13 @@ class Notification(InstitutionAwareModel):
     # Set once the email fan-out has run for this notification (see
     # utils/email.py) so an auto-send only emails recipients once.
     email_sent_at = models.DateTimeField(null=True, blank=True)
+    # Approved Meta template (name + ordered body params) used for this
+    # notification's WhatsApp sends, persisted by the template flows at
+    # creation so the generic re-send button re-fans-out with the same
+    # template instead of falling back to free-form text, which Meta rejects
+    # outside the 24-hour customer-service window.
+    whatsapp_template_name = models.CharField(max_length=100, blank=True, default="")
+    whatsapp_template_params = models.JSONField(default=list, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):

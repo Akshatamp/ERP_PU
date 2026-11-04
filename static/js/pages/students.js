@@ -26,7 +26,9 @@ const Students = {
 
         years: [],
 
-        scienceDepartmentId: null
+        scienceDepartmentId: null,
+
+        selectedIds: new Set()
 
     },
 
@@ -218,9 +220,17 @@ const Students = {
 
                 this.state.page = 1;
 
-                this.loadData();
+            this.loadData();
 
-            });
+        });
+
+
+
+        // Bulk WhatsApp button
+
+        document.getElementById('bulkSendWelcomeWhatsAppBtn').addEventListener('click', () => this.sendBulkWelcomeWhatsApp());
+
+        document.getElementById('selectAllStudents').addEventListener('change', (e) => this.toggleSelectAll());
 
         }
 
@@ -557,6 +567,8 @@ const Students = {
             console.log('Has page?', 'page' in response);
             console.log('Has total_pages?', 'total_pages' in response);
 
+            this.clearSelection();
+
             this.renderTable(response.results || []);
 
             Utils.renderPagination('pagination-container', response.page || 1, response.total_pages || 1, 'Students.goTo');
@@ -579,7 +591,7 @@ const Students = {
 
         if (!data || data.length === 0) {
 
-            tbody.innerHTML = '<tr><td colspan="9" class="text-center text-secondary">No students found</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="10" class="text-center text-secondary">No students found</td></tr>';
 
             return;
 
@@ -594,6 +606,10 @@ const Students = {
         tbody.innerHTML = data.map(item => `
 
             <tr class="clickable-row" data-student-id="${item.id}">
+
+                <td style="width: 40px; text-align: center;">
+                    <input type="checkbox" class="student-checkbox" value="${item.id}" onclick="event.stopPropagation(); Students.toggleSelection('${item.id}', this.checked)">
+                </td>
 
                 <td><span class="badge badge-info">${Utils.escapeHtml((item.student_id || '-').toUpperCase())}</span></td>
 
@@ -694,6 +710,153 @@ const Students = {
     viewStudent(id) {
 
         window.location.href = `/students/${id}/`;
+
+    },
+
+
+    toggleSelection(studentId, isChecked) {
+
+        if (isChecked) {
+
+            this.state.selectedIds.add(studentId);
+
+        } else {
+
+            this.state.selectedIds.delete(studentId);
+
+        }
+
+        this.updateBulkBar();
+
+    },
+
+
+    toggleSelectAll() {
+
+        const selectAll = document.getElementById('selectAllStudents');
+
+        const isChecked = selectAll.checked;
+
+        // Update all checkboxes
+
+        document.querySelectorAll('.student-checkbox').forEach(cb => {
+
+            cb.checked = isChecked;
+
+        });
+
+        if (isChecked) {
+
+            // Select all visible student IDs
+
+            document.querySelectorAll('.student-checkbox').forEach(cb => {
+
+                this.state.selectedIds.add(cb.value);
+
+            });
+
+        } else {
+
+            this.state.selectedIds.clear();
+
+        }
+
+        this.updateBulkBar();
+
+    },
+
+
+    clearSelection() {
+
+        this.state.selectedIds.clear();
+
+        document.querySelectorAll('.student-checkbox').forEach(cb => cb.checked = false);
+
+        document.getElementById('selectAllStudents').checked = false;
+
+        this.updateBulkBar();
+
+    },
+
+
+    updateBulkBar() {
+
+        const count = this.state.selectedIds.size;
+
+        const bar = document.getElementById('bulkWhatsAppBar');
+
+        const btn = document.getElementById('bulkSendWelcomeWhatsAppBtn');
+
+        const countSpan = document.getElementById('bulkWhatsAppCount');
+
+        if (count > 0) {
+
+            bar.style.display = 'block';
+
+            countSpan.textContent = count;
+
+            btn.disabled = false;
+
+        } else {
+
+            bar.style.display = 'none';
+
+        }
+
+    },
+
+
+    async sendBulkWelcomeWhatsApp() {
+
+        const ids = Array.from(this.state.selectedIds);
+
+        if (ids.length === 0) {
+
+            Utils.showToast('No students selected', 'warning');
+
+            return;
+
+        }
+
+        try {
+
+            const btn = document.getElementById('bulkSendWelcomeWhatsAppBtn');
+
+            const original = btn.innerHTML;
+
+            btn.disabled = true;
+
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Sending...';
+
+            const res = await Api.post('/student/students/send-bulk-welcome-whatsapp/', {
+
+                student_ids: ids
+
+            });
+
+            Utils.showToast(res.message || `Welcome WhatsApp sent to ${res.sent_count} student(s)`, 'success');
+
+            this.clearSelection();
+
+            btn.innerHTML = original;
+
+            btn.disabled = false;
+
+        } catch (error) {
+
+            Utils.showToast(error.data?.detail || 'Failed to send bulk Welcome WhatsApp', 'danger');
+
+            const btn = document.getElementById('bulkSendWelcomeWhatsAppBtn');
+
+            if (btn) {
+
+                btn.disabled = false;
+
+                btn.innerHTML = '<i class="fab fa-whatsapp"></i><span>Send Welcome WhatsApp to <strong id="bulkWhatsAppCount">0</strong> selected student(s)</span>';
+
+            }
+
+        }
 
     },
 

@@ -1369,6 +1369,18 @@ const StudentForm = {
 
                 Utils.showToast('Student created successfully', 'success');
 
+                // Send Welcome WhatsApp if checkbox is checked
+                const sendWhatsapp = document.getElementById('sendWelcomeWhatsApp')?.checked;
+                if (sendWhatsapp && response?.id) {
+                    try {
+                        await Api.post(`/student/students/${response.id}/send-welcome-whatsapp/`);
+                        Utils.showToast('Welcome WhatsApp sent successfully', 'success');
+                    } catch (whatsappError) {
+                        console.error('Welcome WhatsApp failed:', whatsappError);
+                        Utils.showToast('Student created, but Welcome WhatsApp failed to send', 'warning');
+                    }
+                }
+
                 // Redirect after a short delay
                 setTimeout(() => {
                     window.location.href = '/students/';

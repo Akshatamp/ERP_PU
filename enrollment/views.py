@@ -34,8 +34,7 @@ logger = logging.getLogger(__name__)
 
 def _create_welcome_notification(student, request_user):
     """Create the in-app welcome notification for a newly enrolled student
-    (student + admins) and send it over WhatsApp + email. The exactly-once
-    guard in utils/whatsapp.py keeps the WhatsApp fan-out to a single send;
+    (student + admins) and send it over email. WhatsApp is button-driven only;
     the enrollment UI "Send WhatsApp" action re-sends via force=True.
     Returns the notification (or None when the student has no user account)."""
     try:
@@ -68,12 +67,6 @@ def _create_welcome_notification(student, request_user):
             target_roles=['super_admin', 'admin_staff'],
             sent_at=timezone.now(),
         )
-
-        try:
-            from utils.notify import send_whatsapp_auto
-            send_whatsapp_auto(notification)
-        except Exception:
-            logger.exception("Welcome WhatsApp failed for notification %s", notification.pk)
 
         try:
             from utils.email import send_email_notification, context_rows
