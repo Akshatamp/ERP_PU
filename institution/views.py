@@ -7,12 +7,25 @@ from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from rest_framework.views import APIView as DRFAPIView
 from .models import Institution
-from .serializers import InstitutionSerializer
+from .serializers import InstitutionSerializer, PublicInstitutionSerializer
 
 
 def _generate_password(length=12):
     chars = string.ascii_letters + string.digits + "!@#$%"
     return ''.join(secrets.choice(chars) for _ in range(length))
+
+
+class PublicInstitutionListView(generics.ListAPIView):
+    """
+    Public list of active institutions. Used by the alumni portal so
+    applicants can pick their institution during registration.
+    """
+    serializer_class = PublicInstitutionSerializer
+    permission_classes = [permissions.AllowAny]
+    pagination_class = None
+
+    def get_queryset(self):
+        return Institution.objects.filter(is_active=True).order_by('id')
 
 
 class InstitutionListCreateView(generics.ListCreateAPIView):

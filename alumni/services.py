@@ -77,11 +77,13 @@ class AlumniService:
     @transaction.atomic
     def create_applicant_registration(data):
         """Create a pending application and a disabled account without a Student."""
-        institution = get_current_institution()
+        institution = data.get('institution')
         if institution is None:
-            institution = Institution.objects.filter(is_active=True).order_by('id').first()
-        if institution is None:
-            raise ValueError('Alumni registration is not available for an active institution.')
+            # The public registration form asks the applicant to pick their
+            # institution. Never guess: a wrong guess silently routes the
+            # application to another institution and it disappears from the
+            # institution admin's registration list.
+            raise ValueError('Please select your institution to continue.')
 
         email = data['email'].strip()
         if AlumniRegistrationRequest._base_manager.filter(

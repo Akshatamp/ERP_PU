@@ -1,10 +1,12 @@
 from rest_framework import serializers
+from institution.models import Institution
 from .models import (
     AlumniProfile, AlumniRegistrationRequest, AlumniEventRegistration,
     AlumniJob, AlumniMentor, MentorshipRequest, AlumniAnnouncement
 )
 from accounts.models import CustomUser
 from student.models import Student
+from django.utils import timezone
 
 
 class AlumniProfileSerializer(serializers.ModelSerializer):
@@ -94,6 +96,14 @@ class AlumniRegistrationRequestCreateSerializer(serializers.ModelSerializer):
 
 
 class AlumniApplicantRegistrationSerializer(serializers.Serializer):
+    institution = serializers.PrimaryKeyRelatedField(
+        queryset=Institution.objects.filter(is_active=True),
+        error_messages={
+            'required': 'Please select your institution.',
+            'null': 'Please select your institution.',
+            'does_not_exist': 'Selected institution is not available. Choose a listed institution.',
+        },
+    )
     first_name = serializers.CharField(max_length=150, trim_whitespace=True)
     last_name = serializers.CharField(max_length=150, trim_whitespace=True)
     submitted_student_id = serializers.CharField(
@@ -134,6 +144,18 @@ class AlumniApplicantRegistrationSerializer(serializers.Serializer):
     linkedin_url = serializers.URLField(required=False, allow_blank=True)
     github_url = serializers.URLField(required=False, allow_blank=True)
     portfolio_url = serializers.URLField(required=False, allow_blank=True)
+
+    def validate_date_of_birth(self, value):
+        """Guard against browser date pickers that produce impossible years
+        (e.g. a two-digit year entry becomes 0004) or future dates."""
+        today = timezone.localdate()
+        if value > today:
+            raise serializers.ValidationError('Date of birth cannot be in the future.')
+        if value.year < 1900:
+            raise serializers.ValidationError('Enter the full four-digit year of birth.')
+        if value.year > today.year - 10:
+            raise serializers.ValidationError('Date of birth looks too recent for an alumnus.')
+        return value
 
 
 class AlumniEventRegistrationSerializer(serializers.ModelSerializer):

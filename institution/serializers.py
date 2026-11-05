@@ -3,6 +3,15 @@ from utils.swagger import LiveExampleMeta
 from .models import Institution
 
 
+class PublicInstitutionSerializer(serializers.ModelSerializer):
+    """Minimal, safe-to-publish institution data for public flows
+    (e.g. the alumni registration portal's institution picker)."""
+
+    class Meta:
+        model = Institution
+        fields = ['id', 'name', 'short_name', 'logo']
+
+
 class InstitutionSerializer(serializers.ModelSerializer):
     class Meta(metaclass=LiveExampleMeta):
         model = Institution
