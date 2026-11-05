@@ -407,8 +407,10 @@ const StudyMaterials = {
                 return;
             }
 
-            const response = await Api.request(`/academic/study-materials/${id}/download/`);
-            const blob = await response.blob();
+            const response = await Api.request(`/academic/study-materials/${id}/download/`, {
+                responseType: 'blob',
+            });
+            const blob = response;
 
             const disposition = response.headers?.get('Content-Disposition') || '';
             const match = disposition.match(/filename="?([^"]+)"?/);
@@ -421,9 +423,11 @@ const StudyMaterials = {
             document.body.appendChild(link);
             link.click();
             document.body.removeChild(link);
-            URL.revokeObjectURL(url);
+            // Revoke after a short delay to allow the browser to start the download
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
         } catch (error) {
-            Utils.showToast('Failed to download file', 'danger');
+            const msg = error?.data?.detail || error?.message || 'Failed to download file';
+            Utils.showToast(msg, 'danger');
         }
     },
 

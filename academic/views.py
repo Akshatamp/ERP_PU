@@ -1,5 +1,6 @@
 import os
 import mimetypes
+import logging
 from django.shortcuts import get_object_or_404
 from rest_framework import generics, status, permissions, views, filters
 from rest_framework.response import Response
@@ -30,6 +31,8 @@ from accounts.permissions import (
 )
 from audit.utils import create_audit_log
 from rest_framework.exceptions import PermissionDenied
+
+logger = logging.getLogger(__name__)
 
 
 class AcademicYearListCreateView(generics.ListCreateAPIView):
@@ -1136,17 +1139,27 @@ class StudyMaterialDownloadView(APIView):
         if not material.file:
             return Response({"error": "File not found"}, status=status.HTTP_404_NOT_FOUND)
 
-        file_path = material.file.path
+        try:
+            file_path = material.file.path
+        except Exception:
+            return Response({"error": "File storage path unavailable"}, status=status.HTTP_404_NOT_FOUND)
+
         if not os.path.exists(file_path):
             return Response({"error": "File not found on disk"}, status=status.HTTP_404_NOT_FOUND)
 
         content_type = mimetypes.guess_type(file_path)[0] or 'application/octet-stream'
         filename = material.file_name or material.file.name.split('/')[-1]
+        # Sanitize filename for Content-Disposition header
+        safe_filename = filename.replace('"', '\\"').replace(',', '_')
 
         from django.http import FileResponse
-        response = FileResponse(open(file_path, 'rb'), content_type=content_type)
-        response['Content-Disposition'] = f'attachment; filename="{filename}"'
-        return response
+        try:
+            response = FileResponse(open(file_path, 'rb'), content_type=content_type)
+            response['Content-Disposition'] = f'attachment; filename="{safe_filename}"'
+            return response
+        except Exception as exc:
+            logger.exception("Failed to serve file %s: %s", file_path, exc)
+            return Response({"error": "Unable to serve file"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 class StudyMaterialDetailView(generics.RetrieveUpdateDestroyAPIView):
     queryset = StudyMaterial.objects.all()

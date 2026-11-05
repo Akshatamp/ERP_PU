@@ -129,9 +129,14 @@ const FacultyAttendanceSummary = {
     },
 
     navigateDay(direction) {
-        const date = new Date(this.state.currentDate);
-        date.setDate(date.getDate() + direction);
-        this.state.currentDate = date.toISOString().split('T')[0];
+        const [year, month, day] = this.state.currentDate.split('-').map(Number);
+        const ms = Date.UTC(year, month - 1, day);
+        const newMs = ms + direction * 24 * 60 * 60 * 1000;
+        const d = new Date(newMs);
+        const newYear = d.getUTCFullYear();
+        const newMonth = String(d.getUTCMonth() + 1).padStart(2, '0');
+        const newDay = String(d.getUTCDate()).padStart(2, '0');
+        this.state.currentDate = `${newYear}-${newMonth}-${newDay}`;
         document.getElementById('attendanceDate').value = this.state.currentDate;
         this.loadDailyAttendance();
     },

@@ -428,11 +428,23 @@ const DailyAttendanceSummary = {
     },
 
     changeDate(days) {
+        // Prevent rapid double-clicks from advancing by multiple days
+        if (this.state._dateChanging) return;
+        this.state._dateChanging = true;
+        setTimeout(() => { this.state._dateChanging = false; }, 400);
+
         const dateInput = document.getElementById('attendanceDate');
         if (dateInput && dateInput.value) {
-            const currentDate = new Date(dateInput.value);
-            currentDate.setDate(currentDate.getDate() + days);
-            const newDateStr = currentDate.toISOString().split('T')[0];
+            const [year, month, day] = dateInput.value.split('-').map(Number);
+            // Use UTC throughout to avoid local timezone / DST shifts
+            const ms = Date.UTC(year, month - 1, day);
+            const newMs = ms + days * 24 * 60 * 60 * 1000;
+            const d = new Date(newMs);
+            const newYear = d.getUTCFullYear();
+            const newMonth = String(d.getUTCMonth() + 1).padStart(2, '0');
+            const newDay = String(d.getUTCDate()).padStart(2, '0');
+            const newDateStr = `${newYear}-${newMonth}-${newDay}`;
+
             dateInput.value = newDateStr;
             this.state.selectedDate = newDateStr;
             this.loadDailySummary();
