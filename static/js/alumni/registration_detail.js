@@ -45,6 +45,7 @@ const AlumniRegistrationDetail = {
                             <div><strong>Name:</strong> ${escapeHtml(registration.student_name)}</div>
                             <div><strong>Department:</strong> ${escapeHtml(registration.department || '-')}</div>
                             <div><strong>Program:</strong> ${escapeHtml(registration.program || '-')}</div>
+                            <div><strong>Academic Year:</strong> ${escapeHtml(registration.academic_year || '-')}</div>
                         </div>
                     </div>
                     

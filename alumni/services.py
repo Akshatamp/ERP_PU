@@ -5,8 +5,30 @@ from accounts.models import CustomUser, Role
 from student.models import Student
 from audit.utils import create_audit_log
 from institution.models import Institution, get_current_institution
+from academic.models import normalize_year_label
 from django.utils.crypto import get_random_string
 from django.utils.text import slugify
+
+
+def normalize_academic_year(value):
+    """Normalize an academic year label (e.g. ``2025-26`` -> ``2025-2026``)."""
+    value = (value or '').strip()
+    return normalize_year_label(value) or ''
+
+
+def student_academic_year(student):
+    """Return the academic year label stored against a student, if any."""
+    if student is None:
+        return ''
+    if student.academic_year_id:
+        return student.academic_year.year
+    if (
+        student.current_year_id
+        and student.current_year
+        and student.current_year.academic_year_id
+    ):
+        return student.current_year.academic_year.year
+    return ''
 
 
 class AlumniService:
@@ -63,6 +85,7 @@ class AlumniService:
         return AlumniRegistrationRequest.objects.create(
             student=student,
             institution=student.institution,  # Set institution from student
+            academic_year=student_academic_year(student),
             email=data.get('email', student.user.email),
             phone=data.get('phone', student.phone),
             current_company=data.get('current_company', ''),
@@ -137,6 +160,7 @@ class AlumniService:
             submitted_student_id=data.get('submitted_student_id', '').strip(),
             submitted_department=data.get('department', '').strip(),
             submitted_program=data.get('program', '').strip(),
+            academic_year=normalize_academic_year(data.get('academic_year')),
             applicant_photo=data.get('applicant_photo'),
             email=email,
             phone=data.get('phone', '').strip(),
@@ -222,6 +246,10 @@ class AlumniService:
             date_of_birth=date_of_birth,
             submitted_department=data.get('department', '').strip(),
             submitted_program=data.get('program', '').strip(),
+            academic_year=(
+                normalize_academic_year(data.get('academic_year'))
+                or student_academic_year(student)
+            ),
             current_company=data.get('current_company', '').strip(),
             designation=data.get('designation', '').strip(),
             current_city=data.get('current_city', '').strip(),
@@ -300,6 +328,10 @@ class AlumniService:
             date_of_birth=registration.date_of_birth,
             submitted_department=registration.submitted_department,
             submitted_program=registration.submitted_program,
+            academic_year=(
+                normalize_academic_year(registration.academic_year)
+                or student_academic_year(student)
+            ),
             profile_photo=registration.applicant_photo,
             current_company=registration.current_company,
             designation=registration.designation,

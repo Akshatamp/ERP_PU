@@ -6,12 +6,36 @@ from .models import (
 )
 from accounts.models import CustomUser
 from student.models import Student
+from academic.models import normalize_year_label
 from django.utils import timezone
+
+
+def resolve_academic_year(instance):
+    """Return the stored academic year, falling back to the linked student."""
+    stored = getattr(instance, 'academic_year', None)
+    if isinstance(stored, str) and stored.strip():
+        return stored.strip()
+
+    # ``Student`` has a real ``academic_year`` FK, while the alumni models
+    # store a plain label; only the latter reaches the branch above.
+    student = instance if hasattr(instance, 'academic_year_id') else getattr(instance, 'student', None)
+    if student is None:
+        return None
+    if student.academic_year_id:
+        return student.academic_year.year
+    if (
+        student.current_year_id
+        and student.current_year
+        and student.current_year.academic_year_id
+    ):
+        return student.current_year.academic_year.year
+    return None
 
 
 class AlumniProfileSerializer(serializers.ModelSerializer):
     user = serializers.SerializerMethodField()
     student = serializers.SerializerMethodField()
+    academic_year = serializers.SerializerMethodField()
     
     class Meta:
         model = AlumniProfile
@@ -39,14 +63,19 @@ class AlumniProfileSerializer(serializers.ModelSerializer):
             'student_id': obj.student.student_id,
             'department': obj.student.department.name,
             'program': obj.student.program.name,
+            'academic_year': resolve_academic_year(obj.student),
         }
+
+    def get_academic_year(self, obj):
+        return resolve_academic_year(obj)
 
 
 class AlumniProfileCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = AlumniProfile
         fields = ['current_company', 'designation', 'industry', 'current_city', 'current_state',
-                 'current_country', 'linkedin_url', 'github_url', 'portfolio_url', 'bio', 'is_profile_public']
+                 'current_country', 'linkedin_url', 'github_url', 'portfolio_url', 'bio',
+                 'is_profile_public', 'academic_year']
         read_only_fields = ['id', 'alumni_id', 'user', 'student', 'status', 'approved_by', 'approved_at',
                            'rejected_by', 'rejected_at', 'created_at', 'updated_at']
 
@@ -55,7 +84,8 @@ class AlumniProfileUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = AlumniProfile
         fields = ['current_company', 'designation', 'industry', 'current_city', 'current_state',
-                 'current_country', 'linkedin_url', 'github_url', 'portfolio_url', 'bio', 'is_profile_public', 'profile_photo']
+                 'current_country', 'linkedin_url', 'github_url', 'portfolio_url', 'bio',
+                 'is_profile_public', 'profile_photo', 'academic_year']
 
 
 class AlumniRegistrationRequestSerializer(serializers.ModelSerializer):
@@ -63,6 +93,7 @@ class AlumniRegistrationRequestSerializer(serializers.ModelSerializer):
     student_id = serializers.SerializerMethodField()
     department = serializers.SerializerMethodField()
     program = serializers.SerializerMethodField()
+    academic_year = serializers.SerializerMethodField()
 
     class Meta:
         model = AlumniRegistrationRequest
@@ -89,12 +120,15 @@ class AlumniRegistrationRequestSerializer(serializers.ModelSerializer):
             return obj.student.program.name
         return obj.submitted_program or None
 
+    def get_academic_year(self, obj):
+        return resolve_academic_year(obj)
+
 
 class AlumniRegistrationRequestCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = AlumniRegistrationRequest
         fields = ['student', 'email', 'phone', 'current_company', 'designation', 'current_city',
-                 'linkedin_url', 'github_url', 'portfolio_url']
+                 'linkedin_url', 'github_url', 'portfolio_url', 'academic_year']
         read_only_fields = ['id', 'status', 'submitted_at', 'reviewed_by', 'reviewed_at']
 
 
@@ -127,6 +161,12 @@ class AlumniApplicantRegistrationSerializer(serializers.Serializer):
         allow_blank=True,
         trim_whitespace=True,
     )
+    academic_year = serializers.CharField(
+        max_length=20,
+        required=False,
+        allow_blank=True,
+        trim_whitespace=True,
+    )
     applicant_photo = serializers.ImageField(required=False, allow_null=True)
     email = serializers.EmailField()
     date_of_birth = serializers.DateField(write_only=True    )
@@ -147,6 +187,9 @@ class AlumniApplicantRegistrationSerializer(serializers.Serializer):
     linkedin_url = serializers.URLField(required=False, allow_blank=True)
     github_url = serializers.URLField(required=False, allow_blank=True)
     portfolio_url = serializers.URLField(required=False, allow_blank=True)
+
+    def validate_academic_year(self, value):
+        return normalize_year_label(value) or ''
 
     def validate_date_of_birth(self, value):
         """Guard against browser date pickers that produce impossible years

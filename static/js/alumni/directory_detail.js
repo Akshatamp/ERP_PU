@@ -20,9 +20,10 @@ const AlumniDirectoryDetail = {
                     </div>
                     <div class="detail-grid">
                         <div><strong>Alumni ID:</strong> ${alumni.alumni_id || '-'}</div>
-                        <div><strong>Student ID:</strong> ${student.student_id || '-'}</div>
-                        <div><strong>Department:</strong> ${student.department || '-'}</div>
-                        <div><strong>Program:</strong> ${student.program || '-'}</div>
+                        <div><strong>Student ID:</strong> ${student.student_id || alumni.submitted_student_id || '-'}</div>
+                        <div><strong>Department:</strong> ${student.department || alumni.submitted_department || '-'}</div>
+                        <div><strong>Program:</strong> ${student.program || alumni.submitted_program || '-'}</div>
+                        <div><strong>Academic Year:</strong> ${alumni.academic_year || student.academic_year || '-'}</div>
                         <div><strong>Email:</strong> ${user.email || '-'}</div>
                         <div><strong>Company:</strong> ${alumni.current_company || '-'}</div>
                         <div><strong>Designation:</strong> ${alumni.designation || '-'}</div>

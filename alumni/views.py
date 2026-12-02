@@ -666,9 +666,19 @@ class AdminRegistrationsView(generics.ListAPIView):
         from institution.models import get_current_institution
         institution = get_current_institution()
         if institution:
-            return AlumniRegistrationRequest.objects.filter(institution=institution)
-        # If no institution (shouldn't happen in production), return empty
-        return AlumniRegistrationRequest.objects.none()
+            queryset = AlumniRegistrationRequest.objects.filter(institution=institution)
+        else:
+            # If no institution (shouldn't happen in production), return empty
+            return AlumniRegistrationRequest.objects.none()
+
+        academic_year = self.request.query_params.get('academic_year')
+        if academic_year:
+            queryset = queryset.filter(
+                Q(academic_year=academic_year)
+                | Q(student__academic_year__year=academic_year)
+                | Q(student__current_year__academic_year__year=academic_year)
+            ).distinct()
+        return queryset
 
 
 class AdminRegistrationDetailView(generics.RetrieveAPIView):
@@ -745,6 +755,19 @@ class AdminAlumniListView(generics.ListAPIView):
     filter_backends = [DjangoFilterBackend]
     filterset_fields = ['status']
     pagination_class = None  # Return all results without pagination
+
+    def get_queryset(self):
+        queryset = super().get_queryset().select_related(
+            'user', 'student', 'student__academic_year', 'student__current_year__academic_year'
+        )
+        academic_year = self.request.query_params.get('academic_year')
+        if academic_year:
+            queryset = queryset.filter(
+                Q(academic_year=academic_year)
+                | Q(student__academic_year__year=academic_year)
+                | Q(student__current_year__academic_year__year=academic_year)
+            ).distinct()
+        return queryset
 
 
 class AdminAlumniDetailView(generics.RetrieveAPIView):

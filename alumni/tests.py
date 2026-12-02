@@ -18,6 +18,7 @@ from alumni.models import (
     AlumniProfile,
     AlumniRegistrationRequest,
 )
+from alumni.imports import ALUMNI_TEMPLATE_FIELDS
 from event.models import Event
 from institution.models import (
     Institution,
@@ -145,6 +146,7 @@ class AlumniAdminPortalAccessTests(TestCase):
                 'submitted_student_id': 'APC-ALUMNI-01',
                 'department': 'Computer Science',
                 'program': 'Bachelor of Computer Applications',
+                'academic_year': '2025-26',
                 'email': 'applicant@apc.example',
                 'phone': '9876543210',
                 'date_of_birth': '2004-04-05',
@@ -172,6 +174,7 @@ class AlumniAdminPortalAccessTests(TestCase):
             registration.submitted_program,
             'Bachelor of Computer Applications',
         )
+        self.assertEqual(registration.academic_year, '2025-2026')
         self.assertEqual(registration.status, 'pending')
         self.assertFalse(applicant.is_active)
         self.assertTrue(applicant.check_password('05042004'))
@@ -193,6 +196,13 @@ class AlumniAdminPortalAccessTests(TestCase):
             pending_response.data[0]['program'],
             'Bachelor of Computer Applications',
         )
+        self.assertEqual(pending_response.data[0]['academic_year'], '2025-2026')
+
+        year_filtered = admin_client.get(
+            '/api/alumni/admin/registrations/?status=pending&academic_year=2025-2026'
+        )
+        self.assertEqual(year_filtered.status_code, 200, year_filtered.data)
+        self.assertEqual(len(year_filtered.data), 1)
 
         pending_login = client.post(
             '/api/auth/login/',
@@ -219,6 +229,7 @@ class AlumniAdminPortalAccessTests(TestCase):
             profile.submitted_program,
             'Bachelor of Computer Applications',
         )
+        self.assertEqual(profile.academic_year, '2025-2026')
         self.assertEqual(profile.status, 'approved')
         self.assertIsNone(approval.data['alumni']['student'])
 
@@ -861,6 +872,7 @@ class AlumniImportTests(TestCase):
             'Student ID (optional)': 'STU100',
             'Department': 'CSE',
             'Program': 'B.Tech',
+            'Academic Year': '2025-26',
             'Email': 'asha@example.com',
             'Date of Birth (initial password)': '05-04-2004',
             'Phone': '9876543210',
@@ -953,6 +965,7 @@ class AlumniImportTests(TestCase):
         self.assertEqual(profile.date_of_birth, date(2004, 4, 5))
         self.assertEqual(profile.submitted_department, 'CSE')
         self.assertEqual(profile.submitted_program, 'B.Tech')
+        self.assertEqual(profile.academic_year, '2025-2026')
         self.assertEqual(profile.current_company, '')
         self.assertEqual(profile.designation, '')
         self.assertEqual(profile.current_city, '')
@@ -1004,7 +1017,7 @@ class AlumniImportTests(TestCase):
 
         response = self.auth_client(self.admin).post(
             self.IMPORT_URL,
-            {'file': self.workbook([self.alumni_row()])},
+            {'file': self.workbook([self.alumni_row(**{'Academic Year': ''})])},
             format='multipart',
         )
 
@@ -1015,6 +1028,7 @@ class AlumniImportTests(TestCase):
         student.refresh_from_db()
         self.assertEqual(profile.student_id, student.id)
         self.assertEqual(profile.submitted_student_id, 'STU100')
+        self.assertEqual(profile.academic_year, '2025-2026')
         self.assertEqual(student.status, 'alumni')
 
     def test_import_reports_duplicate_email_within_file(self):

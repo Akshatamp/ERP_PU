@@ -35,6 +35,7 @@ ALUMNI_TEMPLATE_FIELDS = [
     XLSXTemplateField("Student ID (optional)", "submitted_student_id"),
     XLSXTemplateField("Department", "department"),
     XLSXTemplateField("Program", "program"),
+    XLSXTemplateField("Academic Year", "academic_year", example="2025-2026"),
     XLSXTemplateField("Email", "email", required=True),
     XLSXTemplateField(
         "Date of Birth (initial password)",
@@ -50,9 +51,12 @@ TEMPLATE_NOTE = (
     "First Name, Last Name, Email, Date of Birth (initial password). Use DD-MM-YYYY "
     "for the date of birth (for example, 05-04-2004); it becomes the initial password "
     "in DDMMYYYY format (05042004). Phone must be exactly 10 digits with no +91. "
-    "Imported alumni are approved and active immediately, so ask them to change their "
-    "password after first login. Profile photos, company, designation, city and social "
-    "links are not imported - add them later from the alumni profile page."
+    "Academic Year is optional; enter a label such as 2025-2026 (2025-26 is accepted "
+    "and normalized). When it is blank and the Student ID matches an existing student, "
+    "that student's academic year is used. Imported alumni are approved and active "
+    "immediately, so ask them to change their password after first login. Profile photos, "
+    "company, designation, city and social links are not imported - add them later from "
+    "the alumni profile page."
 )
 
 
@@ -232,6 +236,7 @@ class AlumniImportView(BaseExcelImportView):
             'submitted_student_id': self.text(row, 'submitted_student_id'),
             'department': self.text(row, 'department'),
             'program': self.text(row, 'program'),
+            'academic_year': self.text(row, 'academic_year'),
             'email': self.text(row, 'email'),
             'date_of_birth': date_of_birth.isoformat(),
             'phone': self.text(row, 'phone'),

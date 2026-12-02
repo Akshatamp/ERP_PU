@@ -34,6 +34,7 @@ class AlumniProfile(InstitutionAwareModel):
     submitted_department = models.CharField(max_length=150, blank=True)
     submitted_program = models.CharField(max_length=150, blank=True)
     submitted_student_id = models.CharField(max_length=50, blank=True)
+    academic_year = models.CharField(max_length=20, blank=True)
     date_of_birth = models.DateField(null=True, blank=True)
     alumni_id = models.CharField(max_length=50, unique=True, default=generate_alumni_id)
     
@@ -110,6 +111,7 @@ class AlumniRegistrationRequest(InstitutionAwareModel):
     submitted_student_id = models.CharField(max_length=50, blank=True)
     submitted_department = models.CharField(max_length=150, blank=True)
     submitted_program = models.CharField(max_length=150, blank=True)
+    academic_year = models.CharField(max_length=20, blank=True)
     applicant_photo = models.ImageField(
         upload_to='alumni/registration_photos/',
         blank=True,
