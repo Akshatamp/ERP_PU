@@ -20,8 +20,6 @@ from alumni.models import (
 from event.models import Event
 from institution.models import Institution
 from student.models import Student
-
-
 class AlumniAdminPortalAccessTests(TestCase):
     def setUp(self):
         self.institution = Institution.objects.create(

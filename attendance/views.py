@@ -24,7 +24,6 @@ from student.models import Student
 from academic.models import AcademicYear, CourseSubject, Section, Department, FacultySubjectAllocation, SubjectMaster
 from utils import whatsapp_templates
 
-
 def scope_students_for_faculty(user, students_query):
     """
     Restrict a Student queryset so a faculty only sees students they teach:
@@ -1881,7 +1880,6 @@ class MonthlyAttendanceReportView(APIView):
             'total_students': len(results),
             'academic_year_id': academic_year_id
         })
-
 
 class MonthlyAttendanceNotifyView(APIView):
     """Send each student their monthly attendance percentage over WhatsApp.

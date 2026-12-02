@@ -14,7 +14,6 @@ def _generate_password(length=12):
     chars = string.ascii_letters + string.digits + "!@#$%"
     return ''.join(secrets.choice(chars) for _ in range(length))
 
-
 class PublicInstitutionListView(generics.ListAPIView):
     """
     Public list of active institutions. Used by the alumni portal so
