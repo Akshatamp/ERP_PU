@@ -132,6 +132,7 @@ urlpatterns = [
     # path("enquiry/", TemplateView.as_view(template_name='enquiry/enquiry_form.html'), name='enquiry'),
     
     # Alumni template routes
+    path("alumni/home/", TemplateView.as_view(template_name='alumni/home.html'), name='alumni_home'),
     path("alumni/dashboard/", TemplateView.as_view(template_name='alumni/dashboard.html'), name='alumni_dashboard'),
     path("alumni/registrations/", TemplateView.as_view(template_name='alumni/registrations.html'), name='alumni_registrations'),
     path("alumni/registrations/<int:id>/", TemplateView.as_view(template_name='alumni/registration_detail.html'), name='alumni_registration_detail'),

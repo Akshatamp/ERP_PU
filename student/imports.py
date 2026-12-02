@@ -30,21 +30,12 @@ STUDENT_TEMPLATE_FIELDS = [
     XLSXTemplateField("Date of Birth", "date_of_birth", required=True, example="2005-06-15"),
     XLSXTemplateField("Gender", "gender", required=True, choices=["male", "female", "other"]),
     XLSXTemplateField("Admission Type", "admission_type", choices=["regular", "management", "migration"]),
-    XLSXTemplateField("Admission Date", "admission_date", example="2025-08-01"),
     XLSXTemplateField("Category", "category", choices=["general", "obc", "sc", "st", "ews", "other"]),
     XLSXTemplateField("Nationality", "nationality"),
     XLSXTemplateField("Religion", "religion"),
-    XLSXTemplateField("Blood Group", "blood_group"),
     XLSXTemplateField("Phone", "phone"),
-    XLSXTemplateField("Address", "address"),
-    XLSXTemplateField("Permanent Address", "permanent_address"),
-    XLSXTemplateField("Emergency Contact Name", "emergency_contact_name"),
-    XLSXTemplateField("Emergency Contact Phone", "emergency_contact_phone"),
-    XLSXTemplateField("Father Name", "father_name"),
-    XLSXTemplateField("Mother Name", "mother_name"),
     XLSXTemplateField("Father Phone", "father_phone"),
     XLSXTemplateField("Mother Phone", "mother_phone"),
-    XLSXTemplateField("Father Email", "father_email"),
 ]
 
 TEMPLATE_NOTE = ("Fill one student per row. Required columns: First Name, Last Name, Email, "
@@ -194,12 +185,6 @@ class StudentImportView(BaseExcelImportView):
         except ValueError as exc:
             errors.append(str(exc))
 
-        admission_date = None
-        try:
-            admission_date = parse_date(row.get('admission_date'), 'Admission Date')
-        except ValueError as exc:
-            errors.append(str(exc))
-
         if errors:
             return None, errors, {'program': program, 'academic_year': academic_year, 'elective': None}
 
@@ -227,8 +212,6 @@ class StudentImportView(BaseExcelImportView):
             payload['roll_number'] = str(roll_number).strip()
         if section:
             payload['current_section'] = section.id
-        if admission_date:
-            payload['admission_date'] = admission_date
         admission_type = row.get('admission_type')
         if admission_type:
             payload['admission_type'] = str(admission_type).strip().lower()
@@ -238,14 +221,13 @@ class StudentImportView(BaseExcelImportView):
         nationality = row.get('nationality')
         payload['nationality'] = str(nationality).strip() if nationality else 'Indian'
 
-        for key in ('religion', 'blood_group', 'phone', 'address', 'permanent_address',
-                    'emergency_contact_name', 'emergency_contact_phone'):
+        for key in ('religion', 'phone'):
             value = row.get(key)
             if value:
                 payload[key] = str(value).strip()
 
         parent_info_data = {}
-        for key in ('father_name', 'mother_name', 'father_phone', 'mother_phone', 'father_email'):
+        for key in ('father_phone', 'mother_phone'):
             value = row.get(key)
             if value:
                 parent_info_data[key] = str(value).strip()

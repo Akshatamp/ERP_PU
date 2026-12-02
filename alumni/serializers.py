@@ -16,9 +16,12 @@ class AlumniProfileSerializer(serializers.ModelSerializer):
     class Meta:
         model = AlumniProfile
         fields = '__all__'
-        read_only_fields = ['id', 'alumni_id', 'user', 'student', 'approved_by', 'approved_at', 
+        read_only_fields = ['id', 'alumni_id', 'user', 'student', 'approved_by', 'approved_at',
                            'rejected_by', 'rejected_at', 'created_at', 'updated_at']
-    
+        # DOB is used to verify password resets and must never appear in the
+        # public directory response.
+        extra_kwargs = {'date_of_birth': {'write_only': True}}
+
     def get_user(self, obj):
         return {
             'id': obj.user.id,

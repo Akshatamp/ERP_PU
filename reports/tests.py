@@ -55,7 +55,7 @@ class ResultAnalysisLanguageFilterTests(TestCase):
             course_year=self.course_year, subject=kannada_master, is_elective=True
         )
 
-        self.exam_type = ExamType.objects.create(name='Midterm', code='MT', max_marks=100, pass_marks=40)
+        self.exam_type = ExamType.objects.create(name='Midterm', code='MT')
         self.exam_schedule = ExamSchedule.objects.create(
             exam_type=self.exam_type, course_year=self.course_year,
             course_subject=self.kannada, academic_year=self.academic_year,

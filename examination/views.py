@@ -3,6 +3,7 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from datetime import datetime, time
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 from django.shortcuts import get_object_or_404
 from django_filters.rest_framework import DjangoFilterBackend
@@ -41,6 +42,12 @@ def _exam_schedule_target_user_ids(schedule):
     """
     if schedule.section:
         students_qs = schedule.section.students.filter(user__role__name='student', is_active=True)
+        # Include promoted students whose section was cleared but who belong
+        # to the schedule's course year (see assign_section_for_year in promotion).
+        students_qs = students_qs | Student.objects.filter(
+            current_section__isnull=True, current_year=schedule.course_year,
+            user__role__name='student', is_active=True
+        )
     elif schedule.course_year:
         students_qs = schedule.course_year.program.student_set.filter(
             user__role__name='student', is_active=True, current_year=schedule.course_year
@@ -234,7 +241,7 @@ class ExamScheduleListCreateView(generics.ListCreateAPIView):
                 'classroom',
                 'course_year__program',
                 'academic_year'
-            )
+            ).order_by('-created_at', '-id')
 
             if user.role.name in ['super_admin', 'admin_staff', 'principal']:
                 base_queryset = queryset
@@ -260,7 +267,10 @@ class ExamScheduleListCreateView(generics.ListCreateAPIView):
                     # Filter by current section, but also include course_year as backup
                     # This handles cases where section might not be correctly set after promotion
                     if student_profile.current_section:
-                        base_queryset = queryset.filter(section=student_profile.current_section)
+                        base_queryset = queryset.filter(
+                            Q(section=student_profile.current_section)
+                            | Q(section__isnull=True, course_year=student_profile.current_year)
+                        )
                     elif student_profile.current_year:
                         # Fallback to current_year if section is not set
                         base_queryset = queryset.filter(course_year=student_profile.current_year)
@@ -539,7 +549,8 @@ class ExamScheduleStudentsView(APIView):
 
         if schedule.section:
             students = Student.objects.filter(
-                current_section=schedule.section,
+                Q(current_section=schedule.section)
+                | Q(current_section__isnull=True, current_year=schedule.course_year),
                 is_active=True,
             )
         else:
@@ -992,14 +1003,13 @@ class MarksEntryBulkUpdateView(APIView):
             logger.exception(f'Marks bulk update failed for user {request.user.id}: {str(e)}')
             return Response({"detail": "Could not save marks. If a mark exceeds the exam's maximum or a student is absent with a score, correct it and retry."}, status=500)
         return Response({"message": f"Successfully updated {len(entries)} marks entries."})
+    
 def notify_marks_verified(request, entries_qs):
-    """Notify each affected student about their own verified/approved marks.
+    """Create in-app + email notifications for verified/approved marks.
 
-    One notification per student is created with that student's actual marks
-    (marks_obtained / max_marks, or "Absent"), because the content differs per
-    recipient. WhatsApp + email are auto-sent (best-effort, exactly-once);
-    failures never bubble up to the API response. Returns the list of created
-    notification ids so the "Send Marks WhatsApp" button can force a re-send.
+    WhatsApp is deliberately NOT auto-sent. The notification row is returned
+    to the UI so the "Send Marks WhatsApp" button can send it on demand using
+    the approved Meta template. Failures never bubble up to the API response.
     """
     notification_ids = []
     try:
@@ -1020,12 +1030,13 @@ def notify_marks_verified(request, entries_qs):
             subject_name = schedule.course_subject.subject.name
             exam_type = schedule.exam_type
             student_name = student.user.get_full_name() or student.student_id
+            max_marks = schedule.max_marks if schedule else None
             message = exam_marks_message(
                 student_name,
                 subject_name,
                 exam_type.name if exam_type else None,
                 entry.marks_obtained,
-                max_marks=exam_type.max_marks if exam_type else None,
+                max_marks=max_marks,
                 status=entry.get_status_display(),
                 is_absent=entry.is_absent,
             )
@@ -1036,7 +1047,7 @@ def notify_marks_verified(request, entries_qs):
                 notification_type='exam',
                 sent_by=request.user,
                 priority='medium',
-                whatsapp=True,
+                whatsapp=False,
                 email=True,
                 whatsapp_template_name=EXAM_MARKS_VERIFIED,
                 # exam_marks_verified body: "Hello {{1}}, your marks for
@@ -1049,8 +1060,8 @@ def notify_marks_verified(request, entries_qs):
                     (
                         'Absent' if entry.is_absent
                         else (
-                            f"{entry.marks_obtained}/{exam_type.max_marks}"
-                            if entry.marks_obtained is not None and exam_type and exam_type.max_marks
+                            f"{entry.marks_obtained}/{max_marks}"
+                            if entry.marks_obtained is not None and max_marks
                             else str(entry.marks_obtained if entry.marks_obtained is not None else 'N/A')
                         )
                     ),
@@ -1202,7 +1213,7 @@ class UnifiedMarksVerificationView(APIView):
                 'year_name': course_year.name if course_year else '',
                 'academic_year_id': course_year.academic_year_id if course_year else None,
                 'marks_obtained': float(entry.marks_obtained),
-                'max_marks': entry.exam_schedule.exam_type.max_marks,
+                'max_marks': entry.exam_schedule.max_marks,
                 'is_absent': entry.is_absent,
                 'status': entry.status,
                 'entered_by': getattr(entry.entered_by, 'full_name', 'System') if entry.entered_by else 'System',

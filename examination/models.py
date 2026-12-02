@@ -8,9 +8,6 @@ from institution.models import InstitutionAwareModel
 class ExamType(InstitutionAwareModel):
     name = models.CharField(max_length=100)
     code = models.CharField(max_length=30)
-    max_marks = models.IntegerField(default=100)
-    pass_marks = models.IntegerField(default=40)
-    exam_duration_minutes = models.IntegerField(default=180)
     description = models.TextField(blank=True)
     is_active = models.BooleanField(default=True)
 
@@ -41,6 +38,9 @@ class ExamSchedule(InstitutionAwareModel):
     exam_date = models.DateField()
     start_time = models.TimeField()
     end_time = models.TimeField()
+    max_marks = models.IntegerField(default=100)
+    pass_marks = models.IntegerField(default=40)
+    exam_duration_minutes = models.IntegerField(default=180)
     classroom = models.ForeignKey('timetable.Classroom', on_delete=models.SET_NULL, null=True, blank=True, related_name='exam_schedules')
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='scheduled')
     created_by = models.ForeignKey(CustomUser, on_delete=models.SET_NULL, null=True, related_name='created_exam_schedules')
@@ -48,7 +48,8 @@ class ExamSchedule(InstitutionAwareModel):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        ordering = ['exam_date', 'start_time']
+        # Show recently added schedules first in management/list views.
+        ordering = ['-created_at', '-id']
 
     def __str__(self):
         return f"{self.exam_type.code} - {self.course_subject} - {self.exam_date}"
@@ -120,8 +121,9 @@ class MarksEntry(InstitutionAwareModel):
         unique_together = ('exam_schedule', 'student')
 
     def clean(self):
-        if self.marks_obtained > self.exam_schedule.exam_type.max_marks:
-            raise ValidationError(f"Marks obtained ({self.marks_obtained}) cannot exceed maximum marks ({self.exam_schedule.exam_type.max_marks})")
+        max_marks = self.exam_schedule.max_marks
+        if self.marks_obtained > max_marks:
+            raise ValidationError(f"Marks obtained ({self.marks_obtained}) cannot exceed maximum marks ({max_marks})")
         if self.is_absent and self.marks_obtained != 0:
             raise ValidationError("Marks obtained must be 0 if student is absent")
 

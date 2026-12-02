@@ -66,10 +66,16 @@ const Users = {
                 console.log('[Users] Table body clicked, target:', e.target);
                 const editBtn = e.target.closest('.btn-edit-user');
                 const toggleBtn = e.target.closest('.btn-toggle-status');
+                const permDeleteBtn = e.target.closest('.btn-permanent-delete-user');
                 
-                console.log('[Users] editBtn:', editBtn, 'toggleBtn:', toggleBtn);
+                console.log('[Users] editBtn:', editBtn, 'toggleBtn:', toggleBtn, 'permDeleteBtn:', permDeleteBtn);
                 
-                if (editBtn) {
+                if (permDeleteBtn) {
+                    const userId = permDeleteBtn.dataset.userId;
+                    const userEmail = permDeleteBtn.dataset.userEmail;
+                    console.log('[Users] Permanent delete button clicked, userId:', userId);
+                    this.permanentDelete(userId, userEmail);
+                } else if (editBtn) {
                     const userId = editBtn.dataset.userId;
                     console.log('[Users] Edit button clicked, userId:', userId);
                     this.openModal(userId);
@@ -432,6 +438,14 @@ const Users = {
                         <i class="fas fa-${item.is_active ? 'user-slash' : 'user-check'}"></i> ${item.is_active ? 'Deactivate' : 'Activate'}
 
                     </button>
+
+                    ${Auth.hasRole('super_admin') ? `
+                    <button class="btn btn-sm btn-danger btn-permanent-delete-user" data-user-id="${item.id}" data-user-email="${Utils.escapeHtml(item.email)}" title="Permanently delete this user">
+
+                        <i class="fas fa-trash-alt"></i> Delete Permanently
+
+                    </button>
+                    ` : ''}
 
                 </td>
 
@@ -803,6 +817,95 @@ const Users = {
 
     },
 
+
+
+    async permanentDelete(id, email) {
+
+        if (!Auth.hasRole('super_admin')) {
+
+            Utils.showToast('Only Super Admin can permanently delete users', 'danger');
+
+            return;
+
+        }
+
+
+        const confirmed = await new Promise((resolve) => {
+
+            const existing = document.getElementById('permanentDeleteUserModal');
+            if (existing) existing.remove();
+
+            const overlay = document.createElement('div');
+            overlay.id = 'permanentDeleteUserModal';
+            overlay.className = 'confirm-overlay';
+            overlay.innerHTML = `
+                <div class="confirm-box" style="max-width: 520px;">
+                    <h3 style="margin-bottom: 16px; color: var(--danger, #dc3545);">Permanent Delete User</h3>
+                    <p style="margin-bottom: 12px;">This will permanently delete <strong>${Utils.escapeHtml(email)}</strong> and all linked records. This action cannot be undone.</p>
+                    <p style="margin-bottom: 12px; color: var(--text-secondary);">Type the user's email below to confirm:</p>
+                    <input type="text" class="form-control" id="permDeleteConfirmInput" autocomplete="off" />
+                    <div class="confirm-actions" style="margin-top: 16px;">
+                        <button class="btn btn-secondary perm-delete-cancel">Cancel</button>
+                        <button class="btn btn-danger perm-delete-confirm" disabled>
+                            <i class="fas fa-trash-alt"></i> Delete Permanently
+                        </button>
+                    </div>
+                </div>
+            `;
+            document.body.appendChild(overlay);
+
+            const input = overlay.querySelector('#permDeleteConfirmInput');
+            const confirmBtn = overlay.querySelector('.perm-delete-confirm');
+            const close = (answer) => {
+                overlay.remove();
+                resolve(answer);
+            };
+
+            overlay.querySelector('.perm-delete-cancel').onclick = () => close(false);
+            confirmBtn.onclick = () => {
+                if (input.value.trim() === email) close(true);
+            };
+            input.addEventListener('input', () => {
+                confirmBtn.disabled = input.value.trim() !== email;
+            });
+            input.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' && input.value.trim() === email) close(true);
+                if (e.key === 'Escape') close(false);
+            });
+            overlay.onclick = (e) => {
+                if (e.target === overlay) close(false);
+            };
+            input.focus();
+        });
+
+        if (!confirmed) return;
+
+        try {
+
+            const res = await Api.post(`/auth/users/${id}/permanent-delete/`);
+
+            const cleaned = res?.deleted_related || {};
+            const details = Object.entries(cleaned)
+                .map(([label, count]) => `${label}: ${count}`)
+                .join(', ');
+
+            Utils.showToast(
+                'User permanently deleted.' + (details ? ` Cleared ${details}.` : ''),
+                'success'
+            );
+
+            this.loadData();
+
+        } catch (error) {
+
+            Utils.showToast(
+                'Failed to permanently delete user. ' + (error.data?.error || error.data?.detail || ''),
+                'danger'
+            );
+
+        }
+
+    },
 
 
     async toggleStatus(id, activate) {

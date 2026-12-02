@@ -21,6 +21,7 @@ from .serializers import (
 )
 from accounts.permissions import IsSuperAdmin, IsAdminStaff, IsHOD, IsPrincipal
 from audit.utils import create_audit_log
+from utils.audience import institution_for_user
 
 
 # Custom permission class that combines IsSuperAdmin, IsAdminStaff, and IsHOD
@@ -102,7 +103,96 @@ def get_reachable_notification_ids(user):
         return list(
             notifications.exclude(notification_type='event').values_list('id', flat=True)
         )
-    return [notification.id for notification in notifications if user_can_receive_notification(user, notification)]
+
+    # Non-admin users: filter by institution in SQL, then check audience in
+    # Python WITHOUT per-notification database queries. The previous code
+    # called user_can_receive_notification() -> resolve_users_for_targets()
+    # for every notification, causing an N+1 query problem that timed out
+    # and returned 503 under load.
+    user_institution = institution_for_user(user)
+    if not user_institution:
+        return []
+
+    notifications = notifications.filter(institution_id=user_institution.pk)
+
+    # Pre-compute the user's audience attributes once (no per-notification DB hits).
+    now = timezone.now()
+    user_role = getattr(user, 'role', None)
+    user_role_id = user_role.pk if user_role else None
+    user_role_name = user_role.name if user_role else None
+
+    user_department_ids = set()
+    user_section_ids = set()
+
+    student_profile = getattr(user, 'student_profile', None)
+    if student_profile:
+        if student_profile.department_id:
+            user_department_ids.add(student_profile.department_id)
+        if student_profile.current_section_id:
+            user_section_ids.add(student_profile.current_section_id)
+        for section_id in student_profile.academic_records.filter(
+            result_status='in_progress'
+        ).values_list('section_id', flat=True):
+            if section_id:
+                user_section_ids.add(section_id)
+
+    employee_profile = getattr(user, 'employee_profile', None)
+    if employee_profile and employee_profile.department_id:
+        user_department_ids.add(employee_profile.department_id)
+
+    reachable_ids = []
+    for notification in notifications:
+        # Event-type notifications: user must be explicitly in target_users.
+        if notification.notification_type == 'event':
+            target_user_ids = {
+                int(v) for v in (notification.target_users or [])
+                if str(v).isdigit()
+            }
+            if user.pk not in target_user_ids:
+                continue
+
+        # Global notifications (non-event) are reachable by everyone.
+        if notification.is_global:
+            reachable_ids.append(notification.id)
+            continue
+
+        # admin_staff / principal already returned above, but check anyway.
+        if user_role_name in {'admin_staff', 'principal'}:
+            reachable_ids.append(notification.id)
+            continue
+
+        # Check audience targets: target_users, target_roles,
+        # target_departments, target_sections.
+        target_users = notification.target_users or []
+        target_roles = notification.target_roles or []
+        target_departments = notification.target_departments or []
+        target_sections = notification.target_sections or []
+
+        matched = False
+
+        target_user_ids = {int(v) for v in target_users if str(v).isdigit()}
+        if user.pk in target_user_ids:
+            matched = True
+
+        if not matched and user_role_id is not None:
+            target_role_ids = {int(v) for v in target_roles if str(v).isdigit()}
+            if user_role_id in target_role_ids:
+                matched = True
+
+        if not matched and user_department_ids:
+            target_dept_ids = {int(v) for v in target_departments if str(v).isdigit()}
+            if user_department_ids & target_dept_ids:
+                matched = True
+
+        if not matched and user_section_ids:
+            target_section_ids = {int(v) for v in target_sections if str(v).isdigit()}
+            if user_section_ids & target_section_ids:
+                matched = True
+
+        if matched:
+            reachable_ids.append(notification.id)
+
+    return reachable_ids
 
 
 class NotificationListCreateView(generics.ListCreateAPIView):

@@ -33,6 +33,8 @@ class AlumniProfile(InstitutionAwareModel):
     )
     submitted_department = models.CharField(max_length=150, blank=True)
     submitted_program = models.CharField(max_length=150, blank=True)
+    submitted_student_id = models.CharField(max_length=50, blank=True)
+    date_of_birth = models.DateField(null=True, blank=True)
     alumni_id = models.CharField(max_length=50, unique=True, default=generate_alumni_id)
     
     # Professional Information

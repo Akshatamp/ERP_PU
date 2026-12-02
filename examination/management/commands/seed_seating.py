@@ -91,8 +91,6 @@ class Command(BaseCommand):
                 exam_type = ExamType.objects.create(
                     name='Internal Assessment 1',
                     code='IA1',
-                    max_marks=50,
-                    pass_marks=25
                 )
 
             # Get classroom
@@ -111,6 +109,9 @@ class Command(BaseCommand):
                 exam_date=exam_date,
                 start_time='10:00',
                 end_time='12:00',
+                max_marks=50,
+                pass_marks=25,
+                exam_duration_minutes=120,
                 classroom=classroom,
                 status='published',
                 created_by=CustomUser.objects.filter(role__name='super_admin').first()

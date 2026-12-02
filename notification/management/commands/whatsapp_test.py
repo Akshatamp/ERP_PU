@@ -11,8 +11,8 @@ variables the app uses:
 
     # 3. Send an approved template (works outside the 24h window):
     python manage.py whatsapp_test +919876543210 \
-        --template fee_due_reminder --param "Name" --param "Tuition" \
-        --param "Rs 5000" --param "2026-11-10"
+        --template fee_due_reminder --param "Name" --param "Rs 5000" \
+        --param "2026-11-10"
 
     # 4. Same, with an explicit template language and a header image:
     python manage.py whatsapp_test +919876543210 \

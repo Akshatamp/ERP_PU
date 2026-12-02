@@ -5,9 +5,12 @@
 
 {% block content %}
 <div class="dashboard-container alumni-page">
-    <div class="page-header">
-        <h1>Approved Alumni</h1>
-        <p class="text-secondary">View all approved alumni profiles</p>
+    <div class="page-header" style="display: flex; justify-content: space-between; align-items: center; gap: 12px;">
+        <div>
+            <h1>Approved Alumni</h1>
+            <p class="text-secondary">View all approved alumni profiles</p>
+        </div>
+        {% include "partials/import_modal.html" %}
     </div>
 
     <div id="approved-alumni-container">
@@ -15,7 +18,7 @@
     </div>
 </div>
 
-<script src="{% static 'js/alumni/approved.js' %}?v=2"></script>
+<script src="{% static 'js/alumni/approved.js' %}?v=3"></script>
 <script>
     document.addEventListener('DOMContentLoaded', () => {
         AlumniApproved.init();

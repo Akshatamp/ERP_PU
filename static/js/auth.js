@@ -130,7 +130,8 @@ const Auth = {
         // If it's already the short form (hod, faculty, etc.), return as is
         if (roleStr === 'hod' || roleStr === 'faculty' || roleStr === 'student' ||
             roleStr === 'super_admin' || roleStr === 'principal' || roleStr === 'admin_staff' ||
-            roleStr === 'accountant' || roleStr === 'hr_manager') {
+            roleStr === 'accountant' || roleStr === 'hr_manager' ||
+            roleStr === 'alumni' || roleStr === 'alumni_admin' || roleStr === 'platform_admin') {
             console.log('[Auth.getRole] Matched short form, returning:', roleStr);
             return roleStr;
         }
@@ -151,7 +152,10 @@ const Auth = {
             'admin': 'admin_staff',
             'accountant': 'accountant',
             'hr_manager': 'hr_manager',
-            'hr manager': 'hr_manager'
+            'hr manager': 'hr_manager',
+            'alumni': 'alumni',
+            'alumni_admin': 'alumni_admin',
+            'alumni admin': 'alumni_admin'
         };
 
         const normalized = roleStr.replace(/\s+/g, "_");

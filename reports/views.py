@@ -398,12 +398,12 @@ class SuperAdminDashboardView(APIView):
             # SECTION 10 - Quick Actions (handled in frontend)
             "quick_actions": [
                 {"label": "Add Student", "url": "/students/create/"},
-                {"label": "Add Faculty", "url": "/hr/employees/create/"},
+                {"label": "Add Faculty", "url": "/hr/employees/"},
                 {"label": "Collect Fee", "url": "/fees/collect/"},
-                {"label": "Generate Timetable", "url": "/timetable/generate/"},
-                {"label": "Generate Hall Ticket", "url": "/examination/hall-tickets/"},
-                {"label": "Run Payroll", "url": "/hr/payroll/run/"},
-                {"label": "Create Notification", "url": "/notifications/create/"},
+                {"label": "Generate Timetable", "url": "/timetable/create/"},
+                # {"label": "Generate Hall Ticket", "url": "/exams/hall-tickets/"},
+                {"label": "Run Payroll", "url": "/hr/payroll/"},
+                {"label": "Create Notification", "url": "/notifications/"},
                 {"label": "Generate Report", "url": "/reports/"}
             ]
         })
@@ -1120,7 +1120,8 @@ class ResultAnalysisReportView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request):
-        course_year_id = request.query_params.get('course_year_id')
+        # Frontend historically sent course_semester_id; accept both for compatibility.
+        course_year_id = request.query_params.get('course_year_id') or request.query_params.get('course_semester_id')
         academic_year_id = request.query_params.get('academic_year_id')
         language = request.query_params.get('language')
 
@@ -1308,7 +1309,7 @@ class HODMarksVerificationView(APIView):
                 'course_year_id': course_year.id if course_year else None,
                 'year_number': course_year.year_number if course_year else None,
                 'exam_date': schedule.exam_date.isoformat() if schedule.exam_date else None,
-                'max_marks': schedule.exam_type.max_marks,
+                'max_marks': schedule.max_marks,
                 'total_students': len(entries),
                 'status': schedule_status,
                 'entries': entries

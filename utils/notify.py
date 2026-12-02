@@ -171,6 +171,15 @@ def create_student_notification(
         target_roles=target_roles or [],
         whatsapp_audience='target_users_only',
         sent_at=send_at or timezone.now(),
+        # Persist up front so the later button-driven send reuses the approved
+        # Meta template instead of dropping to free-form text outside the 24h
+        # customer-service window. Callables are intentionally not stored.
+        whatsapp_template_name=whatsapp_template_name or "",
+        whatsapp_template_params=(
+            list(whatsapp_template_params)
+            if isinstance(whatsapp_template_params, (list, tuple))
+            else []
+        ),
     )
 
     if attachment:

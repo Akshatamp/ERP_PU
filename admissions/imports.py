@@ -15,29 +15,34 @@ from institution.models import get_current_institution
 from utils.imports import BaseExcelImportView
 from utils.xlsx import XLSXTemplateField, parse_date
 
+# Columns mirror the fields of the public "Apply for Admission" form
+# (templates/public_admission.html). Identifier columns (cycle/program/elective)
+# use readable names/codes instead of the numeric IDs the form submits.
 APPLICATION_TEMPLATE_FIELDS = [
     XLSXTemplateField("Cycle Name", "cycle_name", required=True),
     XLSXTemplateField("First Name", "first_name", required=True),
-    XLSXTemplateField("Middle Name", "middle_name"),
     XLSXTemplateField("Last Name", "last_name", required=True),
     XLSXTemplateField("Email", "email", required=True),
     XLSXTemplateField("Phone", "phone", required=True),
     XLSXTemplateField("Date of Birth", "date_of_birth", required=True, example="2005-06-15"),
     XLSXTemplateField("Gender", "gender", required=True, choices=["male", "female", "other"]),
-    XLSXTemplateField("Category", "category", required=True,
-                      choices=["general", "obc", "sc", "st", "ews", "other"]),
+    # Free text like the form's "Please Specify Category" field when Other is selected.
+    XLSXTemplateField("Category", "category", required=True),
     XLSXTemplateField("Program Code", "program_preference_1", required=True),
     XLSXTemplateField("Elective Subject Code", "elective_subject_code", required=True),
     XLSXTemplateField("Previous School", "previous_school"),
     XLSXTemplateField("Previous Board", "previous_board", choices=["state", "cbse", "icse", "other"]),
-    XLSXTemplateField("Previous Qualification", "previous_qualification"),
     XLSXTemplateField("Previous Percentage", "previous_percentage"),
-    XLSXTemplateField("Remarks", "remarks"),
 ]
 
-TEMPLATE_NOTE = ("Fill one admission application per row. Required columns: Cycle Name, First Name, "
-                 "Last Name, Email, Phone, Date of Birth, Gender, Category, Program Code, "
-                 "Elective Subject Code. Applications can only be added to active or upcoming cycles.")
+TEMPLATE_NOTE = (
+    "Fill one admission application per row, using the fields from the Apply for Admission form. "
+    "Required columns: Cycle Name, First Name, Last Name, Email, Phone, Date of Birth, Gender, "
+    "Category, Program Code, Elective Subject Code. Cycle Name must match an existing active/upcoming "
+    "cycle; Program Code and Elective Subject Code must match existing codes. "
+    "For Category 'Other', type the category name. "
+    "Previous Percentage, when provided, must be between 35 and 100."
+)
 
 
 class AdmissionApplicationImportView(BaseExcelImportView):
@@ -111,13 +116,6 @@ class AdmissionApplicationImportView(BaseExcelImportView):
             if not program_1:
                 errors.append(f"Program '{prog1_code}' not found")
 
-        program_2 = None
-        prog2_code = row.get('program_preference_2')
-        if prog2_code:
-            program_2 = Program.objects.filter(code=str(prog2_code).strip()).first()
-            if not program_2:
-                errors.append(f"Program '{prog2_code}' not found")
-
         elective = None
         elective_code = row.get('elective_subject_code')
         if elective_code:
@@ -158,24 +156,13 @@ class AdmissionApplicationImportView(BaseExcelImportView):
             'chosen_elective_subjects': [elective.id] if elective else [],
         }
 
-        middle_name = row.get('middle_name')
-        if middle_name:
-            payload['middle_name'] = str(middle_name).strip()
-        if program_2:
-            payload['program_preference_2'] = program_2.id
         previous_school = row.get('previous_school')
         if previous_school:
             payload['previous_school'] = str(previous_school).strip()
         previous_board = row.get('previous_board')
         if previous_board:
             payload['previous_board'] = str(previous_board).strip().lower()
-        previous_qualification = row.get('previous_qualification')
-        if previous_qualification:
-            payload['previous_qualification'] = str(previous_qualification).strip()
         if previous_percentage is not None:
             payload['previous_percentage'] = previous_percentage
-        remarks = row.get('remarks')
-        if remarks:
-            payload['remarks'] = str(remarks).strip()
 
         return payload, []

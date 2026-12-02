@@ -111,14 +111,14 @@ class ResultProcessView(APIView):
                     student=marks.student,
                     course_subject=schedule.course_subject,
                     exam_schedule=schedule,
-                    defaults={'max_marks': schedule.exam_type.max_marks}
+                    defaults={'max_marks': schedule.max_marks}
                 )
 
                 # Handle both hardcoded and dynamic exam types
                 # Check if it's an internal exam (IA1, IA2, UT1, MIDSEM, or max_marks < 50)
                 is_internal = (
                     exam_type_code in ['IA1', 'IA2', 'UT1', 'MIDSEM'] or
-                    schedule.exam_type.max_marks < 50
+                    schedule.max_marks < 50
                 )
 
                 if is_internal:

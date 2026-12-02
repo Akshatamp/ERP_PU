@@ -153,15 +153,14 @@ class MarksEntryItem {
       v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
 }
 
-/// One exam type (`/examination/exam-types/`). Used to resolve the maximum
-/// marks for a schedule independently of whether marks entries exist yet.
+/// One exam type (`/examination/exam-types/`).
 class ExamTypeItem {
   const ExamTypeItem({
     required this.id,
     required this.name,
     required this.code,
-    required this.maxMarks,
-    required this.passMarks,
+    this.maxMarks = 0,
+    this.passMarks = 0,
   });
 
   final int id;

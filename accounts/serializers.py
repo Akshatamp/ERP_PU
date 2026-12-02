@@ -1,3 +1,4 @@
+import re
 from datetime import datetime
 
 from rest_framework import serializers
@@ -123,6 +124,8 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
 
 
 class UserListSerializer(serializers.ModelSerializer):
+    # Machine-readable role for frontend routing; keep role_name for display.
+    role = serializers.CharField(source='role.name', read_only=True)
     role_name = serializers.CharField(source='role.display_name', read_only=True)
     role_hierarchy = serializers.IntegerField(source='role.hierarchy_level', read_only=True)
     institution_name = serializers.CharField(source='institution.short_name', read_only=True, default=None)
@@ -134,7 +137,7 @@ class UserListSerializer(serializers.ModelSerializer):
     class Meta:
         model = CustomUser
         fields = [
-            'id', 'email', 'username', 'first_name', 'last_name', 'role_name',
+            'id', 'email', 'username', 'first_name', 'last_name', 'role', 'role_name',
             'role_hierarchy', 'institution', 'institution_name', 'institution_full_name', 'institution_logo', 'phone', 'profile_picture', 'is_active', 'is_staff',
             'is_verified', 'created_at', 'updated_at', 'student_profile', 'employee_profile'
         ]
@@ -350,6 +353,11 @@ class ForgotPasswordSerializer(serializers.Serializer):
         employee = getattr(user, 'employee_profile', None)
         if employee is not None:
             return employee.date_of_birth
+        # Imported alumni have an AlumniProfile but no registration request.
+        # Their DOB is stored on the profile at import time.
+        alumni_profile = getattr(user, 'alumni_profile', None)
+        if alumni_profile is not None and alumni_profile.date_of_birth:
+            return alumni_profile.date_of_birth
         from alumni.models import AlumniRegistrationRequest
         registration = AlumniRegistrationRequest.objects.filter(
             applicant_user=user,
@@ -597,6 +605,58 @@ class LoginSerializer(serializers.Serializer):
         """Trim whitespace from the login identifier"""
         return value.strip() if value else value
 
+    @staticmethod
+    def _alumni_password_candidates(password):
+        """Return DOB password spellings accepted for alumni accounts.
+
+        Each item is ``(candidate_to_check, canonical_password)``. The
+        canonical password is DDMMYYYY and is used to rehash a separated or
+        legacy ISO date once it matches the stored hash.
+        """
+        candidates = [(password, None)]
+        seen = {password}
+        raw = password.strip()
+        values = [raw]
+        normalized = re.sub(r'[-/.\s]', '', raw)
+        if normalized and normalized not in values:
+            values.append(normalized)
+
+        def add(value, canonical=None):
+            if value and value not in seen:
+                seen.add(value)
+                candidates.append((value, canonical))
+
+        if raw != password:
+            add(raw)
+
+        for value in values:
+            parsed = None
+            if value.isdigit() and len(value) == 8:
+                for fmt in ('%d%m%Y', '%Y%m%d'):
+                    try:
+                        parsed = datetime.strptime(value, fmt).date()
+                        break
+                    except ValueError:
+                        continue
+            else:
+                for fmt in (
+                    '%Y-%m-%d', '%d-%m-%Y', '%d/%m/%Y',
+                    '%d.%m.%Y', '%Y/%m/%d',
+                ):
+                    try:
+                        parsed = datetime.strptime(value, fmt).date()
+                        break
+                    except ValueError:
+                        continue
+
+            if parsed is None:
+                continue
+            canonical = parsed.strftime('%d%m%Y')
+            add(canonical, canonical)
+            add(parsed.isoformat(), canonical)
+
+        return candidates
+
     def validate(self, attrs):
         identifier = attrs.get('email')
         password = attrs.get('password')
@@ -623,21 +683,18 @@ class LoginSerializer(serializers.Serializer):
 
             password_matches = user.check_password(password)
             legacy_alumni_password = False
-            if (
-                not password_matches
-                and getattr(getattr(user, 'role', None), 'name', None) == 'alumni'
-                and len(password) == 8
-                and password.isdigit()
-            ):
-                try:
-                    legacy_date = datetime.strptime(password, '%d%m%Y').date()
-                except ValueError:
-                    legacy_date = None
-                if legacy_date is not None and user.check_password(
-                    legacy_date.isoformat(),
-                ):
+            replacement_password = None
+            is_alumni = (
+                getattr(getattr(user, 'role', None), 'name', None) == 'alumni'
+            )
+            if not password_matches and is_alumni:
+                for candidate, canonical in self._alumni_password_candidates(password):
+                    if candidate == password or not user.check_password(candidate):
+                        continue
                     password_matches = True
                     legacy_alumni_password = True
+                    replacement_password = canonical or candidate
+                    break
 
             if not password_matches:
                 raise serializers.ValidationError({"detail": "Invalid email or password."})
@@ -646,7 +703,7 @@ class LoginSerializer(serializers.Serializer):
                 raise serializers.ValidationError({"detail": "Your account has been disabled. Please contact the administrator."})
 
             if legacy_alumni_password:
-                user.set_password(password)
+                user.set_password(replacement_password or password)
                 user.save(update_fields=['password'])
 
             attrs['user'] = user

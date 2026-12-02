@@ -257,8 +257,17 @@ class StudentCreateSerializer(serializers.ModelSerializer):
             # Format: DDMMYYYY (e.g., 15012000 for 15th January 2000)
             password = date_of_birth.strftime('%d%m%Y')
 
+        # Resolve the institution before creating the login account. The
+        # account - not just the Student profile - must carry the institution;
+        # otherwise institution-scoped lists (e.g. User Management) hide it.
+        institution = get_current_institution()
+        if not institution:
+            from institution.models import Institution
+            institution = Institution.objects.first()
+
         user = CustomUser.objects.create(
             role=student_role,
+            institution=institution,
             password=make_password(password),
             **user_data
         )
@@ -270,12 +279,6 @@ class StudentCreateSerializer(serializers.ModelSerializer):
         if student_phone and not user.phone:
             user.phone = student_phone
             user.save(update_fields=['phone'])
-
-        # Get current institution
-        institution = get_current_institution()
-        if not institution:
-            from institution.models import Institution
-            institution = Institution.objects.first()
 
         parent_info = None
         if parent_info_data:

@@ -264,6 +264,11 @@ const ExamSchedule = {
             console.log('[bindEvents] Added click event listener to updateStatusBtn');
         }
 
+        const resendWhatsAppBtn = document.getElementById('resendWhatsAppBtn');
+        if (resendWhatsAppBtn) {
+            resendWhatsAppBtn.addEventListener('click', () => this.resendExamWhatsApp());
+        }
+
         // Pre-fill status dropdown when changed
         const statusChangeSelect = document.getElementById('statusChangeSelect');
         console.log('[bindEvents] statusChangeSelect element:', statusChangeSelect);
@@ -395,52 +400,21 @@ const ExamSchedule = {
 
         });
 
-        // Exam Type change - get duration for auto-calculation
-
-        document.getElementById('exam_type').addEventListener('change', (e) => {
-
-            const examTypeId = e.target.value;
-
-            const examType = this.state.examTypes.find(et => et.id === parseInt(examTypeId));
-
+        // Exam duration change - auto-calculate end time
+        document.getElementById('exam_duration_minutes').addEventListener('input', (e) => {
+            const duration = parseInt(e.target.value);
+            this.state.selectedExamDuration = Number.isFinite(duration) && duration > 0 ? duration : null;
             const durationHint = document.getElementById('durationHint');
-
-
-
-            if (examType && examType.exam_duration_minutes) {
-
-                this.state.selectedExamDuration = examType.exam_duration_minutes;
-
-                if (durationHint) {
-
-                    durationHint.innerHTML = `Duration: <strong>${examType.exam_duration_minutes} minutes</strong>`;
-                }
-
-                // Auto-calculate end time if start time is already set
-
-                const startTimeInput = document.getElementById('start_time');
-
-                if (startTimeInput.value) {
-
-                    this.calculateEndTime(startTimeInput.value);
-
-                }
-
-            } else {
-
-                this.state.selectedExamDuration = null;
-
-                if (durationHint) {
-
-                    durationHint.innerHTML = '';
-
-                }
-
+            if (durationHint) {
+                durationHint.innerHTML = this.state.selectedExamDuration
+                    ? `Duration: <strong>${this.state.selectedExamDuration} minutes</strong>`
+                    : '';
             }
-
+            const startTimeInput = document.getElementById('start_time');
+            if (startTimeInput.value && this.state.selectedExamDuration) {
+                this.calculateEndTime(startTimeInput.value);
+            }
         });
-
-
 
         // Start Time change - auto-calculate end time
 
@@ -1141,6 +1115,7 @@ const ExamSchedule = {
         if (durationHint) {
             durationHint.innerHTML = '';
         }
+        this.state.selectedExamDuration = null;
 
         if (id) {
 
@@ -1157,6 +1132,10 @@ const ExamSchedule = {
             if(title){title.textContent = 'Create Exam Schedule';}
 
             document.getElementById('modalForm').reset();
+            this.state.selectedExamDuration = parseInt(document.getElementById('exam_duration_minutes').value) || 180;
+            if (durationHint) {
+                durationHint.innerHTML = `Duration: <strong>${this.state.selectedExamDuration} minutes</strong>`;
+            }
 
             // Set exam date min to today
             const today = new Date().toISOString().split('T')[0];
@@ -1261,11 +1240,15 @@ const ExamSchedule = {
                     </div>
                     <div class="detail-row">
                         <span class="detail-label">Max Marks:</span>
-                        <span class="detail-value">${data.exam_type_details?.max_marks || '-'}</span>
+                        <span class="detail-value">${data.max_marks ?? '-'}</span>
                     </div>
                     <div class="detail-row">
                         <span class="detail-label">Pass Marks:</span>
-                        <span class="detail-value">${data.exam_type_details?.pass_marks || '-'}</span>
+                        <span class="detail-value">${data.pass_marks ?? '-'}</span>
+                    </div>
+                    <div class="detail-row">
+                        <span class="detail-label">Duration (minutes):</span>
+                        <span class="detail-value">${data.exam_duration_minutes ?? '-'}</span>
                     </div>
                     <div class="detail-row">
                         <span class="detail-label">Created By:</span>
@@ -1312,10 +1295,14 @@ const ExamSchedule = {
                 updateStatusBtn.style.display = 'inline-flex';
                 updateStatusBtn.disabled = true;
                 statusChangeSelect.value = ''; // Reset selection
+                const resendBtn = document.getElementById('resendWhatsAppBtn');
+                if (resendBtn) resendBtn.style.display = 'inline-flex';
             } else if (statusChangeSection && updateStatusBtn) {
                 console.log('[viewSchedule] Hiding status change section - canChangeStatus:', canChangeStatus);
                 statusChangeSection.style.display = 'none';
                 updateStatusBtn.style.display = 'none';
+                const resendBtn = document.getElementById('resendWhatsAppBtn');
+                if (resendBtn) resendBtn.style.display = 'none';
             }
 
             this.openViewModal();
@@ -1323,6 +1310,26 @@ const ExamSchedule = {
         } catch (error) {
             console.error('Failed to load schedule details:', error);
             Utils.showToast('Failed to load schedule details', 'danger');
+        }
+    },
+
+
+
+    async resendExamWhatsApp() {
+        const id = this.state.currentScheduleId;
+        if (!id) return;
+        const btn = document.getElementById('resendWhatsAppBtn');
+        const original = btn ? btn.innerHTML : '';
+        if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Sending...'; }
+        try {
+            const res = await Api.post(`/examination/exam-schedules/${id}/notify/`);
+            const sent = res?.whatsapp?.sent || 0;
+            const students = res?.students || 0;
+            Utils.showToast(`Exam schedule WhatsApp sent to ${sent} of ${students} student(s).`, sent ? 'success' : 'warning');
+        } catch (error) {
+            Utils.showToast('Failed to send exam schedule WhatsApp. ' + (error.data?.error || error.data?.detail || ''), 'danger');
+        } finally {
+            if (btn) { btn.disabled = false; btn.innerHTML = original; }
         }
     },
 
@@ -1377,6 +1384,9 @@ const ExamSchedule = {
             exam_date: document.getElementById('exam_date').value || null,
             start_time: document.getElementById('start_time').value || null,
             end_time: document.getElementById('end_time').value || null,
+            max_marks: parseInt(document.getElementById('max_marks').value),
+            pass_marks: parseInt(document.getElementById('pass_marks').value),
+            exam_duration_minutes: parseInt(document.getElementById('exam_duration_minutes').value),
             classroom: document.getElementById('classroom').value || null
         };
 
@@ -1437,6 +1447,26 @@ const ExamSchedule = {
 
             return;
 
+        }
+
+        if (!Number.isFinite(formData.max_marks) || formData.max_marks <= 0) {
+            this.showError('max_marks', 'Max marks is required and must be greater than 0');
+            return;
+        }
+
+        if (!Number.isFinite(formData.pass_marks) || formData.pass_marks < 0) {
+            this.showError('pass_marks', 'Pass marks is required and must be 0 or greater');
+            return;
+        }
+
+        if (formData.pass_marks > formData.max_marks) {
+            this.showError('pass_marks', 'Pass marks cannot be greater than max marks');
+            return;
+        }
+
+        if (!Number.isFinite(formData.exam_duration_minutes) || formData.exam_duration_minutes <= 0) {
+            this.showError('exam_duration_minutes', 'Duration is required and must be greater than 0');
+            return;
         }
 
         if (!formData.classroom) {
@@ -1602,15 +1632,19 @@ const ExamSchedule = {
             document.getElementById('exam_date').value = data.exam_date || '';
             document.getElementById('start_time').value = data.start_time || '';
             document.getElementById('end_time').value = data.end_time || '';
+            document.getElementById('max_marks').value = data.max_marks ?? 100;
+            document.getElementById('pass_marks').value = data.pass_marks ?? 40;
+            document.getElementById('exam_duration_minutes').value = data.exam_duration_minutes ?? 180;
             document.getElementById('classroom').value = data.classroom || '';
             document.getElementById('section').value = data.section || '';
 
-            // Update max marks hint
-            if (data.exam_type_details && data.exam_type_details.max_marks) {
-                const hint = document.getElementById('maxMarksHint');
-                if (hint) {
-                    hint.innerHTML = `Max marks: <strong>${data.exam_type_details.max_marks}</strong>`;
-                }
+            const duration = parseInt(data.exam_duration_minutes);
+            this.state.selectedExamDuration = Number.isFinite(duration) && duration > 0 ? duration : null;
+            const durationHint = document.getElementById('durationHint');
+            if (durationHint) {
+                durationHint.innerHTML = this.state.selectedExamDuration
+                    ? `Duration: <strong>${this.state.selectedExamDuration} minutes</strong>`
+                    : '';
             }
 
             // Load and populate program/year/subject
@@ -1835,9 +1869,6 @@ const ExamSchedule = {
         const formData = {
             name: document.getElementById('exam_type_name').value?.trim() || null,
             code: document.getElementById('exam_type_code').value?.trim().toUpperCase() || null,
-            max_marks: parseInt(document.getElementById('exam_type_max_marks').value) || null,
-            pass_marks: parseInt(document.getElementById('exam_type_pass_marks').value) || null,
-            exam_duration_minutes: parseInt(document.getElementById('exam_type_duration').value) || null,
             is_active: document.getElementById('exam_type_is_active').value === 'true',
             description: document.getElementById('exam_type_description').value?.trim() || ''
         };
@@ -1849,22 +1880,6 @@ const ExamSchedule = {
         }
         if (!formData.code) {
             this.showExamTypeError('exam_type_code', 'Exam type code is required');
-            return;
-        }
-        if (!formData.max_marks || formData.max_marks <= 0) {
-            this.showExamTypeError('exam_type_max_marks', 'Max marks is required and must be greater than 0');
-            return;
-        }
-        if (formData.pass_marks === null || formData.pass_marks < 0) {
-            this.showExamTypeError('exam_type_pass_marks', 'Pass marks is required and must be 0 or greater');
-            return;
-        }
-        if (formData.pass_marks > formData.max_marks) {
-            this.showExamTypeError('exam_type_pass_marks', 'Pass marks cannot be greater than max marks');
-            return;
-        }
-        if (!formData.exam_duration_minutes || formData.exam_duration_minutes <= 0) {
-            this.showExamTypeError('exam_type_duration', 'Duration is required and must be greater than 0');
             return;
         }
 

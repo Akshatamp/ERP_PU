@@ -37,7 +37,8 @@ class Assignment(InstitutionAwareModel):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        ordering = ['-due_date']
+        # Show recently added assignments first in management/list views.
+        ordering = ['-created_at', '-id']
 
     def __str__(self):
         return f"{self.title} - {self.course_subject}"

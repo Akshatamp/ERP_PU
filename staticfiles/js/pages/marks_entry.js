@@ -70,8 +70,8 @@ const MarksEntryPage = {
                 };
             });
 
-            // Detail endpoint includes exam_type_details, so use it directly
-            const maxMarks = schedule.exam_type_details?.max_marks || 100;
+            // Schedule detail includes max_marks
+            const maxMarks = schedule.max_marks ?? 100;
             this.state.maxMarks = maxMarks;
 
             // Elective-aware cohort: only students registered for this exam's

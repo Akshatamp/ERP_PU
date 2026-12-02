@@ -78,12 +78,10 @@ class _MarksEntryScreenState extends ConsumerState<MarksEntryScreen> {
       }
       final byStudent = {for (final e in entries) e.studentPk: e};
       final rows = <MarksGridRow>[];
-      // Max marks are uniform across the schedule's exam type. Entries carry
-      // it; for a fresh schedule resolve it from exam-types instead so the
-      // over-max guard works before any entry exists (keeps the request off
-      // the server even if the backend is an older version that returns
-      // Django's raw HTML 500 for over-max saves).
-      _maxMarks = entries.isNotEmpty ? entries.first.maxMarks : null;
+      // Max marks are carried by the schedule; fall back to entries for older
+      // payloads, then exam type for backward compatibility.
+      _maxMarks = widget.schedule.maxMarks ??
+          (entries.isNotEmpty ? entries.first.maxMarks : null);
       if (_maxMarks == null && widget.schedule.examTypeId != null) {
         try {
           final types = await ref.read(examTypesProvider.future);

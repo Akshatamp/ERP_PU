@@ -261,6 +261,20 @@ const MENU_CONFIG = {
             { label: 'Notifications', icon: 'fas fa-bell', url: '/notifications/', badge: 'unread_count' },
         ]},
     ],
+    alumni: [
+        { group: 'Main', items: [
+            { label: 'Alumni Home', icon: 'fas fa-home', url: '/alumni/home/' },
+        ]},
+        { group: 'Alumni Community', items: [
+            { label: 'Alumni Directory', icon: 'fas fa-address-book', url: '/alumni/directory/' },
+            { label: 'Events', icon: 'fas fa-calendar-day', url: '/alumni/events/' },
+            { label: 'Jobs', icon: 'fas fa-briefcase', url: '/alumni/jobs/' },
+            { label: 'Announcements', icon: 'fas fa-bullhorn', url: '/alumni/announcements/' },
+        ]},
+        { group: 'Other', items: [
+            { label: 'Notifications', icon: 'fas fa-bell', url: '/notifications/', badge: 'unread_count' },
+        ]},
+    ],
     student: [
         { group: 'Main', items: [
             { label: 'Dashboard', icon: 'fas fa-tachometer-alt', url: '/dashboard/' },

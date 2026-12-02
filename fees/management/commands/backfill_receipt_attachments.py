@@ -13,7 +13,8 @@ logger = logging.getLogger(__name__)
 class Command(BaseCommand):
     help = (
         "Regenerate fee receipt PDFs and attach them to existing "
-        "'Payment Received' notifications that have no attachment."
+        "'Payment Received' notifications that have no attachment. "
+        "Receipt notifications always get the one-page Student Copy"
     )
 
     def add_arguments(self, parser):
@@ -23,9 +24,16 @@ class Command(BaseCommand):
             help="Also re-send email with the receipt (force). "
                  "Useful for recipients who only received the text before.",
         )
+        parser.add_argument(
+            "--force",
+            action="store_true",
+            help="Replace existing attachments too. Use this to convert "
+                 "old two-page receipts to the one-page Student Copy.",
+        )
 
     def handle(self, *args, **options):
         resend = options["resend"]
+        force = options["force"]
         receipt_numbers = (
             FeePayment.objects.filter(status="successful")
             .exclude(receipt_number="")
@@ -51,7 +59,7 @@ class Command(BaseCommand):
                 notification_type="fee",
                 title=f"Payment Received: {receipt_number}",
             )
-            pending = [n for n in notifications if not n.attachment]
+            pending = [n for n in notifications if force or not n.attachment]
             if not pending:
                 skipped += len(notifications)
                 continue
@@ -60,7 +68,8 @@ class Command(BaseCommand):
             pdf_filename = ""
             try:
                 pdf_bytes, pdf_filename = generate_fee_receipt_pdf(
-                    payment, getattr(payment.student, "institution", None)
+                    payment, getattr(payment.student, "institution", None),
+                    student_only=True,
                 )
             except Exception as exc:
                 failed += len(pending)

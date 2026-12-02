@@ -94,8 +94,7 @@ class Command(BaseCommand):
                         )
 
                         # fee_due_reminder template: "Dear {{1}}, a reminder
-                        # that your {{2}} fee of {{3}} is due on {{4}}."
-                        fee_type = line_items[0][0] if line_items else "Pending Fees"
+                        # that your fee of {{2}} is due on {{3}}."
                         earliest_due = FeeAssignment.objects.filter(
                             student=student, status__in=["pending", "partially_paid"]
                         ).order_by("due_date").first()
@@ -103,24 +102,27 @@ class Command(BaseCommand):
                             earliest_due.due_date.strftime("%d %b %Y")
                             if earliest_due and earliest_due.due_date else "soon"
                         )
+                        whatsapp_sent = 0
                         try:
                             from utils.whatsapp import send_notification_via_whatsapp
                             from utils.whatsapp_templates import FEE_DUE_REMINDER
                             whatsapp_result = send_notification_via_whatsapp(
                                 notification, force=True,
                                 template_name=FEE_DUE_REMINDER,
-                                template_params=[name, fee_type, _inr(total_remaining), due_label],
+                                template_params=[name, _inr(total_remaining), due_label],
                             )
                             if not whatsapp_result.get("success"):
                                 self.stderr.write(
                                     f"Fee reminder WhatsApp for student {student.student_id} "
                                     f"did not succeed: {whatsapp_result.get('error')}"
                                 )
+                            else:
+                                whatsapp_sent = whatsapp_result.get("sent", 0)
                         except Exception:
                             self.stderr.write(
                                 f"Fee reminder WhatsApp failed for student {student.student_id}"
                             )
-                        return {"success": True, "sent": 0}
+                        return {"success": True, "sent": whatsapp_sent}
                     return job
 
                 count = 0

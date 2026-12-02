@@ -19,6 +19,18 @@ deliver in-app + push + email only — **no WhatsApp**.
 | 9 | **Absent alert** | `POST /api/attendance/<session>/notify-absent/` | `{user_ids: [...]}` | Mark attendance page "Notify Absentees on WhatsApp" | `force=True` |
 | 10 | **Defaulter alert** | `POST /api/attendance/defaulter-notify/` | `{student_ids: [...]}` | Defaulter list page "Notify on WhatsApp" | Exactly-once guarded |
 
+## Fee Payment Receipt PDF
+
+The receipt notification created after a successful payment attaches a
+**one-page "Student Copy" PDF** (`generate_fee_receipt_pdf(..., student_only=True)`).
+That same file is used by the in-app notification, the email attachment and the
+button-driven WhatsApp send, so the student's **Office Copy is never delivered
+to the student**. The manual **View Receipt / print** flow keeps the original
+two-page PDF (Student Copy + Office Copy) for office records. Existing
+notification attachments can be converted with:
+
+    python manage.py backfill_receipt_attachments --force
+
 ## How It Works
 
 Every notification can be re-sent over WhatsApp via the generic resend endpoint:
@@ -48,7 +60,7 @@ order live in **`utils/whatsapp_templates.py`** — the single source of truth:
 | `attendance_defaulter` | Defaulter alert | name, %, as-of date, required % |
 | `exam_schedule` | Exam schedule | type, subject, date, time, venue |
 | `exam_marks_verified` | Marks verified/updated | name, subject, exam type, marks, status |
-| `fee_due_reminder` | Fee due reminder | name, fee label, amount, due date |
+| `fee_due_reminder` | Fee due reminder | name, amount, due date |
 
 `timetable_published` is approved with an **IMAGE header**, so the template
 can only be sent when the section's imported source file is an image — the
@@ -93,7 +105,7 @@ is subscribed. On the server itself, run:
 
     # Real template send with the error explained:
     python manage.py whatsapp_test +919876543210 --template fee_due_reminder \
-        --param "Name" --param "Tuition" --param "Rs 5000" --param "2026-11-10"
+        --param "Name" --param "Rs 5000" --param "2026-11-10"
 
 The command masks the configured token, pings the Graph API to validate it,
 sends the test, decodes Meta's error codes (190 = expired token, 132005 =

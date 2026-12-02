@@ -402,21 +402,31 @@ class MySubjectsPromotedStudentTests(TestCase):
         self.assertEqual(sorted(codes), sorted(['06', 'BIO', 'SAN']), codes)
 
 
+# Mirrors the columns in STUDENT_TEMPLATE_FIELDS (student/imports.py).
+STUDENT_HEADERS = [
+    "First Name", "Last Name", "Email", "Student ID", "Roll Number",
+    "Department Code", "Program Code", "Academic Year", "Year Number",
+    "Section Name", "Elective Subject Code", "Date of Birth", "Gender",
+    "Admission Type", "Category", "Nationality", "Religion", "Phone",
+    "Father Phone", "Mother Phone",
+]
+
+
+def _student_row(**overrides):
+    row = ["John", "Doe", "john@import.com", "", "", "SCI", "PCMB", "2025-26", 1, "A", "KAN",
+           "2005-06-15", "male", "regular", "general", "Indian", "", "", "", ""]
+    for idx, header in enumerate(STUDENT_HEADERS):
+        if header in overrides:
+            row[idx] = overrides[header]
+    return row
+
+
 def _make_students_xlsx(rows):
     import io
     from openpyxl import Workbook
-    headers = [
-        "First Name", "Last Name", "Email", "Student ID", "Roll Number",
-        "Department Code", "Program Code", "Academic Year", "Year Number",
-        "Section Name", "Elective Subject Code", "Date of Birth", "Gender", "Admission Type",
-        "Admission Date", "Category", "Nationality", "Religion", "Blood Group",
-        "Phone", "Address", "Permanent Address", "Emergency Contact Name",
-        "Emergency Contact Phone", "Father Name", "Mother Name", "Father Phone",
-        "Mother Phone", "Father Email",
-    ]
     wb = Workbook()
     ws = wb.active
-    ws.append(headers)
+    ws.append(STUDENT_HEADERS)
     for row in rows:
         ws.append(row)
     buf = io.BytesIO()
@@ -469,13 +479,16 @@ class StudentImportTests(TestCase):
             response['Content-Type'],
             'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         )
+        import io
+        from openpyxl import load_workbook
+        wb = load_workbook(io.BytesIO(response.content))
+        headers = [cell.value for cell in wb.active[1][:len(STUDENT_HEADERS)]]
+        self.assertEqual(headers, STUDENT_HEADERS)
 
     def test_preview_reports_row_errors_without_saving(self):
         client = auth_client(self.super_admin)
         buf = _make_students_xlsx([
-            ["John", "Doe", "john@import.com", "", "", "NOPE", "PCMB", "2025-26", 1, "A", "KAN",
-             "2005-06-15", "male", "regular", "", "general", "Indian", "", "", "", "", "", "", "",
-             "", "", "", "", ""],
+            _student_row(**{"Department Code": "NOPE"}),
         ])
         response = client.post('/api/student/students/import/?preview=true', {'file': buf}, format='multipart')
         self.assertEqual(response.status_code, 200, response.data)
@@ -488,12 +501,8 @@ class StudentImportTests(TestCase):
     def test_import_creates_students_with_generated_ids(self):
         client = auth_client(self.super_admin)
         buf = _make_students_xlsx([
-            ["John", "Doe", "john@import.com", "", "", "SCI", "PCMB", "2025-26", 1, "A", "KAN",
-             "2005-06-15", "male", "regular", "", "general", "Indian", "", "", "9876543210",
-             "Addr", "", "", "", "", "", "", "", ""],
-            ["Jane", "Doe", "jane@import.com", "", "", "SCI", "PCMB", "2025-26", 1, "A", "KAN",
-             "2005-06-16", "female", "regular", "", "general", "Indian", "", "", "", "", "", "",
-             "", "", "", "", "", ""],
+            _student_row(Phone="9876543210"),
+            _student_row(Email="jane@import.com", Gender="female", **{"Date of Birth": "2005-06-16"}),
         ])
         response = client.post('/api/student/students/import/', {'file': buf}, format='multipart')
         self.assertEqual(response.status_code, 200, response.data)
@@ -503,16 +512,33 @@ class StudentImportTests(TestCase):
         students = Student.objects.filter(institution=self.institution)
         self.assertEqual(students.count(), 2)
         self.assertNotEqual(students[0].student_id, students[1].student_id)
+        # The login account must carry the institution too, otherwise the
+        # student is hidden from institution-scoped lists (User Management).
+        for student in students:
+            self.assertEqual(student.user.institution_id, self.institution.id)
+
+    def test_imported_student_users_appear_in_user_management(self):
+        client = auth_client(self.super_admin)
+        buf = _make_students_xlsx([
+            _student_row(),
+        ])
+        response = client.post('/api/student/students/import/', {'file': buf}, format='multipart')
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['created'], 1, response.data)
+
+        user = CustomUser.objects.get(email='john@import.com')
+        self.assertEqual(user.institution_id, self.institution.id)
+
+        response = client.get('/api/auth/users/', {'role': 'student'})
+        self.assertEqual(response.status_code, 200, response.data)
+        ids = [u['id'] for u in response.data['results']]
+        self.assertIn(user.id, ids)
 
     def test_import_skips_duplicate_email_within_file(self):
         client = auth_client(self.super_admin)
         buf = _make_students_xlsx([
-            ["John", "Doe", "john@import.com", "", "", "SCI", "PCMB", "2025-26", 1, "A", "KAN",
-             "2005-06-15", "male", "regular", "", "general", "Indian", "", "", "", "", "", "", "",
-             "", "", "", "", ""],
-            ["Johnny", "Doe", "john@import.com", "", "", "SCI", "PCMB", "2025-26", 1, "A", "KAN",
-             "2005-06-15", "male", "regular", "", "general", "Indian", "", "", "", "", "", "", "",
-             "", "", "", "", ""],
+            _student_row(),
+            _student_row(**{"First Name": "Johnny"}),
         ])
         response = client.post('/api/student/students/import/', {'file': buf}, format='multipart')
         self.assertEqual(response.status_code, 200, response.data)
@@ -527,9 +553,7 @@ class StudentImportTests(TestCase):
         )
         client = auth_client(admin_staff)
         buf = _make_students_xlsx([
-            ["John", "Doe", "john@import.com", "", "", "SCI", "PCMB", "2025-26", 1, "A", "KAN",
-             "2005-06-15", "male", "regular", "", "general", "Indian", "", "", "", "", "", "", "",
-             "", "", "", "", ""],
+            _student_row(),
         ])
         response = client.post('/api/student/students/import/', {'file': buf}, format='multipart')
         self.assertEqual(response.status_code, 200, response.data)
@@ -542,9 +566,7 @@ class StudentImportTests(TestCase):
 
         client = auth_client(self.super_admin)
         buf = _make_students_xlsx([
-            ["John", "Doe", "john@import.com", "", "", "SCI", "PCMB", "2025-26", 1, "A", "KAN",
-             "2005-06-15", "male", "regular", "", "general", "Indian", "", "", "", "", "", "", "",
-             "", "", "", "", ""],
+            _student_row(),
         ])
         response = client.post('/api/student/students/import/', {'file': buf}, format='multipart')
         self.assertEqual(response.status_code, 200, response.data)
@@ -568,9 +590,7 @@ class StudentImportTests(TestCase):
     def test_import_rejects_unknown_elective_code(self):
         client = auth_client(self.super_admin)
         buf = _make_students_xlsx([
-            ["John", "Doe", "john@import.com", "", "", "SCI", "PCMB", "2025-26", 1, "A", "FRE",
-             "2005-06-15", "male", "regular", "", "general", "Indian", "", "", "", "", "", "", "",
-             "", "", "", "", ""],
+            _student_row(**{"Elective Subject Code": "FRE"}),
         ])
         response = client.post('/api/student/students/import/?preview=true', {'file': buf}, format='multipart')
         self.assertEqual(response.status_code, 200, response.data)

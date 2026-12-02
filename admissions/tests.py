@@ -3,7 +3,7 @@ from django.utils import timezone
 from django.core.exceptions import ValidationError
 import io
 
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
 
@@ -237,11 +237,12 @@ class AdmissionElectiveLanguageTests(TestCase):
         self.assertEqual(Student.objects.filter(program=program).count(), 0)
 
 
+# Mirrors the fields on the public "Apply for Admission" form.
 APPLICATION_HEADERS = [
-    "Cycle Name", "First Name", "Middle Name", "Last Name", "Email", "Phone",
+    "Cycle Name", "First Name", "Last Name", "Email", "Phone",
     "Date of Birth", "Gender", "Category", "Program Code",
     "Elective Subject Code", "Previous School", "Previous Board",
-    "Previous Qualification", "Previous Percentage", "Remarks",
+    "Previous Percentage",
 ]
 
 
@@ -259,9 +260,9 @@ def _make_apps_xlsx(rows):
 
 
 def _app_row(**overrides):
-    row = ["Admissions 2026", "Ada", "", "Lovelace", "ada@example.com", "9876543210",
+    row = ["Admissions 2026", "Ada", "Lovelace", "ada@example.com", "9876543210",
            "2008-04-10", "female", "general", "PCMB", "KAN", "St. Mary's School",
-           "state", "SSLC", "85", ""]
+           "state", "85"]
     for idx, header in enumerate(APPLICATION_HEADERS):
         if header in overrides:
             row[idx] = overrides[header]
@@ -316,6 +317,9 @@ class AdmissionApplicationImportTests(TestCase):
             response['Content-Type'],
             'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         )
+        wb = load_workbook(io.BytesIO(response.content))
+        headers = [cell.value for cell in wb.active[1][:len(APPLICATION_HEADERS)]]
+        self.assertEqual(headers, APPLICATION_HEADERS)
 
     def test_import_creates_application(self):
         client = auth_client(self.super_admin)
@@ -333,6 +337,17 @@ class AdmissionApplicationImportTests(TestCase):
             application.chosen_elective_subjects.filter(pk=self.kannada.id).exists()
         )
         self.assertTrue(application.application_number.startswith('APP'))
+
+    def test_import_accepts_custom_other_category(self):
+        """Category accepts free text like the form's 'Please Specify Category'."""
+        client = auth_client(self.super_admin)
+        buf = _make_apps_xlsx([_app_row(**{'Category': 'Lingayat'})])
+        response = client.post('/api/admissions/applications/import/', {'file': buf}, format='multipart')
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['created'], 1, response.data)
+        self.assertEqual(response.data['errors'], [], response.data)
+        set_current_institution(self.institution)
+        self.assertEqual(AdmissionApplication.objects.get().category, 'lingayat')
 
     def test_import_errors_when_cycle_missing(self):
         client = auth_client(self.super_admin)

@@ -161,11 +161,11 @@ class AssignmentListCreateView(generics.ListCreateAPIView):
             queryset = queryset.filter(course_subject__course_year_id=course_year)
 
         if user.role.name in ['super_admin', 'admin_staff']:
-            return queryset
+            return queryset.order_by('-created_at', '-id')
         if user.role.name == 'faculty':
-            return queryset.filter(faculty=user)
+            return queryset.filter(faculty=user).order_by('-created_at', '-id')
         if user.role.name == 'principal':
-            return queryset  # can view all
+            return queryset.order_by('-created_at', '-id')  # can view all
         if user.role.name == 'hod':
             # Get HOD's department - prefer employee_profile.department over headed_department
             dept = None
@@ -178,7 +178,7 @@ class AssignmentListCreateView(generics.ListCreateAPIView):
                 from academic.models import Department
                 dept = Department.objects.filter(hod=user, is_active=True).first()
             if dept:
-                return queryset.filter(course_subject__course_year__program__department=dept)
+                return queryset.filter(course_subject__course_year__program__department=dept).order_by('-created_at', '-id')
             return queryset.none()
         if user.role.name == 'student':
             student_profile = getattr(user, 'student_profile', None)
@@ -190,7 +190,7 @@ class AssignmentListCreateView(generics.ListCreateAPIView):
                         is_published=True
                     ).filter(
                         Q(section=section) | Q(section__isnull=True)
-                    )
+                    ).order_by('-created_at', '-id')
                 if year:
                     # Section-less student: show the whole course year so a
                     # published assignment is never hidden just because the
@@ -198,14 +198,14 @@ class AssignmentListCreateView(generics.ListCreateAPIView):
                     return queryset.filter(
                         course_subject__course_year=year,
                         is_published=True
-                    )
+                    ).order_by('-created_at', '-id')
                 if section:
                     return queryset.filter(
                         is_published=True
                     ).filter(
                         Q(section=section) | Q(section__isnull=True)
-                    )
-                return queryset.filter(section__isnull=True, is_published=True)
+                    ).order_by('-created_at', '-id')
+                return queryset.filter(section__isnull=True, is_published=True).order_by('-created_at', '-id')
         return Assignment.objects.none()
 
     def perform_create(self, serializer):
@@ -581,6 +581,8 @@ class StudentAssignmentView(APIView):
             assignments = assignments.filter(course_subject_id=subject_filter)
         if type_filter:
             assignments = assignments.filter(assignment_type=type_filter)
+
+        assignments = assignments.order_by('-created_at', '-id')
 
         data = []
         for assignment in assignments:

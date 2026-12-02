@@ -9,6 +9,7 @@ import tempfile
 from io import BytesIO
 
 from PIL import Image
+from openpyxl import Workbook, load_workbook
 from accounts.models import CustomUser, Role
 from academic.models import AcademicYear, Department, Program
 from alumni.models import (
@@ -18,8 +19,15 @@ from alumni.models import (
     AlumniRegistrationRequest,
 )
 from event.models import Event
-from institution.models import Institution
+from institution.models import (
+    Institution,
+    clear_institution,
+    set_allow_all,
+    set_current_institution,
+)
 from student.models import Student
+
+
 class AlumniAdminPortalAccessTests(TestCase):
     def setUp(self):
         self.institution = Institution.objects.create(
@@ -131,6 +139,7 @@ class AlumniAdminPortalAccessTests(TestCase):
         application = client.post(
             '/api/alumni/register/',
             {
+                'institution': self.institution.id,
                 'first_name': 'Alumni',
                 'last_name': 'Applicant',
                 'submitted_student_id': 'APC-ALUMNI-01',
@@ -243,6 +252,7 @@ class AlumniAdminPortalAccessTests(TestCase):
                 response = APIClient().post(
                     '/api/alumni/register/',
                     {
+                        'institution': self.institution.id,
                         'first_name': 'Invalid',
                         'last_name': 'Phone',
                         'email': 'invalid-phone@apc.example',
@@ -258,6 +268,7 @@ class AlumniAdminPortalAccessTests(TestCase):
         response = APIClient().post(
             '/api/alumni/register/',
             {
+                'institution': self.institution.id,
                 'first_name': 'Valid',
                 'last_name': 'Phone',
                 'email': 'valid-phone@apc.example',
@@ -273,6 +284,7 @@ class AlumniAdminPortalAccessTests(TestCase):
         application = client.post(
             '/api/alumni/register/',
             {
+                'institution': self.institution.id,
                 'first_name': 'Legacy',
                 'last_name': 'Applicant',
                 'email': 'legacy-applicant@apc.example',
@@ -319,6 +331,7 @@ class AlumniAdminPortalAccessTests(TestCase):
         application = client.post(
             '/api/alumni/register/',
             {
+                'institution': self.institution.id,
                 'first_name': 'Reconsidered',
                 'last_name': 'Applicant',
                 'email': 'reconsidered@apc.example',
@@ -367,6 +380,7 @@ class AlumniAdminPortalAccessTests(TestCase):
                 response = client.post(
                     '/api/alumni/register/',
                     {
+                        'institution': self.institution.id,
                         'first_name': 'Photo',
                         'last_name': 'Applicant',
                         'submitted_student_id': 'APC-PHOTO-01',
@@ -755,3 +769,323 @@ class AlumniEventContextTests(TestCase):
         self.assertEqual(response.status_code, 200, response.data)
         titles = {item['title'] for item in response.data}
         self.assertEqual(titles, {'Alumni Global Event'})
+
+
+class AlumniImportTests(TestCase):
+    """Tests for the bulk import exposed on the Approved Alumni page."""
+
+    TEMPLATE_URL = '/api/alumni/admin/alumni/import/template/'
+    IMPORT_URL = '/api/alumni/admin/alumni/import/'
+
+    def setUp(self):
+        clear_institution()
+        set_allow_all(False)
+        self.institution = Institution.objects.create(
+            name='Import College',
+            short_name='IMP',
+        )
+        self.other_institution = Institution.objects.create(
+            name='Other College',
+            short_name='OTH',
+        )
+        set_current_institution(self.institution)
+
+        self.super_admin_role = Role.objects.create(
+            name='super_admin',
+            display_name='Super Admin',
+            hierarchy_level=1,
+        )
+        self.alumni_role = Role.objects.create(
+            name='alumni',
+            display_name='Alumni',
+            hierarchy_level=6,
+        )
+        self.student_role = Role.objects.create(
+            name='student',
+            display_name='Student',
+            hierarchy_level=8,
+        )
+
+        self.admin = CustomUser.objects.create_user(
+            email='admin@import.example',
+            username='import_admin',
+            first_name='Import',
+            last_name='Admin',
+            role=self.super_admin_role,
+            password='AdminPass@123',
+            institution=self.institution,
+        )
+
+        self.academic_year = AcademicYear.objects.create(
+            institution=self.institution,
+            year='2025-26',
+            start_date=date(2025, 6, 1),
+            end_date=date(2026, 3, 31),
+            is_current=True,
+            created_by=self.admin,
+        )
+        self.department = Department.objects.create(
+            institution=self.institution,
+            code='CSE',
+            name='Computer Science',
+            short_name='CSE',
+            created_by=self.admin,
+        )
+        self.program = Program.objects.create(
+            institution=self.institution,
+            department=self.department,
+            code='BTECH',
+            name='B.Tech',
+            short_name='BTECH',
+            created_by=self.admin,
+        )
+
+    def tearDown(self):
+        clear_institution()
+        set_allow_all(False)
+
+    @staticmethod
+    def auth_client(user):
+        client = APIClient()
+        client.credentials(
+            HTTP_AUTHORIZATION='Bearer '
+            + str(RefreshToken.for_user(user).access_token)
+        )
+        return client
+
+    @staticmethod
+    def alumni_row(**overrides):
+        row = {
+            'First Name': 'Asha',
+            'Last Name': 'Rao',
+            'Student ID (optional)': 'STU100',
+            'Department': 'CSE',
+            'Program': 'B.Tech',
+            'Email': 'asha@example.com',
+            'Date of Birth (initial password)': '05-04-2004',
+            'Phone': '9876543210',
+        }
+        row.update(overrides)
+        return row
+
+    def workbook(self, rows, institution=None, include_instructions=True):
+        institution = institution or self.institution
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet.title = 'Approved Alumni Import'
+        sheet.append([field.header for field in ALUMNI_TEMPLATE_FIELDS])
+        for row in rows:
+            sheet.append([
+                row.get(field.header, '')
+                for field in ALUMNI_TEMPLATE_FIELDS
+            ])
+
+        if include_instructions:
+            instructions = workbook.create_sheet('Instructions')
+            instructions['A1'] = 'Institution'
+            instructions['B1'] = institution.name
+            instructions['A2'] = 'Institution Short Name'
+            instructions['B2'] = institution.short_name
+            instructions['A3'] = 'Institution ID'
+            instructions['B3'] = institution.id
+
+        buffer = BytesIO()
+        workbook.save(buffer)
+        buffer.seek(0)
+        return buffer
+
+    def test_template_download_has_expected_headers_and_institution_stamp(self):
+        response = self.auth_client(self.admin).get(self.TEMPLATE_URL)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response['Content-Type'],
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        )
+        workbook = load_workbook(BytesIO(response.content))
+        headers = [
+            cell.value
+            for cell in workbook.active[1][:len(ALUMNI_TEMPLATE_FIELDS)]
+        ]
+        self.assertEqual(
+            headers,
+            [field.header for field in ALUMNI_TEMPLATE_FIELDS],
+        )
+        self.assertIn('Instructions', workbook.sheetnames)
+        self.assertEqual(workbook['Instructions']['B2'].value, 'IMP')
+        self.assertEqual(
+            workbook['Instructions']['B3'].value,
+            self.institution.id,
+        )
+
+    def test_preview_validates_without_creating_records(self):
+        response = self.auth_client(self.admin).post(
+            self.IMPORT_URL + '?preview=true',
+            {'file': self.workbook([self.alumni_row()])},
+            format='multipart',
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['created'], 1, response.data)
+        self.assertEqual(response.data['errors'], [], response.data)
+        set_current_institution(self.institution)
+        self.assertEqual(AlumniProfile.objects.count(), 0)
+        self.assertFalse(
+            CustomUser.objects.filter(email='asha@example.com').exists()
+        )
+
+    def test_import_creates_approved_alumni_with_dob_password(self):
+        response = self.auth_client(self.admin).post(
+            self.IMPORT_URL,
+            {'file': self.workbook([self.alumni_row()])},
+            format='multipart',
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['created'], 1, response.data)
+        self.assertEqual(response.data['errors'], [], response.data)
+
+        set_current_institution(self.institution)
+        profile = AlumniProfile.objects.get()
+        self.assertEqual(profile.status, 'approved')
+        self.assertEqual(profile.approved_by, self.admin)
+        self.assertEqual(profile.submitted_student_id, 'STU100')
+        self.assertEqual(profile.date_of_birth, date(2004, 4, 5))
+        self.assertEqual(profile.submitted_department, 'CSE')
+        self.assertEqual(profile.submitted_program, 'B.Tech')
+        self.assertEqual(profile.current_company, '')
+        self.assertEqual(profile.designation, '')
+        self.assertEqual(profile.current_city, '')
+        self.assertEqual(profile.linkedin_url, '')
+        self.assertEqual(profile.github_url, '')
+        self.assertEqual(profile.portfolio_url, '')
+        self.assertEqual(profile.user.email, 'asha@example.com')
+        self.assertEqual(profile.user.role, self.alumni_role)
+        self.assertTrue(profile.user.is_active)
+        self.assertTrue(profile.user.is_verified)
+        self.assertTrue(profile.user.check_password('05042004'))
+
+    def test_import_dob_is_not_exposed_by_profile_serializer(self):
+        from .serializers import AlumniProfileSerializer
+
+        response = self.auth_client(self.admin).post(
+            self.IMPORT_URL,
+            {'file': self.workbook([self.alumni_row()])},
+            format='multipart',
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+
+        set_current_institution(self.institution)
+        data = AlumniProfileSerializer(AlumniProfile.objects.get()).data
+        self.assertNotIn('date_of_birth', data)
+
+    def test_import_links_matching_student(self):
+        student_user = CustomUser.objects.create_user(
+            email='student@example.com',
+            username='student_user',
+            first_name='Student',
+            last_name='One',
+            role=self.student_role,
+            password='StudentPass@123',
+            institution=self.institution,
+        )
+        student = Student.objects.create(
+            institution=self.institution,
+            user=student_user,
+            student_id='STU100',
+            department=self.department,
+            program=self.program,
+            admission_type='regular',
+            date_of_birth=date(2004, 4, 5),
+            gender='other',
+            academic_year=self.academic_year,
+            status='passed',
+        )
+
+        response = self.auth_client(self.admin).post(
+            self.IMPORT_URL,
+            {'file': self.workbook([self.alumni_row()])},
+            format='multipart',
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['created'], 1, response.data)
+        set_current_institution(self.institution)
+        profile = AlumniProfile.objects.get()
+        student.refresh_from_db()
+        self.assertEqual(profile.student_id, student.id)
+        self.assertEqual(profile.submitted_student_id, 'STU100')
+        self.assertEqual(student.status, 'alumni')
+
+    def test_import_reports_duplicate_email_within_file(self):
+        response = self.auth_client(self.admin).post(
+            self.IMPORT_URL + '?preview=true',
+            {'file': self.workbook([
+                self.alumni_row(),
+                self.alumni_row(
+                    Email='asha@example.com',
+                    **{'Student ID (optional)': 'STU101'}
+                ),
+            ])},
+            format='multipart',
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['created'], 1, response.data)
+        self.assertEqual(len(response.data['errors']), 1, response.data)
+        self.assertIn(
+            'Duplicate email',
+            response.data['errors'][0]['message'],
+        )
+
+    def test_import_reports_invalid_phone_and_missing_required_fields(self):
+        response = self.auth_client(self.admin).post(
+            self.IMPORT_URL + '?preview=true',
+            {'file': self.workbook([
+                self.alumni_row(Phone='+919876543210'),
+                self.alumni_row(Email='', **{'First Name': ''}),
+            ])},
+            format='multipart',
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(len(response.data['errors']), 2, response.data)
+        self.assertIn('10 digits', response.data['errors'][0]['message'])
+        self.assertIn(
+            'First Name is required',
+            response.data['errors'][1]['message'],
+        )
+        self.assertIn(
+            'Email is required',
+            response.data['errors'][1]['message'],
+        )
+
+    def test_import_rejects_template_downloaded_for_another_institution(self):
+        response = self.auth_client(self.admin).post(
+            self.IMPORT_URL,
+            {'file': self.workbook(
+                [self.alumni_row()],
+                institution=self.other_institution,
+            )},
+            format='multipart',
+        )
+
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertIn('another institution', response.data['detail'])
+        set_current_institution(self.institution)
+        self.assertEqual(AlumniProfile.objects.count(), 0)
+
+    def test_non_admin_cannot_download_template(self):
+        student_user = CustomUser.objects.create_user(
+            email='student2@example.com',
+            username='student_user_2',
+            first_name='Student',
+            last_name='Two',
+            role=self.student_role,
+            password='StudentPass@123',
+            institution=self.institution,
+        )
+
+        response = self.auth_client(student_user).get(self.TEMPLATE_URL)
+
+        self.assertEqual(response.status_code, 403)

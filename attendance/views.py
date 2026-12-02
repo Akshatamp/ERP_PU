@@ -24,6 +24,7 @@ from student.models import Student
 from academic.models import AcademicYear, CourseSubject, Section, Department, FacultySubjectAllocation, SubjectMaster
 from utils import whatsapp_templates
 
+
 def scope_students_for_faculty(user, students_query):
     """
     Restrict a Student queryset so a faculty only sees students they teach:
@@ -1296,11 +1297,10 @@ class FacultyAttendanceSummaryView(APIView):
             role__name='faculty', is_active=True
         ).select_related('employee_profile__department', 'employee_profile__designation')
 
-        # Scope to the current institution (platform admin with no
-        # institution context sees all institutions)
-        current_institution = get_current_institution()
-        if current_institution:
-            faculty_users = faculty_users.filter(institution=current_institution)
+        # Never let a missing institution context become "all institutions".
+        faculty_users, error_response = _scope_faculty_for_institution(request, faculty_users)
+        if error_response:
+            return error_response
 
         if user.role.name == 'hod':
             dept = None
@@ -2080,11 +2080,10 @@ class FacultyDailyAttendanceSummaryView(APIView):
             'employee_profile__designation'
         )
 
-        # Scope to the current institution (platform admin with no
-        # institution context sees all institutions)
-        current_institution = get_current_institution()
-        if current_institution:
-            faculty_query = faculty_query.filter(institution=current_institution)
+        # Never let a missing institution context become "all institutions".
+        faculty_query, error_response = _scope_faculty_for_institution(request, faculty_query)
+        if error_response:
+            return error_response
 
         # Apply search filter
         if search_query and (user.role.name in ['super_admin', 'admin_staff', 'principal']):
@@ -2214,11 +2213,10 @@ class FacultyMonthlyAttendanceReportView(APIView):
             'employee_profile__designation'
         )
 
-        # Scope to the current institution (platform admin with no
-        # institution context sees all institutions)
-        current_institution = get_current_institution()
-        if current_institution:
-            faculty_query = faculty_query.filter(institution=current_institution)
+        # Never let a missing institution context become "all institutions".
+        faculty_query, error_response = _scope_faculty_for_institution(request, faculty_query)
+        if error_response:
+            return error_response
 
         # Apply department filter
         if department_id and (user.role.name in ['super_admin', 'admin_staff', 'principal']):

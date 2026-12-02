@@ -265,7 +265,10 @@ Other HR pages: **Designations** (`/hr/designations/`), **Recruitments** (`/hr/r
 
 - Lists every user with **Name**, **Email**, **Role**, **Institution**, **Phone**, **Status**.
 - Filters: Role, Institution (e.g. IMPULSE), Status.
-- Actions: **Edit**, **Deactivate**.
+- Actions: **Edit**, **Deactivate/Activate**, and **Delete Permanently** (super admin only).
+- **Delete Permanently** is irreversible: type the user's email to confirm. The user and
+  all linked records (including faculty subject allocations, attendance, assignments,
+  invigilation duties and timetable entries) are removed in one transaction.
 - **Add User** creates a new user account.
 
 ### 9.2 Roles

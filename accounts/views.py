@@ -1,3 +1,5 @@
+import logging
+
 from rest_framework import generics, status, permissions, serializers, exceptions
 from rest_framework.views import APIView
 from rest_framework.response import Response
@@ -7,6 +9,7 @@ from rest_framework_simplejwt.views import TokenBlacklistView, TokenRefreshView
 from rest_framework_simplejwt.token_blacklist.models import OutstandingToken, BlacklistedToken
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework.generics import GenericAPIView
+from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.utils.crypto import get_random_string
@@ -23,6 +26,8 @@ from audit.utils import create_audit_log
 
 from drf_yasg.utils import swagger_auto_schema
 from drf_yasg import openapi
+
+logger = logging.getLogger(__name__)
 
 
 def blacklist_user_refresh_tokens(user):
@@ -598,6 +603,98 @@ class UserDetailView(generics.RetrieveUpdateDestroyAPIView):
             {'message': 'User deactivated successfully'},
             status=status.HTTP_200_OK
         )
+
+
+class UserPermanentDeleteView(APIView):
+    """Permanently remove a user (super admin only).
+
+    The regular DELETE endpoint is a soft delete. This endpoint is the
+    explicit, irreversible option exposed in the User Management page. Records
+    pointing at the user through PROTECT foreign keys are cleared first so the
+    delete cannot fail midway; everything else follows Django's on_delete
+    rules inside a single transaction.
+    """
+
+    permission_classes = [permissions.IsAuthenticated, IsSuperAdmin]
+
+    # related_name -> readable label for the FK fields that use PROTECT and
+    # would otherwise raise ProtectedError on user.delete().
+    PROTECTED_RELATIONS = (
+        ('subject_allocations', 'faculty subject allocations'),
+        ('assignments', 'assignments'),
+        ('daily_attendance', 'daily attendance records'),
+        ('invigilation_duties', 'invigilation duties'),
+        ('timetable_entries', 'timetable entries'),
+    )
+
+    def post(self, request, id):
+        requester = request.user
+        if not requester.role or requester.role.name != 'super_admin':
+            raise exceptions.PermissionDenied(
+                'Only super admin can permanently delete users'
+            )
+
+        user = get_object_or_404(CustomUser, id=id)
+
+        if user.id == requester.id:
+            return Response(
+                {'error': 'You cannot permanently delete your own account'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if (
+            user.role and user.role.name == 'super_admin'
+            and CustomUser.objects.filter(role__name='super_admin').count() <= 1
+        ):
+            return Response(
+                {'error': 'Cannot permanently delete the last super admin'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        snapshot = {
+            'id': user.id,
+            'email': user.email,
+            'username': user.username,
+            'role': user.role.name if user.role else None,
+        }
+        cleaned = {}
+
+        try:
+            with transaction.atomic():
+                for related_name, label in self.PROTECTED_RELATIONS:
+                    deleted_count = getattr(user, related_name).all().delete()[0]
+                    if deleted_count:
+                        cleaned[label] = deleted_count
+
+                # Kill every outstanding session before the account disappears.
+                blacklist_user_refresh_tokens(user)
+
+                user.delete()
+
+                create_audit_log(
+                    user=requester,
+                    action='PERMANENT_DELETE',
+                    module='user',
+                    description=(
+                        f'Permanently deleted user {snapshot["email"]} '
+                        f'(id={snapshot["id"]})'
+                    ),
+                    request=request,
+                    old_value=snapshot,
+                    new_value={'deleted_related': cleaned},
+                )
+        except Exception as exc:
+            logger.exception('Permanent delete failed for user %s', id)
+            return Response(
+                {'error': f'Permanent delete failed: {exc}'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+        return Response({
+            'message': 'User permanently deleted',
+            'deleted_user': snapshot,
+            'deleted_related': cleaned,
+        }, status=status.HTTP_200_OK)
 
 
 class FacultyHODUserCreateView(generics.CreateAPIView):

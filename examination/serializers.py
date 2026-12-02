@@ -17,9 +17,6 @@ class ExamTypeSerializer(serializers.ModelSerializer):
             'example': {
                 'name': 'Semester End Examination',
                 'code': 'SEE',
-                'max_marks': 100,
-                'pass_marks': 40,
-                'exam_duration_minutes': 180,
                 'description': 'End of semester theory examination',
                 'is_active': True,
             }
@@ -39,6 +36,7 @@ class ExamScheduleListSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'exam_type', 'exam_type_code', 'exam_type_name', 'course_year', 'program_name', 'subject_name', 'subject_code',
             'section', 'section_name', 'academic_year', 'exam_date', 'start_time', 'end_time',
+            'max_marks', 'pass_marks', 'exam_duration_minutes',
             'classroom', 'classroom_number', 'status'
         ]
 
@@ -96,12 +94,28 @@ class ExamScheduleCreateUpdateSerializer(serializers.ModelSerializer):
                 'exam_date': '2026-11-15',
                 'start_time': '09:30:00',
                 'end_time': '12:30:00',
+                'max_marks': 100,
+                'pass_marks': 40,
+                'exam_duration_minutes': 180,
                 'classroom': 1,
                 'status': 'scheduled',
             }
         }
 
     def validate(self, attrs):
+        max_marks = attrs.get('max_marks', getattr(self.instance, 'max_marks', None))
+        pass_marks = attrs.get('pass_marks', getattr(self.instance, 'pass_marks', None))
+        duration = attrs.get('exam_duration_minutes', getattr(self.instance, 'exam_duration_minutes', None))
+
+        if max_marks is not None and max_marks <= 0:
+            raise serializers.ValidationError({'max_marks': 'Max marks must be greater than 0.'})
+        if pass_marks is not None and pass_marks < 0:
+            raise serializers.ValidationError({'pass_marks': 'Pass marks must be 0 or greater.'})
+        if max_marks is not None and pass_marks is not None and pass_marks > max_marks:
+            raise serializers.ValidationError({'pass_marks': 'Pass marks cannot be greater than max marks.'})
+        if duration is not None and duration <= 0:
+            raise serializers.ValidationError({'exam_duration_minutes': 'Exam duration must be greater than 0.'})
+
         # Only validate if we have the required fields for checking duplicates
         if all(key in attrs for key in ['exam_type', 'course_subject', 'academic_year', 'exam_date']):
             qs = ExamSchedule.objects.filter(
@@ -178,8 +192,8 @@ class MarksEntryListSerializer(serializers.ModelSerializer):
     student_name = serializers.CharField(source='student.user.full_name', read_only=True)
     student_id = serializers.CharField(source='student.student_id', read_only=True)
     roll_number = serializers.CharField(source='student.roll_number', read_only=True)
-    max_marks = serializers.IntegerField(source='exam_schedule.exam_type.max_marks', read_only=True)
-    pass_marks = serializers.IntegerField(source='exam_schedule.exam_type.pass_marks', read_only=True)
+    max_marks = serializers.IntegerField(source='exam_schedule.max_marks', read_only=True)
+    pass_marks = serializers.IntegerField(source='exam_schedule.pass_marks', read_only=True)
     subject_code = serializers.CharField(source='exam_schedule.course_subject.subject.code', read_only=True)
     subject_name = serializers.CharField(source='exam_schedule.course_subject.subject.name', read_only=True)
     exam_type_name = serializers.CharField(source='exam_schedule.exam_type.name', read_only=True)
@@ -287,7 +301,7 @@ class MarksEntryBulkCreateSerializer(serializers.Serializer):
             ExamSchedule.objects.select_related('course_subject__subject', 'exam_type'),
             id=validated_data['exam_schedule_id']
         )
-        logger.info(f"Found exam schedule {schedule.id} with max_marks={schedule.exam_type.max_marks}")
+        logger.info(f"Found exam schedule {schedule.id} with max_marks={schedule.max_marks}")
         
         user = self.context['request'].user
         results = []
@@ -314,7 +328,7 @@ class MarksEntryBulkCreateSerializer(serializers.Serializer):
                 except (ValueError, TypeError):
                     raise serializers.ValidationError(f"Invalid marks value for student {entry_data['student_id_val']}: {marks_obtained}")
             
-            max_marks = schedule.exam_type.max_marks
+            max_marks = schedule.max_marks
             if marks_obtained > max_marks:
                 raise serializers.ValidationError(f"Marks for student {entry_data['student_id_val']} ({marks_obtained}) cannot exceed maximum marks ({max_marks})")
             

@@ -57,7 +57,7 @@ class SeatingArrangementLanguageFilterTests(TestCase):
             course_year=self.course_year, subject=kannada_master, is_elective=True
         )
 
-        self.exam_type = ExamType.objects.create(name='Midterm', code='MT', max_marks=100, pass_marks=40)
+        self.exam_type = ExamType.objects.create(name='Midterm', code='MT')
         self.exam_schedule = ExamSchedule.objects.create(
             exam_type=self.exam_type, course_year=self.course_year,
             course_subject=self.kannada, section=self.section,
@@ -150,7 +150,7 @@ class HallTicketGenerateEligibilityTests(TestCase):
             course_year=self.course_year, subject=sanskrit_master, is_elective=True
         )
 
-        self.exam_type = ExamType.objects.create(name='Midterm', code='MT', max_marks=100, pass_marks=40)
+        self.exam_type = ExamType.objects.create(name='Midterm', code='MT')
         self.classroom = Classroom.objects.create(room_number='R101', building='Main', capacity=60)
 
         def make_student(username, email, sid):
@@ -295,7 +295,7 @@ class ElectiveTargetingTests(TestCase):
             course_year=self.course_year, subject=hindi_master, is_elective=True
         )
 
-        self.exam_type = ExamType.objects.create(name='Midterm', code='MT', max_marks=100, pass_marks=40)
+        self.exam_type = ExamType.objects.create(name='Midterm', code='MT')
 
         def make_student(username, email, sid):
             user = CustomUser.objects.create(

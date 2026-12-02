@@ -902,6 +902,8 @@ class PaymentReceiptNotificationTests(TestCase):
             template_name='emails/payment_receipt_email.html',
             context=mock.ANY,
         )
+        # Student-facing notifications never get the two-page print version.
+        gen_pdf.assert_called_once_with(mock.ANY, self.institution, student_only=True)
 
     @mock.patch('fees.views.generate_fee_receipt_pdf',
                 side_effect=RuntimeError('boom'))
@@ -922,6 +924,47 @@ class PaymentReceiptNotificationTests(TestCase):
             template_name='emails/payment_receipt_email.html',
             context=mock.ANY,
         )
+
+    def _receipt_story(self, student_only):
+        """Capture the ReportLab story for a generated receipt."""
+        from reportlab.platypus import SimpleDocTemplate
+        from fees.views import generate_fee_receipt_pdf
+
+        with mock.patch('fees.signals._send_email_for_notification',
+                        return_value={'success': True}):
+            payment = self._make_payment()
+
+        stories = []
+        with mock.patch.object(
+            SimpleDocTemplate, 'build',
+            side_effect=lambda story: stories.append(story),
+        ):
+            generate_fee_receipt_pdf(
+                payment, self.institution, student_only=student_only
+            )
+
+        self.assertEqual(len(stories), 1)
+        return stories[0]
+
+    def test_download_pdf_keeps_student_and_office_copies(self):
+        from reportlab.platypus import PageBreak, Paragraph
+
+        story = self._receipt_story(student_only=False)
+        texts = [str(p.text) for p in story if isinstance(p, Paragraph)]
+
+        self.assertTrue(any('Student Copy' in text for text in texts))
+        self.assertTrue(any('Office Copy' in text for text in texts))
+        self.assertEqual(len([p for p in story if isinstance(p, PageBreak)]), 1)
+
+    def test_student_pdf_has_student_copy_only(self):
+        from reportlab.platypus import PageBreak, Paragraph
+
+        story = self._receipt_story(student_only=True)
+        texts = [str(p.text) for p in story if isinstance(p, Paragraph)]
+
+        self.assertTrue(any('Student Copy' in text for text in texts))
+        self.assertFalse(any('Office Copy' in text for text in texts))
+        self.assertEqual(len([p for p in story if isinstance(p, PageBreak)]), 0)
 
 
 class FeeReminderFlowTests(TestCase):
@@ -999,6 +1042,52 @@ class FeeReminderFlowTests(TestCase):
         self.assertIn('Total outstanding: ₹50,000', notification.message)
         self.assertEqual(notification.target_users, [self.owing_student.user_id])
         self.assertEqual(notification.whatsapp_audience, 'target_users_only')
+
+    @mock.patch('utils.email.send_email_message',
+                return_value={'success': True, 'status': 'sent'})
+    @mock.patch('utils.whatsapp._is_configured', return_value=True)
+    @mock.patch('utils.whatsapp.send_whatsapp_template',
+                return_value={'success': True, 'status': 'sent',
+                              'message_id': 'wamid-fee', 'recipient': '+919876543210'})
+    def test_remind_sends_matching_fee_due_template_params(
+            self, send_template, _configured, send_email):
+        """The approved ``fee_due_reminder`` template has three body variables;
+        sending four makes Meta reject every message with error 132000."""
+        client = auth_client(self.admin)
+        response = client.post('/api/fees/fee-payments/remind/', {
+            'student_id': self.owing_student.id,
+        }, format='json')
+
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertTrue(response.data['whatsapp']['success'])
+        self.assertEqual(response.data['whatsapp']['sent'], 1)
+
+        self.assertEqual(send_template.call_count, 1)
+        kwargs = send_template.call_args.kwargs
+        self.assertEqual(kwargs['template_name'], 'fee_due_reminder')
+        self.assertEqual(kwargs['params'], ['Rem Student', '₹50,000', 'soon'])
+
+    @mock.patch('utils.email.send_email_message',
+                return_value={'success': True, 'status': 'sent'})
+    @mock.patch('utils.whatsapp._is_configured', return_value=True)
+    @mock.patch('utils.whatsapp.send_whatsapp_template',
+                return_value={'success': False,
+                              'error': '(#132000) Number of parameters does not match'})
+    def test_remind_surfaces_whatsapp_failure(
+            self, send_template, _configured, send_email):
+        """A fan-out where every send failed must not report success, and the
+        Meta error must reach the caller so the UI can show it."""
+        client = auth_client(self.admin)
+        response = client.post('/api/fees/fee-payments/remind/', {
+            'student_id': self.owing_student.id,
+        }, format='json')
+
+        self.assertEqual(response.status_code, 201, response.data)
+        whatsapp = response.data['whatsapp']
+        self.assertFalse(whatsapp['success'])
+        self.assertEqual(whatsapp['sent'], 0)
+        self.assertEqual(whatsapp['failed'], 1)
+        self.assertIn('132000', whatsapp['error'])
 
     def test_remind_student_without_dues_returns_no_notification(self):
         client = auth_client(self.admin)

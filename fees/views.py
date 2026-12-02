@@ -12,6 +12,7 @@ from django.utils import timezone
 from django.shortcuts import get_object_or_404
 from django_filters.rest_framework import DjangoFilterBackend
 from django.http import HttpResponse
+from django.utils.dateparse import parse_date
 from .models import FeeComponent, FeeStructure, FeeAssignment, FeePayment, Scholarship, StudentScholarship, FeeRefund
 from .signals import _inr, _fee_component_label
 from .serializers import (
@@ -438,22 +439,25 @@ class FeePendingReminderView(APIView):
             logger.exception("Fee reminder email failed for notification %s", notification.pk)
 
         # Send WhatsApp template for fee due reminder
+        whatsapp_result = None
         try:
             from utils.whatsapp import send_notification_via_whatsapp
             from utils.whatsapp_templates import FEE_DUE_REMINDER
-            fee_type = line_items[0][0] if line_items else 'Pending Fees'
+            # Approved template body has three variables:
+            # "Dear {{1}}, a reminder that your fee of {{2}} is due on {{3}}."
             whatsapp_result = send_notification_via_whatsapp(
                 notification, force=True,
                 template_name=FEE_DUE_REMINDER,
-                template_params=[student_name, fee_type, _inr(total_remaining), due_date],
+                template_params=[student_name, _inr(total_remaining), due_date],
             )
             if not whatsapp_result.get("success"):
                 logger.warning(
                     "Fee reminder WhatsApp for notification %s did not succeed: %s",
                     notification.pk, whatsapp_result.get("error"),
                 )
-        except Exception:
+        except Exception as e:
             logger.exception("Fee reminder WhatsApp failed for notification %s", notification.pk)
+            whatsapp_result = {"success": False, "error": str(e)}
 
         create_audit_log(
             user=user,
@@ -468,6 +472,7 @@ class FeePendingReminderView(APIView):
             "notification_id": notification.pk,
             "student_id": student.id,
             "total_remaining": float(total_remaining),
+            "whatsapp": whatsapp_result,
         }, status=status.HTTP_201_CREATED)
 
 
@@ -592,11 +597,12 @@ class FeePendingReminderBulkView(APIView):
                 try:
                     from utils.whatsapp import send_notification_via_whatsapp
                     from utils.whatsapp_templates import FEE_DUE_REMINDER
-                    fee_type = line_items[0][0] if line_items else 'Pending Fees'
+                    # Approved template body has three variables:
+                    # "Dear {{1}}, a reminder that your fee of {{2}} is due on {{3}}."
                     whatsapp_result = send_notification_via_whatsapp(
                         notification, force=True,
                         template_name=FEE_DUE_REMINDER,
-                        template_params=[student_name, fee_type, _inr(total_remaining), due_date],
+                        template_params=[student_name, _inr(total_remaining), due_date],
                     )
                     if not whatsapp_result.get("success"):
                         logger.warning(
@@ -799,10 +805,18 @@ class FeePaymentListCreateView(generics.ListCreateAPIView):
             qs = qs.filter(fee_assignment__fee_structure__academic_year_id=academic_year_id)
         if department_id:
             qs = qs.filter(student__department_id=department_id)
+        # Use aware datetime bounds: MySQL CONVERT_TZ/__date can return NULL when tz tables are missing.
+        tz = timezone.get_current_timezone()
         if from_date:
-            qs = qs.filter(payment_date__date__gte=from_date)
+            d = parse_date(from_date)
+            if d:
+                start = timezone.make_aware(datetime.datetime.combine(d, datetime.time.min), tz)
+                qs = qs.filter(payment_date__gte=start)
         if to_date:
-            qs = qs.filter(payment_date__date__lte=to_date)
+            d = parse_date(to_date)
+            if d:
+                end = timezone.make_aware(datetime.datetime.combine(d, datetime.time.max), tz)
+                qs = qs.filter(payment_date__lte=end)
         if payment_mode:
             qs = qs.filter(payment_mode=payment_mode)
         
@@ -1166,17 +1180,19 @@ class RevenueReportView(APIView):
                 payment_mode=payment_mode
             )
 
-        # From Date
+        # Date range: use aware datetime bounds (avoids MySQL CONVERT_TZ/__date returning NULL when tz tables are missing).
+        tz = timezone.get_current_timezone()
+        start_dt = end_dt = None
         if from_date:
-            payments = payments.filter(
-                payment_date__date__gte=from_date
-            )
-
-        # To Date
+            d = parse_date(from_date)
+            if d:
+                start_dt = timezone.make_aware(datetime.datetime.combine(d, datetime.time.min), tz)
+                payments = payments.filter(payment_date__gte=start_dt)
         if to_date:
-            payments = payments.filter(
-                payment_date__date__lte=to_date
-            )
+            d = parse_date(to_date)
+            if d:
+                end_dt = timezone.make_aware(datetime.datetime.combine(d, datetime.time.max), tz)
+                payments = payments.filter(payment_date__lte=end_dt)
 
         total_revenue = (
             payments.aggregate(total=Sum("amount_paid"))["total"] or 0
@@ -1190,10 +1206,10 @@ class RevenueReportView(APIView):
             refunds = refunds.filter(fee_payment__fee_assignment__fee_structure__academic_year_id=academic_year)
         if department:
             refunds = refunds.filter(student__department_id=department)
-        if from_date:
-            refunds = refunds.filter(created_at__date__gte=from_date)
-        if to_date:
-            refunds = refunds.filter(created_at__date__lte=to_date)
+        if start_dt:
+            refunds = refunds.filter(created_at__gte=start_dt)
+        if end_dt:
+            refunds = refunds.filter(created_at__lte=end_dt)
 
         total_refunded = refunds.aggregate(total=Sum('refund_amount'))['total'] or 0
         net_revenue = total_revenue - total_refunded
@@ -1456,11 +1472,16 @@ def _format_rs(amount):
     return f"Rs. {sign}{s}.{frac:02d}"
 
 
-def generate_fee_receipt_pdf(payment, institution=None):
+def generate_fee_receipt_pdf(payment, institution=None, student_only=False):
     """Build a fee receipt PDF for a successful payment.
 
     Returns (pdf_bytes, filename). Used by the download endpoint and by the
     payment "received" notification (which attaches the PDF).
+
+    By default the PDF contains two copies (Student Copy + Office Copy) for
+    printing/downloading. When ``student_only`` is True, only the Student Copy
+    page is generated - this is the variant attached to student-facing
+    notifications (in-app, email and WhatsApp).
     """
     from io import BytesIO
 
@@ -1585,11 +1606,12 @@ def generate_fee_receipt_pdf(payment, institution=None):
             logo_img = None
 
     def _build_story(logo_img):
-        # Build content - Generate two copies (Student and Office)
+        # Print/download keeps both copies; student-facing notifications get
+        # only the Student Copy so the Office Copy never reaches the student.
         story = []
+        copy_types = ["Student Copy"] if student_only else ["Student Copy", "Office Copy"]
 
-        for copy_number in range(2):
-            copy_type = "Student Copy" if copy_number == 0 else "Office Copy"
+        for copy_number, copy_type in enumerate(copy_types):
 
             # Header (logo + institution name, if a logo is uploaded)
             if logo_img:
@@ -1770,8 +1792,8 @@ def generate_fee_receipt_pdf(payment, institution=None):
             ]))
             story.append(footer_table)
 
-            # Add page break between copies
-            if copy_number == 0:
+            # Add page break between copies (never for the single student copy)
+            if copy_number == 0 and not student_only:
                 story.append(PageBreak())
 
         return story

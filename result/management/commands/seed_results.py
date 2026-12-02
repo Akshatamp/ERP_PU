@@ -27,7 +27,7 @@ class Command(BaseCommand):
                     course_subject=schedule.course_subject,
                     exam_schedule=schedule,
                     defaults={
-                        'max_marks': schedule.exam_type.max_marks,
+                        'max_marks': schedule.max_marks,
                         'internal_marks': marks.marks_obtained,
                         'total_marks': marks.marks_obtained,
                         'status': 'published'

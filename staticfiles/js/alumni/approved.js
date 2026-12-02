@@ -1,5 +1,12 @@
 const AlumniApproved = {
     init() {
+        ImportHelper.init({
+            importUrl: '/alumni/admin/alumni/import/',
+            templateUrl: '/alumni/admin/alumni/import/template/',
+            filename: 'alumni_approved_import_template.xlsx',
+            roles: ['platform_admin', 'super_admin', 'alumni_admin'],
+            onComplete: () => this.loadApprovedAlumni(),
+        });
         this.loadApprovedAlumni();
     },
 
@@ -7,9 +14,9 @@ const AlumniApproved = {
         try {
             const response = await Api.get('/alumni/admin/alumni/?status=approved');
             const alumni = Array.isArray(response) ? response : (response.results || []);
-            
+
             const container = document.getElementById('approved-alumni-container');
-            
+
             container.innerHTML = `
                 <div class="table-container">
                     <table class="data-table">
@@ -27,15 +34,15 @@ const AlumniApproved = {
                         <tbody>
                             ${alumni.length > 0 ? alumni.map(alum => `
                                 <tr>
-                                    <td>${alum.alumni_id}</td>
-                                    <td>${alum.user?.first_name} ${alum.user?.last_name}</td>
-                                    <td>${alum.student?.department?.name || '-'}</td>
-                                    <td>${alum.current_company || '-'}</td>
-                                    <td>${alum.designation || '-'}</td>
-                                    <td>${alum.current_city || '-'}</td>
+                                    <td>${this.escapeHtml(alum.alumni_id)}</td>
+                                    <td>${this.escapeHtml(`${alum.user?.first_name || ''} ${alum.user?.last_name || ''}`.trim())}</td>
+                                    <td>${this.escapeHtml(alum.student?.department || alum.submitted_department || '-')}</td>
+                                    <td>${this.escapeHtml(alum.current_company || '-')}</td>
+                                    <td>${this.escapeHtml(alum.designation || '-')}</td>
+                                    <td>${this.escapeHtml(alum.current_city || '-')}</td>
                                     <td>
-                                        <a href="/alumni/directory/${alum.alumni_id}/" class="btn btn-sm btn-primary">View</a>
-                                        <button class="btn btn-sm btn-warning suspend-btn" data-id="${alum.alumni_id}">Suspend</button>
+                                        <a href="/alumni/directory/${this.escapeHtml(alum.alumni_id)}/" class="btn btn-sm btn-primary">View</a>
+                                        <button class="btn btn-sm btn-warning suspend-btn" data-id="${this.escapeHtml(alum.alumni_id)}">Suspend</button>
                                     </td>
                                 </tr>
                             `).join('') : '<tr><td colspan="7" class="text-center">No approved alumni found</td></tr>'}
@@ -43,7 +50,7 @@ const AlumniApproved = {
                     </table>
                 </div>
             `;
-            
+
             // Add event listeners for suspend buttons
             document.querySelectorAll('.suspend-btn').forEach(btn => {
                 btn.addEventListener('click', (e) => {
@@ -57,10 +64,20 @@ const AlumniApproved = {
         }
     },
 
+    escapeHtml(value) {
+        return String(value ?? '').replace(/[&<>"']/g, character => ({
+            '&': '&amp;',
+            '<': '&lt;',
+            '>': '&gt;',
+            '"': '&quot;',
+            "'": '&#39;',
+        })[character]);
+    },
+
     async suspendAlumni(alumniId) {
         const reason = prompt('Please enter suspension reason:');
         if (!reason) return;
-        
+
         try {
             const response = await Api.post(`/alumni/admin/alumni/${alumniId}/suspend/`, { reason });
             if (response.success) {

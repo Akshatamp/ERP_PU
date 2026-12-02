@@ -176,6 +176,9 @@ class ExamScheduleItem {
     required this.status,
     this.sectionId,
     this.examTypeId,
+    this.maxMarks,
+    this.passMarks,
+    this.examDurationMinutes,
   });
 
   final int id;
@@ -192,6 +195,9 @@ class ExamScheduleItem {
   /// Section id — drives the marks-entry roster lookup.
   final int? sectionId;
   final int? examTypeId;
+  final double? maxMarks;
+  final double? passMarks;
+  final int? examDurationMinutes;
 
   factory ExamScheduleItem.fromJson(Map<String, dynamic> json) =>
       ExamScheduleItem(
@@ -207,12 +213,18 @@ class ExamScheduleItem {
         status: json['status']?.toString() ?? 'scheduled',
         sectionId: _intOrNull(json['section']),
         examTypeId: _intOrNull(json['exam_type']),
+        maxMarks: _dblOrNull(json['max_marks']),
+        passMarks: _dblOrNull(json['pass_marks']),
+        examDurationMinutes: _intOrNull(json['exam_duration_minutes']),
       );
 
   static int _int(dynamic v) => v is int ? v : int.tryParse('$v') ?? 0;
 
   static int? _intOrNull(dynamic v) =>
       v == null ? null : (v is int ? v : int.tryParse('$v'));
+
+  static double? _dblOrNull(dynamic v) =>
+      v == null ? null : (v is num ? v.toDouble() : double.tryParse('$v'));
 }
 
 /// Read/write access to assignments, submissions and exam schedules.

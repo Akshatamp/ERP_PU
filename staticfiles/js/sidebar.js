@@ -91,14 +91,13 @@ const MENU_CONFIG = {
             { label: 'Alumni Directory', icon: 'fas fa-address-book', url: '/alumni/directory/' },
             { label: 'Events', icon: 'fas fa-calendar-day', url: '/alumni/events/' },
             { label: 'Jobs', icon: 'fas fa-briefcase', url: '/alumni/jobs/' },
-            { label: 'Mentorship', icon: 'fas fa-hands-helping', url: '/alumni/mentorship/' },
             { label: 'Announcements', icon: 'fas fa-bullhorn', url: '/alumni/announcements/' },
             { label: 'Reports', icon: 'fas fa-chart-bar', url: '/alumni/reports/' },
         ]},
         { group: 'System', items: [
             { label: 'User Management', icon: 'fas fa-users-cog', url: '/users/' },
             { label: 'Roles', icon: 'fas fa-user-shield', url: '/roles/' },
-            { label: 'Permissions', icon: 'fas fa-lock', url: '/permissions/' },
+            // { label: 'Permissions', icon: 'fas fa-lock', url: '/permissions/' },
             { label: 'Audit Logs', icon: 'fas fa-history', url: '/audit-logs/' },
             { label: 'Reports', icon: 'fas fa-chart-bar', url: '/reports/' },
         ]},
@@ -117,7 +116,7 @@ const MENU_CONFIG = {
         { group: 'Access Control', items: [
             { label: 'User Management', icon: 'fas fa-users-cog', url: '/users/' },
             { label: 'Roles', icon: 'fas fa-user-shield', url: '/roles/' },
-            { label: 'Permissions', icon: 'fas fa-lock', url: '/permissions/' },
+            // { label: 'Permissions', icon: 'fas fa-lock', url: '/permissions/' },
         ]},
         { group: 'System', items: [
             { label: 'Audit Logs', icon: 'fas fa-history', url: '/audit-logs/' },
@@ -259,6 +258,20 @@ const MENU_CONFIG = {
         ]},
         { group: 'Other', items: [
             { label: 'Events', icon: 'fas fa-calendar-day', url: '/events/' },
+            { label: 'Notifications', icon: 'fas fa-bell', url: '/notifications/', badge: 'unread_count' },
+        ]},
+    ],
+    alumni: [
+        { group: 'Main', items: [
+            { label: 'Alumni Home', icon: 'fas fa-home', url: '/alumni/home/' },
+        ]},
+        { group: 'Alumni Community', items: [
+            { label: 'Alumni Directory', icon: 'fas fa-address-book', url: '/alumni/directory/' },
+            { label: 'Events', icon: 'fas fa-calendar-day', url: '/alumni/events/' },
+            { label: 'Jobs', icon: 'fas fa-briefcase', url: '/alumni/jobs/' },
+            { label: 'Announcements', icon: 'fas fa-bullhorn', url: '/alumni/announcements/' },
+        ]},
+        { group: 'Other', items: [
             { label: 'Notifications', icon: 'fas fa-bell', url: '/notifications/', badge: 'unread_count' },
         ]},
     ],
@@ -483,8 +496,9 @@ const Sidebar = {
 
         let html = '';
         menuConfig.forEach(group => {
+            const groupClass = `menu-group-${group.group.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
             html += `
-                <div class="menu-group">
+                <div class="menu-group ${groupClass}">
                     <div class="menu-group-header" onclick="Sidebar.toggleGroup(this)">
                         <span>${group.group}</span>
                         <i class="fas fa-chevron-down group-arrow"></i>
@@ -605,4 +619,3 @@ const Sidebar = {
         });
     }
 };
-

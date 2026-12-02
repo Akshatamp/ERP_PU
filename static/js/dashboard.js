@@ -9,6 +9,10 @@ const Dashboard = {
             window.location.replace('/alumni/dashboard/');
             return;
         }
+        if (this.currentRole === 'alumni') {
+            window.location.replace('/alumni/home/');
+            return;
+        }
         this.setPageHeader();
         this.loadDashboard();
     },

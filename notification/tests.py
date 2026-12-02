@@ -63,6 +63,24 @@ class ExactlyOnceNotificationSendTests(TestCase):
         notification.refresh_from_db()
         self.assertIsNotNone(notification.whatsapp_sent_at)
 
+    @mock.patch('utils.whatsapp._is_configured', return_value=True)
+    @mock.patch('utils.whatsapp.send_text_message',
+                return_value={'success': False, 'error': '131026 recipient not on WhatsApp'})
+    def test_whatsapp_all_failures_report_failure(self, send_text, _configured):
+        """When every recipient fails, the fan-out must not claim success; the
+        first Meta error is surfaced so callers can retry or show it."""
+        notification = self._notification()
+        result = notification_whatsapp_send(notification)
+
+        self.assertFalse(result['success'])
+        self.assertEqual(result['sent'], 0)
+        self.assertEqual(result['failed'], 1)
+        self.assertIn('131026', result['error'])
+        self.assertEqual(send_text.call_count, 1)
+        self.assertEqual(
+            WhatsAppMessage.objects.get(notification=notification).status, 'failed'
+        )
+
     @mock.patch('utils.whatsapp.send_text_message',
                 return_value={'success': True, 'status': 'sent',
                               'message_id': 'wamid1', 'recipient': '+919876543210'})

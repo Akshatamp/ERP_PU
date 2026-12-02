@@ -15,10 +15,10 @@ class Command(BaseCommand):
         self.stdout.write("Seeding examination data...")
 
         # 1. Create Exam Types
-        ia1, _ = ExamType.objects.get_or_create(code='IA1', defaults={'name': 'Internal Assessment 1', 'max_marks': 30, 'pass_marks': 12, 'exam_duration_minutes': 60})
-        ia2, _ = ExamType.objects.get_or_create(code='IA2', defaults={'name': 'Internal Assessment 2', 'max_marks': 30, 'pass_marks': 12, 'exam_duration_minutes': 60})
-        midsem, _ = ExamType.objects.get_or_create(code='MIDSEM', defaults={'name': 'Mid Semester Examination', 'max_marks': 50, 'pass_marks': 20, 'exam_duration_minutes': 120})
-        endsem, _ = ExamType.objects.get_or_create(code='ENDSEM', defaults={'name': 'End Semester Examination', 'max_marks': 100, 'pass_marks': 40, 'exam_duration_minutes': 180})
+        ia1, _ = ExamType.objects.get_or_create(code='IA1', defaults={'name': 'Internal Assessment 1'})
+        ia2, _ = ExamType.objects.get_or_create(code='IA2', defaults={'name': 'Internal Assessment 2'})
+        midsem, _ = ExamType.objects.get_or_create(code='MIDSEM', defaults={'name': 'Mid Semester Examination'})
+        endsem, _ = ExamType.objects.get_or_create(code='ENDSEM', defaults={'name': 'End Semester Examination'})
 
         # 2. Get required data
         try:
@@ -52,6 +52,9 @@ class Command(BaseCommand):
                     'exam_date': past_date + timedelta(days=i),
                     'start_time': time(10, 0),
                     'end_time': time(11, 0),
+                    'max_marks': 30,
+                    'pass_marks': 12,
+                    'exam_duration_minutes': 60,
                     'classroom': random.choice(classrooms),
                     'status': 'completed',
                     'created_by': super_admin

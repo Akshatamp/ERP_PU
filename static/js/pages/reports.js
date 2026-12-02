@@ -141,10 +141,8 @@ const FeeReports = {
 
             });
 
-            // Set Science as default
-            if (scienceDept) {
-                deptSelect.value = scienceDept.id;
-            }
+            // Keep "All Departments" by default so date/other filters are not unintentionally narrowed.
+            deptSelect.value = '';
 
 
 

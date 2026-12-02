@@ -18,14 +18,14 @@
             <i class="fas fa-plus-circle"></i>
             <span>New Exam Type</span>
         </button>
-        <a href="/exams/hall-tickets/" class="btn btn-secondary">
+        <!-- <a href="/exams/hall-tickets/" class="btn btn-secondary">
             <i class="fas fa-ticket-alt"></i>
             <span>Hall Tickets</span>
         </a>
         <a href="/exams/seating/" class="btn btn-secondary">
             <i class="fas fa-chair"></i>
             <span>Seating</span>
-        </a>
+        </a> -->
     </div>
 </div>
 
@@ -166,7 +166,22 @@
                         <label for="end_time">End Time *</label>
                         <input type="time" id="end_time" name="end_time" required>
                         <span class="error-text" id="end_time-error"></span>
-                        <small class="text-secondary">Auto-calculated based on Start Time + Exam Type Duration</small>
+                        <small class="text-secondary">Auto-calculated based on Start Time + Duration</small>
+                    </div>
+                    <div class="form-group">
+                        <label for="max_marks">Max Marks *</label>
+                        <input type="number" id="max_marks" name="max_marks" class="form-control" required min="1" value="100">
+                        <span class="error-text" id="max_marks-error"></span>
+                    </div>
+                    <div class="form-group">
+                        <label for="pass_marks">Pass Marks *</label>
+                        <input type="number" id="pass_marks" name="pass_marks" class="form-control" required min="0" value="40">
+                        <span class="error-text" id="pass_marks-error"></span>
+                    </div>
+                    <div class="form-group">
+                        <label for="exam_duration_minutes">Duration (minutes) *</label>
+                        <input type="number" id="exam_duration_minutes" name="exam_duration_minutes" class="form-control" required min="1" value="180">
+                        <span class="error-text" id="exam_duration_minutes-error"></span>
                     </div>
                     <div class="form-group">
                         <label for="classroom">Classroom *</label>
@@ -248,21 +263,7 @@
                         <span class="error-text" id="exam_type_code-error"></span>
                         <small class="text-secondary">Unique code for this exam type</small>
                     </div>
-                    <div class="form-group">
-                        <label for="exam_type_max_marks">Max Marks *</label>
-                        <input type="number" id="exam_type_max_marks" name="exam_type_max_marks" required min="1" value="100">
-                        <span class="error-text" id="exam_type_max_marks-error"></span>
-                    </div>
-                    <div class="form-group">
-                        <label for="exam_type_pass_marks">Pass Marks *</label>
-                        <input type="number" id="exam_type_pass_marks" name="exam_type_pass_marks" required min="0" value="40">
-                        <span class="error-text" id="exam_type_pass_marks-error"></span>
-                    </div>
-                    <div class="form-group">
-                        <label for="exam_type_duration">Exam Duration (minutes) *</label>
-                        <input type="number" id="exam_type_duration" name="exam_type_duration" required min="1" value="180">
-                        <span class="error-text" id="exam_type_duration-error"></span>
-                    </div>
+
                     <div class="form-group">
                         <label for="exam_type_is_active">Status</label>
                         <select id="exam_type_is_active" name="exam_type_is_active" required>

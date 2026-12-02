@@ -14,6 +14,7 @@ from .views import (
     AdminPendingJobsView, AdminApproveJobView, AdminRejectJobView,
     AlumniDashboardStatsView
 )
+from .imports import AlumniImportView
 
 urlpatterns = [
     # Public API endpoints
@@ -51,6 +52,8 @@ urlpatterns = [
     path('admin/registrations/<int:registration_id>/reject/', AdminRejectRegistrationView.as_view(), name='admin-reject-registration'),
     
     path('admin/alumni/', AdminAlumniListView.as_view(), name='admin-alumni-list'),
+    path('admin/alumni/import/template/', AlumniImportView.as_view(), name='admin-alumni-import-template'),
+    path('admin/alumni/import/', AlumniImportView.as_view(), name='admin-alumni-import'),
     path('admin/alumni/<str:alumni_id>/', AdminAlumniDetailView.as_view(), name='admin-alumni-detail'),
     path('admin/alumni/<str:alumni_id>/suspend/', AdminSuspendAlumniView.as_view(), name='admin-suspend-alumni'),
     path('admin/alumni/<str:alumni_id>/restore/', AdminRestoreAlumniView.as_view(), name='admin-restore-alumni'),

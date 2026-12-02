@@ -53,7 +53,7 @@ const ExamTypes = {
             if (this.state.examTypes.length === 0) {
                 tbody.innerHTML = `
                     <tr>
-                        <td colspan="7" class="text-center text-secondary">
+                        <td colspan="4" class="text-center text-secondary">
                             <div style="padding: 40px;">
                                 <i class="fas fa-inbox" style="font-size: 48px; opacity: 0.5;"></i>
                                 <p style="margin-top: 16px;">No exam types found</p>
@@ -77,9 +77,6 @@ const ExamTypes = {
             <tr>
                 <td><span class="badge badge-info">${Utils.escapeHtml(type.code)}</span></td>
                 <td>${Utils.escapeHtml(type.name)}</td>
-                <td>${type.max_marks}</td>
-                <td>${type.pass_marks}</td>
-                <td>${type.exam_duration_minutes}</td>
                 <td>
                     ${type.is_active
                         ? '<span class="badge badge-success">Active</span>'
@@ -116,9 +113,6 @@ const ExamTypes = {
         document.getElementById('examTypeId').value = type.id;
         document.getElementById('code').value = type.code;
         document.getElementById('name').value = type.name;
-        document.getElementById('max_marks').value = type.max_marks;
-        document.getElementById('pass_marks').value = type.pass_marks;
-        document.getElementById('exam_duration_minutes').value = type.exam_duration_minutes;
         document.getElementById('description').value = type.description || '';
         document.getElementById('is_active').checked = type.is_active;
         document.getElementById('examTypeModal').classList.add('active');
@@ -134,18 +128,9 @@ const ExamTypes = {
         const data = {
             code: document.getElementById('code').value.trim(),
             name: document.getElementById('name').value.trim(),
-            max_marks: parseInt(document.getElementById('max_marks').value),
-            pass_marks: parseInt(document.getElementById('pass_marks').value),
-            exam_duration_minutes: parseInt(document.getElementById('exam_duration_minutes').value),
             description: document.getElementById('description').value.trim(),
             is_active: document.getElementById('is_active').checked
         };
-
-        // Validation
-        if (data.pass_marks > data.max_marks) {
-            Utils.showToast('Pass marks cannot exceed max marks', 'danger');
-            return;
-        }
 
         const btn = document.getElementById('saveBtn');
         btn.disabled = true;

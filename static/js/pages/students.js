@@ -553,7 +553,12 @@ const Students = {
                 if (statusValue.includes(':')) {
                     statusValue = statusValue.split(':')[0];
                 }
-                params.status = statusValue;
+                // "Inactive" is a deactivation state (is_active=false), not a Student.status choice.
+                if (statusValue === 'inactive') {
+                    params.is_active = 'false';
+                } else {
+                    params.status = statusValue;
+                }
             }
 
             if (this.state.languageFilter) params.language = this.state.languageFilter;

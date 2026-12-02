@@ -1,8 +1,15 @@
+from datetime import date
+
 from django.test import TestCase
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from institution.models import Institution, set_current_institution, set_allow_all
+from institution.models import (
+    Institution,
+    clear_institution,
+    set_current_institution,
+    set_allow_all,
+)
 from accounts.models import CustomUser, Role
 
 def auth_client(user):
@@ -362,3 +369,171 @@ class SeedPermissionsTests(TestCase):
         out = StringIO()
         call_command('seed_permissions', stdout=out)
         self.assertIn('No institution found', out.getvalue())
+
+
+class UserPermanentDeleteTests(TestCase):
+    """The permanent-delete endpoint must be super-admin-only and irreversible."""
+
+    def setUp(self):
+        set_allow_all(True)
+        self.institution = Institution.objects.create(name='Delete College', short_name='DC')
+        set_current_institution(self.institution)
+
+        self.super_admin_role = Role.objects.create(name='super_admin', hierarchy_level=1)
+        self.platform_admin_role = Role.objects.create(name='platform_admin', hierarchy_level=1)
+        self.faculty_role = Role.objects.create(name='faculty', hierarchy_level=5)
+
+        self.super_admin = CustomUser.objects.create(
+            username='perm_admin', email='perm_admin@test.com',
+            role=self.super_admin_role, institution=self.institution,
+        )
+        self.platform_admin = CustomUser.objects.create(
+            username='perm_platform', email='perm_platform@test.com',
+            role=self.platform_admin_role, institution=self.institution,
+        )
+        self.faculty = CustomUser.objects.create(
+            username='perm_fac', email='perm_fac@test.com',
+            role=self.faculty_role, institution=self.institution,
+        )
+
+    def _url(self, user):
+        return f'/api/auth/users/{user.id}/permanent-delete/'
+
+    def test_super_admin_can_permanently_delete_user(self):
+        from audit.models import AuditLog
+
+        client = auth_client(self.super_admin)
+        response = client.post(self._url(self.faculty))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['message'], 'User permanently deleted')
+        self.assertFalse(CustomUser.objects.filter(id=self.faculty.id).exists())
+        # The middleware clears the institution thread-local after the request,
+        # so the default (institution-scoped) manager no longer sees the row.
+        self.assertTrue(AuditLog._base_manager.filter(
+            action='PERMANENT_DELETE', module='user',
+            description__contains='perm_fac@test.com',
+        ).exists())
+
+    def test_non_super_admin_cannot_permanently_delete_user(self):
+        for actor in (self.faculty, self.platform_admin):
+            response = auth_client(actor).post(self._url(self.faculty))
+            self.assertEqual(response.status_code, 403)
+
+        self.assertTrue(CustomUser.objects.filter(id=self.faculty.id).exists())
+
+    def test_cannot_permanently_delete_own_account(self):
+        response = auth_client(self.super_admin).post(self._url(self.super_admin))
+        self.assertEqual(response.status_code, 400)
+        self.assertTrue(CustomUser.objects.filter(id=self.super_admin.id).exists())
+
+    def test_protected_records_are_cleaned_up(self):
+        from academic.models import AcademicYear
+        from attendance.models import FacultyDailyAttendance
+
+        academic_year = AcademicYear.objects.create(
+            year='2026-27', start_date='2026-06-01', end_date='2027-03-31'
+        )
+        FacultyDailyAttendance.objects.create(
+            faculty=self.faculty, date='2026-07-01',
+            academic_year=academic_year, status='present',
+        )
+
+        response = auth_client(self.super_admin).post(self._url(self.faculty))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('daily attendance records', response.data['deleted_related'])
+        self.assertFalse(FacultyDailyAttendance.objects.exists())
+        self.assertFalse(CustomUser.objects.filter(id=self.faculty.id).exists())
+
+
+class ImportedAlumniLoginTests(TestCase):
+    """Regression tests for accounts created by the Approved Alumni import."""
+
+    LOGIN_URL = '/api/auth/login/'
+    RESET_URL = '/api/auth/forgot-password/'
+
+    def setUp(self):
+        from alumni.models import AlumniProfile
+        from django.core.cache import cache
+
+        cache.clear()
+        set_allow_all(True)
+        self.institution = Institution.objects.create(
+            name='Alumni Login College', short_name='ALC'
+        )
+        set_current_institution(self.institution)
+
+        self.alumni_role = Role.objects.create(
+            name='alumni', display_name='Alumni', hierarchy_level=6
+        )
+        self.user = CustomUser.objects.create_user(
+            email='imported.alumni@example.com',
+            username='alumni.imported1234',
+            first_name='Imported',
+            last_name='Alumnus',
+            role=self.alumni_role,
+            password='12092008',
+            institution=self.institution,
+            is_active=True,
+            is_verified=True,
+        )
+        AlumniProfile.objects.create(
+            institution=self.institution,
+            user=self.user,
+            date_of_birth=date(2008, 9, 12),
+            status='approved',
+        )
+        self.client = APIClient()
+
+    def tearDown(self):
+        clear_institution()
+        set_allow_all(False)
+
+    def login(self, password):
+        return self.client.post(
+            self.LOGIN_URL,
+            {'email': 'imported.alumni@example.com', 'password': password},
+            format='json',
+        )
+
+    def test_imported_alumni_can_login_with_compact_dob_password(self):
+        response = self.login('12092008')
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertIn('access', response.data)
+        self.assertIn('refresh', response.data)
+        self.assertEqual(response.data['user']['role'], 'alumni')
+        self.assertEqual(response.data['user']['role_name'], 'Alumni')
+
+    def test_login_accepts_common_dob_formats_for_alumni(self):
+        for password in ('12-09-2008', '2008-09-12', '12092008'):
+            with self.subTest(password=password):
+                response = self.login(password)
+                self.assertEqual(response.status_code, 200, response.data)
+
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password('12092008'))
+
+    def test_wrong_dob_from_student_sheet_is_rejected(self):
+        response = self.login('16062010')
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('Invalid email or password', str(response.data))
+
+    def test_imported_alumni_can_reset_password_using_profile_dob(self):
+        response = self.client.post(
+            self.RESET_URL,
+            {
+                'email': 'imported.alumni@example.com',
+                'date_of_birth': '2008-09-12',
+                'new_password': 'NewAlumni@123',
+                'new_password_confirm': 'NewAlumni@123',
+            },
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password('NewAlumni@123'))
+        self.assertEqual(self.login('NewAlumni@123').status_code, 200)

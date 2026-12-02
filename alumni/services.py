@@ -148,7 +148,110 @@ class AlumniService:
             portfolio_url=data.get('portfolio_url', '').strip(),
         )
         return registration
-    
+
+    @staticmethod
+    @transaction.atomic
+    def import_approved_alumni(request, data, institution):
+        """Create an approved alumni profile and active account from an import row.
+
+        Imports bypass the public application workflow: the row has already been
+        reviewed by an alumni admin, so the account is enabled immediately. The
+        date of birth is still used as the initial password, matching the public
+        registration form.
+        """
+        email = data['email'].strip()
+        date_of_birth = data['date_of_birth']
+
+        alumni_role, _ = Role.objects.get_or_create(
+            name='alumni',
+            defaults={
+                'display_name': 'Alumni',
+                'description': 'Alumni of the institution',
+                'hierarchy_level': 6,
+            },
+        )
+
+        if CustomUser._base_manager.filter(
+            institution=institution,
+            role=alumni_role,
+            email__iexact=email,
+        ).exists():
+            raise ValueError('An alumni account already exists for this email.')
+
+        if AlumniRegistrationRequest._base_manager.filter(
+            institution=institution,
+            email__iexact=email,
+            status='pending',
+        ).exists():
+            raise ValueError('A pending alumni registration already exists for this email.')
+
+        submitted_student_id = data.get('submitted_student_id', '').strip()
+        student = None
+        if submitted_student_id:
+            student = Student._base_manager.filter(
+                institution=institution,
+                student_id__iexact=submitted_student_id,
+                date_of_birth=date_of_birth,
+            ).first()
+            if student and AlumniProfile._base_manager.filter(student=student).exists():
+                raise ValueError('This student is already registered as an alumni.')
+
+        name_part = slugify(data['first_name']).replace('-', '') or 'user'
+        username = f'alumni.{name_part}{get_random_string(4, allowed_chars="0123456789")}'
+        while CustomUser._base_manager.filter(username=username).exists():
+            username = f'alumni.{name_part}{get_random_string(4, allowed_chars="0123456789")}'
+
+        user = CustomUser.objects.create_user(
+            email=email,
+            username=username,
+            first_name=data['first_name'].strip(),
+            last_name=data['last_name'].strip(),
+            role=alumni_role,
+            password=date_of_birth.strftime('%d%m%Y'),
+            phone=data.get('phone', '').strip(),
+            institution=institution,
+            is_active=True,
+            is_verified=True,
+        )
+
+        alumni_profile = AlumniProfile.objects.create(
+            institution=institution,
+            user=user,
+            student=student,
+            submitted_student_id=student.student_id if student else submitted_student_id,
+            date_of_birth=date_of_birth,
+            submitted_department=data.get('department', '').strip(),
+            submitted_program=data.get('program', '').strip(),
+            current_company=data.get('current_company', '').strip(),
+            designation=data.get('designation', '').strip(),
+            current_city=data.get('current_city', '').strip(),
+            linkedin_url=data.get('linkedin_url', '').strip(),
+            github_url=data.get('github_url', '').strip(),
+            portfolio_url=data.get('portfolio_url', '').strip(),
+            status='approved',
+            approved_by=request.user,
+            approved_at=timezone.now(),
+        )
+
+        if student:
+            student.status = 'alumni'
+            student.save(update_fields=['status'])
+
+        create_audit_log(
+            user=request.user,
+            action='ALUMNI_IMPORTED',
+            module='alumni',
+            description=f'Imported approved alumni {email}',
+            request=request,
+            new_value={
+                'alumni_id': alumni_profile.alumni_id,
+                'email': email,
+                'student_id': student.student_id if student else None,
+            },
+        )
+
+        return alumni_profile
+
     @staticmethod
     @transaction.atomic
     def approve_registration(request, registration_id):
@@ -194,6 +297,7 @@ class AlumniService:
             institution=registration.institution,
             user=user,
             student=student,
+            date_of_birth=registration.date_of_birth,
             submitted_department=registration.submitted_department,
             submitted_program=registration.submitted_program,
             profile_photo=registration.applicant_photo,

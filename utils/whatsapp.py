@@ -569,7 +569,24 @@ def send_notification_via_whatsapp(notification, force=False, attachment=None, t
     ]
 
     successes = sum(1 for r in results if r.get("success"))
-    return {"success": True, "total": len(results), "sent": successes, "details": results}
+    payload = {
+        "success": successes > 0,
+        "total": len(results),
+        "sent": successes,
+        "failed": len(results) - successes,
+        "details": results,
+    }
+    if successes == 0:
+        # Every recipient failed: report the reason instead of a misleading
+        # ``success: true`` so callers (and the fee reminder UI) can retry or
+        # surface the Meta error to the user.
+        errors = []
+        for result in results:
+            error = result.get("error")
+            if error and str(error) not in errors:
+                errors.append(str(error))
+        payload["error"] = "; ".join(errors) or "All WhatsApp sends failed"
+    return payload
 
 
 def process_whatsapp_payload(payload):

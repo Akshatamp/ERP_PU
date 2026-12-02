@@ -7,6 +7,8 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+import logging
+
 from academic.models import Department, Section
 from audit.utils import create_audit_log
 from institution.models import Institution
@@ -22,23 +24,35 @@ from .serializers import EventListSerializer, EventSerializer
 from .services import publish_event, sync_published_notification
 
 
+logger = logging.getLogger(__name__)
+
+
 def scoped_event_queryset(user):
-    queryset = Event.objects.filter(is_active=True).select_related(
-        'institution', 'created_by', 'published_by', 'published_notification'
-    ).prefetch_related('target_roles', 'target_departments', 'target_sections')
-    role = getattr(user, 'role', None)
-    role_name = role.name if role else None
-    if role_name == 'student':
+    try:
+        queryset = Event.objects.filter(is_active=True).select_related(
+            'institution', 'created_by', 'published_by', 'published_notification'
+        ).prefetch_related('target_roles', 'target_departments', 'target_sections')
+        role = getattr(user, 'role', None)
+        role_name = role.name if role else None
+        if role_name == 'student':
+            institution = institution_for_user(user)
+            if not institution:
+                return queryset.none()
+            return queryset.filter(
+                institution=institution, status='published'
+            ).filter(event_audience_filter(user)).distinct()
         institution = institution_for_user(user)
-        if not institution:
-            return queryset.none()
-        return queryset.filter(institution=institution, status='published').filter(event_audience_filter(user)).distinct()
-    institution = institution_for_user(user)
-    if institution:
-        return queryset.filter(institution=institution)
-    if role_name in {'platform_admin', 'super_admin'}:
-        return queryset
-    return queryset.none()
+        if institution:
+            return queryset.filter(institution=institution)
+        if role_name in {'platform_admin', 'super_admin'}:
+            return queryset
+        return queryset.none()
+    except Exception:
+        logger.exception(
+            "Error building scoped event queryset for user %s",
+            getattr(user, 'pk', None),
+        )
+        return Event.objects.none()
 
 
 class EventWritePermission(permissions.BasePermission):
@@ -212,8 +226,17 @@ class EventDetailView(generics.RetrieveUpdateDestroyAPIView):
         event = super().get_object()
         role = getattr(self.request.user, 'role', None)
         if role and role.name == 'student':
-            if not event.is_active or event.status != 'published' or not user_can_receive_event(self.request.user, event):
-                raise Http404
+            try:
+                if not event.is_active or event.status != 'published' or not user_can_receive_event(self.request.user, event):
+                    raise Http404
+            except Exception:
+                logger.exception(
+                    "Error checking event access for user %s on event %s",
+                    self.request.user.pk, event.pk,
+                )
+                # Fall back to basic checks only; do not 500 on audience errors.
+                if not event.is_active or event.status != 'published':
+                    raise Http404
         return event
 
     def perform_update(self, serializer):

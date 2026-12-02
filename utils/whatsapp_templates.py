@@ -52,9 +52,9 @@ EXAM_MARKS_VERIFIED = "exam_marks_verified"
 # Params: [student name, subject, exam type, marks, status]
 
 FEE_DUE_REMINDER = "fee_due_reminder"
-# Body: "Dear {{1}}, a reminder that your {{2}} fee of {{3}} is due on {{4}}.
+# Body: "Dear {{1}}, a reminder that your fee of {{2}} is due on {{3}}.
 #        Kindly pay before the due date to avoid late charges."
-# Params: [student name, fee label, amount, due date]
+# Params: [student name, amount, due date]
 
 # ---- Registered but NOT enabled -------------------------------------------
 

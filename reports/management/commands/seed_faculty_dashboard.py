@@ -143,8 +143,7 @@ class Command(BaseCommand):
         ia2, _ = ExamType.objects.get_or_create(
             code='IA2',
             defaults={
-                'name': 'Internal Assessment 2', 'max_marks': 30,
-                'pass_marks': 12, 'exam_duration_minutes': 60
+                'name': 'Internal Assessment 2',
             }
         )
 
@@ -161,6 +160,9 @@ class Command(BaseCommand):
                     'exam_date': exam_date,
                     'start_time': time(10, 0),
                     'end_time': time(11, 0),
+                    'max_marks': 30,
+                    'pass_marks': 12,
+                    'exam_duration_minutes': 60,
                     'classroom': random.choice(classrooms),
                     'status': 'scheduled',
                     'created_by': super_admin

@@ -29,16 +29,13 @@
                 <tr>
                     <th>Code</th>
                     <th>Name</th>
-                    <th>Max Marks</th>
-                    <th>Pass Marks</th>
-                    <th>Duration (mins)</th>
                     <th>Status</th>
                     <th>Actions</th>
                 </tr>
             </thead>
             <tbody id="tableBody">
                 <tr>
-                    <td colspan="7" class="text-center text-secondary">Loading exam types...</td>
+                    <td colspan="4" class="text-center text-secondary">Loading exam types...</td>
                 </tr>
             </tbody>
         </table>
@@ -74,21 +71,7 @@
                     <input type="text" id="name" name="name" class="form-control" required maxlength="100" placeholder="e.g., Internal Assessment 1">
                 </div>
 
-                <div class="form-row">
-                    <div class="form-group">
-                        <label for="max_marks">Max Marks *</label>
-                        <input type="number" id="max_marks" name="max_marks" class="form-control" required min="1" value="100">
-                    </div>
-                    <div class="form-group">
-                        <label for="pass_marks">Pass Marks *</label>
-                        <input type="number" id="pass_marks" name="pass_marks" class="form-control" required min="0" value="40">
-                    </div>
-                </div>
 
-                <div class="form-group">
-                    <label for="exam_duration_minutes">Duration (minutes) *</label>
-                    <input type="number" id="exam_duration_minutes" name="exam_duration_minutes" class="form-control" required min="1" value="180">
-                </div>
 
                 <div class="form-group">
                     <label for="description">Description</label>

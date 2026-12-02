@@ -37,7 +37,7 @@ class ExamTypeDeleteProtectionTests(TestCase):
         )
 
     def test_delete_referenced_exam_type_returns_400(self):
-        exam_type = ExamType.objects.create(name='Final', code='FIN', max_marks=100, pass_marks=40)
+        exam_type = ExamType.objects.create(name='Final', code='FIN')
         ExamSchedule.objects.create(
             exam_type=exam_type, course_year=self.course_year,
             course_subject=self.course_subject, section=self.section,
@@ -54,7 +54,7 @@ class ExamTypeDeleteProtectionTests(TestCase):
         self.assertTrue(ExamType._base_manager.filter(id=exam_type.id).exists())
 
     def test_delete_unreferenced_exam_type_succeeds(self):
-        exam_type = ExamType.objects.create(name='Quiz', code='QZ', max_marks=50, pass_marks=20)
+        exam_type = ExamType.objects.create(name='Quiz', code='QZ')
         client = auth_client(self.super_admin)
         response = client.delete(f'/api/examination/exam-types/{exam_type.id}/')
         self.assertEqual(response.status_code, 204)

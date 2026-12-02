@@ -18,7 +18,7 @@ const Programs = {
 
 
 
-    init() {
+    async init() {
 
         if (!Auth.requireAuth()) return;
 
@@ -33,7 +33,8 @@ const Programs = {
 
         this.bindEvents();
 
-        this.loadDependencies();
+        this.state.dependenciesReady = this.loadDependencies();
+        await this.state.dependenciesReady;
 
         this.loadData();
 
@@ -261,6 +262,13 @@ const Programs = {
 
         this.clearErrors();
 
+        // Ensure department options are loaded before setting values (avoids race on edit).
+        if (this.state.dependenciesReady) {
+            try { await this.state.dependenciesReady; } catch (e) { /* handled in loader */ }
+        } else {
+            await this.loadDependencies();
+        }
+
         const modal = document.getElementById('modal');
 
         const form = document.getElementById('modalForm');
@@ -281,7 +289,11 @@ const Programs = {
 
 
 
-                document.getElementById('department').value = data.department || '';
+                // Detail serializer may return nested department; normalize to id.
+                const departmentId = (data.department && typeof data.department === 'object')
+                    ? data.department.id
+                    : data.department;
+                document.getElementById('department').value = departmentId || '';
 
                 document.getElementById('code').value = data.code || '';
 

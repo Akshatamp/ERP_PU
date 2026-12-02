@@ -457,6 +457,13 @@ const FeeSummary = {
         }
     },
 
+    whatsappFailureReason(result) {
+        if (!result) return '';
+        const details = Array.isArray(result.details) ? result.details : [];
+        const detailError = details.map((d) => d && d.error).find(Boolean);
+        return result.error || detailError || '';
+    },
+
     async sendWhatsAppReminder() {
         if (this.state.sendingReminder) return;
         const studentId = this.state.viewedStudentId;
@@ -486,14 +493,23 @@ const FeeSummary = {
             const total = remindRes?.total_remaining;
             const autoWhatsapp = remindRes?.whatsapp || {};
             let sent = autoWhatsapp.sent || 0;
+            let result = autoWhatsapp;
 
-            if (!autoWhatsapp.success) {
-                const res = await Api.post(`/notifications/${notificationId}/send-whatsapp/`);
-                sent = res?.sent || sent || 1;
+            if (!autoWhatsapp.success || sent === 0) {
+                result = await Api.post(`/notifications/${notificationId}/send-whatsapp/`);
+                sent = result?.sent || 0;
             }
 
             const amountSuffix = (typeof total === 'number') ? ` (outstanding ₹${total.toLocaleString('en-IN')})` : '';
-            Utils.showToast(`WhatsApp reminder sent to ${sent} recipient(s).${amountSuffix}`, 'success');
+            if (sent > 0) {
+                Utils.showToast(`WhatsApp reminder sent to ${sent} recipient(s).${amountSuffix}`, 'success');
+            } else {
+                const reason = this.whatsappFailureReason(result);
+                Utils.showToast(
+                    `WhatsApp reminder was not delivered.${reason ? ` ${reason}` : ''}`,
+                    'danger'
+                );
+            }
         } catch (error) {
             Utils.showToast('Failed to send WhatsApp reminder. ' + (error.data?.error || error.data?.detail || ''), 'danger');
         } finally {
