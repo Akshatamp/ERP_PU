@@ -47,12 +47,14 @@ workflows:
             --export-options-plist=/Users/builder/export_options.plist
 
     artifacts:
-      - build/ios/ipa/*.ipa
-      - /tmp/xcodebuild_logs/*.log
-      - build/ios/archive/*.xcarchive
+  - build/ios/ipa/*.ipa
+  - /tmp/xcodebuild_logs/*.log
+  - build/ios/archive/*.xcarchive
 
-    publishing:
-      email:
-        notify:
-          success: true
-          failure: true
+publishing:
+  email:
+    recipients:
+      - nikhita.jbattur@gmail.com
+    notify:
+      success: true
+      failure: true
