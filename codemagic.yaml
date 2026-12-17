@@ -1,6 +1,6 @@
 workflows:
   ios-workflow:
-    name: CampusOS iOS Build
+    name: CampusOS iOS Simulator Build
     max_build_duration: 120
     instance_type: mac_mini_m2
 
@@ -13,24 +13,25 @@ workflows:
       - name: Verify Flutter Project
         script: |
           cd mobile_app
+          echo "Checking Flutter project..."
           pwd
           ls -la
           test -f pubspec.yaml
           test -f lib/main.dart
+          echo "Flutter project verified successfully."
 
       - name: Get Dependencies
         script: |
           cd mobile_app
           flutter pub get
 
-      - name: Build CampusOS iOS
+      - name: Build CampusOS for iOS Simulator
         script: |
           cd mobile_app
-          flutter build ios --simulator --release
+          flutter build ios --simulator --debug
 
     artifacts:
-      - mobile_app/build/ios/ipa/*.ipa
-      - mobile_app/build/ios/archive/*.xcarchive
+      - mobile_app/build/ios/iphonesimulator/*.app
       - /tmp/xcodebuild_logs/*.log
 
     publishing:
