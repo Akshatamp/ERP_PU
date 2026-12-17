@@ -26,7 +26,7 @@ workflows:
       - name: Build CampusOS iOS
         script: |
           cd mobile_app
-          flutter build ipa --release
+          flutter build ios --simulator --release
 
     artifacts:
       - mobile_app/build/ios/ipa/*.ipa
