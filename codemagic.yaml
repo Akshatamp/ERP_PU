@@ -1,29 +1,20 @@
 workflows:
   ios-workflow:
-    name: Flutter iOS Application
+    name: CampusOS iOS Build
     max_build_duration: 120
     instance_type: mac_mini_m2
-
-    integrations:
-      app_store_connect: codemagic
 
     environment:
       flutter: stable
       xcode: latest
       cocoapods: default
 
-      ios_signing:
-        distribution_type: app_store
-        bundle_identifier: com.campusos.app
-
     scripts:
-
-      - name: Check Flutter version
+      - name: Check Flutter
         script: |
           flutter --version
-          flutter doctor -v
 
-      - name: Get Flutter dependencies
+      - name: Get dependencies
         script: |
           flutter pub get
 
@@ -31,30 +22,24 @@ workflows:
         script: |
           flutter analyze
 
-      - name: Install iOS dependencies
+      - name: Install CocoaPods
         script: |
-          find . -name "Podfile" -execdir pod install \;
+          cd ios
+          pod install
 
-      - name: Configure iOS code signing
+      - name: Build CampusOS iOS
         script: |
-          xcode-project use-profiles
-
-      - name: Build iOS IPA
-        script: |
-          flutter build ipa --release \
-            --build-name=1.0.0 \
-            --build-number=1 \
-            --export-options-plist=/Users/builder/export_options.plist
+          flutter build ipa --release
 
     artifacts:
-  - build/ios/ipa/*.ipa
-  - /tmp/xcodebuild_logs/*.log
-  - build/ios/archive/*.xcarchive
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+      - build/ios/archive/*.xcarchive
 
-publishing:
-  email:
-    recipients:
-      - nikhita.jbattur@gmail.com
-    notify:
-      success: true
-      failure: true
+    publishing:
+      email:
+        recipients:
+          - nikhita.jbattur@gmail.com
+        notify:
+          success: true
+          failure: true
