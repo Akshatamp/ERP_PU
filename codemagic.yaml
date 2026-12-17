@@ -1,17 +1,58 @@
 workflows:
+  ios-workflow:
+    name: Flutter iOS Application
+    max_build_duration: 120
+    instance_type: mac_mini_m2
 
-    android-workflow-id:
+    integrations:
+      app_store_connect: codemagic
 
-        name: Android Sample Workflow
+    environment:
+      flutter: stable
+      xcode: latest
+      cocoapods: default
 
-        # .......    
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.campusos.app
 
-        # .......
+    scripts:
 
-        # .......  
+      - name: Check Flutter version
+        script: |
+          flutter --version
+          flutter doctor -v
 
-    ios-workflow-id:
+      - name: Get Flutter dependencies
+        script: |
+          flutter pub get
 
-        name: iOS Sample Workflow
+      - name: Check project
+        script: |
+          flutter analyze
 
-        # ......
+      - name: Install iOS dependencies
+        script: |
+          find . -name "Podfile" -execdir pod install \;
+
+      - name: Configure iOS code signing
+        script: |
+          xcode-project use-profiles
+
+      - name: Build iOS IPA
+        script: |
+          flutter build ipa --release \
+            --build-name=1.0.0 \
+            --build-number=1 \
+            --export-options-plist=/Users/builder/export_options.plist
+
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+      - build/ios/archive/*.xcarchive
+
+    publishing:
+      email:
+        notify:
+          success: true
+          failure: true
