@@ -63,7 +63,7 @@ Add the following capabilities in the **Signing & Capabilities** tab:
 ### 4.3 Set Deployment Target
 
 1. In the **General** tab
-2. Set **Minimum Deployments** to **iOS 12.0**
+2. Set **Minimum Deployments** to **iOS 13.0** to match the Xcode project and CocoaPods deployment targets.
 
 ## Step 5: Firebase Configuration
 

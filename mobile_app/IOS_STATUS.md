@@ -9,7 +9,7 @@ The following iOS configuration files have been created/modified and are ready t
   - Firebase/CoreOnly
   - Firebase/Messaging
   - Firebase/Analytics
-  - Minimum iOS version: 12.0
+  - Minimum iOS version: 13.0
 
 ### 2. Permissions Configuration
 - ✅ **`ios/Runner/Info.plist`** - Added required iOS permissions:
@@ -58,7 +58,7 @@ pod install
 - Add capabilities:
   - Push Notifications
   - Background Modes (background fetch, remote notifications)
-- Set minimum deployment target to iOS 12.0
+- Keep minimum deployment target aligned at iOS 13.0 in Xcode and CocoaPods
 
 ### 3. Firebase Configuration
 - Download actual `GoogleService-Info.plist` from Firebase Console
@@ -145,7 +145,7 @@ Follow these steps in order:
 - Keep bundle identifier consistent across all platforms
 - Test push notifications thoroughly (different behavior on iOS)
 - Ensure all permissions are properly requested and handled
-- Test on different iOS versions (12.0, 13.0, 14.0, 15.0+)
+- Test on the minimum supported iOS version (13.0) and a current iOS version
 
 ## ❓ Questions?
 
