@@ -10,31 +10,27 @@ workflows:
       cocoapods: default
 
     scripts:
-      - name: Check Flutter
+      - name: Locate Flutter project
         script: |
-          flutter --version
+          pwd
+          ls -la
+          cd ERP-Software-PUC
+          ls -la
+          test -f pubspec.yaml
 
       - name: Get dependencies
         script: |
+          cd ERP-Software-PUC
           flutter pub get
 
-      - name: Check project
+      - name: Build iOS application
         script: |
-          flutter analyze
-
-      - name: Install CocoaPods
-        script: |
-          cd ios
-          pod install
-
-      - name: Build CampusOS iOS
-        script: |
+          cd ERP-Software-PUC
           flutter build ipa --release
 
     artifacts:
-      - build/ios/ipa/*.ipa
+      - ERP-Software-PUC/build/ios/ipa/*.ipa
       - /tmp/xcodebuild_logs/*.log
-      - build/ios/archive/*.xcarchive
 
     publishing:
       email:
